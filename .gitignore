@@ -8,9 +8,56 @@ __v0_jsx-dev-runtime.ts
 next.user-config.*
 
 # Environment variables
+.env
+.env.*
 .env*.local
 
-# Common ignores
-node_modules
-.next/
+# Node / Next.js
+**/node_modules/
+**/.next/
+**/.turbo/
+**/out/
+**/dist/
+**/coverage/
+**/*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+**/package-lock.json
+
+# Python
+**/.venv/
+**/venv/
+**/__pycache__/
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+**/.ipynb_checkpoints/
+**/.coverage
+**/htmlcov/
+**/*.egg-info/
+*.py[cod]
+
+# Java / Gradle
+**/.gradle/
+**/build/
+**/out/
+**/target/
+*.class
+
+# IDE / Editor
+.idea/
+.vscode/
+*.iml
+*.swp
+*.swo
+
+# Logs / Runtime
+*.log
+*.pid
+*.tmp
+
+# OS files
 .DS_Store
+Thumbs.db
+Desktop.ini
