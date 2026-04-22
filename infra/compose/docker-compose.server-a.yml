@@ -1,0 +1,94 @@
+# ============================================================
+# 서버 A 전용 Docker Compose
+# 역할: PostgreSQL + Redis + FastAPI(ai-service)
+#
+# ※ 실행 위치: infra/compose/ 디렉토리에서 실행해야 경로가 맞음
+#    docker compose -f docker-compose.server-a.yml up -d --build
+#
+# ※ 포트 바인딩: 0.0.0.0 (모든 IP 허용)이지만,
+#    UFW 방화벽으로 서버 B의 내부 IP만 접근 허용된 상태
+# ============================================================
+
+x-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  # ──────────────────────────────────────────────
+  # PostgreSQL (메인 DB)
+  # ──────────────────────────────────────────────
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: zigubon-pg
+    env_file:
+      - ./.env                              # POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB
+    ports:
+      - "0.0.0.0:5432:5432"                # 서버 B에서 접근 (UFW로 IP 제한됨)
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./init:/docker-entrypoint-initdb.d  # 초기 SQL 스크립트 (있을 경우)
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - zigubon-network
+    logging: *default-logging
+
+  # ──────────────────────────────────────────────
+  # Redis (캐시 / 세션)
+  # ──────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: zigubon-redis
+    command: ["sh", "-c", "redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    env_file:
+      - ./.env                              # REDIS_PASSWORD
+    ports:
+      - "0.0.0.0:6379:6379"                # 서버 B에서 접근 (UFW로 IP 제한됨)
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a $$REDIS_PASSWORD ping | grep PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - zigubon-network
+    logging: *default-logging
+
+  # ──────────────────────────────────────────────
+  # FastAPI (AI 서비스)
+  # ──────────────────────────────────────────────
+  ai-service:
+    build:
+      context: ../../apps/ai-service        # infra/compose/ 기준 상대경로
+      dockerfile: Dockerfile
+    container_name: zigubon-ai
+    env_file:
+      - ../../apps/ai-service/.env          # FastAPI 앱 전용 환경변수
+    environment:
+      - DB_HOST=postgres                    # 같은 네트워크 내 컨테이너 이름으로 접근
+      - DB_PORT=5432
+    ports:
+      - "0.0.0.0:8000:8000"                # 서버 B에서 접근 (UFW로 IP 제한됨)
+    depends_on:
+      postgres:
+        condition: service_healthy           # postgres 헬스체크 통과 후 시작
+    restart: unless-stopped
+    networks:
+      - zigubon-network
+    logging: *default-logging
+
+networks:
+  zigubon-network:
+    driver: bridge
+
+volumes:
+  postgres-data:
+  redis-data:

@@ -1,15 +1,25 @@
-FROM gradle:8.14.3-jdk21 AS build
+# ---------- Build Stage ----------
+FROM eclipse-temurin:21-jdk-alpine AS builder
 
 WORKDIR /workspace
-COPY . .
 
-RUN chmod +x gradlew && ./gradlew bootJar --no-daemon
+# 의존성 파일 먼저 복사 (레이어 캐시 활용)
+COPY gradlew .
+COPY gradle gradle
+COPY build.gradle .
+COPY settings.gradle .
+RUN chmod +x gradlew
 
-FROM eclipse-temurin:21-jre
+# 소스 코드 복사 후 빌드 (테스트 제외)
+COPY src src
+RUN ./gradlew bootJar --no-daemon -x test
+
+# ---------- Production Stage ----------
+FROM eclipse-temurin:21-jre-alpine
 
 WORKDIR /app
-COPY --from=build /workspace/build/libs/*.jar app.jar
+COPY --from=builder /workspace/build/libs/*.jar app.jar
 
 EXPOSE 8080
 
-ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+ENTRYPOINT ["java", "-jar", "app.jar"]
