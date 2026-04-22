@@ -2,21 +2,14 @@
 
 import Link from "next/link";
 import { User } from "lucide-react";
-import { useAuthStore, type SignupStep } from "@/store/auth-store";
+import { useAuthStore } from "@/store/auth-store";
 import { isSignupModalActive, useUiStore } from "@/store/ui-store";
 import { LoginModal } from "@/features/auth/components/LoginModal";
 import { SignupModal } from "@/features/auth/components/SignupModal";
 import { MyPageModal } from "@/features/profile/components/MyPageModal";
 
-const getCurrentSignupStep = (step: SignupStep): SignupStep => {
-  if (step === 2) return 2;
-  if (step === 3) return 3;
-  return 1;
-};
-
 export default function Header() {
   const isLoggedIn = useAuthStore((state) => state.isLoggedIn);
-  const authStatus = useAuthStore((state) => state.authStatus);
   const signupStep = useAuthStore((state) => state.signupStep);
   const userId = useAuthStore((state) => state.userId);
   const userRole = useAuthStore((state) => state.userRole);
@@ -38,7 +31,7 @@ export default function Header() {
     closeModal();
   };
 
-  const handleNewSignupStart = (payload: { userId: string }) => {
+  const handleNewSignupStart = (payload: { userId: string; provider: "kakao" | "naver" }) => {
     startSignup(payload);
     openSignupStepModal(1);
   };
@@ -80,25 +73,14 @@ export default function Header() {
           </div>
         ) : (
           <div className="flex items-center gap-2">
-            {authStatus === "social_authed_new" ? (
-              <button
-                type="button"
-                onClick={() => openSignupStepModal(getCurrentSignupStep(signupStep))}
-                className="flex items-center gap-2 rounded-full border border-cyan-200/30 bg-cyan-300/15 px-4 py-2 text-sm font-medium text-cyan-100 transition-all hover:bg-cyan-300/25"
-              >
-                <User className="h-4 w-4" />
-                <span>회원가입 계속하기</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={openLoginModal}
-                className="flex items-center gap-2 rounded-full border border-white/10 bg-white/10 px-4 py-2 text-sm font-medium text-white transition-all hover:bg-white/20"
-              >
-                <User className="h-4 w-4" />
-                <span>로그인</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={openLoginModal}
+              className="flex items-center gap-2 rounded-full border border-white/10 bg-white/10 px-4 py-2 text-sm font-medium text-white transition-all hover:bg-white/20"
+            >
+              <User className="h-4 w-4" />
+              <span>로그인</span>
+            </button>
             <LoginModal
               open={isLoginModalOpen}
               onOpenChange={(open) => (open ? openLoginModal() : closeModal())}

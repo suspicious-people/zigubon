@@ -1,10 +1,11 @@
 "use client";
 
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import type { UserRole } from "@/store/auth-store";
+import type { SocialProvider, UserRole } from "@/store/auth-store";
 
 type SocialLoginOption = {
   id: string;
+  provider: SocialProvider;
   label: string;
   badge: string;
   userId: string;
@@ -17,6 +18,7 @@ type SocialLoginOption = {
 const SOCIAL_LOGIN_OPTIONS: SocialLoginOption[] = [
   {
     id: "google",
+    provider: "google",
     label: "Google로 로그인",
     badge: "G",
     userId: "google_member_user",
@@ -27,6 +29,7 @@ const SOCIAL_LOGIN_OPTIONS: SocialLoginOption[] = [
   },
   {
     id: "kakao",
+    provider: "kakao",
     label: "Kakao로 시작하기",
     badge: "K",
     userId: "kakao_new_user",
@@ -37,6 +40,7 @@ const SOCIAL_LOGIN_OPTIONS: SocialLoginOption[] = [
   },
   {
     id: "naver",
+    provider: "naver",
     label: "Naver로 시작하기",
     badge: "N",
     userId: "naver_new_user",
@@ -51,7 +55,7 @@ type LoginModalProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onMemberLogin: (payload: { userId: string; userRole: UserRole }) => void;
-  onNewSignupStart: (payload: { userId: string }) => void;
+  onNewSignupStart: (payload: { userId: string; provider: Exclude<SocialProvider, "google"> }) => void;
 };
 
 export function LoginModal({ open, onOpenChange, onMemberLogin, onNewSignupStart }: LoginModalProps) {
@@ -62,8 +66,10 @@ export function LoginModal({ open, onOpenChange, onMemberLogin, onNewSignupStart
       return;
     }
 
-    onNewSignupStart({ userId: option.userId });
-    onOpenChange(false);
+    onNewSignupStart({
+      userId: option.userId,
+      provider: option.provider as Exclude<SocialProvider, "google">,
+    });
   };
 
   return (
@@ -99,7 +105,7 @@ export function LoginModal({ open, onOpenChange, onMemberLogin, onNewSignupStart
           ))}
         </div>
         <div className="rounded-b-lg border-t border-white/10 bg-white/[0.04] px-8 py-4 text-sm text-white/60">
-          상단 제공자는 기존 회원 로그인, 나머지 두 제공자는 신규 회원가입 흐름으로 연결됩니다.
+          카카오/네이버 선택 시 회원가입 모달로 전환되며, 기존 계정 연결 화면을 먼저 확인합니다.
         </div>
       </DialogContent>
     </Dialog>

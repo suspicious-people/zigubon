@@ -3,9 +3,12 @@ import { create } from "zustand";
 export type UserRole = "USER" | "ADMIN";
 export type AuthStatus = "guest" | "social_authed_new" | "member";
 export type SignupStep = 1 | 2 | 3;
+export type SocialProvider = "google" | "kakao" | "naver";
+export type OnboardingMode = "ai" | "guided";
 
 export type SignupProfile = {
   aiAnswer: string;
+  ageGroup: string;
   job: string;
   interests: string[];
 };
@@ -16,10 +19,16 @@ export type AuthState = {
   isLoggedIn: boolean;
   authStatus: AuthStatus;
   pendingSignupUserId: string | null;
+  pendingSignupProvider: SocialProvider | null;
   signupStep: SignupStep;
+  linkedProvider: SocialProvider | null;
+  hasSignupLinkDecision: boolean;
+  onboardingMode: OnboardingMode | null;
   signupProfile: SignupProfile;
   login: (payload: { userId: string; userRole: UserRole }) => void;
-  startSignup: (payload: { userId: string }) => void;
+  startSignup: (payload: { userId: string; provider: Exclude<SocialProvider, "google"> }) => void;
+  chooseSignupLink: (provider: SocialProvider | null) => void;
+  setOnboardingMode: (mode: OnboardingMode | null) => void;
   nextSignupStep: () => void;
   prevSignupStep: () => void;
   updateSignupProfile: (payload: Partial<SignupProfile>) => void;
@@ -31,6 +40,7 @@ export type AuthState = {
 
 const initialSignupProfile: SignupProfile = {
   aiAnswer: "",
+  ageGroup: "",
   job: "",
   interests: [],
 };
@@ -41,7 +51,11 @@ export const initialAuthState = {
   isLoggedIn: false,
   authStatus: "guest" as AuthStatus,
   pendingSignupUserId: null,
+  pendingSignupProvider: null as SocialProvider | null,
   signupStep: 1 as SignupStep,
+  linkedProvider: null as SocialProvider | null,
+  hasSignupLinkDecision: false,
+  onboardingMode: null as OnboardingMode | null,
   signupProfile: initialSignupProfile,
 } as const;
 
@@ -54,18 +68,35 @@ export const useAuthStore = create<AuthState>((set) => ({
       isLoggedIn: true,
       authStatus: "member",
       pendingSignupUserId: null,
+      pendingSignupProvider: null,
       signupStep: 1,
+      linkedProvider: null,
+      hasSignupLinkDecision: false,
+      onboardingMode: null,
       signupProfile: initialSignupProfile,
     }),
-  startSignup: ({ userId }) =>
+  startSignup: ({ userId, provider }) =>
     set({
       userId: null,
       userRole: null,
       isLoggedIn: false,
       authStatus: "social_authed_new",
       pendingSignupUserId: userId,
+      pendingSignupProvider: provider,
       signupStep: 1,
+      linkedProvider: null,
+      hasSignupLinkDecision: false,
+      onboardingMode: null,
       signupProfile: initialSignupProfile,
+    }),
+  chooseSignupLink: (provider) =>
+    set({
+      linkedProvider: provider,
+      hasSignupLinkDecision: true,
+    }),
+  setOnboardingMode: (mode) =>
+    set({
+      onboardingMode: mode,
     }),
   nextSignupStep: () =>
     set((state) => ({
@@ -91,7 +122,11 @@ export const useAuthStore = create<AuthState>((set) => ({
         isLoggedIn: true,
         authStatus: "member" as AuthStatus,
         pendingSignupUserId: null,
+        pendingSignupProvider: null,
         signupStep: 1 as SignupStep,
+        linkedProvider: null,
+        hasSignupLinkDecision: false,
+        onboardingMode: null,
         signupProfile: state.signupProfile,
       };
     }),
@@ -99,7 +134,11 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({
       authStatus: "guest",
       pendingSignupUserId: null,
+      pendingSignupProvider: null,
       signupStep: 1,
+      linkedProvider: null,
+      hasSignupLinkDecision: false,
+      onboardingMode: null,
       signupProfile: initialSignupProfile,
     }),
   logout: () =>
@@ -113,7 +152,11 @@ export const useAuthStore = create<AuthState>((set) => ({
       isLoggedIn: Boolean(userId),
       authStatus: userId ? "member" : "guest",
       pendingSignupUserId: null,
+      pendingSignupProvider: null,
       signupStep: 1,
+      linkedProvider: null,
+      hasSignupLinkDecision: false,
+      onboardingMode: null,
       signupProfile: initialSignupProfile,
     }),
 }));
