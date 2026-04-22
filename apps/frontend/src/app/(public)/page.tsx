@@ -33,14 +33,14 @@ export default function HomePage() {
         <h2 className="text-white/90 font-bold tracking-[0.3em] font-sans text-lg md:text-2xl mb-1 text-center drop-shadow-md">
           지구를 구석구석 본다
         </h2>
-        
-        <h1 
-          className="text-white font-extrabold text-[4.5rem] sm:text-7xl md:text-9xl lg:text-[11rem] tracking-tighter text-center leading-none" 
+
+        <h1
+          className="text-white font-extrabold text-[4.5rem] sm:text-7xl md:text-9xl lg:text-[11rem] tracking-tighter text-center leading-none"
           style={{ textShadow: "0 0 40px rgba(255,255,255,0.4)" }}
         >
           ZIGU-BON
         </h1>
-        
+
         <div className="mt-4 mb-8">
           <p className="text-white font-bold tracking-[0.5em] text-xs md:text-sm lg:text-base drop-shadow-md">
             SEE THE EARTH
@@ -49,8 +49,8 @@ export default function HomePage() {
 
         {/* 중앙 진입 버튼 */}
         <div className="pointer-events-auto flex flex-col items-center mt-6">
-          <Link 
-            href="/main" 
+          <Link
+            href="/main"
             className="group relative flex items-center justify-center px-10 py-4 md:px-16 md:py-5 bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/30 rounded-full transition-all duration-300 shadow-[0_0_30px_rgba(255,255,255,0.15)] hover:shadow-[0_0_50px_rgba(255,255,255,0.3)] hover:-translate-y-1 overflow-hidden"
           >
             <div className="absolute inset-0 bg-gradient-to-r from-white/0 via-white/10 to-white/0 -translate-x-full group-hover:translate-x-full transition-transform duration-1000 ease-in-out"></div>
@@ -58,10 +58,12 @@ export default function HomePage() {
               START EXPLORING
             </span>
           </Link>
-          
+
           <div className="mt-6 flex items-center justify-center text-white/60 text-xs md:text-sm tracking-widest uppercase animate-pulse">
-            <span>Press</span> 
-            <kbd className="px-3 py-1.5 mx-2 rounded-lg bg-white/10 border border-white/20 font-mono font-bold text-[11px] shadow-sm">SPACE</kbd> 
+            <span>Press</span>
+            <kbd className="px-3 py-1.5 mx-2 rounded-lg bg-white/10 border border-white/20 font-mono font-bold text-[11px] shadow-sm">
+              SPACE
+            </kbd>
             <span>to begin</span>
           </div>
         </div>

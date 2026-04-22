@@ -26,7 +26,10 @@ export type AuthState = {
   onboardingMode: OnboardingMode | null;
   signupProfile: SignupProfile;
   login: (payload: { userId: string; userRole: UserRole }) => void;
-  startSignup: (payload: { userId: string; provider: Exclude<SocialProvider, "google"> }) => void;
+  startSignup: (payload: {
+    userId: string;
+    provider: Exclude<SocialProvider, "google">;
+  }) => void;
   chooseSignupLink: (provider: SocialProvider | null) => void;
   setOnboardingMode: (mode: OnboardingMode | null) => void;
   nextSignupStep: () => void;
@@ -35,7 +38,10 @@ export type AuthState = {
   completeSignup: () => void;
   resetSignup: () => void;
   logout: () => void;
-  setAuth: (payload: { userId: string | null; userRole: UserRole | null }) => void;
+  setAuth: (payload: {
+    userId: string | null;
+    userRole: UserRole | null;
+  }) => void;
 };
 
 const initialSignupProfile: SignupProfile = {

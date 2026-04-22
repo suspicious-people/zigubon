@@ -8,7 +8,10 @@ export default function InterestTagEditor({ tags }: InterestTagEditorProps) {
       <p className="text-sm font-medium">관심 태그</p>
       <div className="mt-2 flex flex-wrap gap-2">
         {tags.map((tag) => (
-          <span key={tag} className="rounded-full bg-secondary px-2 py-1 text-xs">
+          <span
+            key={tag}
+            className="rounded-full bg-secondary px-2 py-1 text-xs"
+          >
             {tag}
           </span>
         ))}

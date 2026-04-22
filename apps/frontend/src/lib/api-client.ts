@@ -23,7 +23,10 @@ function withQuery(url: string, query?: Query) {
   return queryString ? `${url}?${queryString}` : url;
 }
 
-async function requestJson<T>(url: string, options: RequestOptions = {}): Promise<T> {
+async function requestJson<T>(
+  url: string,
+  options: RequestOptions = {},
+): Promise<T> {
   const { query, headers, ...rest } = options;
   const response = await fetch(withQuery(url, query), {
     ...rest,

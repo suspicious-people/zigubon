@@ -1,14 +1,38 @@
 "use client";
 
 import { useEffect } from "react";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useRouter } from "next/navigation";
 import { useAuthStore, type SocialProvider } from "@/store/auth-store";
 import { useUiStore } from "@/store/ui-store";
 
-const INTEREST_OPTIONS = ["정치", "경제", "환경", "기후", "기술", "에너지", "보건", "문화"];
+const INTEREST_OPTIONS = [
+  "정치",
+  "경제",
+  "환경",
+  "기후",
+  "기술",
+  "에너지",
+  "보건",
+  "문화",
+];
 const AGE_GROUP_OPTIONS = ["10대", "20대", "30대", "40대", "50대", "60대 이상"];
-const JOB_OPTIONS = ["학생", "연구원", "개발자", "데이터 분석가", "기획자", "마케터", "공무원", "기타"];
+const JOB_OPTIONS = [
+  "학생",
+  "연구원",
+  "개발자",
+  "데이터 분석가",
+  "기획자",
+  "마케터",
+  "공무원",
+  "기타",
+];
 
 const SOCIAL_PROVIDER_LABEL: Record<SocialProvider, string> = {
   google: "구글",
@@ -22,7 +46,9 @@ const LINKED_MEMBER_USER_ID: Record<SocialProvider, string> = {
   naver: "naver_member_user",
 };
 
-const getLinkCandidates = (provider: SocialProvider | null): SocialProvider[] => {
+const getLinkCandidates = (
+  provider: SocialProvider | null,
+): SocialProvider[] => {
   if (provider === "kakao") return ["google", "naver"];
   if (provider === "naver") return ["google", "kakao"];
   return [];
@@ -54,13 +80,26 @@ const inferInterestsFromAnswer = (answer: string) => {
   const matched: string[] = [];
 
   if (answer.includes("정치") || answer.includes("외교")) matched.push("정치");
-  if (answer.includes("경제") || answer.includes("금융") || answer.includes("물가")) matched.push("경제");
+  if (
+    answer.includes("경제") ||
+    answer.includes("금융") ||
+    answer.includes("물가")
+  )
+    matched.push("경제");
   if (answer.includes("환경")) matched.push("환경");
   if (answer.includes("기후") || answer.includes("탄소")) matched.push("기후");
-  if (answer.includes("기술") || answer.includes("ai") || answer.includes("AI")) matched.push("기술");
-  if (answer.includes("에너지") || answer.includes("원전")) matched.push("에너지");
-  if (answer.includes("보건") || answer.includes("의료") || answer.includes("질병")) matched.push("보건");
-  if (answer.includes("문화") || answer.includes("콘텐츠")) matched.push("문화");
+  if (answer.includes("기술") || answer.includes("ai") || answer.includes("AI"))
+    matched.push("기술");
+  if (answer.includes("에너지") || answer.includes("원전"))
+    matched.push("에너지");
+  if (
+    answer.includes("보건") ||
+    answer.includes("의료") ||
+    answer.includes("질병")
+  )
+    matched.push("보건");
+  if (answer.includes("문화") || answer.includes("콘텐츠"))
+    matched.push("문화");
 
   if (matched.length > 0) return [...new Set(matched)];
   return ["경제", "기후"];
@@ -75,12 +114,18 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
   const router = useRouter();
   const signupStep = useAuthStore((state) => state.signupStep);
   const signupProfile = useAuthStore((state) => state.signupProfile);
-  const pendingSignupProvider = useAuthStore((state) => state.pendingSignupProvider);
+  const pendingSignupProvider = useAuthStore(
+    (state) => state.pendingSignupProvider,
+  );
   const linkedProvider = useAuthStore((state) => state.linkedProvider);
-  const hasSignupLinkDecision = useAuthStore((state) => state.hasSignupLinkDecision);
+  const hasSignupLinkDecision = useAuthStore(
+    (state) => state.hasSignupLinkDecision,
+  );
   const onboardingMode = useAuthStore((state) => state.onboardingMode);
   const login = useAuthStore((state) => state.login);
-  const updateSignupProfile = useAuthStore((state) => state.updateSignupProfile);
+  const updateSignupProfile = useAuthStore(
+    (state) => state.updateSignupProfile,
+  );
   const chooseSignupLink = useAuthStore((state) => state.chooseSignupLink);
   const setOnboardingMode = useAuthStore((state) => state.setOnboardingMode);
   const nextSignupStep = useAuthStore((state) => state.nextSignupStep);
@@ -95,12 +140,19 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
   }, [open, openSignupStepModal, signupStep]);
 
   const linkCandidates = getLinkCandidates(pendingSignupProvider);
-  const shouldShowLinkSelection = signupStep === 1 && linkCandidates.length > 0 && !hasSignupLinkDecision;
-  const shouldShowModeSelection = signupStep === 1 && hasSignupLinkDecision && onboardingMode === null;
+  const shouldShowLinkSelection =
+    signupStep === 1 && linkCandidates.length > 0 && !hasSignupLinkDecision;
+  const shouldShowModeSelection =
+    signupStep === 1 && hasSignupLinkDecision && onboardingMode === null;
 
   const canMoveNext =
-    (onboardingMode === "ai" && signupStep === 1 && signupProfile.aiAnswer.trim().length > 0) ||
-    (onboardingMode === "guided" && signupStep === 2 && signupProfile.ageGroup.trim().length > 0 && signupProfile.job.trim().length > 0);
+    (onboardingMode === "ai" &&
+      signupStep === 1 &&
+      signupProfile.aiAnswer.trim().length > 0) ||
+    (onboardingMode === "guided" &&
+      signupStep === 2 &&
+      signupProfile.ageGroup.trim().length > 0 &&
+      signupProfile.job.trim().length > 0);
 
   const canComplete =
     (onboardingMode === "ai" &&
@@ -169,7 +221,10 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
     updateSignupProfile({
       ageGroup: signupProfile.ageGroup || inferAgeGroupFromAnswer(answer),
       job: signupProfile.job || inferJobFromAnswer(answer),
-      interests: signupProfile.interests.length > 0 ? signupProfile.interests : inferInterestsFromAnswer(answer),
+      interests:
+        signupProfile.interests.length > 0
+          ? signupProfile.interests
+          : inferInterestsFromAnswer(answer),
     });
     nextSignupStep();
     openSignupStepModal(2);
@@ -220,17 +275,27 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-3xl border border-white/20 bg-[#0d1a2f]/95 p-0 text-white shadow-[0_28px_90px_rgba(2,8,22,0.72)] backdrop-blur-xl">
         <DialogHeader className="px-8 pb-3 pt-8 text-left">
-          <DialogTitle className="text-3xl font-semibold tracking-tight text-white">회원가입</DialogTitle>
-          <DialogDescription className="text-base text-white/70">{description}</DialogDescription>
+          <DialogTitle className="text-3xl font-semibold tracking-tight text-white">
+            회원가입
+          </DialogTitle>
+          <DialogDescription className="text-base text-white/70">
+            {description}
+          </DialogDescription>
         </DialogHeader>
 
         <div className="px-8 pb-3 pt-3">
           {shouldShowLinkSelection ? (
             <div className="space-y-4 rounded-2xl border border-white/15 bg-white/5 p-5">
               <div className="space-y-1">
-                <p className="text-base font-semibold text-white">기존에 가입한 계정이 있나요?</p>
+                <p className="text-base font-semibold text-white">
+                  기존에 가입한 계정이 있나요?
+                </p>
                 <p className="text-sm text-white/70">
-                  지금 선택한 {pendingSignupProvider ? SOCIAL_PROVIDER_LABEL[pendingSignupProvider] : "소셜"} 계정을 기존 계정과 연결할 수 있습니다.
+                  지금 선택한{" "}
+                  {pendingSignupProvider
+                    ? SOCIAL_PROVIDER_LABEL[pendingSignupProvider]
+                    : "소셜"}{" "}
+                  계정을 기존 계정과 연결할 수 있습니다.
                 </p>
               </div>
               <div className="space-y-2">
@@ -241,7 +306,9 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
                     onClick={() => handleLinkedAccountLogin(provider)}
                     className="flex w-full items-center justify-between rounded-xl border border-white/20 bg-white/10 px-4 py-3 text-left text-sm font-medium text-white transition hover:bg-white/20"
                   >
-                    <span>{SOCIAL_PROVIDER_LABEL[provider]} 계정과 연결하기</span>
+                    <span>
+                      {SOCIAL_PROVIDER_LABEL[provider]} 계정과 연결하기
+                    </span>
                     <span className="text-xs text-white/70">선택</span>
                   </button>
                 ))}
@@ -256,38 +323,56 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
                 onClick={handleStartAiMode}
                 className="w-full rounded-2xl border border-cyan-300/40 bg-cyan-300/15 px-5 py-4 text-left transition hover:bg-cyan-300/25"
               >
-                <p className="text-base font-semibold text-cyan-100">AI 질문에 대답하기</p>
-                <p className="mt-1 text-sm text-cyan-100/80">자유롭게 입력하면 AI가 나이/직업/관심 주제를 구조화해서 보여줍니다.</p>
+                <p className="text-base font-semibold text-cyan-100">
+                  AI 질문에 대답하기
+                </p>
+                <p className="mt-1 text-sm text-cyan-100/80">
+                  자유롭게 입력하면 AI가 나이/직업/관심 주제를 구조화해서
+                  보여줍니다.
+                </p>
               </button>
               <button
                 type="button"
                 onClick={handleStartGuidedMode}
                 className="w-full rounded-2xl border border-white/20 bg-white/10 px-5 py-4 text-left transition hover:bg-white/20"
               >
-                <p className="text-base font-semibold text-white">스킵하고 선택형 입력하기</p>
-                <p className="mt-1 text-sm text-white/75">나이대, 직업, 관심 주제를 단계별로 선택해서 빠르게 진행합니다.</p>
+                <p className="text-base font-semibold text-white">
+                  스킵하고 선택형 입력하기
+                </p>
+                <p className="mt-1 text-sm text-white/75">
+                  나이대, 직업, 관심 주제를 단계별로 선택해서 빠르게 진행합니다.
+                </p>
               </button>
             </div>
           ) : null}
 
-          {!shouldShowLinkSelection && onboardingMode === "ai" && signupStep === 1 ? (
+          {!shouldShowLinkSelection &&
+          onboardingMode === "ai" &&
+          signupStep === 1 ? (
             <div className="space-y-3">
               <p className="text-sm font-medium text-white/80">
-                예시: 30대 개발자이고, 기후 변화가 경제에 미치는 영향과 에너지 이슈에 관심이 많아요.
+                예시: 30대 개발자이고, 기후 변화가 경제에 미치는 영향과 에너지
+                이슈에 관심이 많아요.
               </p>
               <textarea
                 value={signupProfile.aiAnswer}
-                onChange={(event) => updateSignupProfile({ aiAnswer: event.target.value })}
+                onChange={(event) =>
+                  updateSignupProfile({ aiAnswer: event.target.value })
+                }
                 className="h-40 w-full resize-none rounded-xl border border-white/15 bg-white/5 p-4 text-sm text-white outline-none transition focus:border-white/40"
                 placeholder="본인의 나이대, 직업, 관심 분야, 요즘 중요하게 보는 국제 이슈를 자유롭게 작성해주세요."
               />
             </div>
           ) : null}
 
-          {!shouldShowLinkSelection && onboardingMode === "ai" && signupStep === 2 ? (
+          {!shouldShowLinkSelection &&
+          onboardingMode === "ai" &&
+          signupStep === 2 ? (
             <div className="space-y-5">
               <div className="space-y-2">
-                <p className="text-sm font-medium text-white/80">AI 추출 결과: 나이대</p>
+                <p className="text-sm font-medium text-white/80">
+                  AI 추출 결과: 나이대
+                </p>
                 <div className="flex flex-wrap gap-2">
                   {AGE_GROUP_OPTIONS.map((ageGroup) => {
                     const selected = signupProfile.ageGroup === ageGroup;
@@ -297,7 +382,9 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
                         type="button"
                         onClick={() => updateSignupProfile({ ageGroup })}
                         className={`rounded-full border px-3 py-1.5 text-sm transition ${
-                          selected ? "border-cyan-300/70 bg-cyan-300/20 text-cyan-100" : "border-white/20 bg-white/5 text-white/80 hover:bg-white/15"
+                          selected
+                            ? "border-cyan-300/70 bg-cyan-300/20 text-cyan-100"
+                            : "border-white/20 bg-white/5 text-white/80 hover:bg-white/15"
                         }`}
                       >
                         {ageGroup}
@@ -308,10 +395,14 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
               </div>
 
               <div className="space-y-2">
-                <p className="text-sm font-medium text-white/80">AI 추출 결과: 직업</p>
+                <p className="text-sm font-medium text-white/80">
+                  AI 추출 결과: 직업
+                </p>
                 <input
                   value={signupProfile.job}
-                  onChange={(event) => updateSignupProfile({ job: event.target.value })}
+                  onChange={(event) =>
+                    updateSignupProfile({ job: event.target.value })
+                  }
                   className="h-12 w-full rounded-xl border border-white/15 bg-white/5 px-4 text-sm text-white outline-none transition focus:border-white/40"
                   placeholder="직업을 입력하거나 아래 추천값을 선택하세요."
                 />
@@ -334,7 +425,9 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
               </div>
 
               <div className="space-y-2">
-                <p className="text-sm font-medium text-white/80">AI 추출 결과: 관심 주제</p>
+                <p className="text-sm font-medium text-white/80">
+                  AI 추출 결과: 관심 주제
+                </p>
                 <div className="flex flex-wrap gap-2">
                   {INTEREST_OPTIONS.map((interest) => {
                     const selected = signupProfile.interests.includes(interest);
@@ -344,7 +437,9 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
                         type="button"
                         onClick={() => handleToggleInterest(interest)}
                         className={`rounded-full border px-3 py-1.5 text-sm transition ${
-                          selected ? "border-cyan-300/70 bg-cyan-300/20 text-cyan-100" : "border-white/20 bg-white/5 text-white/80 hover:bg-white/15"
+                          selected
+                            ? "border-cyan-300/70 bg-cyan-300/20 text-cyan-100"
+                            : "border-white/20 bg-white/5 text-white/80 hover:bg-white/15"
                         }`}
                       >
                         {interest}
@@ -356,10 +451,14 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
             </div>
           ) : null}
 
-          {!shouldShowLinkSelection && onboardingMode === "guided" && signupStep === 2 ? (
+          {!shouldShowLinkSelection &&
+          onboardingMode === "guided" &&
+          signupStep === 2 ? (
             <div className="space-y-5">
               <div className="space-y-2">
-                <p className="text-sm font-medium text-white/80">나이대를 선택해주세요.</p>
+                <p className="text-sm font-medium text-white/80">
+                  나이대를 선택해주세요.
+                </p>
                 <div className="flex flex-wrap gap-2">
                   {AGE_GROUP_OPTIONS.map((ageGroup) => {
                     const selected = signupProfile.ageGroup === ageGroup;
@@ -369,7 +468,9 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
                         type="button"
                         onClick={() => updateSignupProfile({ ageGroup })}
                         className={`rounded-full border px-3 py-1.5 text-sm transition ${
-                          selected ? "border-cyan-300/70 bg-cyan-300/20 text-cyan-100" : "border-white/20 bg-white/5 text-white/80 hover:bg-white/15"
+                          selected
+                            ? "border-cyan-300/70 bg-cyan-300/20 text-cyan-100"
+                            : "border-white/20 bg-white/5 text-white/80 hover:bg-white/15"
                         }`}
                       >
                         {ageGroup}
@@ -379,7 +480,9 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
                 </div>
               </div>
               <div className="space-y-2">
-                <p className="text-sm font-medium text-white/80">직업을 선택해주세요.</p>
+                <p className="text-sm font-medium text-white/80">
+                  직업을 선택해주세요.
+                </p>
                 <div className="flex flex-wrap gap-2">
                   {JOB_OPTIONS.map((job) => {
                     const selected = signupProfile.job === job;
@@ -389,7 +492,9 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
                         type="button"
                         onClick={() => updateSignupProfile({ job })}
                         className={`rounded-full border px-3 py-1.5 text-sm transition ${
-                          selected ? "border-cyan-300/70 bg-cyan-300/20 text-cyan-100" : "border-white/20 bg-white/5 text-white/80 hover:bg-white/15"
+                          selected
+                            ? "border-cyan-300/70 bg-cyan-300/20 text-cyan-100"
+                            : "border-white/20 bg-white/5 text-white/80 hover:bg-white/15"
                         }`}
                       >
                         {job}
@@ -401,9 +506,13 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
             </div>
           ) : null}
 
-          {!shouldShowLinkSelection && onboardingMode === "guided" && signupStep === 3 ? (
+          {!shouldShowLinkSelection &&
+          onboardingMode === "guided" &&
+          signupStep === 3 ? (
             <div className="space-y-3">
-              <p className="text-sm font-medium text-white/80">관심 주제를 1개 이상 선택해주세요.</p>
+              <p className="text-sm font-medium text-white/80">
+                관심 주제를 1개 이상 선택해주세요.
+              </p>
               <div className="flex flex-wrap gap-2">
                 {INTEREST_OPTIONS.map((interest) => {
                   const selected = signupProfile.interests.includes(interest);
@@ -413,7 +522,9 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
                       type="button"
                       onClick={() => handleToggleInterest(interest)}
                       className={`rounded-full border px-3 py-1.5 text-sm transition ${
-                        selected ? "border-cyan-300/70 bg-cyan-300/20 text-cyan-100" : "border-white/20 bg-white/5 text-white/80 hover:bg-white/15"
+                        selected
+                          ? "border-cyan-300/70 bg-cyan-300/20 text-cyan-100"
+                          : "border-white/20 bg-white/5 text-white/80 hover:bg-white/15"
                       }`}
                     >
                       {interest}
@@ -424,7 +535,10 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
             </div>
           ) : null}
 
-          {!shouldShowLinkSelection && signupStep === 1 && hasSignupLinkDecision && linkedProvider ? (
+          {!shouldShowLinkSelection &&
+          signupStep === 1 &&
+          hasSignupLinkDecision &&
+          linkedProvider ? (
             <div className="mt-4 rounded-xl border border-cyan-200/30 bg-cyan-300/10 px-4 py-3 text-sm text-cyan-100">
               {SOCIAL_PROVIDER_LABEL[linkedProvider]} 계정 연결을 선택했어요.
             </div>
@@ -449,13 +563,20 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
           <div className="flex items-center justify-between rounded-b-lg border-t border-white/10 bg-white/[0.04] px-8 py-4">
             <button
               type="button"
-              onClick={onboardingMode === "ai" && signupStep === 1 ? handleResetModeSelection : handlePrev}
+              onClick={
+                onboardingMode === "ai" && signupStep === 1
+                  ? handleResetModeSelection
+                  : handlePrev
+              }
               className="rounded-full border border-white/20 bg-transparent px-4 py-2 text-sm font-medium text-white transition hover:bg-white/10"
             >
-              {onboardingMode === "ai" && signupStep === 1 ? "방식 다시 선택" : "이전"}
+              {onboardingMode === "ai" && signupStep === 1
+                ? "방식 다시 선택"
+                : "이전"}
             </button>
 
-            {((onboardingMode === "ai" && signupStep === 2) || (onboardingMode === "guided" && signupStep === 3)) ? (
+            {(onboardingMode === "ai" && signupStep === 2) ||
+            (onboardingMode === "guided" && signupStep === 3) ? (
               <button
                 type="button"
                 onClick={handleComplete}
@@ -471,7 +592,9 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
                 disabled={!canMoveNext}
                 className="rounded-full border border-white/20 bg-white/10 px-5 py-2 text-sm font-semibold text-white transition hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                {onboardingMode === "ai" && signupStep === 1 ? "AI 결과 확인" : "다음"}
+                {onboardingMode === "ai" && signupStep === 1
+                  ? "AI 결과 확인"
+                  : "다음"}
               </button>
             )}
           </div>

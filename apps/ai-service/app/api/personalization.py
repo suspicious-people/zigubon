@@ -8,23 +8,25 @@ router = APIRouter(prefix="/personalization", tags=["personalization"])
 
 
 class PersonalizationRequest(BaseModel):
-  user_id: str
-  interests: list[str]
-  issue_ids: list[str]
+    user_id: str
+    interests: list[str]
+    issue_ids: list[str]
 
 
 class RecommendationItem(BaseModel):
-  issue_id: str
-  score: float
+    issue_id: str
+    score: float
 
 
 class PersonalizationResponse(BaseModel):
-  user_id: str
-  recommendations: list[RecommendationItem]
+    user_id: str
+    recommendations: list[RecommendationItem]
 
 
 @router.post("", response_model=PersonalizationResponse)
 def personalize(payload: PersonalizationRequest) -> PersonalizationResponse:
-  scores = score_user_interests(payload.interests, payload.issue_ids)
-  recommendations = analyze_personalized_impact(scores)
-  return PersonalizationResponse(user_id=payload.user_id, recommendations=recommendations)
+    scores = score_user_interests(payload.interests, payload.issue_ids)
+    recommendations = analyze_personalized_impact(scores)
+    return PersonalizationResponse(
+        user_id=payload.user_id, recommendations=recommendations
+    )

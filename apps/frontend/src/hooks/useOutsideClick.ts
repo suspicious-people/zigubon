@@ -2,7 +2,7 @@ import { RefObject, useEffect } from "react";
 
 export function useOutsideClick<T extends HTMLElement>(
   ref: RefObject<T | null>,
-  onOutsideClick: () => void
+  onOutsideClick: () => void,
 ) {
   useEffect(() => {
     const handler = (event: MouseEvent) => {

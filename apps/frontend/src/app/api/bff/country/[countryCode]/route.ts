@@ -10,5 +10,8 @@ type RouteContext = {
 
 export async function GET(request: NextRequest, context: RouteContext) {
   const { countryCode } = await context.params;
-  return proxyToBackend(request, `/api/countries/${countryCode}${request.nextUrl.search}`);
+  return proxyToBackend(
+    request,
+    `/api/countries/${countryCode}${request.nextUrl.search}`,
+  );
 }

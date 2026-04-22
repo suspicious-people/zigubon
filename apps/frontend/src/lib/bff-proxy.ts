@@ -35,7 +35,8 @@ export async function proxyToBackend(request: NextRequest, path: string) {
   return new NextResponse(body, {
     status: response.status,
     headers: {
-      "content-type": response.headers.get("content-type") ?? "application/json",
+      "content-type":
+        response.headers.get("content-type") ?? "application/json",
     },
   });
 }

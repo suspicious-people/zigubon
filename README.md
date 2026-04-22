@@ -53,3 +53,4 @@ docker compose down
 - Docker Compose (dev): `infra/compose/docker-compose.yml`
 - Docker Compose (prod): `infra/compose/docker-compose.prod.yml`
 - Infra 환경변수: `infra/compose/.env`
+- Pre-commit 가이드: `docs/pre-commit.md`

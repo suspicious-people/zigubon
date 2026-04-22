@@ -14,5 +14,7 @@ export function getProfile() {
 }
 
 export function updateProfile(payload: PersonalizationProfile) {
-  return USE_BFF_PROXY ? updateProfileFromServer(payload) : updateProfileFromApi(payload);
+  return USE_BFF_PROXY
+    ? updateProfileFromServer(payload)
+    : updateProfileFromApi(payload);
 }

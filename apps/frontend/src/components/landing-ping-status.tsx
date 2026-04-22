@@ -10,7 +10,8 @@ type PingUiState = "loading" | "ok" | "error";
 export default function LandingPingStatus() {
   const [backendState, setBackendState] = useState<PingUiState>("loading");
   const [backendPingData, setBackendPingData] = useState<PingData | null>(null);
-  const [backendErrorMessage, setBackendErrorMessage] = useState<string>("요청 실패");
+  const [backendErrorMessage, setBackendErrorMessage] =
+    useState<string>("요청 실패");
 
   const [aiState, setAiState] = useState<PingUiState>("loading");
   const [aiPingData, setAiPingData] = useState<AiPingData | null>(null);
@@ -35,7 +36,9 @@ export default function LandingPingStatus() {
         setBackendState("error");
       } catch (error) {
         if (cancelled) return;
-        setBackendErrorMessage(error instanceof Error ? error.message : "네트워크 오류");
+        setBackendErrorMessage(
+          error instanceof Error ? error.message : "네트워크 오류",
+        );
         setBackendState("error");
       }
     }
@@ -59,7 +62,9 @@ export default function LandingPingStatus() {
         setAiState("error");
       } catch (error) {
         if (cancelled) return;
-        setAiErrorMessage(error instanceof Error ? error.message : "네트워크 오류");
+        setAiErrorMessage(
+          error instanceof Error ? error.message : "네트워크 오류",
+        );
         setAiState("error");
       }
     }
@@ -113,10 +118,14 @@ export default function LandingPingStatus() {
 
   return (
     <div className="mt-4 flex flex-col items-center gap-2">
-      <div className={`px-4 py-2 rounded-full border text-xs md:text-sm ${backendClassName}`}>
+      <div
+        className={`px-4 py-2 rounded-full border text-xs md:text-sm ${backendClassName}`}
+      >
         {backendText}
       </div>
-      <div className={`px-4 py-2 rounded-full border text-xs md:text-sm ${aiClassName}`}>
+      <div
+        className={`px-4 py-2 rounded-full border text-xs md:text-sm ${aiClassName}`}
+      >
         {aiText}
       </div>
     </div>

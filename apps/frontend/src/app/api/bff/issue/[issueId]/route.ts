@@ -10,5 +10,8 @@ type RouteContext = {
 
 export async function GET(request: NextRequest, context: RouteContext) {
   const { issueId } = await context.params;
-  return proxyToBackend(request, `/api/issues/${issueId}${request.nextUrl.search}`);
+  return proxyToBackend(
+    request,
+    `/api/issues/${issueId}${request.nextUrl.search}`,
+  );
 }

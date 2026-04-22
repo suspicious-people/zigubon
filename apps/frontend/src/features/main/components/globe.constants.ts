@@ -1,28 +1,121 @@
-import type { CountryIssueData, IssueData } from "@/features/main/components/globe.types"
+import type {
+  CountryIssueData,
+  IssueData,
+} from "@/features/main/components/globe.types";
 
 // 100개 주요 국가 ISO 코드
 export const MAJOR_COUNTRIES = new Set([
-  "USA", "CHN", "JPN", "DEU", "GBR", "FRA", "IND", "ITA", "BRA", "CAN",
-  "RUS", "KOR", "AUS", "ESP", "MEX", "IDN", "NLD", "SAU", "TUR", "CHE",
-  "POL", "SWE", "BEL", "THA", "ARG", "NOR", "AUT", "ARE", "IRN", "NGA",
-  "ISR", "ZAF", "IRL", "DNK", "SGP", "MYS", "PHL", "COL", "PAK", "CHL",
-  "FIN", "BGD", "EGY", "VNM", "CZE", "PRT", "ROU", "NZL", "PER", "GRC",
-  "IRQ", "DZA", "QAT", "KAZ", "HUN", "KWT", "MAR", "UKR", "ECU", "PRI",
-  "AGO", "SVK", "OMN", "DOM", "KEN", "GTM", "ETH", "LUX", "BGR", "CRI",
-  "URY", "TZA", "TUN", "LBN", "HRV", "LTU", "SVN", "SRB", "GHA", "PAN",
-  "UZB", "LKA", "MMR", "CIV", "JOR", "PRY", "CMR", "BOL", "BHR", "NPL",
-  "LBY", "EST", "LVA", "TTO", "AZE", "GEO", "ISL", "CYP", "SEN", "HND"
-])
+  "USA",
+  "CHN",
+  "JPN",
+  "DEU",
+  "GBR",
+  "FRA",
+  "IND",
+  "ITA",
+  "BRA",
+  "CAN",
+  "RUS",
+  "KOR",
+  "AUS",
+  "ESP",
+  "MEX",
+  "IDN",
+  "NLD",
+  "SAU",
+  "TUR",
+  "CHE",
+  "POL",
+  "SWE",
+  "BEL",
+  "THA",
+  "ARG",
+  "NOR",
+  "AUT",
+  "ARE",
+  "IRN",
+  "NGA",
+  "ISR",
+  "ZAF",
+  "IRL",
+  "DNK",
+  "SGP",
+  "MYS",
+  "PHL",
+  "COL",
+  "PAK",
+  "CHL",
+  "FIN",
+  "BGD",
+  "EGY",
+  "VNM",
+  "CZE",
+  "PRT",
+  "ROU",
+  "NZL",
+  "PER",
+  "GRC",
+  "IRQ",
+  "DZA",
+  "QAT",
+  "KAZ",
+  "HUN",
+  "KWT",
+  "MAR",
+  "UKR",
+  "ECU",
+  "PRI",
+  "AGO",
+  "SVK",
+  "OMN",
+  "DOM",
+  "KEN",
+  "GTM",
+  "ETH",
+  "LUX",
+  "BGR",
+  "CRI",
+  "URY",
+  "TZA",
+  "TUN",
+  "LBN",
+  "HRV",
+  "LTU",
+  "SVN",
+  "SRB",
+  "GHA",
+  "PAN",
+  "UZB",
+  "LKA",
+  "MMR",
+  "CIV",
+  "JOR",
+  "PRY",
+  "CMR",
+  "BOL",
+  "BHR",
+  "NPL",
+  "LBY",
+  "EST",
+  "LVA",
+  "TTO",
+  "AZE",
+  "GEO",
+  "ISL",
+  "CYP",
+  "SEN",
+  "HND",
+]);
 
-export const COUNTRY_DETAIL_ZOOM_THRESHOLD = 1.15
-export const COUNTRY_ISSUE_LABEL_ZOOM_THRESHOLD = 0.9
-export const COUNTRY_FOCUS_ALTITUDE = 0.52
-export const COUNTRY_FOCUS_ALTITUDE_MIN = 0.2
-export const COUNTRY_FOCUS_ALTITUDE_MAX = 0.85
+export const COUNTRY_DETAIL_ZOOM_THRESHOLD = 1.15;
+export const COUNTRY_ISSUE_LABEL_ZOOM_THRESHOLD = 0.9;
+export const COUNTRY_FOCUS_ALTITUDE = 0.52;
+export const COUNTRY_FOCUS_ALTITUDE_MIN = 0.2;
+export const COUNTRY_FOCUS_ALTITUDE_MAX = 0.85;
 
-export const HOVER_COUNTRY_COLOR = "rgba(255, 200, 100, 0.72)"
-export const SELECTED_COUNTRY_COLOR = "rgba(255, 120, 120, 0.72)"
-export const DEFAULT_COUNTRY_COLOR = "rgba(80, 140, 200, 0.25)"
+export const HOVER_COUNTRY_COLOR = "rgba(255, 200, 100, 0.72)";
+export const SELECTED_COUNTRY_COLOR = "rgba(255, 120, 120, 0.72)";
+export const DEFAULT_COUNTRY_COLOR = "rgba(80, 140, 200, 0.25)";
 
 export const COUNTRY_NAME_KO: Record<string, string> = {
   USA: "미국",
@@ -125,7 +218,7 @@ export const COUNTRY_NAME_KO: Record<string, string> = {
   CYP: "키프로스",
   SEN: "세네갈",
   HND: "온두라스",
-}
+};
 
 export const DEFAULT_ISSUE_TITLES = [
   "정책 변화 모니터링",
@@ -138,7 +231,7 @@ export const DEFAULT_ISSUE_TITLES = [
   "기술 투자 이슈",
   "환경·기후 영향",
   "금융시장 변동성",
-]
+];
 
 export const createIssueList = (iso: string, titles: string[]): IssueData[] =>
   titles.slice(0, 10).map((title, index) => ({
@@ -157,11 +250,12 @@ export const createIssueList = (iso: string, titles: string[]): IssueData[] =>
         detail: "산업·시장·사회 영역에 나타나는 연쇄 영향을 정리합니다.",
       },
     ],
-  }))
+  }));
 
 export const COUNTRY_ISSUES: Record<string, CountryIssueData> = {
   KOR: {
-    countryOverview: "대한민국은 제조업 및 수출 비중이 높아 글로벌 공급망과 에너지 가격에 민감합니다.",
+    countryOverview:
+      "대한민국은 제조업 및 수출 비중이 높아 글로벌 공급망과 에너지 가격에 민감합니다.",
     issues: createIssueList("KOR", [
       "재생에너지 전환 가속",
       "반도체 수요 회복",
@@ -176,7 +270,8 @@ export const COUNTRY_ISSUES: Record<string, CountryIssueData> = {
     ]),
   },
   USA: {
-    countryOverview: "미국은 달러 유동성과 금리 정책을 통해 글로벌 금융시장 방향성에 큰 영향을 줍니다.",
+    countryOverview:
+      "미국은 달러 유동성과 금리 정책을 통해 글로벌 금융시장 방향성에 큰 영향을 줍니다.",
     issues: createIssueList("USA", [
       "고금리 장기화",
       "소비 둔화 신호",
@@ -191,7 +286,8 @@ export const COUNTRY_ISSUES: Record<string, CountryIssueData> = {
     ]),
   },
   JPN: {
-    countryOverview: "일본은 엔화 흐름과 통화정책 전환 속도가 내수·수출 균형에 중요한 변수로 작용합니다.",
+    countryOverview:
+      "일본은 엔화 흐름과 통화정책 전환 속도가 내수·수출 균형에 중요한 변수로 작용합니다.",
     issues: createIssueList("JPN", [
       "엔화 약세 지속",
       "임금 인상 압력",
@@ -205,4 +301,4 @@ export const COUNTRY_ISSUES: Record<string, CountryIssueData> = {
       "지방 산업 공백",
     ]),
   },
-}
+};

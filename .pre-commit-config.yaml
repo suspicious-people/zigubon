@@ -1,0 +1,39 @@
+minimum_pre_commit_version: "3.6.0"
+default_stages: [pre-commit]
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-json
+      - id: check-merge-conflict
+
+  - repo: local
+    hooks:
+      - id: frontend-lint-format
+        name: frontend lint + format (staged)
+        entry: cmd /c ".\\scripts\\precommit\\frontend-lint-format.cmd"
+        language: system
+        pass_filenames: true
+        files: ^apps/frontend/.*\.(ts|tsx|js|jsx|mjs|cjs|css|scss|json|md)$
+
+      - id: backend-java-format
+        name: backend java format (staged)
+        entry: cmd /c ".\\scripts\\precommit\\backend-format.cmd"
+        language: system
+        pass_filenames: true
+        files: ^apps/backend/src/.*\.java$
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.6.9
+    hooks:
+      - id: ruff
+        name: ai-service ruff lint (staged)
+        args: [--fix]
+        files: ^apps/ai-service/.*\.py$
+      - id: ruff-format
+        name: ai-service ruff format (staged)
+        files: ^apps/ai-service/.*\.py$

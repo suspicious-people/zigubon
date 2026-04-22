@@ -1,18 +1,18 @@
-import { X } from "lucide-react"
-import { useMemo } from "react"
-import type { IssueData } from "@/features/main/components/globe.types"
+import { X } from "lucide-react";
+import { useMemo } from "react";
+import type { IssueData } from "@/features/main/components/globe.types";
 
 type CountryIssueRightPanelProps = {
-  countryName: string
-  countryCode: string
-  countryOverview: string
-  issues: IssueData[]
-  selectedIssueId: string | null
-  selectedSubIssueId: string | null
-  onIssueSelect: (issueId: string) => void
-  onSubIssueSelect: (subIssueId: string) => void
-  onClose: () => void
-}
+  countryName: string;
+  countryCode: string;
+  countryOverview: string;
+  issues: IssueData[];
+  selectedIssueId: string | null;
+  selectedSubIssueId: string | null;
+  onIssueSelect: (issueId: string) => void;
+  onSubIssueSelect: (subIssueId: string) => void;
+  onClose: () => void;
+};
 
 export default function CountryIssueRightPanel({
   countryName,
@@ -26,21 +26,29 @@ export default function CountryIssueRightPanel({
   onClose,
 }: CountryIssueRightPanelProps) {
   const selectedIssue = useMemo(() => {
-    if (!selectedIssueId) return null
-    return issues.find((issue) => issue.id === selectedIssueId) ?? null
-  }, [issues, selectedIssueId])
+    if (!selectedIssueId) return null;
+    return issues.find((issue) => issue.id === selectedIssueId) ?? null;
+  }, [issues, selectedIssueId]);
 
   const selectedSubIssue = useMemo(() => {
-    if (!selectedIssue || !selectedSubIssueId) return null
-    return selectedIssue.subIssues.find((subIssue) => subIssue.id === selectedSubIssueId) ?? null
-  }, [selectedIssue, selectedSubIssueId])
+    if (!selectedIssue || !selectedSubIssueId) return null;
+    return (
+      selectedIssue.subIssues.find(
+        (subIssue) => subIssue.id === selectedSubIssueId,
+      ) ?? null
+    );
+  }, [selectedIssue, selectedSubIssueId]);
 
   return (
     <aside className="absolute right-0 top-[73px] bottom-0 z-40 hidden w-[360px] flex-col border-l border-white/10 bg-[#0d1a2f]/88 p-4 backdrop-blur-md lg:flex">
       <div className="mb-4 flex items-start justify-between gap-3 border-b border-white/10 pb-4">
         <div>
-          <p className="text-xs uppercase tracking-wide text-white/55">Country</p>
-          <h3 className="mt-1 text-lg font-semibold text-white">{countryName}</h3>
+          <p className="text-xs uppercase tracking-wide text-white/55">
+            Country
+          </p>
+          <h3 className="mt-1 text-lg font-semibold text-white">
+            {countryName}
+          </h3>
           <p className="mt-1 text-xs text-white/60">ISO: {countryCode}</p>
         </div>
         <button
@@ -58,10 +66,12 @@ export default function CountryIssueRightPanel({
       </p>
 
       <div className="mb-4">
-        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-white/55">Main Issues</p>
+        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-white/55">
+          Main Issues
+        </p>
         <div className="max-h-44 space-y-1 overflow-y-auto pr-1">
           {issues.map((issue, index) => {
-            const isActive = issue.id === selectedIssueId
+            const isActive = issue.id === selectedIssueId;
             return (
               <button
                 key={issue.id}
@@ -76,7 +86,7 @@ export default function CountryIssueRightPanel({
                 <span className="mr-1 text-white/45">{index + 1}.</span>
                 {issue.title}
               </button>
-            )
+            );
           })}
         </div>
       </div>
@@ -88,20 +98,26 @@ export default function CountryIssueRightPanel({
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-3">
           <div className="rounded-lg border border-white/10 bg-white/[0.04] p-3">
-            <p className="text-xs uppercase tracking-wide text-white/50">{selectedSubIssue ? "Sub Issue" : "Issue Detail"}</p>
+            <p className="text-xs uppercase tracking-wide text-white/50">
+              {selectedSubIssue ? "Sub Issue" : "Issue Detail"}
+            </p>
             <h4 className="mt-1 text-base font-semibold text-white">
               {selectedSubIssue ? selectedSubIssue.title : selectedIssue.title}
             </h4>
             <p className="mt-2 text-sm leading-relaxed text-white/72">
-              {selectedSubIssue ? selectedSubIssue.detail : selectedIssue.summary}
+              {selectedSubIssue
+                ? selectedSubIssue.detail
+                : selectedIssue.summary}
             </p>
           </div>
 
           <div className="min-h-0 flex-1">
-            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-white/55">Sub Issues</p>
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-white/55">
+              Sub Issues
+            </p>
             <div className="max-h-full space-y-1 overflow-y-auto pr-1">
               {selectedIssue.subIssues.map((subIssue) => {
-                const isActive = subIssue.id === selectedSubIssueId
+                const isActive = subIssue.id === selectedSubIssueId;
                 return (
                   <button
                     key={subIssue.id}
@@ -115,12 +131,12 @@ export default function CountryIssueRightPanel({
                   >
                     {subIssue.title}
                   </button>
-                )
+                );
               })}
             </div>
           </div>
         </div>
       )}
     </aside>
-  )
+  );
 }
