@@ -1,4 +1,9 @@
+import { AppPageLayout } from "@/components/common/AppPageLayout";
 import { EmptyState } from "@/components/common/EmptyState";
+import { PageHeader } from "@/components/common/PageHeader";
+import { Card, CardContent } from "@/components/ui/card";
+import { Chip } from "@/components/ui/chip";
+import { Tag } from "@/components/ui/tag";
 
 type IssuePageProps = {
   params: {
@@ -8,9 +13,31 @@ type IssuePageProps = {
 
 export default function IssuePage({ params }: IssuePageProps) {
   return (
-    <main className="p-6">
-      <h1 className="text-2xl font-bold">Issue: {params.issueId}</h1>
-      <EmptyState title="이슈 상세 준비 중" description="클러스터 요약과 관련 기사 목록을 붙일 예정입니다." />
-    </main>
+    <AppPageLayout>
+      <PageHeader
+        title={`Issue: ${params.issueId}`}
+        description="클러스터 요약과 관련 기사 목록을 연결할 화면 골격입니다."
+        actions={<Tag variant="secondary">이슈</Tag>}
+      />
+      <div className="mb-4 flex flex-wrap gap-2">
+        <Chip size="sm" variant="selected">
+          {params.issueId}
+        </Chip>
+        <Chip size="sm" variant="outline">
+          개요
+        </Chip>
+        <Chip size="sm" variant="outline">
+          관련 기사
+        </Chip>
+      </div>
+      <Card className="bg-card/40">
+        <CardContent className="pt-6">
+          <EmptyState
+            title="이슈 상세 준비 중"
+            description="공통 레이아웃 기반으로 상세 섹션을 쌓을 준비가 끝났습니다."
+          />
+        </CardContent>
+      </Card>
+    </AppPageLayout>
   );
 }
