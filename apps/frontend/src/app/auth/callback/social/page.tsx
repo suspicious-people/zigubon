@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuthStore, type SocialProvider, type UserRole } from "@/store/auth-store";
@@ -21,7 +21,7 @@ function isUserRole(value: string | null): value is UserRole {
   return value !== null && USER_ROLE_SET.has(value as UserRole);
 }
 
-export default function SocialCallbackPage() {
+function SocialCallbackContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const login = useAuthStore((state) => state.login);
@@ -135,3 +135,12 @@ export default function SocialCallbackPage() {
     </div>
   );
 }
+
+export default function SocialCallbackPage() {
+  return (
+    <Suspense fallback={null}>
+      <SocialCallbackContent />
+    </Suspense>
+  );
+}
+
