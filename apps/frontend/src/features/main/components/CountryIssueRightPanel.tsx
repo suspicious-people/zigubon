@@ -1,6 +1,7 @@
 import { X } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { IssueData } from "@/features/main/components/globe.types";
+import ArticleListModal from "@/features/article/components/ArticleListModal";
 
 type RelatedCountryInfo = {
   iso: string;
@@ -53,6 +54,8 @@ export default function CountryIssueRightPanel({
     ? "서브이슈 분석 모드"
     : "이슈 분석 모드";
 
+  const [isArticleModalOpen, setIsArticleModalOpen] = useState(false);
+
   return (
     <aside
       className="absolute right-0 top-[73px] bottom-0 z-40 hidden flex-col border-l border-white/10 bg-[#0d1a2f]/88 p-4 backdrop-blur-md lg:flex"
@@ -98,6 +101,15 @@ export default function CountryIssueRightPanel({
             <p className="mt-2 text-sm leading-relaxed text-white/72">
               {issueSummary}
             </p>
+            <div className="mt-3 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setIsArticleModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-md border border-cyan-500/30 bg-cyan-500/10 px-3 py-1.5 text-xs font-medium text-cyan-100 transition-colors hover:bg-cyan-500/20"
+              >
+                기사목록 보기
+              </button>
+            </div>
           </div>
 
           {!selectedSubIssue && (
@@ -148,6 +160,14 @@ export default function CountryIssueRightPanel({
           </div>
         </div>
       )}
+
+      {/* Article List Modal */}
+      <ArticleListModal
+        open={isArticleModalOpen}
+        onOpenChange={setIsArticleModalOpen}
+        issueId={selectedSubIssueId || selectedIssueId}
+        title={selectedSubIssue ? selectedSubIssue.title : selectedIssue?.title || ""}
+      />
     </aside>
   );
 }

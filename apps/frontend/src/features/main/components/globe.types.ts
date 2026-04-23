@@ -28,8 +28,18 @@ export interface LabelData {
   countryName?: string;
   topIssueTitle?: string;
   isActive?: boolean;
+  isHovered?: boolean;
   onClick?: () => void;
+  onHoverStart?: () => void;
+  onHoverEnd?: () => void;
 }
+
+export type GlobeInteractiveLabelElement = HTMLDivElement & {
+  __globeLabelId?: string;
+  __setGlobeHovered?: (hovered: boolean) => void;
+  __emitGlobeHoverStart?: () => void;
+  __emitGlobeHoverEnd?: () => void;
+};
 
 export interface SubIssueData {
   id: string;
