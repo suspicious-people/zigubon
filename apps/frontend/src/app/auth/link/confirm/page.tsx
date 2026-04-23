@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuthStore, type SocialProvider, type UserRole } from "@/store/auth-store";
@@ -32,7 +32,7 @@ function isSocialProvider(value: string | null): value is SocialProvider {
   return value !== null && SOCIAL_PROVIDER_SET.has(value as SocialProvider);
 }
 
-export default function SocialLinkConfirmPage() {
+function SocialLinkConfirmContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const login = useAuthStore((state) => state.login);
@@ -267,5 +267,13 @@ export default function SocialLinkConfirmPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function SocialLinkConfirmPage() {
+  return (
+    <Suspense fallback={null}>
+      <SocialLinkConfirmContent />
+    </Suspense>
   );
 }
