@@ -1,71 +1,74 @@
 export interface CountryFeature {
-  type: string
+  type: string;
   properties: {
-    NAME: string
-    ISO_A3: string
-    POP_EST: number
-  }
+    NAME: string;
+    ISO_A3: string;
+    POP_EST: number;
+  };
   geometry: {
-    type: string
-    coordinates: number[][][] | number[][][][]
-  }
+    type: string;
+    coordinates: number[][][] | number[][][][];
+  };
 }
 
 export interface GeoJsonData {
-  type: string
-  features: CountryFeature[]
+  type: string;
+  features: CountryFeature[];
 }
 
 export interface LabelData {
-  id: string
-  lat: number
-  lng: number
-  issueTitle: string
-  iso: string
-  kind?: "issue" | "subIssue"
-  issueId?: string
-  subIssueId?: string
-  isActive?: boolean
-  priority?: number
-  priorityTier?: "high" | "medium" | "low"
-  onClick?: () => void
+  id: string;
+  lat: number;
+  lng: number;
+  issueTitle: string;
+  iso: string;
+  kind?: "issue" | "subIssue" | "countryTopIssue";
+  issueId?: string;
+  subIssueId?: string;
+  countryName?: string;
+  topIssueTitle?: string;
+  isActive?: boolean;
+  onClick?: () => void;
 }
 
 export interface SubIssueData {
-  id: string
-  title: string
-  detail: string
+  id: string;
+  title: string;
+  detail: string;
 }
 
 export interface IssueData {
-  id: string
-  title: string
-  summary: string
-  subIssues: SubIssueData[]
+  id: string;
+  title: string;
+  summary: string;
+  subIssues: SubIssueData[];
 }
 
 export interface CountryIssueData {
-  countryOverview: string
-  issues: IssueData[]
+  countryOverview: string;
+  issues: IssueData[];
 }
 
 export interface StarData {
-  left: string
-  top: string
-  opacity: number
-  size: number
+  left: string;
+  top: string;
+  opacity: number;
+  size: number;
 }
 
 export interface GlobeController {
   controls: () => {
-    autoRotate: boolean
-    autoRotateSpeed: number
-    enableZoom: boolean
-    enablePan?: boolean
-    enableRotate?: boolean
-  }
+    autoRotate: boolean;
+    autoRotateSpeed: number;
+    enableZoom: boolean;
+    enablePan?: boolean;
+    enableRotate?: boolean;
+  };
   pointOfView: {
-    (): { lat: number; lng: number; altitude: number }
-    (coords: { lat: number; lng: number; altitude: number }, transitionMs?: number): void
-  }
+    (): { lat: number; lng: number; altitude: number };
+    (
+      coords: { lat: number; lng: number; altitude: number },
+      transitionMs?: number,
+    ): void;
+  };
 }

@@ -49,12 +49,12 @@ export default function Header() {
 
   return (
     <header className="sticky top-0 z-50 w-full border-b border-white/10 bg-black/20 px-6 py-4 text-white backdrop-blur-md">
-      <nav className="pointer-events-auto mx-auto flex max-w-7xl items-center justify-between">
+      <nav className="pointer-events-auto mx-auto flex max-w-[90rem] items-center justify-between">
         <Link
           href="/main"
           className="text-xl font-bold tracking-tight text-white/90 transition-colors hover:text-white"
         >
-          Earth Project
+          ZIGU-BON
         </Link>
         {isLoggedIn ? (
           <div className="flex items-center gap-2">

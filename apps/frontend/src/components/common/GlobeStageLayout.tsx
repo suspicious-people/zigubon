@@ -1,6 +1,7 @@
 "use client";
 
 import GlobeVisualization from "@/features/main/components/GlobeVisualization";
+import GlobeTimeController from "@/features/globe/components/GlobeTimeController";
 import { usePathname } from "next/navigation";
 
 type GlobeStageLayoutProps = {
@@ -16,6 +17,7 @@ export default function GlobeStageLayout({ children }: GlobeStageLayoutProps) {
       <div className="absolute top-0 inset-x-0 z-0 h-screen">
         <div className="h-full w-full pointer-events-auto">
           <GlobeVisualization isLanding={isLanding} />
+          {!isLanding && <GlobeTimeController />}
         </div>
         {isLanding ? (
           <div className="pointer-events-auto absolute inset-0 z-50" />

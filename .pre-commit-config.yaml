@@ -5,23 +5,28 @@ repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v5.0.0
     hooks:
-      - id: trailing-whitespace
-      - id: end-of-file-fixer
       - id: check-yaml
       - id: check-json
       - id: check-merge-conflict
 
   - repo: local
     hooks:
+      - id: staged-whitespace-eof-check
+        name: staged whitespace + eof check
+        entry: cmd /c ".\\scripts\\precommit\\staged-whitespace-eof-check.cmd"
+        language: system
+        pass_filenames: false
+        always_run: true
+
       - id: frontend-lint-format
-        name: frontend lint + format (staged)
+        name: frontend lint + format-check (staged)
         entry: cmd /c ".\\scripts\\precommit\\frontend-lint-format.cmd"
         language: system
         pass_filenames: true
         files: ^apps/frontend/.*\.(ts|tsx|js|jsx|mjs|cjs|css|scss|json|md)$
 
       - id: backend-java-format
-        name: backend java format (staged)
+        name: backend java format-check (staged)
         entry: cmd /c ".\\scripts\\precommit\\backend-format.cmd"
         language: system
         pass_filenames: true
@@ -31,9 +36,9 @@ repos:
     rev: v0.6.9
     hooks:
       - id: ruff
-        name: ai-service ruff lint (staged)
-        args: [--fix]
+        name: ai-service ruff lint-check (staged)
         files: ^apps/ai-service/.*\.py$
       - id: ruff-format
-        name: ai-service ruff format (staged)
+        name: ai-service ruff format-check (staged)
+        args: [--check]
         files: ^apps/ai-service/.*\.py$

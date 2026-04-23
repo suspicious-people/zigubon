@@ -14,7 +14,7 @@ goto collect
 :run_hooks
 if not defined BACKEND_FILES exit /b 0
 
-call pnpm --dir apps/frontend exec prettier --plugin prettier-plugin-java --write -- %BACKEND_FILES%
+call pnpm --dir apps/frontend exec prettier --plugin prettier-plugin-java --check -- %BACKEND_FILES%
 if errorlevel 1 (
   exit /b 1
 )
