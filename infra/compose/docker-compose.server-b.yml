@@ -48,8 +48,7 @@ services:
     image: nginx:alpine
     container_name: zigubon-nginx
     ports:
-      - "80:80"
-      - "443:443"
+      - "443:443" # SSH가 80을 사용하므로 80 포워딩 제거
     volumes:
       - ../nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ../nginx/conf.d:/etc/nginx/conf.d:ro
