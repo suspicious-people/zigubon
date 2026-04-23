@@ -7,7 +7,7 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
+} from "@/components/ui/overlay/dialog";
 import { useRouter } from "next/navigation";
 import { useAuthStore, type SocialProvider } from "@/store/auth-store";
 import { useUiStore } from "@/store/ui-store";

@@ -1,9 +1,9 @@
 import { AppPageLayout } from "@/components/common/AppPageLayout";
 import { EmptyState } from "@/components/common/EmptyState";
 import { PageHeader } from "@/components/common/PageHeader";
-import { Card, CardContent } from "@/components/ui/card";
-import { Chip } from "@/components/ui/chip";
-import { Tag } from "@/components/ui/tag";
+import { Chip } from "@/components/ui/action/chip";
+import { Card, CardContent } from "@/components/ui/display/card";
+import { Tag } from "@/components/ui/display/tag";
 
 type CountryPageProps = {
   params: {

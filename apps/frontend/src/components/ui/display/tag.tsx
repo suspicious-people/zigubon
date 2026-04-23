@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import { Badge } from "@/components/ui/badge";
+import { Badge } from "@/components/ui/display/badge";
 import { cn } from "@/lib/utils";
 
 function Tag({ className, ...props }: React.ComponentProps<typeof Badge>) {

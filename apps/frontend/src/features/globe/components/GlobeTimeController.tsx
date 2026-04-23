@@ -3,12 +3,12 @@
 import { Play, Calendar as CalendarIcon } from "lucide-react";
 import { useState } from "react";
 import { format, differenceInDays, addDays, startOfDay } from "date-fns";
-import { Slider } from "@/components/ui/slider";
+import { Slider } from "@/components/ui/form/slider";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-} from "@/components/ui/popover";
+} from "@/components/ui/overlay/popover";
 import { ModeSwitchingCalendar } from "./ModeSwitchingCalendar";
 
 const START_DATE = new Date(2020, 0, 1); // Jan 1, 2020
