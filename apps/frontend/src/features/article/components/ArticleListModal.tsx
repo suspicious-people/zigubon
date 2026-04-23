@@ -1,7 +1,6 @@
 "use client";
 
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { useArticles } from "@/features/article/hooks";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/overlay/dialog";
 import ArticleCard from "@/features/article/components/ArticleCard";
 
 type ArticleListModalProps = {

@@ -11,6 +11,11 @@ import {
 import { useRouter } from "next/navigation";
 import { useAuthStore, type SocialProvider } from "@/store/auth-store";
 import { useUiStore } from "@/store/ui-store";
+import { toast } from "@/hooks/use-toast";
+import {
+  SOCIAL_LINK_INTENT_STORAGE_KEY,
+  type SocialLinkIntent,
+} from "@/features/auth/constants";
 
 const INTEREST_OPTIONS = [
   "정치",
@@ -40,18 +45,13 @@ const SOCIAL_PROVIDER_LABEL: Record<SocialProvider, string> = {
   naver: "네이버",
 };
 
-const LINKED_MEMBER_USER_ID: Record<SocialProvider, string> = {
-  google: "google_member_user",
-  kakao: "kakao_member_user",
-  naver: "naver_member_user",
-};
-
 const getLinkCandidates = (
   provider: SocialProvider | null,
 ): SocialProvider[] => {
-  if (provider === "kakao") return ["google", "naver"];
-  if (provider === "naver") return ["google", "kakao"];
-  return [];
+  if (!provider) return [];
+  return (["google", "kakao", "naver"] as SocialProvider[]).filter(
+    (candidate) => candidate !== provider,
+  );
 };
 
 const inferAgeGroupFromAnswer = (answer: string) => {
@@ -114,15 +114,20 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
   const router = useRouter();
   const signupStep = useAuthStore((state) => state.signupStep);
   const signupProfile = useAuthStore((state) => state.signupProfile);
+  const pendingSignupUserId = useAuthStore(
+    (state) => state.pendingSignupUserId,
+  );
   const pendingSignupProvider = useAuthStore(
     (state) => state.pendingSignupProvider,
+  );
+  const pendingSignupAccessToken = useAuthStore(
+    (state) => state.pendingSignupAccessToken,
   );
   const linkedProvider = useAuthStore((state) => state.linkedProvider);
   const hasSignupLinkDecision = useAuthStore(
     (state) => state.hasSignupLinkDecision,
   );
   const onboardingMode = useAuthStore((state) => state.onboardingMode);
-  const login = useAuthStore((state) => state.login);
   const updateSignupProfile = useAuthStore(
     (state) => state.updateSignupProfile,
   );
@@ -143,7 +148,9 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
   const shouldShowLinkSelection =
     signupStep === 1 && linkCandidates.length > 0 && !hasSignupLinkDecision;
   const shouldShowModeSelection =
-    signupStep === 1 && hasSignupLinkDecision && onboardingMode === null;
+    signupStep === 1 &&
+    onboardingMode === null &&
+    (hasSignupLinkDecision || linkCandidates.length === 0);
 
   const canMoveNext =
     (onboardingMode === "ai" &&
@@ -181,17 +188,38 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
 
   const handleComplete = () => {
     completeSignup();
+    toast({
+      title: "회원가입 완료",
+      description: "환영합니다. 메인 화면으로 이동합니다.",
+    });
     closeModal();
     router.push("/main");
   };
 
   const handleLinkedAccountLogin = (provider: SocialProvider) => {
-    login({
-      userId: LINKED_MEMBER_USER_ID[provider],
-      userRole: "USER",
-    });
-    closeModal();
-    router.push("/main");
+    if (
+      !pendingSignupUserId ||
+      !pendingSignupProvider ||
+      !pendingSignupAccessToken
+    ) {
+      toast({
+        title: "연동 준비 정보가 없습니다.",
+        description: "다시 로그인 후 시도해주세요.",
+      });
+      return;
+    }
+
+    const linkIntent: SocialLinkIntent = {
+      sourceUserId: pendingSignupUserId,
+      sourceProvider: pendingSignupProvider,
+      sourceAccessToken: pendingSignupAccessToken,
+      targetProvider: provider,
+    };
+    window.sessionStorage.setItem(
+      SOCIAL_LINK_INTENT_STORAGE_KEY,
+      JSON.stringify(linkIntent),
+    );
+    window.location.href = `/api/bff/auth/social/${provider}/start`;
   };
 
   const handleStartAiMode = () => {
@@ -273,7 +301,11 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl border border-white/20 bg-[#0d1a2f]/95 p-0 text-white shadow-[0_28px_90px_rgba(2,8,22,0.72)] backdrop-blur-xl">
+      <DialogContent
+        onInteractOutside={(event) => event.preventDefault()}
+        onEscapeKeyDown={(event) => event.preventDefault()}
+        className="max-w-3xl border border-white/20 bg-[#0d1a2f]/95 p-0 text-white shadow-[0_28px_90px_rgba(2,8,22,0.72)] backdrop-blur-xl"
+      >
         <DialogHeader className="px-8 pb-3 pt-8 text-left">
           <DialogTitle className="text-3xl font-semibold tracking-tight text-white">
             회원가입

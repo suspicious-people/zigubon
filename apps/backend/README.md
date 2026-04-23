@@ -32,3 +32,13 @@ gradlew.bat bootRun
 - `SPRING_DATA_REDIS_PORT`
 - `SPRING_DATA_REDIS_PASSWORD`
 - `AI_SERVICE_BASE_URL` (예: `http://localhost:8000`)
+- `GOOGLE_CLIENT_ID` (Google OAuth Client ID)
+- `GOOGLE_CLIENT_SECRET` (Google OAuth Client Secret)
+- `KAKAO_CLIENT_ID` (Kakao REST API Key)
+- `KAKAO_CLIENT_SECRET` (Kakao Client Secret, 사용 시 설정)
+- `NAVER_CLIENT_ID` (Naver Client ID)
+- `NAVER_CLIENT_SECRET` (Naver Client Secret)
+- `APP_FRONTEND_BASE_URL` (예: `http://localhost:3000`)
+- `APP_SOCIAL_CALLBACK_PATH` (기본값: `/auth/callback/social`)
+- `APP_JWT_SECRET` (JWT 서명 시크릿, 32자 이상 권장)
+- `APP_JWT_EXPIRATION_SECONDS` (기본값: `86400`)

@@ -5,7 +5,7 @@ import type { SocialProvider, UserRole } from "@/store/auth-store";
 
 type SocialLoginOption = {
   id: string;
-  provider: SocialProvider;
+  provider: "naver";
   label: string;
   badge: string;
   userId: string;
@@ -16,28 +16,6 @@ type SocialLoginOption = {
 };
 
 const SOCIAL_LOGIN_OPTIONS: SocialLoginOption[] = [
-  {
-    id: "google",
-    provider: "google",
-    label: "Google로 로그인",
-    badge: "G",
-    userId: "google_member_user",
-    userRole: "USER",
-    signupType: "member",
-    className: "bg-white text-slate-900 hover:bg-slate-100",
-    badgeClassName: "bg-slate-900 text-white",
-  },
-  {
-    id: "kakao",
-    provider: "kakao",
-    label: "Kakao로 시작하기",
-    badge: "K",
-    userId: "kakao_new_user",
-    userRole: "USER",
-    signupType: "new",
-    className: "bg-[#FEE500] text-[#191919] hover:bg-[#f4dc00]",
-    badgeClassName: "bg-[#191919] text-[#FEE500]",
-  },
   {
     id: "naver",
     provider: "naver",
@@ -59,7 +37,20 @@ type LoginModalProps = {
 };
 
 export function LoginModal({ open, onOpenChange, onMemberLogin, onNewSignupStart }: LoginModalProps) {
+  const handleGoogleLogin = () => {
+    window.location.href = "/api/bff/auth/social/google/start";
+  };
+
+  const handleKakaoLogin = () => {
+    window.location.href = "/api/bff/auth/social/kakao/start";
+  };
+
   const handleProviderClick = (option: SocialLoginOption) => {
+    if (option.provider === "naver") {
+      window.location.href = "/api/bff/auth/social/naver/start";
+      return;
+    }
+
     if (option.signupType === "member") {
       onMemberLogin({ userId: option.userId, userRole: option.userRole });
       onOpenChange(false);
@@ -68,7 +59,7 @@ export function LoginModal({ open, onOpenChange, onMemberLogin, onNewSignupStart
 
     onNewSignupStart({
       userId: option.userId,
-      provider: option.provider as Exclude<SocialProvider, "google">,
+      provider: option.provider,
     });
   };
 
@@ -82,6 +73,32 @@ export function LoginModal({ open, onOpenChange, onMemberLogin, onNewSignupStart
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3 px-8 pb-6 pt-3">
+          <button
+            type="button"
+            onClick={handleGoogleLogin}
+            className="group flex w-full items-center gap-3 rounded-xl border border-transparent bg-white px-5 py-4 text-left text-base font-semibold text-slate-900 transition-all hover:bg-slate-100"
+          >
+            <span
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-900 text-sm font-bold text-white"
+              aria-hidden="true"
+            >
+              G
+            </span>
+            <span>Google로 로그인</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleKakaoLogin}
+            className="group flex w-full items-center gap-3 rounded-xl border border-transparent bg-[#FEE500] px-5 py-4 text-left text-base font-semibold text-[#191919] transition-all hover:bg-[#f4dc00]"
+          >
+            <span
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#191919] text-sm font-bold text-[#FEE500]"
+              aria-hidden="true"
+            >
+              K
+            </span>
+            <span>Kakao로 로그인</span>
+          </button>
           {SOCIAL_LOGIN_OPTIONS.map((option) => (
             <button
               key={option.id}
@@ -95,17 +112,9 @@ export function LoginModal({ open, onOpenChange, onMemberLogin, onNewSignupStart
               >
                 {option.badge}
               </span>
-              <span className="flex items-center gap-2">
-                <span>{option.label}</span>
-                <span className="rounded-full border border-black/15 bg-black/10 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide">
-                  {option.signupType === "member" ? "기존회원" : "신규가입"}
-                </span>
-              </span>
+              <span>{option.label}</span>
             </button>
           ))}
-        </div>
-        <div className="rounded-b-lg border-t border-white/10 bg-white/[0.04] px-8 py-4 text-sm text-white/60">
-          카카오/네이버 선택 시 회원가입 모달로 전환되며, 기존 계정 연결 화면을 먼저 확인합니다.
         </div>
       </DialogContent>
     </Dialog>

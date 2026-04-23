@@ -36,7 +36,7 @@ export default function Header() {
 
   const handleNewSignupStart = (payload: {
     userId: string;
-    provider: "kakao" | "naver";
+    provider: "google" | "kakao" | "naver";
   }) => {
     startSignup(payload);
     openSignupStepModal(1);

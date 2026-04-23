@@ -19,7 +19,9 @@ function buildUrl(path: string) {
 export async function proxyToBackend(request: NextRequest, path: string) {
   const headers = new Headers();
   const contentType = request.headers.get("content-type");
+  const authorization = request.headers.get("authorization");
   if (contentType) headers.set("content-type", contentType);
+  if (authorization) headers.set("authorization", authorization);
   headers.set("accept", "application/json");
 
   const method = request.method.toUpperCase();

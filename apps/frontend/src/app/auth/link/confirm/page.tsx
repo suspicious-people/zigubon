@@ -1,0 +1,271 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useAuthStore, type SocialProvider, type UserRole } from "@/store/auth-store";
+import { toast } from "@/hooks/use-toast";
+import {
+  SOCIAL_LINK_INTENT_STORAGE_KEY,
+  type SocialLinkIntent,
+} from "@/features/auth/constants";
+
+type UserSummary = {
+  userId: string;
+  userRole: UserRole;
+  ageGroup: string | null;
+  careerStatus: string | null;
+};
+
+type ApiResponse<T> = {
+  success: boolean;
+  data: T | null;
+  error?: {
+    code: string;
+    message: string;
+  } | null;
+};
+
+const SOCIAL_PROVIDER_SET = new Set<SocialProvider>(["google", "kakao", "naver"]);
+
+function isSocialProvider(value: string | null): value is SocialProvider {
+  return value !== null && SOCIAL_PROVIDER_SET.has(value as SocialProvider);
+}
+
+export default function SocialLinkConfirmPage() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const login = useAuthStore((state) => state.login);
+
+  const sourceUserId = searchParams.get("sourceUserId");
+  const sourceProvider = searchParams.get("sourceProvider");
+  const targetUserId = searchParams.get("targetUserId");
+  const targetProvider = searchParams.get("targetProvider");
+  const linkError = searchParams.get("linkError");
+
+  const [summary, setSummary] = useState<UserSummary | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [linkIntent, setLinkIntent] = useState<SocialLinkIntent | null>(null);
+
+  const isValidParams = useMemo(
+    () =>
+      Boolean(sourceUserId) &&
+      Boolean(targetUserId) &&
+      isSocialProvider(sourceProvider) &&
+      isSocialProvider(targetProvider),
+    [sourceProvider, sourceUserId, targetProvider, targetUserId],
+  );
+
+  useEffect(() => {
+    try {
+      const raw = window.sessionStorage.getItem(SOCIAL_LINK_INTENT_STORAGE_KEY);
+      if (!raw) {
+        setLinkIntent(null);
+        return;
+      }
+      const parsed = JSON.parse(raw) as SocialLinkIntent;
+      setLinkIntent(parsed);
+    } catch {
+      setLinkIntent(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isValidParams || !targetUserId) return;
+    if (linkError === "target_not_existing") {
+      setErrorMessage("선택한 계정이 기존 회원이 아니라서 연동할 수 없습니다.");
+      return;
+    }
+
+    const fetchSummary = async () => {
+      setLoading(true);
+      setErrorMessage(null);
+      try {
+        const response = await fetch(`/api/bff/auth/users/${targetUserId}/summary`, {
+          method: "GET",
+          cache: "no-store",
+        });
+
+        const payload = (await response.json()) as ApiResponse<UserSummary>;
+        if (!response.ok || !payload.success || !payload.data) {
+          throw new Error(payload.error?.message ?? "계정 정보를 불러오지 못했습니다.");
+        }
+
+        setSummary(payload.data);
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : "계정 정보를 불러오지 못했습니다.";
+        setErrorMessage(message);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchSummary();
+  }, [isValidParams, linkError, targetUserId]);
+
+  const handleConfirmLink = async () => {
+    if (
+      !isValidParams ||
+      !sourceUserId ||
+      !targetUserId ||
+      !sourceProvider ||
+      !linkIntent?.sourceAccessToken
+    ) {
+      setErrorMessage("연동 세션이 만료되었습니다. 다시 시도해 주세요.");
+      return;
+    }
+
+    if (
+      linkIntent.sourceUserId !== sourceUserId ||
+      linkIntent.sourceProvider !== sourceProvider ||
+      linkIntent.targetProvider !== targetProvider
+    ) {
+      setErrorMessage("연동 정보가 일치하지 않습니다. 다시 시도해 주세요.");
+      return;
+    }
+
+    setSubmitting(true);
+    setErrorMessage(null);
+    try {
+      const response = await fetch("/api/bff/auth/social/link/confirm", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          sourceUserId,
+          sourceProvider,
+          targetUserId,
+          sourceAccessToken: linkIntent.sourceAccessToken,
+        }),
+      });
+
+      const payload = (await response.json()) as ApiResponse<{
+        userId: string;
+        userRole: UserRole;
+        accessToken: string;
+      }>;
+
+      if (!response.ok || !payload.success || !payload.data) {
+        throw new Error(payload.error?.message ?? "계정 연동에 실패했습니다.");
+      }
+
+      login({
+        userId: payload.data.userId,
+        userRole: payload.data.userRole,
+        accessToken: payload.data.accessToken,
+      });
+      window.sessionStorage.removeItem(SOCIAL_LINK_INTENT_STORAGE_KEY);
+      toast({
+        title: "계정 연동 완료",
+        description: "기존 계정으로 로그인되었습니다.",
+      });
+      router.replace("/main");
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "계정 연동에 실패했습니다.";
+      setErrorMessage(message);
+      toast({
+        title: "계정 연동 실패",
+        description: message,
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCancelLink = () => {
+    window.sessionStorage.removeItem(SOCIAL_LINK_INTENT_STORAGE_KEY);
+    router.replace("/main");
+  };
+
+  if (!isValidParams) {
+    return (
+      <div className="pointer-events-auto flex h-full w-full items-center justify-center p-6">
+        <div className="w-full max-w-md rounded-2xl border border-white/20 bg-[#0d1a2f]/90 p-6 text-white">
+          <h1 className="text-2xl font-semibold">연동 정보를 확인할 수 없습니다.</h1>
+          <p className="mt-3 text-sm text-white/70">
+            다시 소셜 로그인을 진행해 주세요.
+          </p>
+          <div className="mt-6">
+            <Link
+              href="/main"
+              className="inline-flex items-center rounded-lg bg-white px-4 py-2 text-sm font-semibold text-slate-900 transition hover:bg-slate-100"
+            >
+              메인으로 돌아가기
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="pointer-events-auto flex h-full w-full items-center justify-center p-6">
+      <div className="w-full max-w-lg rounded-2xl border border-white/20 bg-[#0d1a2f]/90 p-6 text-white shadow-[0_24px_80px_rgba(2,8,22,0.65)] backdrop-blur-xl">
+        <h1 className="text-2xl font-semibold tracking-tight">기존 계정 연동 확인</h1>
+        <p className="mt-2 text-sm text-white/70">
+          기존 계정 정보를 확인한 뒤 맞으면 연동을 완료합니다.
+        </p>
+
+        <div className="mt-5 rounded-xl border border-white/15 bg-white/5 p-4 text-sm">
+          {loading ? (
+            <p className="text-white/70">기존 계정 정보를 불러오는 중...</p>
+          ) : (
+            <>
+              <p>
+                <span className="text-white/60">계정 ID: </span>
+                <span className="font-medium text-white">{summary?.userId ?? targetUserId}</span>
+              </p>
+              <p className="mt-2">
+                <span className="text-white/60">나이대: </span>
+                <span className="font-medium text-white">
+                  {summary?.ageGroup?.trim() || "미입력"}
+                </span>
+              </p>
+              <p className="mt-2">
+                <span className="text-white/60">직업: </span>
+                <span className="font-medium text-white">
+                  {summary?.careerStatus?.trim() || "미입력"}
+                </span>
+              </p>
+            </>
+          )}
+        </div>
+
+        <p className="mt-4 text-sm text-white/80">
+          이 계정이 맞나요? 맞다면{" "}
+          <span className="font-semibold text-cyan-200">{sourceProvider}</span>{" "}
+          계정을 현재 계정에 연결합니다.
+        </p>
+
+        {errorMessage ? (
+          <p className="mt-3 rounded-lg border border-rose-300/30 bg-rose-300/10 px-3 py-2 text-sm text-rose-100">
+            {errorMessage}
+          </p>
+        ) : null}
+
+        <div className="mt-6 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={handleCancelLink}
+            className="rounded-full border border-white/20 bg-transparent px-4 py-2 text-sm font-medium text-white transition hover:bg-white/10"
+          >
+            아니요, 돌아갈게요
+          </button>
+          <button
+            type="button"
+            onClick={handleConfirmLink}
+            disabled={loading || submitting}
+            className="rounded-full border border-white/20 bg-cyan-400/20 px-5 py-2 text-sm font-semibold text-cyan-100 transition hover:bg-cyan-400/30 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {submitting ? "연동 중..." : "네, 이 계정이 맞아요"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
