@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuthStore, type SocialProvider, type UserRole } from "@/store/auth-store";
+import { useUiStore } from "@/store/ui-store";
 import { toast } from "@/hooks/use-toast";
 import {
   SOCIAL_LINK_INTENT_STORAGE_KEY,
@@ -13,8 +14,8 @@ import {
 type UserSummary = {
   userId: string;
   userRole: UserRole;
-  ageGroup: string | null;
-  careerStatus: string | null;
+  providerEmail: string | null;
+  providerNickname: string | null;
 };
 
 type ApiResponse<T> = {
@@ -36,12 +37,15 @@ function SocialLinkConfirmContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const login = useAuthStore((state) => state.login);
+  const startSignup = useAuthStore((state) => state.startSignup);
+  const openSignupStepModal = useUiStore((state) => state.openSignupStepModal);
 
   const sourceUserId = searchParams.get("sourceUserId");
   const sourceProvider = searchParams.get("sourceProvider");
   const targetUserId = searchParams.get("targetUserId");
   const targetProvider = searchParams.get("targetProvider");
   const linkError = searchParams.get("linkError");
+  const isTargetNotExisting = linkError === "target_not_existing";
 
   const [summary, setSummary] = useState<UserSummary | null>(null);
   const [loading, setLoading] = useState(false);
@@ -74,8 +78,9 @@ function SocialLinkConfirmContent() {
 
   useEffect(() => {
     if (!isValidParams || !targetUserId) return;
-    if (linkError === "target_not_existing") {
-      setErrorMessage("선택한 계정이 기존 회원이 아니라서 연동할 수 없습니다.");
+    if (isTargetNotExisting) {
+      setErrorMessage(null);
+      setSummary(null);
       return;
     }
 
@@ -83,10 +88,16 @@ function SocialLinkConfirmContent() {
       setLoading(true);
       setErrorMessage(null);
       try {
-        const response = await fetch(`/api/bff/auth/users/${targetUserId}/summary`, {
-          method: "GET",
-          cache: "no-store",
-        });
+        const query = targetProvider
+          ? `?provider=${encodeURIComponent(targetProvider)}`
+          : "";
+        const response = await fetch(
+          `/api/bff/auth/users/${targetUserId}/summary${query}`,
+          {
+            method: "GET",
+            cache: "no-store",
+          },
+        );
 
         const payload = (await response.json()) as ApiResponse<UserSummary>;
         if (!response.ok || !payload.success || !payload.data) {
@@ -104,7 +115,34 @@ function SocialLinkConfirmContent() {
     };
 
     fetchSummary();
-  }, [isValidParams, linkError, targetUserId]);
+  }, [isTargetNotExisting, isValidParams, targetProvider, targetUserId]);
+
+  const providerEmail = summary?.providerEmail?.trim() || null;
+  const providerNickname = summary?.providerNickname?.trim() || null;
+
+  const handleResumeOnboardingWithSourceAccount = () => {
+    if (
+      !linkIntent?.sourceUserId ||
+      !linkIntent.sourceProvider ||
+      !linkIntent.sourceAccessToken
+    ) {
+      setErrorMessage("초기 소셜 로그인 정보가 없어 가입을 완료할 수 없습니다.");
+      return;
+    }
+
+    startSignup({
+      userId: linkIntent.sourceUserId,
+      provider: linkIntent.sourceProvider,
+      accessToken: linkIntent.sourceAccessToken,
+    });
+    window.sessionStorage.removeItem(SOCIAL_LINK_INTENT_STORAGE_KEY);
+    openSignupStepModal(1);
+    toast({
+      title: "온보딩 재개",
+      description: "처음 소셜 계정으로 회원가입을 계속 진행합니다.",
+    });
+    router.replace("/main");
+  };
 
   const handleConfirmLink = async () => {
     if (
@@ -203,6 +241,44 @@ function SocialLinkConfirmContent() {
     );
   }
 
+  if (isTargetNotExisting) {
+    return (
+      <div className="pointer-events-auto flex h-full w-full items-center justify-center p-6">
+        <div className="w-full max-w-lg rounded-2xl border border-white/20 bg-[#0d1a2f]/90 p-6 text-white shadow-[0_24px_80px_rgba(2,8,22,0.65)] backdrop-blur-xl">
+          <h1 className="text-2xl font-semibold tracking-tight">계정 연동 불가</h1>
+          <p className="mt-3 rounded-lg border border-rose-300/30 bg-rose-300/10 px-3 py-2 text-sm text-rose-100">
+            선택한 계정이 기존 회원이 아니라서 연동할 수 없습니다.
+          </p>
+          <p className="mt-3 text-sm text-white/70">
+            다른 소셜 계정으로 다시 시도해 주세요.
+          </p>
+          {errorMessage ? (
+            <p className="mt-3 rounded-lg border border-rose-300/30 bg-rose-300/10 px-3 py-2 text-sm text-rose-100">
+              {errorMessage}
+            </p>
+          ) : null}
+          <div className="mt-6 flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={handleCancelLink}
+              className="rounded-full border border-white/20 bg-transparent px-4 py-2 text-sm font-medium text-white transition hover:bg-white/10"
+            >
+              취소
+            </button>
+            <button
+              type="button"
+              onClick={handleResumeOnboardingWithSourceAccount}
+              disabled={submitting}
+              className="rounded-full border border-white/20 bg-transparent px-4 py-2 text-sm font-medium text-white transition hover:bg-white/10"
+            >
+              {submitting ? "이동 중..." : "처음 계정으로 온보딩 계속"}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="pointer-events-auto flex h-full w-full items-center justify-center p-6">
       <div className="w-full max-w-lg rounded-2xl border border-white/20 bg-[#0d1a2f]/90 p-6 text-white shadow-[0_24px_80px_rgba(2,8,22,0.65)] backdrop-blur-xl">
@@ -220,18 +296,21 @@ function SocialLinkConfirmContent() {
                 <span className="text-white/60">계정 ID: </span>
                 <span className="font-medium text-white">{summary?.userId ?? targetUserId}</span>
               </p>
-              <p className="mt-2">
-                <span className="text-white/60">나이대: </span>
-                <span className="font-medium text-white">
-                  {summary?.ageGroup?.trim() || "미입력"}
-                </span>
-              </p>
-              <p className="mt-2">
-                <span className="text-white/60">직업: </span>
-                <span className="font-medium text-white">
-                  {summary?.careerStatus?.trim() || "미입력"}
-                </span>
-              </p>
+              {providerEmail ? (
+                <p className="mt-2">
+                  <span className="text-white/60">이메일: </span>
+                  <span className="font-medium text-white">{providerEmail}</span>
+                </p>
+              ) : null}
+              {providerNickname ? (
+                <p className="mt-2">
+                  <span className="text-white/60">닉네임: </span>
+                  <span className="font-medium text-white">{providerNickname}</span>
+                </p>
+              ) : null}
+              {!providerEmail && !providerNickname ? (
+                <p className="mt-2 text-white/70">표시할 계정 정보가 없습니다.</p>
+              ) : null}
             </>
           )}
         </div>

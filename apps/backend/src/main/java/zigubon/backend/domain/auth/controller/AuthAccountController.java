@@ -8,9 +8,11 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.HttpStatus;
 import zigubon.backend.domain.auth.dto.request.SocialLinkConfirmRequest;
+import zigubon.backend.domain.auth.dto.request.SocialSignupCompleteRequest;
 import zigubon.backend.domain.auth.dto.response.SocialLinkConfirmResponse;
 import zigubon.backend.domain.auth.dto.response.UserSummaryResponse;
 import zigubon.backend.domain.auth.security.JwtTokenProvider;
@@ -35,10 +37,11 @@ public class AuthAccountController {
 
   @GetMapping("/users/{userId}/summary")
   public ApiResponse<UserSummaryResponse> getUserSummary(
-    @PathVariable("userId") String userId
+    @PathVariable("userId") String userId,
+    @RequestParam(value = "provider", required = false) String provider
   ) {
     return ApiResponse.success(
-      socialAuthService.getUserSummary(parseUuid(userId, "userId"))
+      socialAuthService.getUserSummary(parseUuid(userId, "userId"), provider)
     );
   }
 
@@ -56,6 +59,15 @@ public class AuthAccountController {
         targetUserId,
         request.sourceAccessToken()
       )
+    );
+  }
+
+  @PostMapping("/social/signup/complete")
+  public ApiResponse<SocialLinkConfirmResponse> completeSocialSignup(
+    @RequestBody SocialSignupCompleteRequest request
+  ) {
+    return ApiResponse.success(
+      socialAuthService.completeSocialSignup(request.sourceAccessToken())
     );
   }
 

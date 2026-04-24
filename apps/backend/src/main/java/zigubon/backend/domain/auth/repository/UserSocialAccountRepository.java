@@ -18,6 +18,8 @@ public interface UserSocialAccountRepository
     SocialProvider provider
   );
 
+  Optional<UserSocialAccount> findFirstByUserId(UUID userId);
+
   boolean existsByUserIdAndProvider(UUID userId, SocialProvider provider);
 
   long countByUserId(UUID userId);

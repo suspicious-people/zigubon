@@ -4,5 +4,8 @@ public record SocialLoginResult(
   String provider,
   String userId,
   String userRole,
-  boolean isNewUser
+  boolean isNewUser,
+  String providerUserId,
+  String providerEmail,
+  String providerNickname
 ) {}

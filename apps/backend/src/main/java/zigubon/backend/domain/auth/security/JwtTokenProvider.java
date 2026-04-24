@@ -44,6 +44,32 @@ public class JwtTokenProvider {
       .compact();
   }
 
+  public String generateSignupPendingToken(
+    String pendingUserId,
+    String role,
+    String provider,
+    String providerUserId,
+    String providerEmail,
+    String providerNickname
+  ) {
+    Instant now = Instant.now();
+    Instant expiresAt = now.plusSeconds(expirationSeconds);
+
+    return Jwts
+      .builder()
+      .subject(pendingUserId)
+      .claim("role", role)
+      .claim("signup_pending", true)
+      .claim("provider", provider)
+      .claim("provider_user_id", providerUserId)
+      .claim("provider_email", providerEmail)
+      .claim("provider_nickname", providerNickname)
+      .issuedAt(Date.from(now))
+      .expiration(Date.from(expiresAt))
+      .signWith(secretKey)
+      .compact();
+  }
+
   public JwtPrincipal parseAccessToken(String token) {
     try {
       Claims claims = Jwts
@@ -56,6 +82,11 @@ public class JwtTokenProvider {
       String userId = claims.getSubject();
       Object roleClaim = claims.get("role");
       String role = roleClaim == null ? null : String.valueOf(roleClaim);
+      boolean signupPending = Boolean.TRUE.equals(claims.get("signup_pending"));
+      String provider = getOptionalClaim(claims, "provider");
+      String providerUserId = getOptionalClaim(claims, "provider_user_id");
+      String providerEmail = getOptionalClaim(claims, "provider_email");
+      String providerNickname = getOptionalClaim(claims, "provider_nickname");
 
       if (userId == null || userId.isBlank() || role == null || role.isBlank()) {
         throw new ResponseStatusException(
@@ -64,13 +95,28 @@ public class JwtTokenProvider {
         );
       }
 
-      return new JwtPrincipal(userId, role);
+      return new JwtPrincipal(
+        userId,
+        role,
+        signupPending,
+        provider,
+        providerUserId,
+        providerEmail,
+        providerNickname
+      );
     } catch (JwtException | IllegalArgumentException exception) {
       throw new ResponseStatusException(
         HttpStatus.UNAUTHORIZED,
         "Invalid or expired access token."
       );
     }
+  }
+
+  private String getOptionalClaim(Claims claims, String key) {
+    Object value = claims.get(key);
+    if (value == null) return null;
+    String text = String.valueOf(value).trim();
+    return text.isEmpty() ? null : text;
   }
 
   private String ensureMinLength(String secret) {
@@ -86,5 +132,13 @@ public class JwtTokenProvider {
     return builder.toString();
   }
 
-  public record JwtPrincipal(String userId, String role) {}
+  public record JwtPrincipal(
+    String userId,
+    String role,
+    boolean signupPending,
+    String provider,
+    String providerUserId,
+    String providerEmail,
+    String providerNickname
+  ) {}
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -110,8 +110,24 @@ type SignupModalProps = {
   onOpenChange: (open: boolean) => void;
 };
 
+type ApiResponse<T> = {
+  success: boolean;
+  data: T | null;
+  error?: {
+    code: string;
+    message: string;
+  } | null;
+};
+
+type SocialSignupCompleteResult = {
+  userId: string;
+  userRole: "USER" | "ADMIN";
+  accessToken: string;
+};
+
 export function SignupModal({ open, onOpenChange }: SignupModalProps) {
   const router = useRouter();
+  const login = useAuthStore((state) => state.login);
   const signupStep = useAuthStore((state) => state.signupStep);
   const signupProfile = useAuthStore((state) => state.signupProfile);
   const pendingSignupUserId = useAuthStore(
@@ -135,9 +151,9 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
   const setOnboardingMode = useAuthStore((state) => state.setOnboardingMode);
   const nextSignupStep = useAuthStore((state) => state.nextSignupStep);
   const prevSignupStep = useAuthStore((state) => state.prevSignupStep);
-  const completeSignup = useAuthStore((state) => state.completeSignup);
   const openSignupStepModal = useUiStore((state) => state.openSignupStepModal);
   const closeModal = useUiStore((state) => state.closeModal);
+  const [isCompleting, setIsCompleting] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -186,14 +202,54 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
     });
   };
 
-  const handleComplete = () => {
-    completeSignup();
-    toast({
-      title: "회원가입 완료",
-      description: "환영합니다. 메인 화면으로 이동합니다.",
-    });
-    closeModal();
-    router.push("/main");
+  const handleComplete = async () => {
+    if (!pendingSignupAccessToken) {
+      toast({
+        title: "회원가입 토큰이 없습니다.",
+        description: "다시 소셜 로그인 후 시도해주세요.",
+      });
+      return;
+    }
+
+    setIsCompleting(true);
+    try {
+      const response = await fetch("/api/bff/auth/social/signup/complete", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          sourceAccessToken: pendingSignupAccessToken,
+        }),
+      });
+
+      const payload = (await response.json()) as ApiResponse<SocialSignupCompleteResult>;
+      if (!response.ok || !payload.success || !payload.data) {
+        throw new Error(payload.error?.message ?? "회원가입 완료 처리에 실패했습니다.");
+      }
+
+      login({
+        userId: payload.data.userId,
+        userRole: payload.data.userRole,
+        accessToken: payload.data.accessToken,
+      });
+      toast({
+        title: "회원가입 완료",
+        description: "환영합니다. 메인 화면으로 이동합니다.",
+      });
+      closeModal();
+      router.push("/main");
+    } catch (error) {
+      toast({
+        title: "회원가입 실패",
+        description:
+          error instanceof Error
+            ? error.message
+            : "회원가입 완료 처리에 실패했습니다.",
+      });
+    } finally {
+      setIsCompleting(false);
+    }
   };
 
   const handleLinkedAccountLogin = (provider: SocialProvider) => {
@@ -612,10 +668,10 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
               <button
                 type="button"
                 onClick={handleComplete}
-                disabled={!canComplete}
+                disabled={!canComplete || isCompleting}
                 className="rounded-full border border-white/20 bg-cyan-400/20 px-5 py-2 text-sm font-semibold text-cyan-100 transition hover:bg-cyan-400/30 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                저장 후 메인으로
+                {isCompleting ? "저장 중..." : "저장 후 메인으로"}
               </button>
             ) : (
               <button

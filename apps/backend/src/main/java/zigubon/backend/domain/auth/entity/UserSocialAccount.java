@@ -38,33 +38,45 @@ public class UserSocialAccount {
   @Column(name = "provider_email", length = 255)
   private String providerEmail;
 
+  @Column(name = "provider_nickname", length = 255)
+  private String providerNickname;
+
   private UserSocialAccount(
     UUID id,
     User user,
     SocialProvider provider,
     String providerUserId,
-    String providerEmail
+    String providerEmail,
+    String providerNickname
   ) {
     this.id = id;
     this.user = user;
     this.provider = provider;
     this.providerUserId = providerUserId;
     this.providerEmail = providerEmail;
+    this.providerNickname = providerNickname;
   }
 
   public static UserSocialAccount create(
     User user,
     SocialProvider provider,
     String providerUserId,
-    String providerEmail
+    String providerEmail,
+    String providerNickname
   ) {
     return new UserSocialAccount(
       UUID.randomUUID(),
       user,
       provider,
       providerUserId,
-      providerEmail
+      providerEmail,
+      providerNickname
     );
+  }
+
+  public void updateProviderProfile(String providerEmail, String providerNickname) {
+    this.providerEmail = providerEmail;
+    this.providerNickname = providerNickname;
   }
 
   public void reassignUser(User user) {

@@ -70,9 +70,19 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
       query.put("userId", result.userId());
       query.put("userRole", result.userRole());
       query.put("isNewUser", String.valueOf(result.isNewUser()));
+      String accessToken = result.isNewUser()
+        ? jwtTokenProvider.generateSignupPendingToken(
+          result.userId(),
+          result.userRole(),
+          result.provider(),
+          result.providerUserId(),
+          result.providerEmail(),
+          result.providerNickname()
+        )
+        : jwtTokenProvider.generateAccessToken(result.userId(), result.userRole());
       query.put(
         "accessToken",
-        jwtTokenProvider.generateAccessToken(result.userId(), result.userRole())
+        accessToken
       );
 
       response.sendRedirect(buildCallbackUrl(query));

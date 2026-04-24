@@ -13,10 +13,8 @@ import zigubon.backend.domain.auth.dto.response.SocialLoginResult;
 import zigubon.backend.domain.auth.dto.response.UserSummaryResponse;
 import zigubon.backend.domain.auth.entity.SocialProvider;
 import zigubon.backend.domain.auth.entity.User;
-import zigubon.backend.domain.auth.entity.UserProfile;
 import zigubon.backend.domain.auth.entity.UserSocialAccount;
 import zigubon.backend.domain.auth.security.JwtTokenProvider;
-import zigubon.backend.domain.auth.repository.UserProfileRepository;
 import zigubon.backend.domain.auth.repository.UserRepository;
 import zigubon.backend.domain.auth.repository.UserSocialAccountRepository;
 
@@ -24,18 +22,15 @@ import zigubon.backend.domain.auth.repository.UserSocialAccountRepository;
 public class SocialAuthService {
 
   private final UserRepository userRepository;
-  private final UserProfileRepository userProfileRepository;
   private final UserSocialAccountRepository userSocialAccountRepository;
   private final JwtTokenProvider jwtTokenProvider;
 
   public SocialAuthService(
     UserRepository userRepository,
-    UserProfileRepository userProfileRepository,
     UserSocialAccountRepository userSocialAccountRepository,
     JwtTokenProvider jwtTokenProvider
   ) {
     this.userRepository = userRepository;
-    this.userProfileRepository = userProfileRepository;
     this.userSocialAccountRepository = userSocialAccountRepository;
     this.jwtTokenProvider = jwtTokenProvider;
   }
@@ -51,43 +46,47 @@ public class SocialAuthService {
     return userSocialAccountRepository
       .findByProviderAndProviderUserId(provider, attributes.providerUserId())
       .map(account -> {
+        account.updateProviderProfile(
+          attributes.providerEmail(),
+          attributes.providerNickname()
+        );
         User user = account.getUser();
         return new SocialLoginResult(
           providerToClientValue(provider),
           user.getId().toString(),
           user.getUserRole().name(),
-          false
+          false,
+          null,
+          null,
+          null
         );
       })
       .orElseGet(() ->
-        createNewSocialUser(
+        createPendingSocialLoginResult(
           provider,
           attributes.providerUserId(),
-          attributes.providerEmail()
+          attributes.providerEmail(),
+          attributes.providerNickname()
         )
       );
   }
 
-  private SocialLoginResult createNewSocialUser(
+  private SocialLoginResult createPendingSocialLoginResult(
     SocialProvider provider,
     String providerUserId,
-    String providerEmail
+    String providerEmail,
+    String providerNickname
   ) {
-    User newUser = userRepository.save(User.createDefaultUser());
-    userSocialAccountRepository.save(
-      UserSocialAccount.create(
-        newUser,
-        provider,
-        providerUserId,
-        providerEmail
-      )
-    );
+    String pendingUserId = UUID.randomUUID().toString();
 
     return new SocialLoginResult(
       providerToClientValue(provider),
-      newUser.getId().toString(),
-      newUser.getUserRole().name(),
-      true
+      pendingUserId,
+      "USER",
+      true,
+      providerUserId,
+      providerEmail,
+      providerNickname
     );
   }
 
@@ -112,15 +111,31 @@ public class SocialAuthService {
     return switch (provider) {
       case GOOGLE -> new SocialUserAttributes(
         resolveRequiredAttribute(oauth2User, "sub"),
-        resolveOptionalAttribute(oauth2User, "email")
+        resolveOptionalAttribute(oauth2User, "email"),
+        resolveFirstOptionalAttribute(oauth2User, "name", "given_name")
       );
       case KAKAO -> new SocialUserAttributes(
         resolveRequiredAttribute(oauth2User, "id"),
-        resolveNestedOptionalAttribute(oauth2User, "kakao_account", "email")
+        null,
+        resolveFirstNonBlank(
+          resolveDeepNestedOptionalAttribute(
+            oauth2User,
+            "kakao_account",
+            "profile",
+            "nickname"
+          ),
+          resolveNestedOptionalAttribute(
+            oauth2User,
+            "kakao_account",
+            "profile_nickname"
+          ),
+          resolveNestedOptionalAttribute(oauth2User, "properties", "nickname")
+        )
       );
       case NAVER -> new SocialUserAttributes(
         resolveNestedRequiredAttribute(oauth2User, "response", "id"),
-        resolveNestedOptionalAttribute(oauth2User, "response", "email")
+        resolveNestedOptionalAttribute(oauth2User, "response", "email"),
+        resolveNestedFirstOptionalAttribute(oauth2User, "response", "nickname", "name")
       );
       default -> throw new IllegalArgumentException(
         "Unsupported social provider: " + provider
@@ -149,6 +164,19 @@ public class SocialAuthService {
     return text.isEmpty() ? null : text;
   }
 
+  private String resolveFirstOptionalAttribute(
+    OAuth2User oauth2User,
+    String... keys
+  ) {
+    if (keys == null) return null;
+    for (String key : keys) {
+      if (key == null || key.isBlank()) continue;
+      String value = resolveOptionalAttribute(oauth2User, key);
+      if (value != null) return value;
+    }
+    return null;
+  }
+
   private String resolveNestedOptionalAttribute(
     OAuth2User oauth2User,
     String parentKey,
@@ -160,6 +188,46 @@ public class SocialAuthService {
     if (value == null) return null;
     String text = String.valueOf(value).trim();
     return text.isEmpty() ? null : text;
+  }
+
+  private String resolveNestedFirstOptionalAttribute(
+    OAuth2User oauth2User,
+    String parentKey,
+    String... nestedKeys
+  ) {
+    if (nestedKeys == null) return null;
+    for (String nestedKey : nestedKeys) {
+      if (nestedKey == null || nestedKey.isBlank()) continue;
+      String value = resolveNestedOptionalAttribute(oauth2User, parentKey, nestedKey);
+      if (value != null) return value;
+    }
+    return null;
+  }
+
+  private String resolveDeepNestedOptionalAttribute(
+    OAuth2User oauth2User,
+    String parentKey,
+    String firstNestedKey,
+    String secondNestedKey
+  ) {
+    Object parent = oauth2User.getAttribute(parentKey);
+    if (!(parent instanceof Map<?, ?> parentMap)) return null;
+    Object firstNested = parentMap.get(firstNestedKey);
+    if (!(firstNested instanceof Map<?, ?> firstNestedMap)) return null;
+    Object value = firstNestedMap.get(secondNestedKey);
+    if (value == null) return null;
+    String text = String.valueOf(value).trim();
+    return text.isEmpty() ? null : text;
+  }
+
+  private String resolveFirstNonBlank(String... values) {
+    if (values == null) return null;
+    for (String value : values) {
+      if (value != null && !value.isBlank()) {
+        return value;
+      }
+    }
+    return null;
   }
 
   private String resolveNestedRequiredAttribute(
@@ -176,23 +244,113 @@ public class SocialAuthService {
     return value;
   }
 
-  private record SocialUserAttributes(String providerUserId, String providerEmail) {}
+  private record SocialUserAttributes(
+    String providerUserId,
+    String providerEmail,
+    String providerNickname
+  ) {}
 
   @Transactional(readOnly = true)
-  public UserSummaryResponse getUserSummary(UUID userId) {
+  public UserSummaryResponse getUserSummary(UUID userId, String providerValue) {
     User user = userRepository
       .findById(userId)
       .orElseThrow(() ->
         new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found.")
       );
 
-    UserProfile profile = userProfileRepository.findById(userId).orElse(null);
+    UserSocialAccount socialAccount = resolveSummarySocialAccount(
+      userId,
+      providerValue
+    );
 
     return new UserSummaryResponse(
       user.getId().toString(),
       user.getUserRole().name(),
-      profile != null ? profile.getAgeGroup() : null,
-      profile != null ? profile.getCareerStatus() : null
+      socialAccount != null ? socialAccount.getProviderEmail() : null,
+      socialAccount != null ? socialAccount.getProviderNickname() : null
+    );
+  }
+
+  private UserSocialAccount resolveSummarySocialAccount(
+    UUID userId,
+    String providerValue
+  ) {
+    if (providerValue != null && !providerValue.isBlank()) {
+      SocialProvider provider = resolveProviderForRequest(providerValue);
+      return userSocialAccountRepository
+        .findByUserIdAndProvider(userId, provider)
+        .orElse(null);
+    }
+
+    return userSocialAccountRepository.findFirstByUserId(userId).orElse(null);
+  }
+
+  @Transactional
+  public SocialLinkConfirmResponse completeSocialSignup(String sourceAccessToken) {
+    if (sourceAccessToken == null || sourceAccessToken.isBlank()) {
+      throw new ResponseStatusException(
+        HttpStatus.BAD_REQUEST,
+        "sourceAccessToken is required."
+      );
+    }
+
+    JwtTokenProvider.JwtPrincipal principal = jwtTokenProvider.parseAccessToken(
+      sourceAccessToken
+    );
+    if (!principal.signupPending()) {
+      throw new ResponseStatusException(
+        HttpStatus.BAD_REQUEST,
+        "sourceAccessToken is not pending signup token."
+      );
+    }
+
+    SocialProvider provider = resolveProviderForRequest(principal.provider());
+    String providerUserId = requireText(
+      principal.providerUserId(),
+      "providerUserId is required."
+    );
+
+    UserSocialAccount existingAccount = userSocialAccountRepository
+      .findByProviderAndProviderUserId(provider, providerUserId)
+      .orElse(null);
+
+    if (existingAccount != null) {
+      User existingUser = existingAccount.getUser();
+      existingAccount.updateProviderProfile(
+        principal.providerEmail(),
+        principal.providerNickname()
+      );
+      userSocialAccountRepository.save(existingAccount);
+      return new SocialLinkConfirmResponse(
+        existingUser.getId().toString(),
+        existingUser.getUserRole().name(),
+        providerToClientValue(provider),
+        jwtTokenProvider.generateAccessToken(
+          existingUser.getId().toString(),
+          existingUser.getUserRole().name()
+        )
+      );
+    }
+
+    User newUser = userRepository.save(User.createDefaultUser());
+    userSocialAccountRepository.save(
+      UserSocialAccount.create(
+        newUser,
+        provider,
+        providerUserId,
+        principal.providerEmail(),
+        principal.providerNickname()
+      )
+    );
+
+    return new SocialLinkConfirmResponse(
+      newUser.getId().toString(),
+      newUser.getUserRole().name(),
+      providerToClientValue(provider),
+      jwtTokenProvider.generateAccessToken(
+        newUser.getId().toString(),
+        newUser.getUserRole().name()
+      )
     );
   }
 
@@ -203,18 +361,12 @@ public class SocialAuthService {
     UUID targetUserId,
     String sourceAccessToken
   ) {
-    validateSourceAccessToken(sourceUserId, sourceAccessToken);
+    JwtTokenProvider.JwtPrincipal principal = validateSourceAccessToken(
+      sourceUserId,
+      sourceAccessToken
+    );
 
     SocialProvider sourceProvider = resolveProviderForRequest(sourceProviderValue);
-
-    UserSocialAccount sourceAccount = userSocialAccountRepository
-      .findByUserIdAndProvider(sourceUserId, sourceProvider)
-      .orElseThrow(() ->
-        new ResponseStatusException(
-          HttpStatus.BAD_REQUEST,
-          "연결할 소셜 계정 정보를 찾을 수 없습니다."
-        )
-      );
 
     User targetUser = userRepository
       .findById(targetUserId)
@@ -222,6 +374,23 @@ public class SocialAuthService {
         new ResponseStatusException(
           HttpStatus.NOT_FOUND,
           "기존 사용자 계정을 찾을 수 없습니다."
+        )
+      );
+
+    if (principal.signupPending()) {
+      return linkPendingSocialAccountToTargetUser(
+        principal,
+        sourceProvider,
+        targetUser
+      );
+    }
+
+    UserSocialAccount sourceAccount = userSocialAccountRepository
+      .findByUserIdAndProvider(sourceUserId, sourceProvider)
+      .orElseThrow(() ->
+        new ResponseStatusException(
+          HttpStatus.BAD_REQUEST,
+          "연결할 소셜 계정 정보를 찾을 수 없습니다."
         )
       );
 
@@ -261,6 +430,78 @@ public class SocialAuthService {
     );
   }
 
+  private SocialLinkConfirmResponse linkPendingSocialAccountToTargetUser(
+    JwtTokenProvider.JwtPrincipal principal,
+    SocialProvider sourceProvider,
+    User targetUser
+  ) {
+    String pendingProvider = principal.provider();
+    if (
+      pendingProvider == null ||
+      !sourceProvider.name().equalsIgnoreCase(pendingProvider)
+    ) {
+      throw new ResponseStatusException(
+        HttpStatus.BAD_REQUEST,
+        "sourceProvider does not match pending token."
+      );
+    }
+
+    String providerUserId = requireText(
+      principal.providerUserId(),
+      "providerUserId is required."
+    );
+
+    UserSocialAccount existingSocialAccount = userSocialAccountRepository
+      .findByProviderAndProviderUserId(sourceProvider, providerUserId)
+      .orElse(null);
+
+    if (existingSocialAccount != null) {
+      if (!existingSocialAccount.getUser().getId().equals(targetUser.getId())) {
+        throw new ResponseStatusException(
+          HttpStatus.CONFLICT,
+          "해당 소셜 계정은 이미 다른 사용자와 연결되어 있습니다."
+        );
+      }
+      existingSocialAccount.updateProviderProfile(
+        principal.providerEmail(),
+        principal.providerNickname()
+      );
+      userSocialAccountRepository.save(existingSocialAccount);
+    } else {
+      if (
+        userSocialAccountRepository.existsByUserIdAndProvider(
+          targetUser.getId(),
+          sourceProvider
+        )
+      ) {
+        throw new ResponseStatusException(
+          HttpStatus.CONFLICT,
+          "대상 계정에 이미 같은 소셜 제공자가 연결되어 있습니다."
+        );
+      }
+
+      userSocialAccountRepository.save(
+        UserSocialAccount.create(
+          targetUser,
+          sourceProvider,
+          providerUserId,
+          principal.providerEmail(),
+          principal.providerNickname()
+        )
+      );
+    }
+
+    return new SocialLinkConfirmResponse(
+      targetUser.getId().toString(),
+      targetUser.getUserRole().name(),
+      sourceProvider.name().toLowerCase(Locale.ROOT),
+      jwtTokenProvider.generateAccessToken(
+        targetUser.getId().toString(),
+        targetUser.getUserRole().name()
+      )
+    );
+  }
+
   private SocialProvider resolveProviderForRequest(String sourceProviderValue) {
     try {
       return resolveProvider(sourceProviderValue);
@@ -272,7 +513,10 @@ public class SocialAuthService {
     }
   }
 
-  private void validateSourceAccessToken(UUID sourceUserId, String sourceAccessToken) {
+  private JwtTokenProvider.JwtPrincipal validateSourceAccessToken(
+    UUID sourceUserId,
+    String sourceAccessToken
+  ) {
     if (sourceAccessToken == null || sourceAccessToken.isBlank()) {
       throw new ResponseStatusException(
         HttpStatus.BAD_REQUEST,
@@ -289,5 +533,14 @@ public class SocialAuthService {
         "sourceAccessToken does not match sourceUserId."
       );
     }
+
+    return principal;
+  }
+
+  private String requireText(String value, String errorMessage) {
+    if (value == null || value.isBlank()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, errorMessage);
+    }
+    return value;
   }
 }

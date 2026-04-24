@@ -70,7 +70,6 @@ function SocialCallbackContent() {
     }
 
     if (linkIntent && linkIntent.targetProvider === provider && isNewUser) {
-      window.sessionStorage.removeItem(SOCIAL_LINK_INTENT_STORAGE_KEY);
       const query = new URLSearchParams({
         sourceUserId: linkIntent.sourceUserId,
         sourceProvider: linkIntent.sourceProvider,
