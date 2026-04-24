@@ -3,12 +3,14 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type MutableRefObject,
 } from "react";
 import dynamic from "next/dynamic";
 import type { GlobeMethods } from "react-globe.gl";
+import * as THREE from "three";
 import {
   GlobeBottomGuide,
   GlobeCountrySidebar,
@@ -34,7 +36,129 @@ const AUTO_MAP_SWITCH_ALTITUDE = 0.25;
 const MAP_ENTRY_ZOOM = 6;
 const MAP_EXIT_TO_GLOBE_ZOOM = 6;
 const MAP_LAYER_TYPE = "hybrid";
-const GLOBE_TEXTURE_URL = "/textures/earth-topo-bathy-5400x2700.png";
+const GLOBE_DAY_TEXTURE_URL = "/textures/earth-topo-bathy-5400x2700.png";
+const GLOBE_NIGHT_TEXTURE_URL = "/textures/earth-night-8192x4096.png";
+const GLOBE_BUMP_TEXTURE_URL =
+  "//unpkg.com/three-globe/example/img/earth-topology.png";
+const GLOBE_BACKGROUND_URL =
+  "//unpkg.com/three-globe/example/img/night-sky.png";
+const SUN_SPRITE_URL = "/images/sun.png";
+const SUN_DISTANCE_ALTITUDE = 22;
+const SUN_LIGHT_DISTANCE_MULTIPLIER = 18;
+const SUN_REFRESH_INTERVAL_MS = 60_000;
+const TERMINATOR_SMOOTHNESS = 0.16;
+const NIGHT_LIGHT_INTENSITY = 1.35;
+
+function getDayOfYearUtc(date: Date) {
+  const startOfYear = Date.UTC(date.getUTCFullYear(), 0, 0);
+  const currentDay = Date.UTC(
+    date.getUTCFullYear(),
+    date.getUTCMonth(),
+    date.getUTCDate(),
+  );
+  return Math.floor((currentDay - startOfYear) / 86_400_000);
+}
+
+function normalizeLongitude(longitude: number) {
+  return ((((longitude + 180) % 360) + 360) % 360) - 180;
+}
+
+function getSubsolarCoordinates(date: Date) {
+  const dayOfYear = getDayOfYearUtc(date);
+  const utcHours =
+    date.getUTCHours() +
+    date.getUTCMinutes() / 60 +
+    date.getUTCSeconds() / 3_600 +
+    date.getUTCMilliseconds() / 3_600_000;
+  const gamma =
+    ((2 * Math.PI) / 365) * (dayOfYear - 1 + (utcHours - 12) / 24);
+  const equationOfTime =
+    229.18 *
+    (0.000075 +
+      0.001868 * Math.cos(gamma) -
+      0.032077 * Math.sin(gamma) -
+      0.014615 * Math.cos(2 * gamma) -
+      0.040849 * Math.sin(2 * gamma));
+  const declination =
+    0.006918 -
+    0.399912 * Math.cos(gamma) +
+    0.070257 * Math.sin(gamma) -
+    0.006758 * Math.cos(2 * gamma) +
+    0.000907 * Math.sin(2 * gamma) -
+    0.002697 * Math.cos(3 * gamma) +
+    0.00148 * Math.sin(3 * gamma);
+  const utcMinutes = utcHours * 60;
+
+  return {
+    lat: THREE.MathUtils.radToDeg(declination),
+    lng: normalizeLongitude(180 - utcMinutes / 4 - equationOfTime / 4),
+  };
+}
+
+function disposeSunGroup(group: THREE.Group) {
+  const sunTexture = group.userData.sunTexture as THREE.Texture | undefined;
+  const glowTexture = group.userData.glowTexture as THREE.Texture | undefined;
+  if (sunTexture) {
+    sunTexture.dispose();
+  }
+  if (glowTexture) {
+    glowTexture.dispose();
+  }
+
+  group.traverse((object: THREE.Object3D) => {
+    if (!(object instanceof THREE.Sprite)) return;
+    object.material.dispose();
+  });
+}
+
+function createSunGlowTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 512;
+
+  const context = canvas.getContext("2d");
+  if (!context) return null;
+
+  const center = canvas.width / 2;
+  const radius = canvas.width / 2;
+
+  const radialGradient = context.createRadialGradient(
+    center,
+    center,
+    0,
+    center,
+    center,
+    radius,
+  );
+  radialGradient.addColorStop(0, "rgba(255, 248, 220, 0.95)");
+  radialGradient.addColorStop(0.1, "rgba(255, 239, 192, 0.9)");
+  radialGradient.addColorStop(0.22, "rgba(255, 204, 120, 0.62)");
+  radialGradient.addColorStop(0.42, "rgba(255, 164, 72, 0.28)");
+  radialGradient.addColorStop(0.68, "rgba(255, 126, 38, 0.11)");
+  radialGradient.addColorStop(1, "rgba(255, 112, 24, 0)");
+  context.fillStyle = radialGradient;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+
+  context.save();
+  context.translate(center, center);
+  context.globalCompositeOperation = "lighter";
+
+  for (let index = 0; index < 12; index += 1) {
+    context.rotate(Math.PI / 12);
+    const beamGradient = context.createLinearGradient(0, -radius, 0, radius);
+    beamGradient.addColorStop(0, "rgba(255, 210, 120, 0)");
+    beamGradient.addColorStop(0.46, "rgba(255, 210, 120, 0)");
+    beamGradient.addColorStop(0.5, "rgba(255, 233, 176, 0.32)");
+    beamGradient.addColorStop(0.54, "rgba(255, 210, 120, 0)");
+    beamGradient.addColorStop(1, "rgba(255, 210, 120, 0)");
+    context.fillStyle = beamGradient;
+    context.fillRect(-7, -radius, 14, radius * 2);
+  }
+
+  context.restore();
+
+  return new THREE.CanvasTexture(canvas);
+}
 
 type GoogleMapCenter = {
   lat: number;
@@ -236,8 +360,10 @@ export function GlobeVisualizationView({
   selectedPlace,
 }: GlobeVisualizationViewProps) {
   const [isMapView, setIsMapView] = useState(false);
+  const [isGlobeReady, setIsGlobeReady] = useState(false);
   const [mapError, setMapError] = useState<string | null>(null);
   const [mapZoom, setMapZoom] = useState<number | null>(null);
+  const [solarTime, setSolarTime] = useState(() => new Date());
   const canShowMapView = !isLanding;
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const googleMapRef = useRef<GoogleMapInstance | null>(null);
@@ -249,7 +375,71 @@ export function GlobeVisualizationView({
   const onMapZoomOutToGlobeRef = useRef(onMapZoomOutToGlobe);
   const mapCenterRef = useRef(mapCenter);
   const selectedPlaceRef = useRef(selectedPlace);
+  const globeShaderRef = useRef<THREE.Shader | null>(null);
+  const nightTextureRef = useRef<THREE.Texture | null>(null);
+  const sunGroupRef = useRef<THREE.Group | null>(null);
+  const directionalLightRef = useRef<THREE.DirectionalLight | null>(null);
+  const sunDirectionRef = useRef(new THREE.Vector3(1, 0, 0));
   const mapsApiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
+  const globeMaterial = useMemo(() => {
+    const material = new THREE.MeshPhongMaterial({
+      color: new THREE.Color("#ffffff"),
+      shininess: 8,
+      specular: new THREE.Color("#3b4450"),
+      bumpScale: 7,
+    });
+
+    material.customProgramCacheKey = () => "earth-day-night-mix-v1";
+    material.onBeforeCompile = (shader: THREE.Shader) => {
+      globeShaderRef.current = shader;
+      shader.uniforms.nightTexture = { value: nightTextureRef.current };
+      shader.uniforms.sunDirection = { value: sunDirectionRef.current };
+      shader.uniforms.terminatorSmoothness = {
+        value: TERMINATOR_SMOOTHNESS,
+      };
+      shader.uniforms.nightLightIntensity = {
+        value: NIGHT_LIGHT_INTENSITY,
+      };
+
+      shader.vertexShader = `
+        varying vec2 vGlobeUv;
+        varying vec3 vWorldNormal;
+      ${shader.vertexShader}`.replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+        vGlobeUv = uv;
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);`,
+      );
+
+      shader.fragmentShader = `
+        uniform sampler2D nightTexture;
+        uniform vec3 sunDirection;
+        uniform float terminatorSmoothness;
+        uniform float nightLightIntensity;
+        varying vec2 vGlobeUv;
+        varying vec3 vWorldNormal;
+      ${shader.fragmentShader}`
+        .replace(
+          "#include <map_fragment>",
+          `#include <map_fragment>
+          float sunFacing = dot(normalize(vWorldNormal), normalize(sunDirection));
+          float dayMix = smoothstep(
+            -terminatorSmoothness,
+            terminatorSmoothness,
+            sunFacing
+          );
+          diffuseColor.rgb *= mix(0.12, 1.0, dayMix);`,
+        )
+        .replace(
+          "#include <emissivemap_fragment>",
+          `#include <emissivemap_fragment>
+          vec3 nightLights = texture2D(nightTexture, vGlobeUv).rgb;
+          totalEmissiveRadiance += nightLights * (1.0 - dayMix) * nightLightIntensity;`,
+        );
+    };
+
+    return material;
+  }, []);
   const clearMapMarker = useCallback(() => {
     const marker = googleMarkerRef.current;
     if (!marker) return;
@@ -343,6 +533,23 @@ export function GlobeVisualizationView({
   useEffect(() => {
     selectedPlaceRef.current = selectedPlace;
   }, [selectedPlace]);
+
+  useEffect(() => {
+    const refreshSolarTime = () => setSolarTime(new Date());
+    refreshSolarTime();
+    const intervalId = window.setInterval(
+      refreshSolarTime,
+      SUN_REFRESH_INTERVAL_MS,
+    );
+
+    return () => window.clearInterval(intervalId);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      globeMaterial.dispose();
+    };
+  }, [globeMaterial]);
 
   useEffect(() => {
     if (!canShowMapView || !isLoaded || typeof window === "undefined") return;
@@ -525,6 +732,169 @@ export function GlobeVisualizationView({
     );
   }, [isMapView]);
 
+  const syncSunState = useCallback(
+    (currentDate: Date) => {
+      if (!isGlobeReady || !globeRef.current) return;
+
+      const globe = globeRef.current;
+      const globeRadius = globe.getGlobeRadius();
+      const { lat, lng } = getSubsolarCoordinates(currentDate);
+      const sunPosition = globe.getCoords(lat, lng, SUN_DISTANCE_ALTITUDE);
+
+      sunDirectionRef.current
+        .set(sunPosition.x, sunPosition.y, sunPosition.z)
+        .normalize();
+
+      if (globeShaderRef.current) {
+        globeShaderRef.current.uniforms.sunDirection.value.copy(
+          sunDirectionRef.current,
+        );
+      }
+
+      if (sunGroupRef.current) {
+        sunGroupRef.current.position.set(
+          sunPosition.x,
+          sunPosition.y,
+          sunPosition.z,
+        );
+      }
+
+      if (directionalLightRef.current) {
+        directionalLightRef.current.position
+          .copy(sunDirectionRef.current)
+          .multiplyScalar(globeRadius * SUN_LIGHT_DISTANCE_MULTIPLIER);
+      }
+    },
+    [globeRef, isGlobeReady],
+  );
+
+  useEffect(() => {
+    if (!isGlobeReady || !globeRef.current) return;
+
+    const globe = globeRef.current;
+    const ambientLight = new THREE.AmbientLight(0x7f8ea4, 0.12 * Math.PI);
+    const directionalLight = new THREE.DirectionalLight(
+      0xfff7df,
+      1.05 * Math.PI,
+    );
+
+    directionalLightRef.current = directionalLight;
+    globe.lights([ambientLight, directionalLight]);
+    syncSunState(new Date());
+
+    let isDisposed = false;
+    const textureLoader = new THREE.TextureLoader();
+
+    void textureLoader
+      .loadAsync(GLOBE_NIGHT_TEXTURE_URL)
+      .then((nightTexture) => {
+        if (isDisposed) {
+          nightTexture.dispose();
+          return;
+        }
+
+        nightTexture.colorSpace = THREE.SRGBColorSpace;
+        nightTexture.anisotropy =
+          globe.renderer().capabilities.getMaxAnisotropy();
+        nightTexture.needsUpdate = true;
+        nightTextureRef.current = nightTexture;
+
+        if (globeShaderRef.current) {
+          globeShaderRef.current.uniforms.nightTexture.value = nightTexture;
+        }
+      })
+      .catch(() => {
+        // TIFF or oversized textures should not prevent the globe from rendering.
+      });
+
+    void textureLoader
+      .loadAsync(SUN_SPRITE_URL)
+      .then((sunTexture) => {
+        if (isDisposed) {
+          sunTexture.dispose();
+          return;
+        }
+
+        sunTexture.colorSpace = THREE.SRGBColorSpace;
+        const glowTexture = createSunGlowTexture();
+
+        const globeRadius = globe.getGlobeRadius();
+        const sunGroup = new THREE.Group();
+        sunGroup.userData.sunTexture = sunTexture;
+        sunGroup.userData.glowTexture = glowTexture;
+
+        const outerGlow = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: glowTexture ?? sunTexture,
+            color: new THREE.Color("#ffae3d"),
+            transparent: true,
+            opacity: 0.26,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        outerGlow.scale.set(globeRadius * 2.9, globeRadius * 2.9, 1);
+        outerGlow.raycast = () => {};
+
+        const innerGlow = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: glowTexture ?? sunTexture,
+            color: new THREE.Color("#ffd978"),
+            transparent: true,
+            opacity: 0.38,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        innerGlow.scale.set(globeRadius * 1.46, globeRadius * 1.46, 1);
+        innerGlow.raycast = () => {};
+
+        const core = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: sunTexture,
+            color: new THREE.Color("#fff9ee"),
+            transparent: true,
+            opacity: 0.98,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        core.scale.set(globeRadius * 0.68, globeRadius * 0.68, 1);
+        core.raycast = () => {};
+
+        sunGroup.add(outerGlow);
+        sunGroup.add(innerGlow);
+        sunGroup.add(core);
+        globe.scene().add(sunGroup);
+        sunGroupRef.current = sunGroup;
+        syncSunState(new Date());
+      })
+      .catch(() => {
+        // The sun is decorative and should fail silently if its sprite is unavailable.
+      });
+
+    return () => {
+      isDisposed = true;
+      globeShaderRef.current = null;
+      directionalLightRef.current = null;
+
+      if (sunGroupRef.current) {
+        globe.scene().remove(sunGroupRef.current);
+        disposeSunGroup(sunGroupRef.current);
+        sunGroupRef.current = null;
+      }
+
+      if (nightTextureRef.current) {
+        nightTextureRef.current.dispose();
+        nightTextureRef.current = null;
+      }
+    };
+  }, [globeRef, isGlobeReady, syncSunState]);
+
+  useEffect(() => {
+    syncSunState(solarTime);
+  }, [solarTime, syncSunState]);
+
   return (
     <div
       className={`relative w-full ${isLanding ? "h-full bg-transparent" : "h-screen bg-background"} overflow-hidden`}
@@ -610,50 +980,52 @@ export function GlobeVisualizationView({
                 transition: "opacity 220ms ease",
               }}
             >
-            <Globe
-              width={globeCanvasWidth}
-              height={viewportHeight}
-              ref={globeRef}
-              globeImageUrl={GLOBE_TEXTURE_URL}
-              bumpImageUrl="//unpkg.com/three-globe/example/img/earth-topology.png"
-              backgroundImageUrl={
-                isLanding
-                  ? undefined
-                  : "//unpkg.com/three-globe/example/img/night-sky.png"
-              }
-              backgroundColor="rgba(0,0,0,0)"
-              polygonsData={displayPolygons}
-              polygonCapColor={() => "rgba(0, 0, 0, 0)"}
-              polygonSideColor={() => "rgba(0, 0, 0, 0)"}
-              polygonStrokeColor={(d) => getPolygonCapColor(d)}
-              polygonAltitude={getPolygonAltitude}
-              onPolygonHover={onPolygonHover}
-              onPolygonClick={onPolygonClick}
-              onZoom={onZoom}
-              polygonsTransitionDuration={200}
-              htmlElementsData={displayLabels}
-              htmlLat={(d) => (d as LabelData).lat}
-              htmlLng={(d) => (d as LabelData).lng}
-              htmlAltitude={() => 0.02}
-              htmlElement={renderCountryLabelElement}
-              pointsData={selectedPlace ? [selectedPlace] : []}
-              pointLat={(d) => (d as PlaceSearchResult).lat}
-              pointLng={(d) => (d as PlaceSearchResult).lng}
-              pointAltitude={0.03}
-              pointRadius={0.36}
-              pointColor={() => "#ffcd4d"}
-              labelsData={selectedPlace ? [selectedPlace] : []}
-              labelLat={(d) => (d as PlaceSearchResult).lat}
-              labelLng={(d) => (d as PlaceSearchResult).lng}
-              labelAltitude={0.06}
-              labelText={(d) => (d as PlaceSearchResult).name}
-              labelSize={1.1}
-              labelResolution={3}
-              labelColor={() => "#ffe9a8"}
-              labelDotRadius={0.34}
-              atmosphereColor="#6fa8dc"
-              atmosphereAltitude={0.2}
-            />
+              <Globe
+                width={globeCanvasWidth}
+                height={viewportHeight}
+                ref={globeRef}
+                globeImageUrl={GLOBE_DAY_TEXTURE_URL}
+                bumpImageUrl={GLOBE_BUMP_TEXTURE_URL}
+                globeMaterial={globeMaterial}
+                onGlobeReady={() => setIsGlobeReady(true)}
+                backgroundImageUrl={
+                  isLanding
+                    ? undefined
+                    : GLOBE_BACKGROUND_URL
+                }
+                backgroundColor="rgba(0,0,0,0)"
+                polygonsData={displayPolygons}
+                polygonCapColor={() => "rgba(0, 0, 0, 0)"}
+                polygonSideColor={() => "rgba(0, 0, 0, 0)"}
+                polygonStrokeColor={(d) => getPolygonCapColor(d)}
+                polygonAltitude={getPolygonAltitude}
+                onPolygonHover={onPolygonHover}
+                onPolygonClick={onPolygonClick}
+                onZoom={onZoom}
+                polygonsTransitionDuration={200}
+                htmlElementsData={displayLabels}
+                htmlLat={(d) => (d as LabelData).lat}
+                htmlLng={(d) => (d as LabelData).lng}
+                htmlAltitude={() => 0.02}
+                htmlElement={renderCountryLabelElement}
+                pointsData={selectedPlace ? [selectedPlace] : []}
+                pointLat={(d) => (d as PlaceSearchResult).lat}
+                pointLng={(d) => (d as PlaceSearchResult).lng}
+                pointAltitude={0.03}
+                pointRadius={0.36}
+                pointColor={() => "#ffcd4d"}
+                labelsData={selectedPlace ? [selectedPlace] : []}
+                labelLat={(d) => (d as PlaceSearchResult).lat}
+                labelLng={(d) => (d as PlaceSearchResult).lng}
+                labelAltitude={0.06}
+                labelText={(d) => (d as PlaceSearchResult).name}
+                labelSize={1.1}
+                labelResolution={3}
+                labelColor={() => "#ffe9a8"}
+                labelDotRadius={0.34}
+                atmosphereColor="#6fa8dc"
+                atmosphereAltitude={0.2}
+              />
             </div>
           )}
           {isLoaded && (
@@ -743,3 +1115,4 @@ export function GlobeVisualizationView({
     </div>
   );
 }
+
