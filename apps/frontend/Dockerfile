@@ -9,6 +9,10 @@ RUN npm install -g pnpm
 COPY package.json pnpm-lock.yaml* ./
 RUN pnpm install --frozen-lockfile
 
+# NEXT_PUBLIC_ 변수는 빌드 시점에 번들에 포함되어야 함
+ARG NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
+ENV NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=$NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
+
 # 소스 코드 복사 후 프로덕션 빌드
 COPY . .
 RUN pnpm run build
