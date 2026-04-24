@@ -16,7 +16,9 @@ import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
 import org.springframework.stereotype.Component;
 import zigubon.backend.domain.auth.dto.response.SocialLoginResult;
+import zigubon.backend.domain.auth.security.AuthCookieService;
 import zigubon.backend.domain.auth.security.JwtTokenProvider;
+import zigubon.backend.domain.auth.service.AuthSessionService;
 import zigubon.backend.domain.auth.service.SocialAuthService;
 
 @Component
@@ -24,17 +26,23 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
 
   private final SocialAuthService socialAuthService;
   private final JwtTokenProvider jwtTokenProvider;
+  private final AuthCookieService authCookieService;
+  private final AuthSessionService authSessionService;
   private final String frontendBaseUrl;
   private final String socialCallbackPath;
 
   public OAuth2LoginSuccessHandler(
     SocialAuthService socialAuthService,
     JwtTokenProvider jwtTokenProvider,
+    AuthCookieService authCookieService,
+    AuthSessionService authSessionService,
     @Value("${app.auth.frontend-base-url}") String frontendBaseUrl,
     @Value("${app.auth.social-callback-path}") String socialCallbackPath
   ) {
     this.socialAuthService = socialAuthService;
     this.jwtTokenProvider = jwtTokenProvider;
+    this.authCookieService = authCookieService;
+    this.authSessionService = authSessionService;
     this.frontendBaseUrl = frontendBaseUrl;
     this.socialCallbackPath = socialCallbackPath;
   }
@@ -70,20 +78,37 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
       query.put("userId", result.userId());
       query.put("userRole", result.userRole());
       query.put("isNewUser", String.valueOf(result.isNewUser()));
-      String accessToken = result.isNewUser()
-        ? jwtTokenProvider.generateSignupPendingToken(
+      if (result.isNewUser()) {
+        String signupPendingToken = jwtTokenProvider.generateSignupPendingToken(
           result.userId(),
           result.userRole(),
           result.provider(),
           result.providerUserId(),
           result.providerEmail(),
           result.providerNickname()
-        )
-        : jwtTokenProvider.generateAccessToken(result.userId(), result.userRole());
-      query.put(
-        "accessToken",
-        accessToken
-      );
+        );
+        authCookieService.writeAccessTokenCookie(
+          response,
+          signupPendingToken,
+          jwtTokenProvider.getAccessExpirationSeconds()
+        );
+        authCookieService.clearRefreshTokenCookie(response);
+      } else {
+        AuthSessionService.AuthSession session = authSessionService.issueMemberSession(
+          result.userId(),
+          result.userRole()
+        );
+        authCookieService.writeAccessTokenCookie(
+          response,
+          session.accessToken(),
+          jwtTokenProvider.getAccessExpirationSeconds()
+        );
+        authCookieService.writeRefreshTokenCookie(
+          response,
+          session.refreshToken(),
+          jwtTokenProvider.getRefreshExpirationSeconds()
+        );
+      }
 
       response.sendRedirect(buildCallbackUrl(query));
     } catch (Exception e) {

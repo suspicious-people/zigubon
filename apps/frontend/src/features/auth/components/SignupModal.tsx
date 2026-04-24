@@ -122,7 +122,6 @@ type ApiResponse<T> = {
 type SocialSignupCompleteResult = {
   userId: string;
   userRole: "USER" | "ADMIN";
-  accessToken: string;
 };
 
 export function SignupModal({ open, onOpenChange }: SignupModalProps) {
@@ -135,9 +134,6 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
   );
   const pendingSignupProvider = useAuthStore(
     (state) => state.pendingSignupProvider,
-  );
-  const pendingSignupAccessToken = useAuthStore(
-    (state) => state.pendingSignupAccessToken,
   );
   const linkedProvider = useAuthStore((state) => state.linkedProvider);
   const hasSignupLinkDecision = useAuthStore(
@@ -203,14 +199,6 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
   };
 
   const handleComplete = async () => {
-    if (!pendingSignupAccessToken) {
-      toast({
-        title: "회원가입 토큰이 없습니다.",
-        description: "다시 소셜 로그인 후 시도해주세요.",
-      });
-      return;
-    }
-
     setIsCompleting(true);
     try {
       const response = await fetch("/api/bff/auth/social/signup/complete", {
@@ -218,9 +206,7 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({
-          sourceAccessToken: pendingSignupAccessToken,
-        }),
+        body: JSON.stringify({}),
       });
 
       const payload = (await response.json()) as ApiResponse<SocialSignupCompleteResult>;
@@ -231,7 +217,6 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
       login({
         userId: payload.data.userId,
         userRole: payload.data.userRole,
-        accessToken: payload.data.accessToken,
       });
       toast({
         title: "회원가입 완료",
@@ -253,11 +238,7 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
   };
 
   const handleLinkedAccountLogin = (provider: SocialProvider) => {
-    if (
-      !pendingSignupUserId ||
-      !pendingSignupProvider ||
-      !pendingSignupAccessToken
-    ) {
+    if (!pendingSignupUserId || !pendingSignupProvider) {
       toast({
         title: "연동 준비 정보가 없습니다.",
         description: "다시 로그인 후 시도해주세요.",
@@ -268,7 +249,6 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
     const linkIntent: SocialLinkIntent = {
       sourceUserId: pendingSignupUserId,
       sourceProvider: pendingSignupProvider,
-      sourceAccessToken: pendingSignupAccessToken,
       targetProvider: provider,
     };
     window.sessionStorage.setItem(

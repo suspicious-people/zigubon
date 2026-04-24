@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { Geist, Geist_Mono } from 'next/font/google'
 import { Analytics } from '@vercel/analytics/next'
+import AuthSessionSync from '@/components/common/AuthSessionSync'
 import { Toaster } from '@/components/ui/overlay/toaster'
 import './globals.css'
 
@@ -38,6 +39,7 @@ export default function RootLayout({
   return (
     <html lang="en" className="bg-background">
       <body className="font-sans antialiased">
+        <AuthSessionSync />
         {children}
         <Toaster />
         {process.env.NODE_ENV === 'production' && <Analytics />}

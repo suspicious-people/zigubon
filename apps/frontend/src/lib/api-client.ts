@@ -48,7 +48,10 @@ async function requestJson<T>(
 
 export function requestBackend<T>(path: string, options?: RequestOptions) {
   const backendPath = mapFrontendApiPathToBackend(path, BACKEND_API_PREFIX);
-  return requestJson<T>(`${API_BASE_URL}${backendPath}`, options);
+  return requestJson<T>(`${API_BASE_URL}${backendPath}`, {
+    credentials: "include",
+    ...options,
+  });
 }
 
 export function requestAiService<T>(path: string, options?: RequestOptions) {

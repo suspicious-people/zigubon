@@ -61,3 +61,11 @@ app:
     social-callback-path: ${APP_SOCIAL_CALLBACK_PATH:/auth/callback/social}
     jwt-secret: ${APP_JWT_SECRET:dev-only-jwt-secret-change-this-to-at-least-32-bytes}
     jwt-expiration-seconds: ${APP_JWT_EXPIRATION_SECONDS:86400}
+    jwt-refresh-expiration-seconds: ${APP_JWT_REFRESH_EXPIRATION_SECONDS:1209600}
+    cookie:
+      access-token-name: ${APP_AUTH_ACCESS_COOKIE_NAME:access_token}
+      refresh-token-name: ${APP_AUTH_REFRESH_COOKIE_NAME:refresh_token}
+      domain: ${APP_AUTH_COOKIE_DOMAIN:}
+      path: ${APP_AUTH_COOKIE_PATH:/}
+      secure: ${APP_AUTH_COOKIE_SECURE:false}
+      same-site: ${APP_AUTH_COOKIE_SAME_SITE:Lax}

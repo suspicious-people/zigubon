@@ -16,12 +16,10 @@ export type SignupProfile = {
 export type AuthState = {
   userId: string | null;
   userRole: UserRole | null;
-  accessToken: string | null;
   isLoggedIn: boolean;
   authStatus: AuthStatus;
   pendingSignupUserId: string | null;
   pendingSignupProvider: SocialProvider | null;
-  pendingSignupAccessToken: string | null;
   signupStep: SignupStep;
   linkedProvider: SocialProvider | null;
   hasSignupLinkDecision: boolean;
@@ -30,12 +28,10 @@ export type AuthState = {
   login: (payload: {
     userId: string;
     userRole: UserRole;
-    accessToken?: string | null;
   }) => void;
   startSignup: (payload: {
     userId: string;
     provider: SocialProvider;
-    accessToken?: string | null;
   }) => void;
   chooseSignupLink: (provider: SocialProvider | null) => void;
   setOnboardingMode: (mode: OnboardingMode | null) => void;
@@ -48,7 +44,6 @@ export type AuthState = {
   setAuth: (payload: {
     userId: string | null;
     userRole: UserRole | null;
-    accessToken?: string | null;
   }) => void;
 };
 
@@ -62,12 +57,10 @@ const initialSignupProfile: SignupProfile = {
 export const initialAuthState = {
   userId: null,
   userRole: null,
-  accessToken: null,
   isLoggedIn: false,
   authStatus: "guest" as AuthStatus,
   pendingSignupUserId: null,
   pendingSignupProvider: null as SocialProvider | null,
-  pendingSignupAccessToken: null as string | null,
   signupStep: 1 as SignupStep,
   linkedProvider: null as SocialProvider | null,
   hasSignupLinkDecision: false,
@@ -77,32 +70,28 @@ export const initialAuthState = {
 
 export const useAuthStore = create<AuthState>((set) => ({
   ...initialAuthState,
-  login: ({ userId, userRole, accessToken = null }) =>
+  login: ({ userId, userRole }) =>
     set({
       userId,
       userRole,
-      accessToken,
       isLoggedIn: true,
       authStatus: "member",
       pendingSignupUserId: null,
       pendingSignupProvider: null,
-      pendingSignupAccessToken: null,
       signupStep: 1,
       linkedProvider: null,
       hasSignupLinkDecision: false,
       onboardingMode: null,
       signupProfile: initialSignupProfile,
     }),
-  startSignup: ({ userId, provider, accessToken = null }) =>
+  startSignup: ({ userId, provider }) =>
     set({
       userId: null,
       userRole: null,
-      accessToken: null,
       isLoggedIn: false,
       authStatus: "social_authed_new",
       pendingSignupUserId: userId,
       pendingSignupProvider: provider,
-      pendingSignupAccessToken: accessToken,
       signupStep: 1,
       linkedProvider: null,
       hasSignupLinkDecision: false,
@@ -139,12 +128,10 @@ export const useAuthStore = create<AuthState>((set) => ({
       return {
         userId: resolvedUserId,
         userRole: "USER" as UserRole,
-        accessToken: state.pendingSignupAccessToken,
         isLoggedIn: true,
         authStatus: "member" as AuthStatus,
         pendingSignupUserId: null,
         pendingSignupProvider: null,
-        pendingSignupAccessToken: null,
         signupStep: 1 as SignupStep,
         linkedProvider: null,
         hasSignupLinkDecision: false,
@@ -157,7 +144,6 @@ export const useAuthStore = create<AuthState>((set) => ({
       authStatus: "guest",
       pendingSignupUserId: null,
       pendingSignupProvider: null,
-      pendingSignupAccessToken: null,
       signupStep: 1,
       linkedProvider: null,
       hasSignupLinkDecision: false,
@@ -168,16 +154,14 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({
       ...initialAuthState,
     }),
-  setAuth: ({ userId, userRole, accessToken = null }) =>
+  setAuth: ({ userId, userRole }) =>
     set({
       userId,
       userRole,
-      accessToken,
       isLoggedIn: Boolean(userId),
       authStatus: userId ? "member" : "guest",
       pendingSignupUserId: null,
       pendingSignupProvider: null,
-      pendingSignupAccessToken: null,
       signupStep: 1,
       linkedProvider: null,
       hasSignupLinkDecision: false,

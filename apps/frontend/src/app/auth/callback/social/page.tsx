@@ -33,7 +33,6 @@ function SocialCallbackContent() {
   const message = searchParams.get("message");
   const userId = searchParams.get("userId");
   const userRole = searchParams.get("userRole");
-  const accessToken = searchParams.get("accessToken");
   const isNewUser = searchParams.get("isNewUser") === "true";
 
   useEffect(() => {
@@ -56,7 +55,6 @@ function SocialCallbackContent() {
       linkIntent.targetProvider === provider &&
       linkIntent.sourceUserId &&
       linkIntent.sourceProvider &&
-      linkIntent.sourceAccessToken &&
       !isNewUser
     ) {
       const query = new URLSearchParams({
@@ -82,10 +80,10 @@ function SocialCallbackContent() {
     }
 
     if (isNewUser) {
-      startSignup({ userId, provider, accessToken });
+      startSignup({ userId, provider });
       openSignupStepModal(1);
     } else {
-      login({ userId, userRole, accessToken });
+      login({ userId, userRole });
     }
 
     router.replace("/main");
@@ -99,7 +97,6 @@ function SocialCallbackContent() {
     status,
     userId,
     userRole,
-    accessToken,
   ]);
 
   const title =

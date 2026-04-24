@@ -123,8 +123,7 @@ function SocialLinkConfirmContent() {
   const handleResumeOnboardingWithSourceAccount = () => {
     if (
       !linkIntent?.sourceUserId ||
-      !linkIntent.sourceProvider ||
-      !linkIntent.sourceAccessToken
+      !linkIntent.sourceProvider
     ) {
       setErrorMessage("초기 소셜 로그인 정보가 없어 가입을 완료할 수 없습니다.");
       return;
@@ -133,7 +132,6 @@ function SocialLinkConfirmContent() {
     startSignup({
       userId: linkIntent.sourceUserId,
       provider: linkIntent.sourceProvider,
-      accessToken: linkIntent.sourceAccessToken,
     });
     window.sessionStorage.removeItem(SOCIAL_LINK_INTENT_STORAGE_KEY);
     openSignupStepModal(1);
@@ -150,7 +148,7 @@ function SocialLinkConfirmContent() {
       !sourceUserId ||
       !targetUserId ||
       !sourceProvider ||
-      !linkIntent?.sourceAccessToken
+      !linkIntent
     ) {
       setErrorMessage("연동 세션이 만료되었습니다. 다시 시도해 주세요.");
       return;
@@ -177,14 +175,12 @@ function SocialLinkConfirmContent() {
           sourceUserId,
           sourceProvider,
           targetUserId,
-          sourceAccessToken: linkIntent.sourceAccessToken,
         }),
       });
 
       const payload = (await response.json()) as ApiResponse<{
         userId: string;
         userRole: UserRole;
-        accessToken: string;
       }>;
 
       if (!response.ok || !payload.success || !payload.data) {
@@ -194,7 +190,6 @@ function SocialLinkConfirmContent() {
       login({
         userId: payload.data.userId,
         userRole: payload.data.userRole,
-        accessToken: payload.data.accessToken,
       });
       window.sessionStorage.removeItem(SOCIAL_LINK_INTENT_STORAGE_KEY);
       toast({

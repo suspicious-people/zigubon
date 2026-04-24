@@ -20,8 +20,10 @@ export async function proxyToBackend(request: NextRequest, path: string) {
   const headers = new Headers();
   const contentType = request.headers.get("content-type");
   const authorization = request.headers.get("authorization");
+  const cookie = request.headers.get("cookie");
   if (contentType) headers.set("content-type", contentType);
   if (authorization) headers.set("authorization", authorization);
+  if (cookie) headers.set("cookie", cookie);
   headers.set("accept", "application/json");
 
   const method = request.method.toUpperCase();
@@ -33,12 +35,28 @@ export async function proxyToBackend(request: NextRequest, path: string) {
 
   const response = await fetch(buildUrl(path), init);
   const body = await response.text();
-
-  return new NextResponse(body, {
+  const nextResponse = new NextResponse(body, {
     status: response.status,
-    headers: {
-      "content-type":
-        response.headers.get("content-type") ?? "application/json",
-    },
   });
+  nextResponse.headers.set(
+    "content-type",
+    response.headers.get("content-type") ?? "application/json",
+  );
+
+  const upstreamHeaders = response.headers as Headers & {
+    getSetCookie?: () => string[];
+  };
+  const setCookies = upstreamHeaders.getSetCookie?.() ?? [];
+  if (setCookies.length > 0) {
+    setCookies.forEach((setCookie) => {
+      nextResponse.headers.append("set-cookie", setCookie);
+    });
+  } else {
+    const setCookie = response.headers.get("set-cookie");
+    if (setCookie) {
+      nextResponse.headers.append("set-cookie", setCookie);
+    }
+  }
+
+  return nextResponse;
 }

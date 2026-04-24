@@ -42,9 +42,15 @@ export default function Header() {
     openSignupStepModal(1);
   };
 
-  const handleLogout = () => {
-    logout();
-    closeModal();
+  const handleLogout = async () => {
+    try {
+      await fetch("/api/bff/auth/logout", {
+        method: "POST",
+      });
+    } finally {
+      logout();
+      closeModal();
+    }
   };
 
   return (
