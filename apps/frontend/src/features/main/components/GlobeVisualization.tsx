@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import type { GlobeMethods } from "react-globe.gl";
 import {
-  COUNTRY_DETAIL_ZOOM_THRESHOLD,
   COUNTRY_FOCUS_ALTITUDE,
   COUNTRY_FOCUS_ALTITUDE_MAX,
   COUNTRY_FOCUS_ALTITUDE_MIN,
@@ -31,6 +30,7 @@ import type {
   GeoJsonData,
   GlobeController,
   LabelData,
+  PlaceSearchResult,
 } from "@/features/main/components/globe.types";
 import {
   GlobeVisualizationView,
@@ -48,6 +48,7 @@ import { useGlobeFocusHandlers } from "@/features/main/components/useGlobeFocusH
 import { useGlobeInteractiveLabelHover } from "@/features/main/components/useGlobeInteractiveLabelHover";
 import { useGlobeLabels } from "@/features/main/components/useGlobeLabels";
 import { useGlobePolygons } from "@/features/main/components/useGlobePolygons";
+import { searchPlacesByText } from "@/features/main/place-search.api";
 import { useUiStore } from "@/store/ui-store";
 
 export default function GlobeVisualization({
@@ -87,6 +88,14 @@ export default function GlobeVisualization({
   const [zoomAltitude, setZoomAltitude] = useState(2.0);
   const [viewCenter, setViewCenter] = useState({ lat: 25, lng: 0 });
   const [countryQuery, setCountryQuery] = useState("");
+  const [placeQuery, setPlaceQuery] = useState("");
+  const [placeResults, setPlaceResults] = useState<PlaceSearchResult[]>([]);
+  const [selectedPlace, setSelectedPlace] = useState<PlaceSearchResult | null>(
+    null,
+  );
+  const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null);
+  const [isPlaceSearching, setIsPlaceSearching] = useState(false);
+  const [placeSearchError, setPlaceSearchError] = useState<string | null>(null);
   const [isFocusTransitioning, setIsFocusTransitioning] = useState(false);
   const [viewportSize, setViewportSize] = useState({
     width: 1920,
@@ -354,6 +363,54 @@ export default function GlobeVisualization({
     },
     [applyAutoRotateByAltitude, clearInteractiveLabelHover],
   );
+  const handlePlaceSearch = useCallback(async () => {
+    const query = placeQuery.trim();
+    if (!query) {
+      setPlaceResults([]);
+      setPlaceSearchError(null);
+      return;
+    }
+
+    setIsPlaceSearching(true);
+    setPlaceSearchError(null);
+    try {
+      const results = await searchPlacesByText(query);
+      setPlaceResults(results);
+      if (results.length === 0) {
+        setPlaceSearchError("검색 결과가 없습니다.");
+      }
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "장소 검색 중 오류가 발생했습니다.";
+      setPlaceSearchError(message);
+    } finally {
+      setIsPlaceSearching(false);
+    }
+  }, [placeQuery]);
+  const focusOnPlace = useCallback(
+    (place: PlaceSearchResult) => {
+      setSelectedPlace(place);
+      setSelectedPlaceId(place.id);
+      setSelectedCountry(null);
+      setSelectedIssueId(null);
+      setSelectedSubIssueId(null);
+      setHoverD(null);
+      focusOnCoordinates(place.lat, place.lng, 0.34, 900);
+    },
+    [focusOnCoordinates],
+  );
+  const handleMapZoomOutToGlobe = useCallback(
+    (center?: { lat: number; lng: number }) => {
+      const fallbackCenter = selectedPlace
+        ? { lat: selectedPlace.lat, lng: selectedPlace.lng }
+        : viewCenter;
+      const targetCenter = center ?? fallbackCenter;
+      focusOnCoordinates(targetCenter.lat, targetCenter.lng, 0.3, 650);
+    },
+    [focusOnCoordinates, selectedPlace, viewCenter],
+  );
   const getUiBiasedLng = useCallback(
     (lng: number, _altitude: number) => lng,
     [],
@@ -366,7 +423,6 @@ export default function GlobeVisualization({
     [],
   );
 
-  const isCountryDetailVisible = zoomAltitude <= COUNTRY_DETAIL_ZOOM_THRESHOLD;
   const labelCenterByIso = useMemo(() => {
     const centerMap = new Map<string, { lat: number; lng: number }>();
     for (const label of labelData) {
@@ -927,7 +983,6 @@ export default function GlobeVisualization({
       globeRef={globeEl}
       displayPolygons={displayPolygons}
       getPolygonCapColor={getPolygonCapColor}
-      isCountryDetailVisible={isCountryDetailVisible}
       getPolygonAltitude={getPolygonAltitude}
       onPolygonHover={handlePolygonHover}
       onPolygonClick={handlePolygonClick}
@@ -951,14 +1006,25 @@ export default function GlobeVisualization({
       countryQuery={countryQuery}
       filteredCountries={filteredCountries}
       countryCount={countries.length}
+      placeQuery={placeQuery}
+      placeResults={placeResults}
+      selectedPlaceId={selectedPlaceId}
+      isPlaceSearching={isPlaceSearching}
+      placeSearchError={placeSearchError}
       selectedCountryIso={selectedCountry?.properties.ISO_A3 ?? null}
       hoveredCountryIso={hoverD?.properties.ISO_A3 ?? null}
       isFocusTransitioning={isFocusTransitioning}
       onQueryChange={setCountryQuery}
+      onPlaceQueryChange={setPlaceQuery}
+      onPlaceSearch={handlePlaceSearch}
+      onPlaceFocus={focusOnPlace}
       onCountryHover={(country) => setHoverD(country)}
       onCountryLeave={() => setHoverD(null)}
       onCountryFocus={focusOnCountry}
+      onMapZoomOutToGlobe={handleMapZoomOutToGlobe}
       zoomAltitude={zoomAltitude}
+      mapCenter={viewCenter}
+      selectedPlace={selectedPlace}
     />
   );
 }

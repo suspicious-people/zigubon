@@ -1,5 +1,10 @@
 import CountryIssueRightPanel from "@/features/main/components/CountryIssueRightPanel";
-import type { CountryFeature, CountryIssueData, IssueData } from "@/features/main/components/globe.types";
+import type {
+  CountryFeature,
+  CountryIssueData,
+  IssueData,
+  PlaceSearchResult,
+} from "@/features/main/components/globe.types";
 
 type RelatedCountryInfo = {
   iso: string;
@@ -162,11 +167,19 @@ type GlobeCountrySidebarProps = {
   countryQuery: string;
   filteredCountries: CountryFeature[];
   countryCount: number;
+  placeQuery: string;
+  placeResults: PlaceSearchResult[];
+  selectedPlaceId: string | null;
+  isPlaceSearching: boolean;
+  placeSearchError: string | null;
   selectedCountryIso: string | null;
   hoveredCountryIso: string | null;
   isFocusTransitioning: boolean;
   getLocalizedCountryName: (country: CountryFeature) => string;
   onQueryChange: (query: string) => void;
+  onPlaceQueryChange: (query: string) => void;
+  onPlaceSearch: () => void;
+  onPlaceFocus: (place: PlaceSearchResult) => void;
   onCountryHover: (country: CountryFeature) => void;
   onCountryLeave: () => void;
   onCountryFocus: (country: CountryFeature) => void;
@@ -177,11 +190,19 @@ export function GlobeCountrySidebar({
   countryQuery,
   filteredCountries,
   countryCount,
+  placeQuery,
+  placeResults,
+  selectedPlaceId,
+  isPlaceSearching,
+  placeSearchError,
   selectedCountryIso,
   hoveredCountryIso,
   isFocusTransitioning,
   getLocalizedCountryName,
   onQueryChange,
+  onPlaceQueryChange,
+  onPlaceSearch,
+  onPlaceFocus,
   onCountryHover,
   onCountryLeave,
   onCountryFocus,
@@ -204,6 +225,58 @@ export function GlobeCountrySidebar({
           placeholder="Search country / ISO"
           className="w-full rounded-md border border-border bg-background/80 px-2 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
         />
+      </div>
+      <div className="px-3 py-3 border-b border-border space-y-2">
+        <div className="text-[11px] text-muted-foreground">Place Search</div>
+        <div className="flex gap-1.5">
+          <input
+            type="text"
+            value={placeQuery}
+            onChange={(e) => onPlaceQueryChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") onPlaceSearch();
+            }}
+            placeholder='예: "In-N-Out USA"'
+            className="w-full rounded-md border border-border bg-background/80 px-2 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+          />
+          <button
+            type="button"
+            onClick={onPlaceSearch}
+            disabled={isPlaceSearching || !placeQuery.trim()}
+            className="rounded-md border border-border bg-background/80 px-2 text-xs text-foreground disabled:opacity-50"
+          >
+            {isPlaceSearching ? "..." : "Go"}
+          </button>
+        </div>
+        {placeSearchError && (
+          <p className="text-[11px] text-rose-300 leading-tight">
+            {placeSearchError}
+          </p>
+        )}
+        {placeResults.length > 0 && (
+          <div className="max-h-32 overflow-y-auto space-y-1 pr-0.5">
+            {placeResults.map((place) => {
+              const isSelected = selectedPlaceId === place.id;
+              return (
+                <button
+                  key={place.id}
+                  type="button"
+                  onClick={() => onPlaceFocus(place)}
+                  className={`w-full text-left rounded-md px-2 py-1.5 transition-colors ${isSelected
+                      ? "bg-primary/20 text-primary"
+                      : "bg-secondary/40 text-foreground/85 hover:bg-secondary/80"
+                    }`}
+                  title={place.address}
+                >
+                  <p className="truncate text-xs font-medium">{place.name}</p>
+                  <p className="truncate text-[10px] text-muted-foreground">
+                    {place.address}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
       <div className="overflow-y-auto flex-1 p-2">
         {filteredCountries.length === 0 ? (
@@ -251,12 +324,18 @@ type GlobeZoomBadgeProps = {
   visible: boolean;
   isIssuePanelOpen: boolean;
   zoomAltitude: number;
+  isMapView: boolean;
+  mapZoom: number | null;
+  mapExitToGlobeZoom: number;
 };
 
 export function GlobeZoomBadge({
   visible,
   isIssuePanelOpen,
   zoomAltitude,
+  isMapView,
+  mapZoom,
+  mapExitToGlobeZoom,
 }: GlobeZoomBadgeProps) {
   if (!visible) return null;
 
@@ -267,10 +346,26 @@ export function GlobeZoomBadge({
           : "lg:right-[600px]"
         }`}
     >
-      <p className="text-muted-foreground text-xs">Zoom (altitude)</p>
-      <p className="text-foreground text-lg font-semibold leading-tight">
-        {zoomAltitude.toFixed(2)}
-      </p>
+      <div className="flex items-end gap-4">
+        <div>
+          <p className="text-muted-foreground text-xs">Globe Zoom (altitude)</p>
+          <p className="text-foreground text-lg font-semibold leading-tight">
+            {zoomAltitude.toFixed(2)}
+          </p>
+        </div>
+        <div className="h-8 w-px bg-border" />
+        <div>
+          <p className="text-muted-foreground text-xs">Map Zoom (2D)</p>
+          <p className="text-foreground text-lg font-semibold leading-tight">
+            {mapZoom !== null ? mapZoom.toFixed(1) : "-"}
+          </p>
+          <p className="text-[10px] text-muted-foreground leading-tight">
+            {isMapView
+              ? `${mapExitToGlobeZoom.toFixed(1)} 미만이면 3D 복귀`
+              : "2D에서 휠 확대/축소"}
+          </p>
+        </div>
+      </div>
     </div>
   );
 }

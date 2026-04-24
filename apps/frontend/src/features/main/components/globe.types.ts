@@ -34,6 +34,15 @@ export interface LabelData {
   onHoverEnd?: () => void;
 }
 
+export interface PlaceSearchResult {
+  id: string;
+  name: string;
+  address: string;
+  lat: number;
+  lng: number;
+  primaryType?: string;
+}
+
 export type GlobeInteractiveLabelElement = HTMLDivElement & {
   __globeLabelId?: string;
   __setGlobeHovered?: (hovered: boolean) => void;
