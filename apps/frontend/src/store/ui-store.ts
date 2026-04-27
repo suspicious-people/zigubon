@@ -18,6 +18,11 @@ export type InfoModalState = {
   type: InfoModalType | null;
 };
 
+export type PendingIssueFocus = {
+  countryId: string;
+  issueId: string;
+};
+
 export type RightPanelState = {
   open: boolean;
   countryId: string | null;
@@ -29,11 +34,14 @@ export type RightPanelState = {
 type UiState = {
   activeModal: ActiveModal;
   infoModal: InfoModalState;
+  pendingIssueFocus: PendingIssueFocus | null;
   rightPanel: RightPanelState;
   setActiveModal: (modal: ActiveModal) => void;
   closeModal: () => void;
   openInfoModal: (type: InfoModalType) => void;
   closeInfoModal: () => void;
+  requestIssueFocus: (payload: PendingIssueFocus) => void;
+  clearPendingIssueFocus: () => void;
   openLoginModal: () => void;
   openMyPageModal: () => void;
   openSignupStepModal: (step: SignupStep) => void;
@@ -72,6 +80,7 @@ const toSignupModal = (step: SignupStep): ActiveModal => {
 export const useUiStore = create<UiState>((set) => ({
   activeModal: "none",
   infoModal: initialInfoModal,
+  pendingIssueFocus: null,
   rightPanel: initialRightPanel,
   setActiveModal: (modal) => set({ activeModal: modal }),
   closeModal: () => set({ activeModal: "none" }),
@@ -94,6 +103,19 @@ export const useUiStore = create<UiState>((set) => ({
       }
       return {
         infoModal: initialInfoModal,
+      };
+    }),
+  requestIssueFocus: (payload) =>
+    set({
+      pendingIssueFocus: payload,
+    }),
+  clearPendingIssueFocus: () =>
+    set((state) => {
+      if (state.pendingIssueFocus === null) {
+        return state;
+      }
+      return {
+        pendingIssueFocus: null,
       };
     }),
   openLoginModal: () => set({ activeModal: "login" }),

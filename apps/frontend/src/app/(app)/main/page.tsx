@@ -4,8 +4,10 @@ import { InfoModalHost } from "@/features/main/components/InfoModalHost";
 
 export default function MainPage() {
   return (
-    <div className="pointer-events-auto relative h-full">
-      <Header />
+    <div className="pointer-events-none relative h-full">
+      <div className="pointer-events-auto">
+        <Header />
+      </div>
       <InfoModalDevTrigger />
       <InfoModalHost />
     </div>

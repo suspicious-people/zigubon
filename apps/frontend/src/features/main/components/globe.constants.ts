@@ -110,7 +110,7 @@ export const MAJOR_COUNTRIES = new Set([
 export const COUNTRY_DETAIL_ZOOM_THRESHOLD = 1.15;
 export const COUNTRY_ISSUE_LABEL_ZOOM_THRESHOLD = 0.4;
 export const COUNTRY_FOCUS_ALTITUDE = 0.52;
-export const COUNTRY_FOCUS_ALTITUDE_MIN = 0.2;
+export const COUNTRY_FOCUS_ALTITUDE_MIN = 0.5;
 export const COUNTRY_FOCUS_ALTITUDE_MAX = 0.85;
 
 export const HOVER_COUNTRY_COLOR = "rgba(255, 200, 100, 0.72)";

@@ -59,6 +59,8 @@ export default function GlobeVisualization({
   const AUTO_ROTATE_STOP_ALTITUDE = 0.6;
   const AUTO_ROTATE_BASE_SPEED = 0.4;
   const VISIBILITY_THRESHOLD_BUFFER = 0.01;
+  const ISSUE_FOCUS_ALTITUDE_MIN = 0.25;
+  const ISSUE_FOCUS_ALTITUDE_MAX = 0.48;
   const ISSUE_COLOR = "rgba(122, 190, 255, 0.56)";
   const ISSUE_ACTIVE_COLOR = "rgba(255, 242, 196, 0.9)";
   const SUB_ISSUE_COLOR = "rgba(52, 211, 235, 0.56)";
@@ -70,6 +72,9 @@ export default function GlobeVisualization({
   const globeStageRef = useRef<HTMLDivElement | null>(null);
   const relatedCountryCodesRef = useRef<Set<string>>(new Set());
   const focusTransitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const modalIssueFocusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
   const lastLayerClickAtRef = useRef(0);
@@ -97,11 +102,19 @@ export default function GlobeVisualization({
   const [isPlaceSearching, setIsPlaceSearching] = useState(false);
   const [placeSearchError, setPlaceSearchError] = useState<string | null>(null);
   const [isFocusTransitioning, setIsFocusTransitioning] = useState(false);
+  const [pendingModalIssueFocus, setPendingModalIssueFocus] = useState<{
+    countryId: string;
+    issueId: string;
+  } | null>(null);
   const [viewportSize, setViewportSize] = useState({
     width: 1920,
     height: 1080,
   });
   const rightPanel = useUiStore((state) => state.rightPanel);
+  const pendingIssueFocus = useUiStore((state) => state.pendingIssueFocus);
+  const clearPendingIssueFocus = useUiStore(
+    (state) => state.clearPendingIssueFocus,
+  );
   const setRightPanelCountry = useUiStore(
     (state) => state.setRightPanelCountry,
   );
@@ -256,6 +269,9 @@ export default function GlobeVisualization({
     return () => {
       if (focusTransitionTimerRef.current) {
         clearTimeout(focusTransitionTimerRef.current);
+      }
+      if (modalIssueFocusTimerRef.current) {
+        clearTimeout(modalIssueFocusTimerRef.current);
       }
     };
   }, []);
@@ -640,10 +656,30 @@ export default function GlobeVisualization({
   );
   const getIssueFocusAltitudeByCountryAltitude = useCallback(
     (countryAltitude: number) => {
-      const issueAltitude = countryAltitude * 0.62;
-      return Math.max(0.1, Math.min(0.48, issueAltitude));
+      const countryRange =
+        COUNTRY_FOCUS_ALTITUDE_MAX - COUNTRY_FOCUS_ALTITUDE_MIN;
+      if (countryRange <= 0) return ISSUE_FOCUS_ALTITUDE_MIN;
+
+      const clampedCountryAltitude = Math.min(
+        COUNTRY_FOCUS_ALTITUDE_MAX,
+        Math.max(COUNTRY_FOCUS_ALTITUDE_MIN, countryAltitude),
+      );
+      const normalizedCountry =
+        (clampedCountryAltitude - COUNTRY_FOCUS_ALTITUDE_MIN) / countryRange;
+      const issueAltitude =
+        ISSUE_FOCUS_ALTITUDE_MIN +
+        normalizedCountry *
+          (ISSUE_FOCUS_ALTITUDE_MAX - ISSUE_FOCUS_ALTITUDE_MIN);
+
+      return Math.min(
+        ISSUE_FOCUS_ALTITUDE_MAX,
+        Math.max(ISSUE_FOCUS_ALTITUDE_MIN, issueAltitude),
+      );
     },
-    [],
+    [
+      ISSUE_FOCUS_ALTITUDE_MAX,
+      ISSUE_FOCUS_ALTITUDE_MIN,
+    ],
   );
   const selectedCountryIssueZoomThreshold = useMemo(() => {
     if (!selectedCountry) return COUNTRY_FOCUS_ALTITUDE;
@@ -652,13 +688,22 @@ export default function GlobeVisualization({
     );
   }, [VISIBILITY_THRESHOLD_BUFFER, getCountryFocusAltitude, selectedCountry]);
   const selectedCountrySubIssueZoomThreshold = useMemo(() => {
-    if (!selectedCountry) return 0.33;
+    if (!selectedCountry) return ISSUE_FOCUS_ALTITUDE_MIN;
     const countryAltitude = getCountryFocusAltitude(selectedCountry);
-    return (
-      getIssueFocusAltitudeByCountryAltitude(countryAltitude) +
-      VISIBILITY_THRESHOLD_BUFFER
+    const issueFocusAltitude =
+      getIssueFocusAltitudeByCountryAltitude(countryAltitude);
+
+    if (issueFocusAltitude <= ISSUE_FOCUS_ALTITUDE_MIN) {
+      return ISSUE_FOCUS_ALTITUDE_MIN;
+    }
+
+    return Math.min(
+      ISSUE_FOCUS_ALTITUDE_MAX + VISIBILITY_THRESHOLD_BUFFER,
+      issueFocusAltitude + VISIBILITY_THRESHOLD_BUFFER,
     );
   }, [
+    ISSUE_FOCUS_ALTITUDE_MAX,
+    ISSUE_FOCUS_ALTITUDE_MIN,
     VISIBILITY_THRESHOLD_BUFFER,
     getCountryFocusAltitude,
     getIssueFocusAltitudeByCountryAltitude,
@@ -866,6 +911,7 @@ export default function GlobeVisualization({
 
   const {
     focusOnCountry,
+    handleIssueSelect,
     handleSubIssueSelect,
     handleCloseRightPanel,
     handlePolygonClick,
@@ -896,6 +942,47 @@ export default function GlobeVisualization({
     setSelectedIssueId,
     setSelectedSubIssueId,
   });
+  const handleIssueSelectRef = useRef(handleIssueSelect);
+  useEffect(() => {
+    handleIssueSelectRef.current = handleIssueSelect;
+  }, [handleIssueSelect]);
+
+  useEffect(() => {
+    if (!pendingIssueFocus || countries.length === 0) return;
+
+    const targetCountry = countries.find(
+      (country) => country.properties.ISO_A3 === pendingIssueFocus.countryId,
+    );
+    if (!targetCountry) {
+      clearPendingIssueFocus();
+      return;
+    }
+
+    focusOnCountry(targetCountry);
+    setPendingModalIssueFocus({
+      countryId: pendingIssueFocus.countryId,
+      issueId: pendingIssueFocus.issueId,
+    });
+    clearPendingIssueFocus();
+  }, [clearPendingIssueFocus, countries, focusOnCountry, pendingIssueFocus]);
+
+  useEffect(() => {
+    if (!pendingModalIssueFocus) return;
+    if (selectedCountry?.properties.ISO_A3 !== pendingModalIssueFocus.countryId) {
+      return;
+    }
+
+    if (modalIssueFocusTimerRef.current) {
+      clearTimeout(modalIssueFocusTimerRef.current);
+    }
+
+    modalIssueFocusTimerRef.current = setTimeout(() => {
+      handleIssueSelectRef.current(pendingModalIssueFocus.issueId);
+      setPendingModalIssueFocus(null);
+      modalIssueFocusTimerRef.current = null;
+    }, 760);
+  }, [pendingModalIssueFocus, selectedCountry?.properties.ISO_A3]);
+
   const hoverLayer = hoverD?.properties.__layer ?? "country";
   const hoverCountryTopIssue = useMemo(() => {
     if (!hoverD || (hoverD.properties.__layer ?? "country") !== "country") {

@@ -1,9 +1,12 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import type { InfoModalType } from "@/store/ui-store";
 import { useUiStore } from "@/store/ui-store";
 import { InfoModalLayout } from "@/features/main/components/InfoModalLayout";
+import PersonalizedIssuesModalContent from "@/features/main/components/personalized-issues/PersonalizedIssuesModalContent";
+import type { PersonalizedIssue } from "@/features/main/components/personalized-issues/personalized-issues.types";
 
 type InfoModalContent = {
   title: string;
@@ -34,33 +37,9 @@ const INFO_MODAL_CONTENTS: Record<InfoModalType, InfoModalContent> = {
   },
   personalized_issues: {
     title: "사용자 맞춤 이슈",
-    description: "사용자 키워드를 기반으로 개인화된 이슈를 표시합니다.",
-    body: (
-      <div className="space-y-4">
-        <div className="flex flex-wrap gap-2">
-          <span className="rounded-full border border-emerald-300/40 bg-emerald-400/15 px-3 py-1 text-xs">
-            키워드: 에너지
-          </span>
-          <span className="rounded-full border border-cyan-300/40 bg-cyan-400/15 px-3 py-1 text-xs">
-            키워드: 반도체
-          </span>
-          <span className="rounded-full border border-indigo-300/40 bg-indigo-400/15 px-3 py-1 text-xs">
-            키워드: 금융
-          </span>
-        </div>
-        <ul className="space-y-3">
-          <li className="rounded-xl border border-white/10 bg-white/5 p-4">
-            개인화 이슈 A: 친환경 에너지 정책 변화
-          </li>
-          <li className="rounded-xl border border-white/10 bg-white/5 p-4">
-            개인화 이슈 B: 글로벌 반도체 밸류체인 재편
-          </li>
-          <li className="rounded-xl border border-white/10 bg-white/5 p-4">
-            개인화 이슈 C: 금리 변동성 확대와 자산 영향
-          </li>
-        </ul>
-      </div>
-    ),
+    description:
+      "사용자 관심사를 반영한 이슈 목록입니다. 현재는 목업 데이터로 화면을 제공합니다.",
+    body: null,
   },
   weather: {
     title: "날씨 관련 정보",
@@ -83,14 +62,33 @@ const INFO_MODAL_CONTENTS: Record<InfoModalType, InfoModalContent> = {
 };
 
 export function InfoModalHost() {
+  const router = useRouter();
   const infoModal = useUiStore((state) => state.infoModal);
   const closeInfoModal = useUiStore((state) => state.closeInfoModal);
+  const requestIssueFocus = useUiStore((state) => state.requestIssueFocus);
+
+  const handlePersonalizedIssueClick = (issue: PersonalizedIssue) => {
+    closeInfoModal();
+    requestIssueFocus({
+      countryId: issue.country.code,
+      issueId: issue.id,
+    });
+    router.push("/main");
+  };
 
   if (!infoModal.type) {
     return null;
   }
 
   const content = INFO_MODAL_CONTENTS[infoModal.type];
+  const body =
+    infoModal.type === "personalized_issues" ? (
+      <PersonalizedIssuesModalContent
+        onIssueClick={handlePersonalizedIssueClick}
+      />
+    ) : (
+      content.body
+    );
 
   return (
     <InfoModalLayout
@@ -103,7 +101,7 @@ export function InfoModalHost() {
         }
       }}
     >
-      {content.body}
+      {body}
     </InfoModalLayout>
   );
 }
