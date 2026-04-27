@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { Button } from "@/components/ui/action/button";
+import { Card, CardContent } from "@/components/ui/display/card";
 import { useAuthStore, type SocialProvider, type UserRole } from "@/store/auth-store";
 import { useUiStore } from "@/store/ui-store";
 import { toast } from "@/hooks/use-toast";
@@ -218,20 +220,19 @@ function SocialLinkConfirmContent() {
   if (!isValidParams) {
     return (
       <div className="pointer-events-auto flex h-full w-full items-center justify-center p-6">
-        <div className="w-full max-w-md rounded-2xl border border-white/20 bg-[#0d1a2f]/90 p-6 text-white">
-          <h1 className="text-2xl font-semibold">연동 정보를 확인할 수 없습니다.</h1>
-          <p className="mt-3 text-sm text-white/70">
-            다시 소셜 로그인을 진행해 주세요.
-          </p>
-          <div className="mt-6">
-            <Link
-              href="/main"
-              className="inline-flex items-center rounded-lg bg-white px-4 py-2 text-sm font-semibold text-slate-900 transition hover:bg-slate-100"
-            >
-              메인으로 돌아가기
-            </Link>
-          </div>
-        </div>
+        <Card className="w-full max-w-md border-border/80 bg-card/88 text-foreground">
+          <CardContent className="space-y-3 pt-6">
+            <h1 className="text-2xl font-semibold">연동 정보를 확인할 수 없습니다.</h1>
+            <p className="text-muted-foreground text-sm">
+              다시 소셜 로그인을 진행해 주세요.
+            </p>
+            <div className="pt-3">
+              <Button asChild>
+                <Link href="/main">메인으로 돌아가기</Link>
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
       </div>
     );
   }
@@ -239,107 +240,105 @@ function SocialLinkConfirmContent() {
   if (isTargetNotExisting) {
     return (
       <div className="pointer-events-auto flex h-full w-full items-center justify-center p-6">
-        <div className="w-full max-w-lg rounded-2xl border border-white/20 bg-[#0d1a2f]/90 p-6 text-white shadow-[0_24px_80px_rgba(2,8,22,0.65)] backdrop-blur-xl">
-          <h1 className="text-2xl font-semibold tracking-tight">계정 연동 불가</h1>
-          <p className="mt-3 rounded-lg border border-rose-300/30 bg-rose-300/10 px-3 py-2 text-sm text-rose-100">
-            선택한 계정이 기존 회원이 아니라서 연동할 수 없습니다.
-          </p>
-          <p className="mt-3 text-sm text-white/70">
-            다른 소셜 계정으로 다시 시도해 주세요.
-          </p>
-          {errorMessage ? (
+        <Card className="w-full max-w-lg border-border/80 bg-card/88 text-foreground shadow-[0_24px_80px_rgba(2,8,22,0.45)]">
+          <CardContent className="space-y-3 pt-6">
+            <h1 className="text-2xl font-semibold tracking-tight">계정 연동 불가</h1>
             <p className="mt-3 rounded-lg border border-rose-300/30 bg-rose-300/10 px-3 py-2 text-sm text-rose-100">
-              {errorMessage}
+              선택한 계정이 기존 회원이 아니라서 연동할 수 없습니다.
             </p>
-          ) : null}
-          <div className="mt-6 flex items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={handleCancelLink}
-              className="rounded-full border border-white/20 bg-transparent px-4 py-2 text-sm font-medium text-white transition hover:bg-white/10"
-            >
-              취소
-            </button>
-            <button
-              type="button"
-              onClick={handleResumeOnboardingWithSourceAccount}
-              disabled={submitting}
-              className="rounded-full border border-white/20 bg-transparent px-4 py-2 text-sm font-medium text-white transition hover:bg-white/10"
-            >
-              {submitting ? "이동 중..." : "처음 계정으로 온보딩 계속"}
-            </button>
-          </div>
-        </div>
+            <p className="text-muted-foreground text-sm">
+              다른 소셜 계정으로 다시 시도해 주세요.
+            </p>
+            {errorMessage ? (
+              <p className="mt-3 rounded-lg border border-rose-300/30 bg-rose-300/10 px-3 py-2 text-sm text-rose-100">
+                {errorMessage}
+              </p>
+            ) : null}
+            <div className="mt-6 flex items-center justify-end gap-2">
+              <Button type="button" variant="ghost" onClick={handleCancelLink}>
+                취소
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleResumeOnboardingWithSourceAccount}
+                disabled={submitting}
+              >
+                {submitting ? "이동 중..." : "처음 계정으로 온보딩 계속"}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
       </div>
     );
   }
 
   return (
     <div className="pointer-events-auto flex h-full w-full items-center justify-center p-6">
-      <div className="w-full max-w-lg rounded-2xl border border-white/20 bg-[#0d1a2f]/90 p-6 text-white shadow-[0_24px_80px_rgba(2,8,22,0.65)] backdrop-blur-xl">
-        <h1 className="text-2xl font-semibold tracking-tight">기존 계정 연동 확인</h1>
-        <p className="mt-2 text-sm text-white/70">
-          기존 계정 정보를 확인한 뒤 맞으면 연동을 완료합니다.
-        </p>
+      <Card className="w-full max-w-lg border-border/80 bg-card/88 text-foreground shadow-[0_24px_80px_rgba(2,8,22,0.45)]">
+        <CardContent className="space-y-4 pt-6">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">기존 계정 연동 확인</h1>
+            <p className="text-muted-foreground mt-2 text-sm">
+              기존 계정 정보를 확인한 뒤 맞으면 연동을 완료합니다.
+            </p>
+          </div>
 
-        <div className="mt-5 rounded-xl border border-white/15 bg-white/5 p-4 text-sm">
-          {loading ? (
-            <p className="text-white/70">기존 계정 정보를 불러오는 중...</p>
-          ) : (
-            <>
-              <p>
-                <span className="text-white/60">계정 ID: </span>
-                <span className="font-medium text-white">{summary?.userId ?? targetUserId}</span>
-              </p>
-              {providerEmail ? (
-                <p className="mt-2">
-                  <span className="text-white/60">이메일: </span>
-                  <span className="font-medium text-white">{providerEmail}</span>
+          <div className="rounded-[1.15rem] border border-border/75 bg-background/22 p-4 text-sm backdrop-blur-lg">
+            {loading ? (
+              <p className="text-muted-foreground">기존 계정 정보를 불러오는 중...</p>
+            ) : (
+              <>
+                <p>
+                  <span className="text-muted-foreground">계정 ID: </span>
+                  <span className="text-foreground font-medium">{summary?.userId ?? targetUserId}</span>
                 </p>
-              ) : null}
-              {providerNickname ? (
-                <p className="mt-2">
-                  <span className="text-white/60">닉네임: </span>
-                  <span className="font-medium text-white">{providerNickname}</span>
-                </p>
-              ) : null}
-              {!providerEmail && !providerNickname ? (
-                <p className="mt-2 text-white/70">표시할 계정 정보가 없습니다.</p>
-              ) : null}
-            </>
-          )}
-        </div>
+                {providerEmail ? (
+                  <p className="mt-2">
+                    <span className="text-muted-foreground">이메일: </span>
+                    <span className="text-foreground font-medium">{providerEmail}</span>
+                  </p>
+                ) : null}
+                {providerNickname ? (
+                  <p className="mt-2">
+                    <span className="text-muted-foreground">닉네임: </span>
+                    <span className="text-foreground font-medium">{providerNickname}</span>
+                  </p>
+                ) : null}
+                {!providerEmail && !providerNickname ? (
+                  <p className="text-muted-foreground mt-2">표시할 계정 정보가 없습니다.</p>
+                ) : null}
+              </>
+            )}
+          </div>
 
-        <p className="mt-4 text-sm text-white/80">
-          이 계정이 맞나요? 맞다면{" "}
-          <span className="font-semibold text-cyan-200">{sourceProvider}</span>{" "}
-          계정을 현재 계정에 연결합니다.
-        </p>
-
-        {errorMessage ? (
-          <p className="mt-3 rounded-lg border border-rose-300/30 bg-rose-300/10 px-3 py-2 text-sm text-rose-100">
-            {errorMessage}
+          <p className="text-sm text-foreground/85">
+            이 계정이 맞나요? 맞다면{" "}
+            <span className="text-accent font-semibold">{sourceProvider}</span>{" "}
+            계정을 현재 계정에 연결합니다.
           </p>
-        ) : null}
 
-        <div className="mt-6 flex items-center justify-between">
-          <button
-            type="button"
-            onClick={handleCancelLink}
-            className="rounded-full border border-white/20 bg-transparent px-4 py-2 text-sm font-medium text-white transition hover:bg-white/10"
-          >
-            아니요, 돌아갈게요
-          </button>
-          <button
-            type="button"
-            onClick={handleConfirmLink}
-            disabled={loading || submitting}
-            className="rounded-full border border-white/20 bg-cyan-400/20 px-5 py-2 text-sm font-semibold text-cyan-100 transition hover:bg-cyan-400/30 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {submitting ? "연동 중..." : "네, 이 계정이 맞아요"}
-          </button>
-        </div>
-      </div>
+          {errorMessage ? (
+            <p className="rounded-lg border border-rose-300/30 bg-rose-300/10 px-3 py-2 text-sm text-rose-100">
+              {errorMessage}
+            </p>
+          ) : null}
+
+          <div className="mt-2 flex items-center justify-between">
+            <Button type="button" variant="ghost" onClick={handleCancelLink}>
+              아니요, 돌아갈게요
+            </Button>
+            <Button
+              type="button"
+              onClick={handleConfirmLink}
+              disabled={loading || submitting}
+              className="min-w-[160px]"
+            >
+              {submitting ? "연동 중..." : "네, 이 계정이 맞아요"}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }

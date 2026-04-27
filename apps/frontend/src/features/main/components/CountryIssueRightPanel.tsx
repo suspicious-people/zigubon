@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import { useMemo, useState } from "react";
+import { Button } from "@/components/ui/action/button";
 import type { IssueData } from "@/features/main/components/globe.types";
 import ArticleListModal from "@/features/article/components/ArticleListModal";
 
@@ -55,70 +56,76 @@ export default function CountryIssueRightPanel({
     : "이슈 분석 모드";
 
   const [isArticleModalOpen, setIsArticleModalOpen] = useState(false);
+  const panelSectionClassName =
+    "rounded-[1.15rem] bg-white/[0.04] p-4 shadow-[0_16px_40px_rgba(2,6,23,0.12)]";
+  const sectionLabelClassName =
+    "text-accent text-xs font-semibold uppercase tracking-[0.16em]";
 
   return (
     <aside
-      className="absolute right-0 top-[73px] bottom-0 z-40 hidden flex-col border-l border-white/10 bg-[#0d1a2f]/88 p-4 backdrop-blur-md lg:flex"
+      className="absolute right-0 top-[73px] bottom-0 z-40 hidden flex-col border-l border-indigo-200/10 bg-card/80 p-4 shadow-[-18px_0_48px_rgba(2,6,23,0.22)] backdrop-blur-xl lg:flex"
       style={{ width: "clamp(480px, 44vw, 760px)" }}
     >
-      <div className="mb-4 flex items-start justify-between gap-3 border-b border-white/10 pb-4">
+      <div className="mb-4 flex items-start justify-between gap-3 border-b border-indigo-200/30 pb-4">
         <div>
-          <p className="text-xs uppercase tracking-wide text-white/55">
+          <p className="text-muted-foreground text-xs uppercase tracking-[0.16em]">
             Country
           </p>
-          <h3 className="mt-1 text-lg font-semibold text-white">
+          <h3 className="mt-1 text-lg font-semibold text-foreground">
             {countryName}
           </h3>
-          <p className="mt-1 text-xs text-white/60">ISO: {countryCode}</p>
+          <p className="text-muted-foreground mt-1 text-xs">ISO: {countryCode}</p>
         </div>
-        <button
-          type="button"
+        <Button
           onClick={onClose}
-          className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-white/5 text-white/70 transition hover:bg-white/15 hover:text-white"
+          variant="ghost"
+          size="icon-sm"
+          className="rounded-full border border-indigo-200/30 bg-card/55 text-muted-foreground hover:bg-card/75 hover:text-foreground"
           aria-label="상세 패널 닫기"
         >
           <X className="h-4 w-4" />
-        </button>
+        </Button>
       </div>
 
-      <p className="mb-4 text-xs uppercase tracking-wide text-cyan-200/85">
+      <p className="text-accent mb-4 text-xs uppercase tracking-[0.18em]">
         {issueModeSectionTitle}
       </p>
 
       {!selectedIssue ? (
-        <div className="rounded-lg border border-dashed border-white/15 bg-white/[0.03] px-3 py-4 text-sm text-white/60">
+        <div className="text-muted-foreground rounded-[1.15rem] border border-dashed border-indigo-200/30 px-4 py-4 text-sm leading-relaxed">
           이슈를 클릭하면 오른쪽에서 이슈 상세와 서브이슈 목록을 볼 수 있습니다.
         </div>
       ) : (
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
-          <div className="rounded-lg border border-white/10 bg-white/[0.04] p-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-cyan-100/80">
+          <div className={panelSectionClassName}>
+            <p className={sectionLabelClassName}>
               1. 이슈 설명 요약
             </p>
-            <h4 className="mt-1 text-base font-semibold text-white">
+            <h4 className="mt-1.5 text-base font-semibold text-foreground">
               {selectedSubIssue ? selectedSubIssue.title : selectedIssue.title}
             </h4>
-            <p className="mt-2 text-sm leading-relaxed text-white/72">
+            <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
               {issueSummary}
             </p>
             <div className="mt-3 flex justify-end">
-              <button
-                type="button"
+              <Button
                 onClick={() => setIsArticleModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-md border border-cyan-500/30 bg-cyan-500/10 px-3 py-1.5 text-xs font-medium text-cyan-100 transition-colors hover:bg-cyan-500/20"
+                variant="outline"
+                size="sm"
+                className="border-border/80 bg-background/20 text-foreground shadow-none hover:bg-background/35 hover:text-foreground"
               >
                 기사목록 보기
-              </button>
+              </Button>
             </div>
           </div>
 
           {!selectedSubIssue && (
-            <div className="rounded-lg border border-white/10 bg-white/[0.04] p-3">
-              <p className="text-xs font-semibold uppercase tracking-wide text-cyan-100/80">
+            <div className={panelSectionClassName}>
+              <p className={sectionLabelClassName}>
                 2. 이슈와 연관 국가 뽑기
               </p>
               {relatedCountries.length === 0 ? (
-                <p className="mt-2 text-sm leading-relaxed text-white/65">
+                <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
                   연관 국가 데이터를 준비 중입니다.
                 </p>
               ) : (
@@ -126,12 +133,12 @@ export default function CountryIssueRightPanel({
                   {relatedCountries.map((country) => (
                     <div
                       key={country.iso}
-                      className="rounded-md border border-white/10 bg-[#102843]/55 px-2.5 py-2"
+                      className="rounded-xl bg-white/[0.02] px-3 py-2.5 backdrop-blur-xl"
                     >
-                      <p className="text-sm font-semibold text-cyan-100">
+                      <p className="text-sm font-semibold text-foreground">
                         {country.name} ({country.iso})
                       </p>
-                      <p className="mt-1 text-xs leading-relaxed text-white/75">
+                      <p className="text-muted-foreground mt-1 text-xs leading-relaxed">
                         {country.description}
                       </p>
                     </div>
@@ -141,20 +148,20 @@ export default function CountryIssueRightPanel({
             </div>
           )}
 
-          <div className="rounded-lg border border-white/10 bg-white/[0.04] p-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-cyan-100/80">
+          <div className={panelSectionClassName}>
+            <p className={sectionLabelClassName}>
               {selectedSubIssue ? "2. 배경지식" : "3. 배경지식"}
             </p>
-            <p className="mt-2 text-sm leading-relaxed text-white/72">
+            <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
               {backgroundKnowledge}
             </p>
           </div>
 
-          <div className="rounded-lg border border-white/10 bg-white/[0.04] p-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-cyan-100/80">
+          <div className={panelSectionClassName}>
+            <p className={sectionLabelClassName}>
               {selectedSubIssue ? "3. 개인화" : "4. 개인화"}
             </p>
-            <p className="mt-2 text-sm leading-relaxed text-white/72">
+            <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
               {personalizedImpact}
             </p>
           </div>

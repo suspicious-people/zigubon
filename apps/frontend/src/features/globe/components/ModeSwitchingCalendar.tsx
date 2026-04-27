@@ -36,7 +36,7 @@ export function ModeSwitchingCalendar({
 
   if (mode === "months") {
     return (
-      <div className="w-[280px] p-3 relative bg-card text-card-foreground rounded-lg border shadow-sm">
+      <div className="relative w-[280px] rounded-lg border border-white/24 bg-card p-3 text-card-foreground shadow-sm">
         <div className="flex justify-between items-center mb-4 px-1">
           <Button
             variant="ghost"
@@ -77,7 +77,7 @@ export function ModeSwitchingCalendar({
 
   if (mode === "years") {
     return (
-      <div className="w-[280px] p-3 relative bg-card text-card-foreground rounded-lg border shadow-sm">
+      <div className="relative w-[280px] rounded-lg border border-white/24 bg-card p-3 text-card-foreground shadow-sm">
         <div className="flex justify-between items-center mb-4 px-1">
           <Button
             variant="ghost"
@@ -127,7 +127,7 @@ export function ModeSwitchingCalendar({
         }}
         month={currentDate}
         onMonthChange={setCurrentDate}
-        className="rounded-md border p-3 w-fit shadow-sm bg-card"
+        className="w-fit rounded-md border border-white/24 bg-card p-3 shadow-sm"
       />
       <div
         className="absolute top-4 left-1/2 -translate-x-1/2 w-28 h-8 z-10 cursor-pointer rounded hover:bg-black/5 dark:hover:bg-white/10"

@@ -11,6 +11,7 @@ import {
 import dynamic from "next/dynamic";
 import type { GlobeMethods } from "react-globe.gl";
 import * as THREE from "three";
+import { Button } from "@/components/ui/action/button";
 import {
   GlobeBottomGuide,
   GlobeCountrySidebar,
@@ -939,13 +940,15 @@ export function GlobeVisualizationView({
       {canShowMapView && (
         <div className="absolute top-24 lg:top-28 right-4 z-30 rounded-xl border border-border bg-card/80 px-3 py-2 backdrop-blur-md">
           <div className="flex items-center gap-3">
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               onClick={() => setIsMapView((prev) => !prev)}
-              className="rounded-md border border-border bg-background/80 px-2.5 py-1.5 text-xs text-foreground"
+              className="h-8 px-2.5 text-xs"
             >
               {isMapView ? "3D 지구본 보기" : "2D 지도 보기"}
-            </button>
+            </Button>
             <span className="text-[11px] text-muted-foreground">
               확대 시 자동 전환
             </span>

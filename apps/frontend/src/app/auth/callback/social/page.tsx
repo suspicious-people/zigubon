@@ -3,6 +3,8 @@
 import { useEffect, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { Button } from "@/components/ui/action/button";
+import { Card, CardContent } from "@/components/ui/display/card";
 import { useAuthStore, type SocialProvider, type UserRole } from "@/store/auth-store";
 import { useUiStore } from "@/store/ui-store";
 import {
@@ -114,20 +116,19 @@ function SocialCallbackContent() {
 
   return (
     <div className="pointer-events-auto flex h-full w-full items-center justify-center p-6">
-      <div className="w-full max-w-md rounded-2xl border border-white/20 bg-[#0d1a2f]/90 p-6 text-white shadow-[0_24px_80px_rgba(2,8,22,0.65)] backdrop-blur-xl">
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-        <p className="mt-3 text-sm text-white/70">{description}</p>
-        {status !== "success" ? (
-          <div className="mt-6">
-            <Link
-              href="/main"
-              className="inline-flex items-center rounded-lg bg-white px-4 py-2 text-sm font-semibold text-slate-900 transition hover:bg-slate-100"
-            >
-              메인으로 돌아가기
-            </Link>
-          </div>
-        ) : null}
-      </div>
+      <Card className="w-full max-w-md border-border/80 bg-card/88 text-foreground shadow-[0_24px_80px_rgba(2,8,22,0.45)]">
+        <CardContent className="space-y-3 pt-6">
+          <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+          <p className="text-muted-foreground text-sm">{description}</p>
+          {status !== "success" ? (
+            <div className="pt-3">
+              <Button asChild>
+                <Link href="/main">메인으로 돌아가기</Link>
+              </Button>
+            </div>
+          ) : null}
+        </CardContent>
+      </Card>
     </div>
   );
 }

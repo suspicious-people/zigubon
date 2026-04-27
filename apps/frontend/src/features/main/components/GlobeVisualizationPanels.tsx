@@ -1,4 +1,6 @@
 import CountryIssueRightPanel from "@/features/main/components/CountryIssueRightPanel";
+import { Button } from "@/components/ui/action/button";
+import { Input } from "@/components/ui/form/input";
 import type {
   CountryFeature,
   CountryIssueData,
@@ -210,7 +212,7 @@ export function GlobeCountrySidebar({
   if (!visible) return null;
 
   return (
-    <div className="absolute right-0 top-[73px] bottom-0 z-40 w-56 bg-card/70 backdrop-blur-md border-l border-border overflow-hidden hidden lg:flex lg:flex-col">
+    <div className="absolute right-0 top-[73px] bottom-0 z-40 hidden w-56 overflow-hidden border-l border-white/24 bg-card/70 backdrop-blur-md lg:flex lg:flex-col">
       <div className="p-4 border-b border-border">
         <h2 className="text-foreground font-semibold">Countries</h2>
         <p className="text-muted-foreground text-xs mt-1">
@@ -218,18 +220,18 @@ export function GlobeCountrySidebar({
         </p>
       </div>
       <div className="px-3 py-3 border-b border-border">
-        <input
+        <Input
           type="text"
           value={countryQuery}
           onChange={(e) => onQueryChange(e.target.value)}
           placeholder="Search country / ISO"
-          className="w-full rounded-md border border-border bg-background/80 px-2 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+          className="h-8 rounded-md bg-background/70 px-2.5 py-1.5 text-xs shadow-none"
         />
       </div>
       <div className="px-3 py-3 border-b border-border space-y-2">
         <div className="text-[11px] text-muted-foreground">Place Search</div>
         <div className="flex gap-1.5">
-          <input
+          <Input
             type="text"
             value={placeQuery}
             onChange={(e) => onPlaceQueryChange(e.target.value)}
@@ -237,16 +239,18 @@ export function GlobeCountrySidebar({
               if (e.key === "Enter") onPlaceSearch();
             }}
             placeholder='예: "In-N-Out USA"'
-            className="w-full rounded-md border border-border bg-background/80 px-2 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+            className="h-8 rounded-md bg-background/70 px-2.5 py-1.5 text-xs shadow-none"
           />
-          <button
+          <Button
             type="button"
             onClick={onPlaceSearch}
             disabled={isPlaceSearching || !placeQuery.trim()}
-            className="rounded-md border border-border bg-background/80 px-2 text-xs text-foreground disabled:opacity-50"
+            variant="outline"
+            size="sm"
+            className="h-8 px-2.5 text-[11px]"
           >
             {isPlaceSearching ? "..." : "Go"}
-          </button>
+          </Button>
         </div>
         {placeSearchError && (
           <p className="text-[11px] text-rose-300 leading-tight">
@@ -258,13 +262,15 @@ export function GlobeCountrySidebar({
             {placeResults.map((place) => {
               const isSelected = selectedPlaceId === place.id;
               return (
-                <button
+                <Button
                   key={place.id}
                   type="button"
                   onClick={() => onPlaceFocus(place)}
-                  className={`w-full text-left rounded-md px-2 py-1.5 transition-colors ${isSelected
-                      ? "bg-primary/20 text-primary"
-                      : "bg-secondary/40 text-foreground/85 hover:bg-secondary/80"
+                  variant={isSelected ? "secondary" : "ghost"}
+                  size="sm"
+                  className={`h-auto w-full flex-col items-start gap-0.5 rounded-md px-2 py-1.5 text-left transition-colors ${isSelected
+                      ? "justify-start border-primary/15 bg-primary/18 text-primary shadow-none hover:bg-primary/22"
+                      : "justify-start border-transparent bg-secondary/35 text-foreground/85 shadow-none hover:bg-secondary/65"
                     }`}
                   title={place.address}
                 >
@@ -272,7 +278,7 @@ export function GlobeCountrySidebar({
                   <p className="truncate text-[10px] text-muted-foreground">
                     {place.address}
                   </p>
-                </button>
+                </Button>
               );
             })}
           </div>
@@ -290,13 +296,16 @@ export function GlobeCountrySidebar({
             const isHoveredCountry = hoveredCountryIso === iso;
 
             return (
-              <div
+              <Button
                 key={iso}
-                className={`px-3 py-2.5 rounded-lg cursor-pointer transition-all ${isSelected
-                    ? "bg-primary/20 text-primary font-medium"
+                type="button"
+                variant="ghost"
+                size="sm"
+                className={`h-auto w-full px-3 py-2.5 rounded-lg cursor-pointer transition-all ${isSelected
+                    ? "justify-start bg-primary/18 text-primary font-medium shadow-none hover:bg-primary/22"
                     : isHoveredCountry
-                      ? "bg-secondary/70 text-foreground"
-                      : "text-foreground/70 hover:bg-secondary hover:text-foreground"
+                      ? "justify-start bg-secondary/70 text-foreground shadow-none"
+                      : "justify-start text-foreground/70 shadow-none hover:bg-secondary hover:text-foreground"
                   }`}
                 onMouseEnter={() => {
                   if (isFocusTransitioning) return;
@@ -311,7 +320,7 @@ export function GlobeCountrySidebar({
                 <p className="truncate text-sm leading-tight">
                   {getLocalizedCountryName(country)}
                 </p>
-              </div>
+              </Button>
             );
           })
         )}

@@ -45,30 +45,30 @@ export default function ArticleListModal({ open, onOpenChange, title }: ArticleL
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl border border-white/20 bg-[#0d1a2f]/95 p-0 text-white shadow-[0_28px_90px_rgba(2,8,22,0.72)] backdrop-blur-xl">
+      <DialogContent className="max-w-2xl border border-border/80 bg-card/88 p-0 text-foreground shadow-[0_28px_90px_rgba(2,8,22,0.56)] backdrop-blur-xl">
         <DialogHeader className="px-8 pb-3 pt-8 text-left">
-          <DialogTitle className="text-2xl font-semibold tracking-tight text-white">
+          <DialogTitle className="text-2xl font-semibold tracking-tight text-foreground">
             관련 기사 목록
           </DialogTitle>
-          <DialogDescription className="text-base text-white/70">
+          <DialogDescription className="text-muted-foreground text-base">
             {title}에 대한 관련 기사들을 확인해보세요.
           </DialogDescription>
         </DialogHeader>
-        
+
         <div className="max-h-[60vh] overflow-y-auto px-8 pb-8 pt-2">
           <div className="grid gap-3">
             {mockArticles.map((article) => (
-              <a 
-                key={article.id} 
-                href={article.url} 
-                target="_blank" 
+              <a
+                key={article.id}
+                href={article.url}
+                target="_blank"
                 rel="noopener noreferrer"
-                className="block transition-transform hover:-translate-y-0.5"
+                className="block rounded-[1.15rem] transition-transform hover:-translate-y-0.5"
               >
-                <ArticleCard 
-                  title={article.title} 
-                  source={article.source} 
-                  publishedAt={article.publishedAt} 
+                <ArticleCard
+                  title={article.title}
+                  source={article.source}
+                  publishedAt={article.publishedAt}
                 />
               </a>
             ))}
