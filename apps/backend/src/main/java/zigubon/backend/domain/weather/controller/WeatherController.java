@@ -30,6 +30,13 @@ public class WeatherController {
     return ApiResponse.success(weatherService.searchLocations(query));
   }
 
+  @GetMapping("/resolve")
+  public ApiResponse<WeatherLocationResponse> resolveLocation(
+    @RequestParam("query") String query
+  ) {
+    return ApiResponse.success(weatherService.resolveAliasLocation(query));
+  }
+
   @GetMapping("/today")
   public ApiResponse<WeatherTodayResponse> getTodayWeather(
     @RequestParam(value = "city", required = false) String city,

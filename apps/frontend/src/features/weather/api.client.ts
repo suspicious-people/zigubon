@@ -1,5 +1,6 @@
 import { requestBackend } from "@/lib/api-client";
 import {
+  WeatherLocationResolveApiResponse,
   WeatherLocationSearchApiResponse,
   WeatherTodayApiResponse,
 } from "@/features/weather/types";
@@ -15,9 +16,21 @@ type TodayWeatherQuery = {
 };
 
 export function searchWeatherLocationsFromApi(query: string) {
-  return requestBackend<WeatherLocationSearchApiResponse>("/api/weather/search", {
-    query: { query },
-  });
+  return requestBackend<WeatherLocationSearchApiResponse>(
+    "/api/weather/search",
+    {
+      query: { query },
+    },
+  );
+}
+
+export function resolveWeatherLocationFromApi(query: string) {
+  return requestBackend<WeatherLocationResolveApiResponse>(
+    "/api/weather/resolve",
+    {
+      query: { query },
+    },
+  );
 }
 
 export function getTodayWeatherFromApi(params: TodayWeatherQuery) {

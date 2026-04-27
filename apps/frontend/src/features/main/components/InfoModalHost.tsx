@@ -76,11 +76,17 @@ export function InfoModalHost() {
     }
 
     if (infoModal.type === "world_top_issues") {
-      return <WorldTopIssuesModalContent onIssueClick={handleWorldTopIssueClick} />;
+      return (
+        <WorldTopIssuesModalContent onIssueClick={handleWorldTopIssueClick} />
+      );
     }
 
     if (infoModal.type === "weather") {
-      return <WeatherModalContent />;
+      return (
+        <WeatherModalContent
+          initialQuery={infoModal.payload?.weatherLocationName ?? ""}
+        />
+      );
     }
 
     return content.body;

@@ -55,6 +55,12 @@ export type WeatherLocationSearchApiResponse = {
   error?: ApiError | null;
 };
 
+export type WeatherLocationResolveApiResponse = {
+  success: boolean;
+  data: WeatherLocation | null;
+  error?: ApiError | null;
+};
+
 export type WeatherTodayApiResponse = {
   success: boolean;
   data: WeatherToday | null;

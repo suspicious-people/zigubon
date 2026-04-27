@@ -12,10 +12,14 @@ export type InfoModalType =
   | "world_top_issues"
   | "personalized_issues"
   | "weather";
+export type InfoModalPayload = {
+  weatherLocationName?: string | null;
+};
 export type RightPanelMode = "issue" | "subissue";
 export type InfoModalState = {
   open: boolean;
   type: InfoModalType | null;
+  payload: InfoModalPayload | null;
 };
 
 export type PendingIssueFocus = {
@@ -43,7 +47,7 @@ type UiState = {
   rightPanel: RightPanelState;
   setActiveModal: (modal: ActiveModal) => void;
   closeModal: () => void;
-  openInfoModal: (type: InfoModalType) => void;
+  openInfoModal: (type: InfoModalType, payload?: InfoModalPayload) => void;
   closeInfoModal: () => void;
   requestCountryFocus: (payload: PendingCountryFocus) => void;
   clearPendingCountryFocus: () => void;
@@ -76,6 +80,7 @@ const initialRightPanel: RightPanelState = {
 const initialInfoModal: InfoModalState = {
   open: false,
   type: null,
+  payload: null,
 };
 
 const toSignupModal = (step: SignupStep): ActiveModal => {
@@ -83,6 +88,30 @@ const toSignupModal = (step: SignupStep): ActiveModal => {
   if (step === 3) return "signup_step3";
   return "signup_step1";
 };
+
+function normalizeInfoModalPayload(
+  payload?: InfoModalPayload,
+): InfoModalPayload | null {
+  const weatherLocationName = payload?.weatherLocationName?.trim() || null;
+
+  if (!weatherLocationName) {
+    return null;
+  }
+
+  return {
+    weatherLocationName,
+  };
+}
+
+function isSameInfoModalPayload(
+  current: InfoModalPayload | null,
+  next: InfoModalPayload | null,
+) {
+  return (
+    (current?.weatherLocationName ?? null) ===
+    (next?.weatherLocationName ?? null)
+  );
+}
 
 export const useUiStore = create<UiState>((set) => ({
   activeModal: "none",
@@ -92,15 +121,22 @@ export const useUiStore = create<UiState>((set) => ({
   rightPanel: initialRightPanel,
   setActiveModal: (modal) => set({ activeModal: modal }),
   closeModal: () => set({ activeModal: "none" }),
-  openInfoModal: (type) =>
+  openInfoModal: (type, payload) =>
     set((state) => {
-      if (state.infoModal.open && state.infoModal.type === type) {
+      const normalizedPayload = normalizeInfoModalPayload(payload);
+
+      if (
+        state.infoModal.open &&
+        state.infoModal.type === type &&
+        isSameInfoModalPayload(state.infoModal.payload, normalizedPayload)
+      ) {
         return state;
       }
       return {
         infoModal: {
           open: true,
           type,
+          payload: normalizedPayload,
         },
       };
     }),

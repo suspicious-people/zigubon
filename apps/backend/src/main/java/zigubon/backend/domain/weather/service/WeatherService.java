@@ -157,6 +157,27 @@ public class WeatherService {
     return results;
   }
 
+  public WeatherLocationResponse resolveAliasLocation(String query) {
+    String normalizedQuery = normalizeQuery(query);
+    if (normalizedQuery.isBlank()) {
+      throw new ResponseStatusException(BAD_REQUEST, "지역명(query)을 입력해 주세요.");
+    }
+
+    String normalizedAlias = normalizeAlias(normalizedQuery);
+    return weatherLocationAliasRepository
+      .findFirstByNormalizedAliasOrderByHitCountDescUpdatedAtDesc(normalizedAlias)
+      .map(alias ->
+        new WeatherLocationResponse(
+          trimToNull(alias.getCityName()),
+          trimToNull(alias.getCountryName()),
+          alias.getLatitude(),
+          alias.getLongitude(),
+          trimToNull(alias.getTimezone())
+        )
+      )
+      .orElse(null);
+  }
+
   public WeatherTodayResponse getTodayWeatherByCity(String city) {
     String normalizedCity = normalizeQuery(city);
     if (normalizedCity.isBlank()) {

@@ -18,8 +18,16 @@ import {
 import { Button } from "@/components/ui/action/button";
 import { Spinner } from "@/components/ui/display/spinner";
 import { Input } from "@/components/ui/form/input";
-import { getTodayWeather, searchWeatherLocations } from "@/features/weather/service";
-import { HourlyForecast, WeatherLocation, WeatherToday } from "@/features/weather/types";
+import {
+  getTodayWeather,
+  resolveWeatherLocation,
+  searchWeatherLocations,
+} from "@/features/weather/service";
+import {
+  HourlyForecast,
+  WeatherLocation,
+  WeatherToday,
+} from "@/features/weather/types";
 
 const SEARCH_DEBOUNCE_MS = 350;
 
@@ -157,7 +165,8 @@ function buildHourlyChartData(items: HourlyForecast[]) {
 
   const circles = items.map((item, index) => {
     const x = offsetX + index * stepX;
-    const y = topY + ((maxTemperature - item.temperature) / range) * chartHeight;
+    const y =
+      topY + ((maxTemperature - item.temperature) / range) * chartHeight;
     return { x, y };
   });
 
@@ -176,16 +185,74 @@ function containsKorean(text: string) {
   return /[ㄱ-ㅎㅏ-ㅣ가-힣]/.test(text);
 }
 
-export default function WeatherModalContent() {
-  const [query, setQuery] = useState("");
-  const [debouncedQuery, setDebouncedQuery] = useState("");
+type WeatherModalContentProps = {
+  initialQuery?: string;
+};
+
+export default function WeatherModalContent({
+  initialQuery = "",
+}: WeatherModalContentProps) {
+  const [query, setQuery] = useState(initialQuery.trim());
+  const [debouncedQuery, setDebouncedQuery] = useState(initialQuery.trim());
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [locations, setLocations] = useState<WeatherLocation[]>([]);
-  const [selectedLocation, setSelectedLocation] = useState<WeatherLocation | null>(null);
+  const [selectedLocation, setSelectedLocation] =
+    useState<WeatherLocation | null>(null);
   const [weatherLoading, setWeatherLoading] = useState(false);
   const [weatherError, setWeatherError] = useState<string | null>(null);
   const [weather, setWeather] = useState<WeatherToday | null>(null);
+  const [aliasResolvingQuery, setAliasResolvingQuery] = useState(
+    initialQuery.trim(),
+  );
+
+  useEffect(() => {
+    const trimmedInitialQuery = initialQuery.trim();
+    setQuery(trimmedInitialQuery);
+    setDebouncedQuery(trimmedInitialQuery);
+    setAliasResolvingQuery(trimmedInitialQuery);
+    setSearchError(null);
+    setSelectedLocation(null);
+    setWeatherError(null);
+    setWeather(null);
+  }, [initialQuery]);
+
+  async function loadWeatherForLocation(
+    location: WeatherLocation,
+    searchQueryOverride?: string,
+  ) {
+    const fallbackQuery = query.trim();
+    const normalizedSearchQuery =
+      searchQueryOverride ?? (fallbackQuery || undefined);
+
+    setSelectedLocation(location);
+    setWeather(null);
+    setWeatherError(null);
+    setWeatherLoading(true);
+
+    try {
+      const response = await getTodayWeather({
+        latitude: location.latitude,
+        longitude: location.longitude,
+        searchQuery: normalizedSearchQuery,
+        locationName: location.name ?? undefined,
+        country: location.country ?? undefined,
+        timezone: location.timezone ?? undefined,
+      });
+
+      if (!response.success || !response.data) {
+        setWeatherError(response.error?.message ?? "날씨 조회에 실패했습니다.");
+        return;
+      }
+      setWeather(response.data);
+    } catch (error) {
+      setWeatherError(
+        parseApiErrorMessage(error, "날씨 조회 중 오류가 발생했습니다."),
+      );
+    } finally {
+      setWeatherLoading(false);
+    }
+  }
 
   useEffect(() => {
     const timerId = window.setTimeout(() => {
@@ -201,6 +268,15 @@ export default function WeatherModalContent() {
     if (!debouncedQuery) {
       setLocations([]);
       setSearchError(null);
+      setSearchLoading(false);
+      setAliasResolvingQuery("");
+      return;
+    }
+
+    if (aliasResolvingQuery && aliasResolvingQuery === debouncedQuery) {
+      setLocations([]);
+      setSearchError(null);
+      setSearchLoading(true);
       return;
     }
 
@@ -212,7 +288,9 @@ export default function WeatherModalContent() {
       .then((response) => {
         if (!alive) return;
         if (!response.success) {
-          setSearchError(response.error?.message ?? "지역 검색에 실패했습니다.");
+          setSearchError(
+            response.error?.message ?? "지역 검색에 실패했습니다.",
+          );
           setLocations([]);
           return;
         }
@@ -220,7 +298,9 @@ export default function WeatherModalContent() {
       })
       .catch((error: unknown) => {
         if (!alive) return;
-        setSearchError(parseApiErrorMessage(error, "지역 검색 중 오류가 발생했습니다."));
+        setSearchError(
+          parseApiErrorMessage(error, "지역 검색 중 오류가 발생했습니다."),
+        );
         setLocations([]);
       })
       .finally(() => {
@@ -231,34 +311,57 @@ export default function WeatherModalContent() {
     return () => {
       alive = false;
     };
-  }, [debouncedQuery]);
+  }, [aliasResolvingQuery, debouncedQuery]);
 
-  const handleSelectLocation = async (location: WeatherLocation) => {
-    setSelectedLocation(location);
-    setWeather(null);
-    setWeatherError(null);
-    setWeatherLoading(true);
+  useEffect(() => {
+    if (!aliasResolvingQuery) {
+      return;
+    }
 
-    try {
-      const response = await getTodayWeather({
-        latitude: location.latitude,
-        longitude: location.longitude,
-        searchQuery: query.trim() || undefined,
-        locationName: location.name ?? undefined,
-        country: location.country ?? undefined,
-        timezone: location.timezone ?? undefined,
+    let alive = true;
+    setSearchLoading(true);
+    setSearchError(null);
+
+    resolveWeatherLocation(aliasResolvingQuery)
+      .then((response) => {
+        if (!alive) return;
+
+        if (!response.success) {
+          setAliasResolvingQuery("");
+          setSearchError(
+            response.error?.message ?? "지역 자동 연결 확인에 실패했습니다.",
+          );
+          return;
+        }
+
+        if (!response.data) {
+          setAliasResolvingQuery("");
+          return;
+        }
+
+        setLocations([]);
+        void loadWeatherForLocation(response.data, aliasResolvingQuery);
+      })
+      .catch((error: unknown) => {
+        if (!alive) return;
+        setAliasResolvingQuery("");
+        setSearchError(
+          parseApiErrorMessage(error, "지역 자동 연결 중 오류가 발생했습니다."),
+        );
+      })
+      .finally(() => {
+        if (!alive) return;
+        setSearchLoading(false);
       });
 
-      if (!response.success || !response.data) {
-        setWeatherError(response.error?.message ?? "날씨 조회에 실패했습니다.");
-        return;
-      }
-      setWeather(response.data);
-    } catch (error) {
-      setWeatherError(parseApiErrorMessage(error, "날씨 조회 중 오류가 발생했습니다."));
-    } finally {
-      setWeatherLoading(false);
-    }
+    return () => {
+      alive = false;
+    };
+  }, [aliasResolvingQuery]);
+
+  const handleSelectLocation = async (location: WeatherLocation) => {
+    setAliasResolvingQuery("");
+    await loadWeatherForLocation(location);
   };
 
   const WeatherIcon = useMemo(() => {
@@ -277,22 +380,30 @@ export default function WeatherModalContent() {
     }
 
     const maxProbability = Math.max(
-      ...hourlyForecast.map((hourlyItem) => hourlyItem.precipitationProbability)
+      ...hourlyForecast.map(
+        (hourlyItem) => hourlyItem.precipitationProbability,
+      ),
     );
-    const maxTemperature = Math.max(...hourlyForecast.map((hourlyItem) => hourlyItem.temperature));
+    const maxTemperature = Math.max(
+      ...hourlyForecast.map((hourlyItem) => hourlyItem.temperature),
+    );
     if (maxProbability >= 30) {
       return `비 소식이 있습니다. 향후 12시간 내 최고 기온은 ${maxTemperature.toFixed(0)}°C, 강수 확률은 최대 ${maxProbability.toFixed(0)}% 입니다.`;
     }
     return `당분간 큰 비 소식은 없습니다. 향후 12시간 내 최고 기온은 ${maxTemperature.toFixed(0)}°C 입니다.`;
   }, [hourlyForecast]);
 
-  const hourlyChart = useMemo(() => buildHourlyChartData(hourlyForecast), [hourlyForecast]);
+  const hourlyChart = useMemo(
+    () => buildHourlyChartData(hourlyForecast),
+    [hourlyForecast],
+  );
 
   return (
     <div className="space-y-4">
       <section className="space-y-3 rounded-2xl border border-white/10 bg-black/20 p-4">
         <p className="text-sm text-white/80">
-          도시명을 입력한 뒤 검색 결과에서 지역을 선택해 오늘 날씨를 조회해 주세요.
+          도시명을 입력한 뒤 검색 결과에서 지역을 선택해 오늘 날씨를 조회해
+          주세요.
         </p>
         <Input
           value={query}
@@ -302,7 +413,9 @@ export default function WeatherModalContent() {
         />
 
         {!debouncedQuery ? (
-          <p className="text-sm text-white/65">지역명을 입력하면 검색 결과가 표시됩니다.</p>
+          <p className="text-sm text-white/65">
+            지역명을 입력하면 검색 결과가 표시됩니다.
+          </p>
         ) : null}
         {searchLoading ? (
           <div className="flex items-center gap-2 text-sm text-white/70">
@@ -310,8 +423,13 @@ export default function WeatherModalContent() {
             지역을 검색 중입니다.
           </div>
         ) : null}
-        {searchError ? <p className="text-sm text-rose-300">{searchError}</p> : null}
-        {debouncedQuery && !searchLoading && !searchError && locations.length === 0 ? (
+        {searchError ? (
+          <p className="text-sm text-rose-300">{searchError}</p>
+        ) : null}
+        {debouncedQuery &&
+        !searchLoading &&
+        !searchError &&
+        locations.length === 0 ? (
           <p className="text-sm text-white/65">
             {hasKoreanQuery
               ? "한글 검색 결과가 없습니다. 영어로 검색해 주세요."
@@ -336,7 +454,9 @@ export default function WeatherModalContent() {
                 >
                   <span className="inline-flex items-start gap-2">
                     <MapPin className="mt-0.5 size-4 shrink-0" />
-                    <span className="text-sm">{formatLocationLabel(location)}</span>
+                    <span className="text-sm">
+                      {formatLocationLabel(location)}
+                    </span>
                   </span>
                 </Button>
               );
@@ -359,7 +479,9 @@ export default function WeatherModalContent() {
           </div>
         ) : null}
 
-        {weatherError ? <p className="text-sm text-rose-300">{weatherError}</p> : null}
+        {weatherError ? (
+          <p className="text-sm text-rose-300">{weatherError}</p>
+        ) : null}
 
         {weather ? (
           <div className="space-y-4">
@@ -370,12 +492,18 @@ export default function WeatherModalContent() {
                   {formatLocationLabel(weather.location)}
                 </p>
                 <p className="text-xs text-white/60">
-                  관측 시각: {formatObservedAt(weather.current.observedAt, weather.location.timezone)}
+                  관측 시각:{" "}
+                  {formatObservedAt(
+                    weather.current.observedAt,
+                    weather.location.timezone,
+                  )}
                 </p>
               </div>
               <div className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2">
                 <WeatherIcon className="size-5 text-white/90" />
-                <span className="text-sm font-medium text-white">{weather.weather.label}</span>
+                <span className="text-sm font-medium text-white">
+                  {weather.weather.label}
+                </span>
               </div>
             </div>
 
@@ -415,11 +543,19 @@ export default function WeatherModalContent() {
               </div>
               <div className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white/85">
                 <Sunrise className="size-4" />
-                일출 {formatSunTime(weather.sunTimes?.sunrise ?? null, weather.location.timezone)}
+                일출{" "}
+                {formatSunTime(
+                  weather.sunTimes?.sunrise ?? null,
+                  weather.location.timezone,
+                )}
               </div>
               <div className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white/85">
                 <Sunset className="size-4" />
-                일몰 {formatSunTime(weather.sunTimes?.sunset ?? null, weather.location.timezone)}
+                일몰{" "}
+                {formatSunTime(
+                  weather.sunTimes?.sunset ?? null,
+                  weather.location.timezone,
+                )}
               </div>
             </div>
 
@@ -431,14 +567,17 @@ export default function WeatherModalContent() {
 
               {hourlyForecast.length === 0 ? (
                 <p className="text-sm text-white/85">
-                  시간별 예보 데이터가 없어 타임라인을 표시할 수 없습니다. 다시 조회해 주세요.
+                  시간별 예보 데이터가 없어 타임라인을 표시할 수 없습니다. 다시
+                  조회해 주세요.
                 </p>
               ) : (
                 <div className="overflow-x-auto pb-2">
                   <div className="min-w-max">
                     <div className="grid auto-cols-[74px] grid-flow-col text-center">
                       {hourlyForecast.map((hourlyItem, index) => {
-                        const HourIcon = resolveWeatherIcon(hourlyItem.weather.icon);
+                        const HourIcon = resolveWeatherIcon(
+                          hourlyItem.weather.icon,
+                        );
                         return (
                           <div
                             key={`${hourlyItem.time ?? "unknown"}:${index}`}

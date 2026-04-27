@@ -7,9 +7,10 @@ import { ChatbotMessageList } from "@/features/main/components/chatbot/ChatbotMe
 import {
   buildIssueActions,
   buildCountrySelectionReply,
+  buildModalReply,
+  buildMultiIntentReply,
   buildIssueNotFoundReply,
   buildIssueOpenReply,
-  buildModalReply,
   createMessage,
   formatIssueList,
   INFO_MODAL_LABELS,
@@ -19,6 +20,9 @@ import {
   buildCountryCatalog,
   keywordIntentDetector,
 } from "@/features/main/components/chatbot/chatbot.intent";
+import { resolveChatbotInfoModalRequest } from "@/features/main/components/chatbot/chatbot.modal";
+import { splitChatInputIntoIntentTexts } from "@/features/main/components/chatbot/chatbot.multi-intent";
+import type { ChatIntent } from "@/features/main/components/chatbot/chatbot.intent.types";
 import type {
   ChatAction,
   ChatMessage,
@@ -55,20 +59,22 @@ export function MainChatbotPanel() {
     });
   }, [isOpen, messages]);
 
-  const handleSubmit = () => {
-    const trimmedInput = input.trim();
-
-    if (!trimmedInput) {
-      return;
-    }
-
-    const userMessage = createMessage("user", trimmedInput);
-    const intent = keywordIntentDetector.detect(trimmedInput, {
+  const detectIntent = (rawInput: string) =>
+    keywordIntentDetector.detect(rawInput, {
       activeCountryId,
       countryCatalog,
       countryCatalogById,
     });
+
+  const runIntent = (
+    intent: ChatIntent,
+  ): {
+    botReply: Pick<ChatMessage, "text" | "actions">;
+    handled: boolean;
+  } => {
+    const infoModalRequest = resolveChatbotInfoModalRequest(intent);
     let botReply: Pick<ChatMessage, "text" | "actions">;
+    let handled = false;
 
     if (intent.type === "COUNTRY_ISSUE_DETAIL") {
       if (!intent.country) {
@@ -84,12 +90,14 @@ export function MainChatbotPanel() {
           intent.issue,
           intent.issueNumber,
         );
+        handled = true;
       } else {
         requestCountryFocus({
           countryId: intent.country.countryId,
         });
         setActiveCountryId(intent.country.countryId);
         botReply = buildIssueNotFoundReply(intent.country);
+        handled = true;
       }
     } else if (intent.type === "COUNTRY_ISSUE_LIST") {
       if (!intent.country) {
@@ -100,30 +108,107 @@ export function MainChatbotPanel() {
         });
         setActiveCountryId(intent.country.countryId);
         botReply = {
-          text: formatIssueList(intent.country.countryName, intent.country.issues),
+          text: formatIssueList(
+            intent.country.countryName,
+            intent.country.issues,
+          ),
           actions: buildIssueActions(intent.country),
         };
+        handled = true;
       }
     } else {
       botReply = buildModalReply(intent);
+      handled =
+        intent.type === "PERSONAL_ISSUE" ||
+        intent.type === "WORLD_TOP_ISSUE" ||
+        (intent.type === "WEATHER" && !intent.needsLocation);
     }
 
-    const botMessage = createMessage("bot", botReply.text, botReply.actions);
+    if (infoModalRequest) {
+      openInfoModal(infoModalRequest.type, infoModalRequest.payload);
+    }
+
+    return {
+      botReply,
+      handled,
+    };
+  };
+
+  const submitChatInput = (rawInput: string) => {
+    const trimmedInput = rawInput.trim();
+
+    if (!trimmedInput) {
+      return;
+    }
+
+    const userMessage = createMessage("user", trimmedInput);
+    const splitInputs = splitChatInputIntoIntentTexts(trimmedInput);
+
+    if (splitInputs.length >= 2) {
+      const currentInput = splitInputs[0];
+      const pendingInput = splitInputs[1];
+      const currentIntent = detectIntent(currentInput);
+      const pendingIntent = detectIntent(pendingInput);
+
+      if (
+        currentIntent.type !== "UNKNOWN" &&
+        pendingIntent.type !== "UNKNOWN"
+      ) {
+        const currentResult = runIntent(currentIntent);
+        const multiReply = buildMultiIntentReply({
+          currentIntent,
+          pendingIntent,
+          pendingInputText: pendingInput,
+          currentReply: currentResult.botReply,
+          currentHandled: currentResult.handled,
+        });
+        const botMessage = createMessage(
+          "bot",
+          multiReply.text,
+          multiReply.actions,
+        );
+
+        setMessages((current) => [...current, userMessage, botMessage]);
+        setInput("");
+        return;
+      }
+    }
+
+    const intent = detectIntent(trimmedInput);
+    const result = runIntent(intent);
+    const botMessage = createMessage(
+      "bot",
+      result.botReply.text,
+      result.botReply.actions,
+    );
 
     setMessages((current) => [...current, userMessage, botMessage]);
     setInput("");
   };
 
+  const handleSubmit = () => {
+    submitChatInput(input);
+  };
+
   const handleActionClick = (action: ChatAction) => {
     if (action.kind === "info-modal") {
-      openInfoModal(action.infoModalType);
+      openInfoModal(action.infoModalType, action.infoModalPayload);
+      const weatherLocationName =
+        action.infoModalPayload?.weatherLocationName?.trim() || null;
       setMessages((current) => [
         ...current,
         createMessage(
           "bot",
-          `${INFO_MODAL_LABELS[action.infoModalType]} 모달을 열었어요. 화면 연결 흐름이 자연스러운지 같이 확인해보면 됩니다.`,
+          weatherLocationName
+            ? `${weatherLocationName} 기준으로 ${INFO_MODAL_LABELS[action.infoModalType]} 모달을 다시 열었어요.`
+            : `${INFO_MODAL_LABELS[action.infoModalType]} 모달을 열었어요. 화면 연결 흐름이 자연스러운지 같이 확인해보면 됩니다.`,
         ),
       ]);
+      return;
+    }
+
+    if (action.kind === "follow-up-intent") {
+      submitChatInput(action.inputText);
       return;
     }
 

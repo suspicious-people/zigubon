@@ -6,23 +6,31 @@ import type {
 } from "@/features/main/components/chatbot/chatbot.types";
 import type { CountryCatalogItem } from "@/features/main/components/chatbot/chatbot.intent.types";
 import type { IssueData } from "@/features/main/components/globe.types";
+import type { InfoModalPayload } from "@/store/ui-store";
+
+const SUPPORTED_REQUEST_EXAMPLES = [
+  '"개인 맞춤 이슈 보여줘"',
+  '"세계 Top 이슈 열어줘"',
+  '"서울 날씨 알려줘"',
+];
+
+function createInfoModalAction(
+  label: string,
+  infoModalType: InfoModalType,
+  infoModalPayload?: InfoModalPayload,
+): ChatAction {
+  return {
+    kind: "info-modal",
+    label,
+    infoModalType,
+    infoModalPayload,
+  };
+}
 
 export const INFO_MODAL_ACTIONS: ChatAction[] = [
-  {
-    kind: "info-modal",
-    label: "세계 Top 이슈 열기",
-    infoModalType: "world_top_issues",
-  },
-  {
-    kind: "info-modal",
-    label: "맞춤 이슈 열기",
-    infoModalType: "personalized_issues",
-  },
-  {
-    kind: "info-modal",
-    label: "날씨 정보 열기",
-    infoModalType: "weather",
-  },
+  createInfoModalAction("세계 Top 이슈 열기", "world_top_issues"),
+  createInfoModalAction("맞춤 이슈 열기", "personalized_issues"),
+  createInfoModalAction("날씨 정보 열기", "weather"),
 ];
 
 export const INFO_MODAL_LABELS: Record<InfoModalType, string> = {
@@ -96,53 +104,126 @@ export function buildCountrySelectionReply() {
   };
 }
 
+function createFollowUpIntentAction(
+  label: string,
+  inputText: string,
+): ChatAction {
+  return {
+    kind: "follow-up-intent",
+    label,
+    inputText,
+  };
+}
+
+function formatSupportedRequestExamples() {
+  return SUPPORTED_REQUEST_EXAMPLES.map((example) => `- ${example}`).join("\n");
+}
+
+export function summarizeIntent(intent: ChatIntent) {
+  if (intent.type === "PERSONAL_ISSUE") {
+    return "개인 맞춤 이슈";
+  }
+
+  if (intent.type === "WORLD_TOP_ISSUE") {
+    return "세계 Top 이슈";
+  }
+
+  if (intent.type === "WEATHER") {
+    return intent.locationName ? `${intent.locationName} 날씨` : "날씨";
+  }
+
+  if (intent.type === "COUNTRY_ISSUE_LIST") {
+    return intent.country ? `${intent.country.countryName} 이슈` : "국가 이슈";
+  }
+
+  if (intent.type === "COUNTRY_ISSUE_DETAIL") {
+    if (intent.country && intent.issueNumber) {
+      return `${intent.country.countryName} ${intent.issueNumber}번 이슈`;
+    }
+
+    if (intent.country && intent.requestedIssueName) {
+      return `${intent.country.countryName} ${intent.requestedIssueName}`;
+    }
+
+    if (intent.country) {
+      return `${intent.country.countryName} 이슈`;
+    }
+
+    if (intent.requestedIssueName) {
+      return `${intent.requestedIssueName} 이슈`;
+    }
+
+    return "이슈 상세";
+  }
+
+  return "요청";
+}
+
+export function buildMultiIntentReply(params: {
+  currentIntent: ChatIntent;
+  pendingIntent: ChatIntent;
+  pendingInputText: string;
+  currentReply: Pick<ChatMessage, "text" | "actions">;
+  currentHandled: boolean;
+}): Pick<ChatMessage, "text" | "actions"> {
+  const currentSummary = summarizeIntent(params.currentIntent);
+  const pendingSummary = summarizeIntent(params.pendingIntent);
+  const introText = params.currentHandled
+    ? `요청이 2개 있어요.\n한 번에 하나씩 처리할 수 있어서 먼저 '${currentSummary}'를 보여드릴게요.\n'${pendingSummary}'는 이어서 바로 확인할 수 있어요.`
+    : `요청이 2개 있어요.\n한 번에 하나씩 처리할 수 있어서 먼저 '${currentSummary}'부터 확인하고 있어요.\n지금 요청은 추가 정보가 더 필요해서, 원하면 '${pendingSummary}'를 먼저 볼 수 있어요.`;
+  const followUpLabel = params.currentHandled
+    ? `${pendingSummary} 이어서 보기`
+    : `${pendingSummary} 먼저 보기`;
+
+  return {
+    text: `${introText}\n\n${params.currentReply.text}`,
+    actions: [
+      ...(params.currentReply.actions ?? []),
+      createFollowUpIntentAction(followUpLabel, params.pendingInputText),
+    ],
+  };
+}
+
 export function buildModalReply(
   intent: ChatIntent,
 ): Pick<ChatMessage, "text" | "actions"> {
   if (intent.type === "WEATHER") {
     if (intent.needsLocation) {
       return {
-        text: '날씨 요청으로 이해했어요. 어느 지역 날씨가 궁금한지 알려주면 이어서 연결할 수 있어요. 예를 들어 "서울 날씨 알려줘"처럼 말해 주세요.',
-        actions: INFO_MODAL_ACTIONS.filter(
-          (action) =>
-            action.kind === "info-modal" && action.infoModalType === "weather",
-        ),
+        text: `날씨 요청으로 이해했어요. 어느 지역 날씨가 궁금한지 알려주면 바로 날씨 모달로 연결할게요.\n\n예를 들어 ${SUPPORTED_REQUEST_EXAMPLES[2]}처럼 말해 주세요.`,
       };
     }
 
     return {
-      text: `${intent.locationName} 날씨 요청으로 이해했어요. 현재 단계에서는 실제 AI 응답 대신 날씨 모달 연결 흐름을 확인할 수 있게 준비해뒀어요.`,
-      actions: INFO_MODAL_ACTIONS.filter(
-        (action) =>
-          action.kind === "info-modal" && action.infoModalType === "weather",
-      ),
+      text: `${intent.locationName} 날씨 요청으로 이해했고 날씨 모달을 열었어요.\n\n검색창에 지역명을 넣어두었으니 검색 결과에서 원하는 지역을 선택해 오늘 날씨를 확인해 주세요.`,
+      actions: [
+        createInfoModalAction("같은 지역으로 다시 열기", "weather", {
+          weatherLocationName: intent.locationName,
+        }),
+      ],
     };
   }
 
   if (intent.type === "PERSONAL_ISSUE") {
     return {
-      text: "개인 맞춤 이슈 요청으로 이해했어요. 아래 버튼으로 맞춤 이슈 모달 호출까지 함께 테스트할 수 있어요.",
-      actions: INFO_MODAL_ACTIONS.filter(
-        (action) =>
-          action.kind === "info-modal" &&
-          action.infoModalType === "personalized_issues",
-      ),
+      text: "개인 맞춤 이슈 요청으로 이해했고 기존 개인 맞춤 이슈 모달을 열었어요.",
+      actions: [
+        createInfoModalAction("맞춤 이슈 다시 열기", "personalized_issues"),
+      ],
     };
   }
 
   if (intent.type === "WORLD_TOP_ISSUE") {
     return {
-      text: "세계 Top 이슈 요청으로 이해했어요. 현재 단계에서는 응답 말풍선과 정보 모달 호출 흐름을 함께 점검할 수 있어요.",
-      actions: INFO_MODAL_ACTIONS.filter(
-        (action) =>
-          action.kind === "info-modal" &&
-          action.infoModalType === "world_top_issues",
-      ),
+      text: "세계 Top 이슈 요청으로 이해했고 기존 세계 Top 이슈 모달을 열었어요.",
+      actions: [
+        createInfoModalAction("세계 Top 이슈 다시 열기", "world_top_issues"),
+      ],
     };
   }
 
   return {
-    text: "알 수 없는 요청으로 분류했어요. 지금은 키워드 기반 의도 판별 단계라서, 맞춤 이슈·세계 Top 이슈·날씨·특정 나라 이슈처럼 요청해 주면 더 정확하게 연결할 수 있어요.",
+    text: `알 수 없는 요청으로 분류했어요. 현재 바로 연결할 수 있는 요청 예시는 아래와 같아요.\n${formatSupportedRequestExamples()}`,
     actions: INFO_MODAL_ACTIONS,
   };
 }

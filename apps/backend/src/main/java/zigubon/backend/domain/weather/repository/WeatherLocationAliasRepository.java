@@ -13,6 +13,10 @@ public interface WeatherLocationAliasRepository extends JpaRepository<WeatherLoc
     double longitude
   );
 
+  Optional<WeatherLocationAlias> findFirstByNormalizedAliasOrderByHitCountDescUpdatedAtDesc(
+    String normalizedAlias
+  );
+
   List<WeatherLocationAlias> findByNormalizedAliasStartingWithOrderByHitCountDescUpdatedAtDesc(
     String normalizedAliasPrefix,
     Pageable pageable

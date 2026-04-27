@@ -1,10 +1,16 @@
-import type { InfoModalType } from "@/store/ui-store";
+import type { InfoModalPayload, InfoModalType } from "@/store/ui-store";
 
 export type ChatAction =
   | {
       kind: "info-modal";
       label: string;
       infoModalType: InfoModalType;
+      infoModalPayload?: InfoModalPayload;
+    }
+  | {
+      kind: "follow-up-intent";
+      label: string;
+      inputText: string;
     }
   | {
       kind: "issue-focus";
