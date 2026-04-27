@@ -184,6 +184,9 @@ deploy-server-b:
         # 서버 B는 docker compose 사용 (요구사항 반영)
         docker compose -f docker-compose.server-b.yml up -d --build
         
+        # Nginx가 새 컨테이너의 IP를 인식할 수 있도록 설정 새로고침 (502 에러 방지)
+        docker compose -f docker-compose.server-b.yml exec -T nginx nginx -s reload || true
+        
         # 사용하지 않는 Docker 이미지 정리
         docker image prune -f
         
