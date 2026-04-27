@@ -38,13 +38,13 @@ declare module "three" {
   }
 
   export class Shader {
-    uniforms: Record<string, { value: any }>;
+    uniforms: Record<string, { value: unknown }>;
     vertexShader: string;
     fragmentShader: string;
   }
 
   export class Object3D {
-    userData: Record<string, any>;
+    userData: Record<string, unknown>;
     position: Vector3;
     add(...objects: Object3D[]): this;
     traverse(callback: (object: Object3D) => void): void;
@@ -75,13 +75,13 @@ declare module "three" {
   }
 
   export class MeshPhongMaterial extends Material {
-    constructor(parameters?: Record<string, any>);
+    constructor(parameters?: Record<string, unknown>);
     customProgramCacheKey?: () => string;
     onBeforeCompile?: (shader: Shader) => void;
   }
 
   export class SpriteMaterial extends Material {
-    constructor(parameters?: Record<string, any>);
+    constructor(parameters?: Record<string, unknown>);
   }
 
   export class Sprite extends Object3D {

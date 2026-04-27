@@ -32,9 +32,7 @@ import type {
   LabelData,
   PlaceSearchResult,
 } from "@/features/main/components/globe.types";
-import {
-  GlobeVisualizationView,
-} from "@/features/main/components/GlobeVisualizationView";
+import { GlobeVisualizationView } from "@/features/main/components/GlobeVisualizationView";
 import {
   calculateLngOffsetForRightPanel,
   getAngularDistanceDeg,
@@ -111,7 +109,11 @@ export default function GlobeVisualization({
     height: 1080,
   });
   const rightPanel = useUiStore((state) => state.rightPanel);
+  const pendingCountryFocus = useUiStore((state) => state.pendingCountryFocus);
   const pendingIssueFocus = useUiStore((state) => state.pendingIssueFocus);
+  const clearPendingCountryFocus = useUiStore(
+    (state) => state.clearPendingCountryFocus,
+  );
   const clearPendingIssueFocus = useUiStore(
     (state) => state.clearPendingIssueFocus,
   );
@@ -433,9 +435,7 @@ export default function GlobeVisualization({
   );
   const getSubIssueBiasedLng = useCallback(
     (lat: number, lng: number, altitude: number) =>
-      normalizeLongitude(
-        lng - calculateLngOffsetForRightPanel(lat, altitude),
-      ),
+      normalizeLongitude(lng - calculateLngOffsetForRightPanel(lat, altitude)),
     [],
   );
 
@@ -477,10 +477,7 @@ export default function GlobeVisualization({
 
     const cameraDistance = Math.max(1.001, zoomAltitude + 1);
     const horizonAngleDeg = (Math.acos(1 / cameraDistance) * 180) / Math.PI;
-    const visibleAngleDeg = Math.min(
-      88,
-      Math.max(26, horizonAngleDeg + 10),
-    );
+    const visibleAngleDeg = Math.min(88, Math.max(26, horizonAngleDeg + 10));
 
     return countries.filter((country) => {
       const iso = country.properties.ISO_A3;
@@ -676,10 +673,7 @@ export default function GlobeVisualization({
         Math.max(ISSUE_FOCUS_ALTITUDE_MIN, issueAltitude),
       );
     },
-    [
-      ISSUE_FOCUS_ALTITUDE_MAX,
-      ISSUE_FOCUS_ALTITUDE_MIN,
-    ],
+    [ISSUE_FOCUS_ALTITUDE_MAX, ISSUE_FOCUS_ALTITUDE_MIN],
   );
   const selectedCountryIssueZoomThreshold = useMemo(() => {
     if (!selectedCountry) return COUNTRY_FOCUS_ALTITUDE;
@@ -948,6 +942,26 @@ export default function GlobeVisualization({
   }, [handleIssueSelect]);
 
   useEffect(() => {
+    if (!pendingCountryFocus || countries.length === 0) return;
+
+    const targetCountry = countries.find(
+      (country) => country.properties.ISO_A3 === pendingCountryFocus.countryId,
+    );
+    if (!targetCountry) {
+      clearPendingCountryFocus();
+      return;
+    }
+
+    focusOnCountry(targetCountry);
+    clearPendingCountryFocus();
+  }, [
+    clearPendingCountryFocus,
+    countries,
+    focusOnCountry,
+    pendingCountryFocus,
+  ]);
+
+  useEffect(() => {
     if (!pendingIssueFocus || countries.length === 0) return;
 
     const targetCountry = countries.find(
@@ -968,7 +982,9 @@ export default function GlobeVisualization({
 
   useEffect(() => {
     if (!pendingModalIssueFocus) return;
-    if (selectedCountry?.properties.ISO_A3 !== pendingModalIssueFocus.countryId) {
+    if (
+      selectedCountry?.properties.ISO_A3 !== pendingModalIssueFocus.countryId
+    ) {
       return;
     }
 

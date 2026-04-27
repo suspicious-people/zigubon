@@ -747,9 +747,9 @@ export function GlobeVisualizationView({
         .normalize();
 
       if (globeShaderRef.current) {
-        globeShaderRef.current.uniforms.sunDirection.value.copy(
-          sunDirectionRef.current,
-        );
+        (
+          globeShaderRef.current.uniforms.sunDirection.value as THREE.Vector3
+        ).copy(sunDirectionRef.current);
       }
 
       if (sunGroupRef.current) {
