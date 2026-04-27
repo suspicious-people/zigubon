@@ -56,6 +56,13 @@ spring:
             user-name-attribute: response
 
 app:
+  weather:
+    geocoding-base-url: ${APP_WEATHER_GEOCODING_BASE_URL:https://geocoding-api.open-meteo.com}
+    forecast-base-url: ${APP_WEATHER_FORECAST_BASE_URL:https://api.open-meteo.com}
+    open-meteo-api-key: ${APP_WEATHER_OPEN_METEO_API_KEY:}
+    geocoding-max-result-count: ${APP_WEATHER_GEOCODING_MAX_RESULT_COUNT:8}
+    geocoding-cache-ttl-seconds: ${APP_WEATHER_GEOCODING_CACHE_TTL_SECONDS:43200}
+    today-cache-ttl-seconds: ${APP_WEATHER_TODAY_CACHE_TTL_SECONDS:1200}
   auth:
     frontend-base-url: ${APP_FRONTEND_BASE_URL:http://localhost:3000}
     social-callback-path: ${APP_SOCIAL_CALLBACK_PATH:/auth/callback/social}

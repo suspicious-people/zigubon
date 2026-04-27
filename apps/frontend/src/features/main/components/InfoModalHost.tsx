@@ -9,6 +9,7 @@ import PersonalizedIssuesModalContent from "@/features/main/components/personali
 import type { PersonalizedIssue } from "@/features/main/components/personalized-issues/personalized-issues.types";
 import WorldTopIssuesModalContent from "@/features/main/components/world-top-issues/WorldTopIssuesModalContent";
 import type { WorldTopIssue } from "@/features/main/components/world-top-issues/world-top-issues.types";
+import WeatherModalContent from "@/features/main/components/weather/WeatherModalContent";
 
 type InfoModalContent = {
   title: string;
@@ -31,21 +32,8 @@ const INFO_MODAL_CONTENTS: Record<InfoModalType, InfoModalContent> = {
   },
   weather: {
     title: "날씨 관련 정보",
-    description: "지역별 날씨 요약과 생활 영향 정보를 제공합니다.",
-    body: (
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="rounded-xl border border-white/10 bg-white/5 p-4">
-          <p className="text-sm text-white/70">서울</p>
-          <p className="mt-1 text-lg font-semibold">17°C / 흐림</p>
-          <p className="mt-1 text-xs text-white/70">미세먼지 보통, 우산 권장</p>
-        </div>
-        <div className="rounded-xl border border-white/10 bg-white/5 p-4">
-          <p className="text-sm text-white/70">부산</p>
-          <p className="mt-1 text-lg font-semibold">19°C / 맑음</p>
-          <p className="mt-1 text-xs text-white/70">해안가 강풍 주의</p>
-        </div>
-      </div>
-    ),
+    description: "도시명을 검색하고 선택하면 오늘 날씨를 조회할 수 있습니다.",
+    body: null,
   },
 };
 
@@ -89,6 +77,10 @@ export function InfoModalHost() {
 
     if (infoModal.type === "world_top_issues") {
       return <WorldTopIssuesModalContent onIssueClick={handleWorldTopIssueClick} />;
+    }
+
+    if (infoModal.type === "weather") {
+      return <WeatherModalContent />;
     }
 
     return content.body;

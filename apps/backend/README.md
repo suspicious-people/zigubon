@@ -42,3 +42,7 @@ gradlew.bat bootRun
 - `APP_SOCIAL_CALLBACK_PATH` (기본값: `/auth/callback/social`)
 - `APP_JWT_SECRET` (JWT 서명 시크릿, 32자 이상 권장)
 - `APP_JWT_EXPIRATION_SECONDS` (기본값: `86400`)
+- `APP_WEATHER_OPEN_METEO_API_KEY` (기본값 비어 있음, Open-Meteo 유료 플랜 전환 시 사용)
+- `APP_WEATHER_GEOCODING_MAX_RESULT_COUNT` (기본값: `8`)
+- `APP_WEATHER_GEOCODING_CACHE_TTL_SECONDS` (기본값: `43200`)
+- `APP_WEATHER_TODAY_CACHE_TTL_SECONDS` (기본값: `1200`)
