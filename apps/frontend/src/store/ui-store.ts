@@ -8,7 +8,15 @@ export type ActiveModal =
   | "signup_step2"
   | "signup_step3"
   | "mypage";
+export type InfoModalType =
+  | "national_top_issues"
+  | "personalized_issues"
+  | "weather";
 export type RightPanelMode = "issue" | "subissue";
+export type InfoModalState = {
+  open: boolean;
+  type: InfoModalType | null;
+};
 
 export type RightPanelState = {
   open: boolean;
@@ -20,9 +28,12 @@ export type RightPanelState = {
 
 type UiState = {
   activeModal: ActiveModal;
+  infoModal: InfoModalState;
   rightPanel: RightPanelState;
   setActiveModal: (modal: ActiveModal) => void;
   closeModal: () => void;
+  openInfoModal: (type: InfoModalType) => void;
+  closeInfoModal: () => void;
   openLoginModal: () => void;
   openMyPageModal: () => void;
   openSignupStepModal: (step: SignupStep) => void;
@@ -47,6 +58,11 @@ const initialRightPanel: RightPanelState = {
   mode: "issue",
 };
 
+const initialInfoModal: InfoModalState = {
+  open: false,
+  type: null,
+};
+
 const toSignupModal = (step: SignupStep): ActiveModal => {
   if (step === 2) return "signup_step2";
   if (step === 3) return "signup_step3";
@@ -55,9 +71,31 @@ const toSignupModal = (step: SignupStep): ActiveModal => {
 
 export const useUiStore = create<UiState>((set) => ({
   activeModal: "none",
+  infoModal: initialInfoModal,
   rightPanel: initialRightPanel,
   setActiveModal: (modal) => set({ activeModal: modal }),
   closeModal: () => set({ activeModal: "none" }),
+  openInfoModal: (type) =>
+    set((state) => {
+      if (state.infoModal.open && state.infoModal.type === type) {
+        return state;
+      }
+      return {
+        infoModal: {
+          open: true,
+          type,
+        },
+      };
+    }),
+  closeInfoModal: () =>
+    set((state) => {
+      if (!state.infoModal.open && state.infoModal.type === null) {
+        return state;
+      }
+      return {
+        infoModal: initialInfoModal,
+      };
+    }),
   openLoginModal: () => set({ activeModal: "login" }),
   openMyPageModal: () => set({ activeModal: "mypage" }),
   openSignupStepModal: (step) => set({ activeModal: toSignupModal(step) }),
