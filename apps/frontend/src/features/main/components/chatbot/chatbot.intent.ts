@@ -1,0 +1,420 @@
+import {
+  COUNTRY_ISSUES,
+  COUNTRY_NAME_KO,
+} from "@/features/main/components/globe.constants";
+import { buildFallbackCountryIssue } from "@/features/main/components/globe.helpers";
+import type { IssueData } from "@/features/main/components/globe.types";
+import type {
+  ChatIntent,
+  ChatIntentDetector,
+  CountryCatalogItem,
+  DetectChatIntentOptions,
+  IssueMatchResult,
+} from "@/features/main/components/chatbot/chatbot.intent.types";
+
+const COUNTRY_ALIAS_OVERRIDES: Record<string, string[]> = {
+  KOR: ["한국", "남한", "코리아"],
+  USA: ["미국", "usa", "us", "america", "unitedstates"],
+  JPN: ["일본", "japan"],
+  CHN: ["중국", "china"],
+  GBR: ["영국", "uk", "britain", "unitedkingdom"],
+};
+
+const COUNTRY_REFERENCE_REGEX = /(그\s*나라|해당\s*나라|이\s*나라|이\s*국가)/;
+const ISSUE_LIST_REGEX = /(이슈|목록|브리핑|현황|소식|뉴스|토픽|issue)/i;
+const WEATHER_REGEX = /(날씨|기온|온도|비|눈|weather|forecast)/i;
+const PERSONAL_ISSUE_REGEX =
+  /(개인\s*맞춤|맞춤\s*이슈|맞춤\s*뉴스|추천\s*이슈|personal)/i;
+const WORLD_TOP_ISSUE_REGEX =
+  /(세계\s*(top|톱)?\s*이슈|글로벌\s*(top|톱)?\s*이슈|world\s*top|global\s*top|세계\s*이슈)/i;
+const DETAIL_NUMBER_REGEX = /(\d{1,2})\s*번/;
+const TRAILING_LOCATION_PARTICLE_REGEX =
+  /(은|는|이|가|을|를|에|에서|의|쪽|지역)$/;
+const WEATHER_LOCATION_STOPWORDS = new Set([
+  "날씨",
+  "기온",
+  "온도",
+  "비",
+  "눈",
+  "weather",
+  "forecast",
+  "오늘",
+  "지금",
+  "내일",
+  "모레",
+  "이번주",
+  "주말",
+  "현재",
+  "알려줘",
+  "보여줘",
+  "어때",
+  "어때요",
+  "궁금해",
+  "좀",
+]);
+
+export function buildCountryCatalog(): CountryCatalogItem[] {
+  return Object.entries(COUNTRY_NAME_KO).map(([countryId, countryName]) => {
+    const fallbackIssues =
+      COUNTRY_ISSUES[countryId]?.issues ??
+      buildFallbackCountryIssue(countryName, countryId).issues;
+    const normalizedName = countryName.replace(/\s+/g, "");
+    const aliases = Array.from(
+      new Set([
+        countryName,
+        normalizedName,
+        countryId,
+        countryId.toLowerCase(),
+        ...(COUNTRY_ALIAS_OVERRIDES[countryId] ?? []),
+      ]),
+    );
+
+    return {
+      countryId,
+      countryName,
+      aliases,
+      issues: fallbackIssues,
+    };
+  });
+}
+
+function normalizeText(value: string) {
+  return value.toLowerCase().replace(/[^0-9a-z가-힣]/g, "");
+}
+
+function extractQuotedText(input: string) {
+  const quotedMatch = input.match(/["']([^"']+)["']/);
+  return quotedMatch?.[1]?.trim() || null;
+}
+
+function cleanLocationCandidate(candidate: string | null) {
+  if (!candidate) {
+    return null;
+  }
+
+  const cleaned = candidate
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(TRAILING_LOCATION_PARTICLE_REGEX, "");
+
+  if (!cleaned) {
+    return null;
+  }
+
+  if (WEATHER_LOCATION_STOPWORDS.has(cleaned.toLowerCase())) {
+    return null;
+  }
+
+  if (WEATHER_REGEX.test(cleaned)) {
+    return null;
+  }
+
+  return cleaned;
+}
+
+export function resolveCountryFromInput(
+  input: string,
+  countryCatalog: CountryCatalogItem[],
+) {
+  const normalizedInput = normalizeText(input);
+
+  return (
+    countryCatalog.find((country) =>
+      country.aliases
+        .slice()
+        .sort((left, right) => right.length - left.length)
+        .some((alias) => normalizedInput.includes(normalizeText(alias))),
+    ) ?? null
+  );
+}
+
+export function getCountryFromContext(
+  activeCountryId: string | null | undefined,
+  countryCatalogById: Map<string, CountryCatalogItem>,
+) {
+  if (!activeCountryId) {
+    return null;
+  }
+
+  return countryCatalogById.get(activeCountryId) ?? null;
+}
+
+function extractWeatherLocation(
+  input: string,
+  countryCatalog: CountryCatalogItem[],
+) {
+  const resolvedCountry = resolveCountryFromInput(input, countryCatalog);
+  if (resolvedCountry) {
+    return resolvedCountry.countryName;
+  }
+
+  const patterns = [
+    /([가-힣a-zA-Z\s]{2,30})\s*(?:의\s*)?(?:오늘|지금|내일|모레|이번주)?\s*(?:날씨|기온|온도|비|눈)/i,
+    /([가-힣a-zA-Z\s]{2,30})(?:은|는|이|가|에서|의)\s*(?:오늘|지금|내일|모레|이번주)?\s*(?:날씨|기온|온도|비|눈)/i,
+    /(?:날씨|기온|온도|비|눈)\s*(?:를|좀|정보|상황)?\s*(?:알려줘|보여줘|어때|궁금해)?\s*([가-힣a-zA-Z\s]{2,30})/i,
+    /(?:weather|forecast)\s*(?:in|for)?\s*([a-zA-Z\s]{2,30})/i,
+  ];
+
+  for (const pattern of patterns) {
+    const match = input.match(pattern);
+    const cleaned = cleanLocationCandidate(match?.[1] ?? null);
+    if (cleaned) {
+      return cleaned;
+    }
+  }
+
+  return null;
+}
+
+function getExplicitIssueReference(input: string) {
+  const numberMatch = input.match(DETAIL_NUMBER_REGEX);
+  if (numberMatch) {
+    return {
+      issueNumber: Number(numberMatch[1]),
+      requestedIssueName: null,
+      referenceType: "number" as const,
+    };
+  }
+
+  const quotedTitle = extractQuotedText(input);
+  if (quotedTitle) {
+    return {
+      issueNumber: null,
+      requestedIssueName: quotedTitle,
+      referenceType: "title" as const,
+    };
+  }
+
+  return {
+    issueNumber: null,
+    requestedIssueName: null,
+    referenceType: "none" as const,
+  };
+}
+
+export function resolveIssueFromInput(
+  input: string,
+  issues: IssueData[],
+): IssueMatchResult {
+  const issueNumberMatch = input.match(DETAIL_NUMBER_REGEX);
+  if (issueNumberMatch) {
+    const issueNumber = Number(issueNumberMatch[1]);
+    const issue = issues[issueNumber - 1] ?? null;
+    return {
+      issue,
+      issueNumber: issue ? issueNumber : null,
+      referenceType: "number",
+      matchedTitle: issue?.title ?? null,
+    };
+  }
+
+  const quotedTitle = extractQuotedText(input);
+  if (quotedTitle) {
+    const normalizedQuotedTitle = normalizeText(quotedTitle);
+    const quotedIssueIndex = issues.findIndex(
+      (issue) => normalizeText(issue.title) === normalizedQuotedTitle,
+    );
+
+    if (quotedIssueIndex >= 0) {
+      return {
+        issue: issues[quotedIssueIndex],
+        issueNumber: quotedIssueIndex + 1,
+        referenceType: "title",
+        matchedTitle: quotedTitle,
+      };
+    }
+  }
+
+  const normalizedInput = normalizeText(input);
+  let bestMatch: IssueData | null = null;
+  let bestScore = 0;
+
+  for (const [index, issue] of issues.entries()) {
+    const normalizedTitle = normalizeText(issue.title);
+    if (normalizedTitle && normalizedInput.includes(normalizedTitle)) {
+      return {
+        issue,
+        issueNumber: index + 1,
+        referenceType: "title",
+        matchedTitle: issue.title,
+      };
+    }
+
+    const tokenScore = issue.title
+      .split(/\s+/)
+      .map((token) => normalizeText(token))
+      .filter((token) => token.length >= 2)
+      .reduce((score, token) => {
+        if (normalizedInput.includes(token)) {
+          return score + token.length;
+        }
+        return score;
+      }, 0);
+
+    if (tokenScore > bestScore) {
+      bestScore = tokenScore;
+      bestMatch = issue;
+    }
+  }
+
+  if (!bestMatch || bestScore < 2) {
+    return {
+      issue: null,
+      issueNumber: null,
+      referenceType: "none",
+      matchedTitle: null,
+    };
+  }
+
+  return {
+    issue: bestMatch,
+    issueNumber: issues.findIndex((issue) => issue.id === bestMatch.id) + 1,
+    referenceType: "title",
+    matchedTitle: bestMatch.title,
+  };
+}
+
+function isWeatherIntent(input: string) {
+  return WEATHER_REGEX.test(input);
+}
+
+function isPersonalIssueIntent(input: string) {
+  return PERSONAL_ISSUE_REGEX.test(input);
+}
+
+function isWorldTopIssueIntent(input: string) {
+  return WORLD_TOP_ISSUE_REGEX.test(input);
+}
+
+function isIssueListIntent(input: string) {
+  return /(궁금|이슈|목록|브리핑|현황|무슨|뭐가|보여|알려)/.test(input);
+}
+
+function hasIssueContextIntent(
+  input: string,
+  hasResolvedCountry: boolean,
+  hasContextualCountry: boolean,
+) {
+  return (
+    hasResolvedCountry ||
+    hasContextualCountry ||
+    COUNTRY_REFERENCE_REGEX.test(input) ||
+    ISSUE_LIST_REGEX.test(input) ||
+    DETAIL_NUMBER_REGEX.test(input)
+  );
+}
+
+export function detectChatIntent(
+  input: string,
+  options: DetectChatIntentOptions,
+): ChatIntent {
+  const trimmedInput = input.trim();
+  const resolvedCountry = resolveCountryFromInput(
+    trimmedInput,
+    options.countryCatalog,
+  );
+  const contextualCountry =
+    resolvedCountry ??
+    getCountryFromContext(options.activeCountryId, options.countryCatalogById);
+
+  if (isWeatherIntent(trimmedInput)) {
+    const locationName = extractWeatherLocation(
+      trimmedInput,
+      options.countryCatalog,
+    );
+
+    return {
+      type: "WEATHER",
+      rawInput: trimmedInput,
+      locationName,
+      needsLocation: locationName === null,
+    };
+  }
+
+  if (
+    hasIssueContextIntent(
+      trimmedInput,
+      Boolean(resolvedCountry),
+      Boolean(contextualCountry),
+    )
+  ) {
+    const explicitReference = getExplicitIssueReference(trimmedInput);
+
+    if (contextualCountry) {
+      const matchedIssue = resolveIssueFromInput(
+        trimmedInput,
+        contextualCountry.issues,
+      );
+
+      if (
+        explicitReference.referenceType !== "none" ||
+        matchedIssue.referenceType === "title"
+      ) {
+        return {
+          type: "COUNTRY_ISSUE_DETAIL",
+          rawInput: trimmedInput,
+          country: contextualCountry,
+          issue: matchedIssue.issue,
+          issueNumber: matchedIssue.issueNumber,
+          referenceType:
+            matchedIssue.referenceType !== "none"
+              ? matchedIssue.referenceType
+              : explicitReference.referenceType,
+          requestedIssueName:
+            matchedIssue.matchedTitle ?? explicitReference.requestedIssueName,
+        };
+      }
+
+      if (resolvedCountry || isIssueListIntent(trimmedInput)) {
+        return {
+          type: "COUNTRY_ISSUE_LIST",
+          rawInput: trimmedInput,
+          country: contextualCountry,
+        };
+      }
+    }
+
+    if (explicitReference.referenceType !== "none") {
+      return {
+        type: "COUNTRY_ISSUE_DETAIL",
+        rawInput: trimmedInput,
+        country: null,
+        issue: null,
+        issueNumber: explicitReference.issueNumber,
+        referenceType: explicitReference.referenceType,
+        requestedIssueName: explicitReference.requestedIssueName,
+      };
+    }
+
+    if (isIssueListIntent(trimmedInput)) {
+      return {
+        type: "COUNTRY_ISSUE_LIST",
+        rawInput: trimmedInput,
+        country: null,
+      };
+    }
+  }
+
+  if (isPersonalIssueIntent(trimmedInput)) {
+    return {
+      type: "PERSONAL_ISSUE",
+      rawInput: trimmedInput,
+    };
+  }
+
+  if (isWorldTopIssueIntent(trimmedInput)) {
+    return {
+      type: "WORLD_TOP_ISSUE",
+      rawInput: trimmedInput,
+    };
+  }
+
+  return {
+    type: "UNKNOWN",
+    rawInput: trimmedInput,
+  };
+}
+
+export const keywordIntentDetector: ChatIntentDetector = {
+  detect: detectChatIntent,
+};

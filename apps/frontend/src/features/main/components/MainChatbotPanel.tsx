@@ -5,22 +5,20 @@ import { MessageCircleMore, Sparkles, X } from "lucide-react";
 import { ChatbotComposer } from "@/features/main/components/chatbot/ChatbotComposer";
 import { ChatbotMessageList } from "@/features/main/components/chatbot/ChatbotMessageList";
 import {
-  buildCountryCatalog,
   buildIssueActions,
+  buildCountrySelectionReply,
   buildIssueNotFoundReply,
   buildIssueOpenReply,
   buildModalReply,
   createMessage,
   formatIssueList,
-  getCountryFromContext,
-  hasCountryContextIntent,
   INFO_MODAL_LABELS,
   INITIAL_MESSAGES,
-  isCountryListIntent,
-  isIssueIntent,
-  resolveCountryFromInput,
-  resolveIssueFromInput,
 } from "@/features/main/components/chatbot/chatbot.logic";
+import {
+  buildCountryCatalog,
+  keywordIntentDetector,
+} from "@/features/main/components/chatbot/chatbot.intent";
 import type {
   ChatAction,
   ChatMessage,
@@ -65,67 +63,49 @@ export function MainChatbotPanel() {
     }
 
     const userMessage = createMessage("user", trimmedInput);
-    const resolvedCountry = resolveCountryFromInput(
-      trimmedInput,
+    const intent = keywordIntentDetector.detect(trimmedInput, {
+      activeCountryId,
       countryCatalog,
-    );
-    const contextualCountry =
-      resolvedCountry ??
-      getCountryFromContext(activeCountryId, countryCatalogById);
+      countryCatalogById,
+    });
     let botReply: Pick<ChatMessage, "text" | "actions">;
 
-    if (
-      contextualCountry &&
-      hasCountryContextIntent(trimmedInput, Boolean(resolvedCountry))
-    ) {
-      const matchedIssue = resolveIssueFromInput(
-        trimmedInput,
-        contextualCountry.issues,
-      );
-
-      if (matchedIssue.issue && matchedIssue.issueNumber) {
+    if (intent.type === "COUNTRY_ISSUE_DETAIL") {
+      if (!intent.country) {
+        botReply = buildCountrySelectionReply();
+      } else if (intent.issue && intent.issueNumber) {
         requestIssueFocus({
-          countryId: contextualCountry.countryId,
-          issueId: matchedIssue.issue.id,
+          countryId: intent.country.countryId,
+          issueId: intent.issue.id,
         });
-        setActiveCountryId(contextualCountry.countryId);
+        setActiveCountryId(intent.country.countryId);
         botReply = buildIssueOpenReply(
-          contextualCountry,
-          matchedIssue.issue,
-          matchedIssue.issueNumber,
+          intent.country,
+          intent.issue,
+          intent.issueNumber,
         );
-      } else if (resolvedCountry && isIssueIntent(trimmedInput)) {
-        requestCountryFocus({
-          countryId: contextualCountry.countryId,
-        });
-        setActiveCountryId(contextualCountry.countryId);
-        botReply = buildIssueNotFoundReply(contextualCountry);
-      } else if (resolvedCountry || isCountryListIntent(trimmedInput)) {
-        requestCountryFocus({
-          countryId: contextualCountry.countryId,
-        });
-        setActiveCountryId(contextualCountry.countryId);
-        botReply = {
-          text: formatIssueList(
-            contextualCountry.countryName,
-            contextualCountry.issues,
-          ),
-          actions: buildIssueActions(contextualCountry),
-        };
       } else {
-        botReply = buildModalReply(trimmedInput);
+        requestCountryFocus({
+          countryId: intent.country.countryId,
+        });
+        setActiveCountryId(intent.country.countryId);
+        botReply = buildIssueNotFoundReply(intent.country);
       }
-    } else if (
-      !contextualCountry &&
-      isIssueIntent(trimmedInput) &&
-      !resolvedCountry &&
-      !trimmedInput.includes("날씨")
-    ) {
-      botReply = {
-        text: '어느 나라의 이슈를 볼지 먼저 알려주면 바로 연결할 수 있어요. 예를 들어 "미국이 궁금해" 또는 "일본 2번 이슈 보여줘"처럼 말해 주세요.',
-      };
+    } else if (intent.type === "COUNTRY_ISSUE_LIST") {
+      if (!intent.country) {
+        botReply = buildCountrySelectionReply();
+      } else {
+        requestCountryFocus({
+          countryId: intent.country.countryId,
+        });
+        setActiveCountryId(intent.country.countryId);
+        botReply = {
+          text: formatIssueList(intent.country.countryName, intent.country.issues),
+          actions: buildIssueActions(intent.country),
+        };
+      }
     } else {
-      botReply = buildModalReply(trimmedInput);
+      botReply = buildModalReply(intent);
     }
 
     const botMessage = createMessage("bot", botReply.text, botReply.actions);

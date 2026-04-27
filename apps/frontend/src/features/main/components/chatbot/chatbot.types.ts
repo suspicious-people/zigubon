@@ -1,4 +1,3 @@
-import type { IssueData } from "@/features/main/components/globe.types";
 import type { InfoModalType } from "@/store/ui-store";
 
 export type ChatAction =
@@ -16,21 +15,9 @@ export type ChatAction =
       issueTitle: string;
     };
 
-export type CountryCatalogItem = {
-  countryId: string;
-  countryName: string;
-  aliases: string[];
-  issues: IssueData[];
-};
-
 export type ChatMessage = {
   id: string;
   role: "bot" | "user";
   text: string;
   actions?: ChatAction[];
-};
-
-export type IssueMatchResult = {
-  issue: IssueData | null;
-  issueNumber: number | null;
 };
