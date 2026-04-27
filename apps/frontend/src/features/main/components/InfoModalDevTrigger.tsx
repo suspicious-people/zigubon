@@ -4,7 +4,7 @@ import type { InfoModalType } from "@/store/ui-store";
 import { useUiStore } from "@/store/ui-store";
 
 const DEV_TRIGGER_ITEMS: Array<{ type: InfoModalType; label: string }> = [
-  { type: "national_top_issues", label: "전국 Top 이슈" },
+  { type: "world_top_issues", label: "세계 Top 이슈" },
   { type: "personalized_issues", label: "맞춤 이슈" },
   { type: "weather", label: "날씨 정보" },
 ];

@@ -7,6 +7,8 @@ import { useUiStore } from "@/store/ui-store";
 import { InfoModalLayout } from "@/features/main/components/InfoModalLayout";
 import PersonalizedIssuesModalContent from "@/features/main/components/personalized-issues/PersonalizedIssuesModalContent";
 import type { PersonalizedIssue } from "@/features/main/components/personalized-issues/personalized-issues.types";
+import WorldTopIssuesModalContent from "@/features/main/components/world-top-issues/WorldTopIssuesModalContent";
+import type { WorldTopIssue } from "@/features/main/components/world-top-issues/world-top-issues.types";
 
 type InfoModalContent = {
   title: string;
@@ -15,25 +17,11 @@ type InfoModalContent = {
 };
 
 const INFO_MODAL_CONTENTS: Record<InfoModalType, InfoModalContent> = {
-  national_top_issues: {
-    title: "전국 Top 이슈 목록",
-    description: "전국 단위에서 주목도 높은 이슈를 확인합니다.",
-    body: (
-      <ul className="space-y-3">
-        <li className="rounded-xl border border-white/10 bg-white/5 p-4">
-          1. 글로벌 공급망 불안 지속
-        </li>
-        <li className="rounded-xl border border-white/10 bg-white/5 p-4">
-          2. 주요국 기준금리 동결 전망
-        </li>
-        <li className="rounded-xl border border-white/10 bg-white/5 p-4">
-          3. AI 반도체 투자 확대
-        </li>
-        <li className="rounded-xl border border-white/10 bg-white/5 p-4">
-          4. 이상기후 대응 정책 강화
-        </li>
-      </ul>
-    ),
+  world_top_issues: {
+    title: "세계 Top 이슈 목록",
+    description:
+      "전 세계에서 주목도가 높은 핵심 이슈입니다. 현재는 목업 데이터로 화면을 제공합니다.",
+    body: null,
   },
   personalized_issues: {
     title: "사용자 맞춤 이슈",
@@ -76,19 +64,35 @@ export function InfoModalHost() {
     router.push("/main");
   };
 
+  const handleWorldTopIssueClick = (issue: WorldTopIssue) => {
+    closeInfoModal();
+    requestIssueFocus({
+      countryId: issue.primaryCountry.code,
+      issueId: issue.id,
+    });
+    router.push("/main");
+  };
+
   if (!infoModal.type) {
     return null;
   }
 
   const content = INFO_MODAL_CONTENTS[infoModal.type];
-  const body =
-    infoModal.type === "personalized_issues" ? (
-      <PersonalizedIssuesModalContent
-        onIssueClick={handlePersonalizedIssueClick}
-      />
-    ) : (
-      content.body
-    );
+  const body = (() => {
+    if (infoModal.type === "personalized_issues") {
+      return (
+        <PersonalizedIssuesModalContent
+          onIssueClick={handlePersonalizedIssueClick}
+        />
+      );
+    }
+
+    if (infoModal.type === "world_top_issues") {
+      return <WorldTopIssuesModalContent onIssueClick={handleWorldTopIssueClick} />;
+    }
+
+    return content.body;
+  })();
 
   return (
     <InfoModalLayout

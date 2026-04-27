@@ -9,7 +9,7 @@ export type ActiveModal =
   | "signup_step3"
   | "mypage";
 export type InfoModalType =
-  | "national_top_issues"
+  | "world_top_issues"
   | "personalized_issues"
   | "weather";
 export type RightPanelMode = "issue" | "subissue";
