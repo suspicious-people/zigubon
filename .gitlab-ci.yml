@@ -144,8 +144,8 @@ deploy-server-a:
         echo "인프라(DB, Redis, AI) 빌드 및 배포 중..."
         cd infra/compose
         
-        # 서버 A는 docker-compose 사용 (요구사항 반영)
-        docker-compose -f docker-compose.server-a.yml up -d --build
+        # 서버 A도 이제 최신 docker compose(v2) 사용 가능!
+        docker compose -f docker-compose.server-a.yml up -d --build
         
         # 사용하지 않는 Docker 이미지 정리
         docker image prune -f
