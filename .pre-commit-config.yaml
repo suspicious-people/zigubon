@@ -42,3 +42,13 @@ repos:
         name: ai-service ruff format-check (staged)
         args: [--check]
         files: ^apps/ai-service/.*\.py$
+
+  - repo: local
+    hooks:
+      - id: pre-push-check
+        name: Build and Test Check (pre-push)
+        entry: bash scripts/hooks/pre-push.sh
+        language: system
+        stages: [pre-push]
+        pass_filenames: false
+        always_run: true
