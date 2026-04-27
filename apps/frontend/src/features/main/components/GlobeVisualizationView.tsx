@@ -281,7 +281,6 @@ type GlobeVisualizationViewProps = {
   onSubIssueSelect: (subIssueId: string) => void;
   countryQuery: string;
   filteredCountries: CountryFeature[];
-  countryCount: number;
   placeQuery: string;
   placeResults: PlaceSearchResult[];
   selectedPlaceId: string | null;
@@ -339,7 +338,6 @@ export function GlobeVisualizationView({
   onSubIssueSelect,
   countryQuery,
   filteredCountries,
-  countryCount,
   placeQuery,
   placeResults,
   selectedPlaceId,
@@ -1083,10 +1081,9 @@ export function GlobeVisualizationView({
       />
 
       <GlobeCountrySidebar
-        visible={!isLanding && !isIssuePanelOpen}
+        visible={!isLanding}
         countryQuery={countryQuery}
         filteredCountries={filteredCountries}
-        countryCount={countryCount}
         placeQuery={placeQuery}
         placeResults={placeResults}
         selectedPlaceId={selectedPlaceId}

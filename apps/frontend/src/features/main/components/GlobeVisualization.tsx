@@ -1108,7 +1108,6 @@ export default function GlobeVisualization({
       onSubIssueSelect={handleSubIssueSelect}
       countryQuery={countryQuery}
       filteredCountries={filteredCountries}
-      countryCount={countries.length}
       placeQuery={placeQuery}
       placeResults={placeResults}
       selectedPlaceId={selectedPlaceId}
