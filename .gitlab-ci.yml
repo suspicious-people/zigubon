@@ -60,6 +60,17 @@ backend-validate:
     - chmod +x gradlew
   script:
     - ./gradlew clean test --parallel
+    - |
+      echo "=== Debug Info ==="
+      echo "SONAR_HOST_URL is: $SONAR_HOST_URL"
+      curl -v -I $SONAR_HOST_URL || true
+      echo "=================="
+      if [ -n "$SONAR_TOKEN" ]; then
+        echo "Running SonarQube Analysis..."
+        ./gradlew sonar -Dsonar.host.url=$SONAR_HOST_URL --info
+      else
+        echo "SONAR_TOKEN is not set. Skipping SonarQube analysis."
+      fi
   cache:
     key:
       files:
