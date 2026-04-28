@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/action/button";
 import {
   GlobeBottomGuide,
   GlobeCountrySidebar,
+  GlobeDateNavigator,
   GlobeHoverInfoCard,
   GlobeIssuePanelSection,
   GlobeZoomBadge,
@@ -74,8 +75,7 @@ function getSubsolarCoordinates(date: Date) {
     date.getUTCMinutes() / 60 +
     date.getUTCSeconds() / 3_600 +
     date.getUTCMilliseconds() / 3_600_000;
-  const gamma =
-    ((2 * Math.PI) / 365) * (dayOfYear - 1 + (utcHours - 12) / 24);
+  const gamma = ((2 * Math.PI) / 365) * (dayOfYear - 1 + (utcHours - 12) / 24);
   const equationOfTime =
     229.18 *
     (0.000075 +
@@ -381,7 +381,11 @@ export function GlobeVisualizationView({
   const [isGlobeReady, setIsGlobeReady] = useState(false);
   const [mapError, setMapError] = useState<string | null>(null);
   const [mapZoom, setMapZoom] = useState<number | null>(null);
-  const [solarTime, setSolarTime] = useState(() => new Date());
+  const [selectedDate, setSelectedDate] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  });
+  const [liveClock, setLiveClock] = useState(() => new Date());
   const canShowMapView = !isLanding;
   const canUseMapView =
     canShowMapView && Boolean(selectedPlace) && !selectedCountry;
@@ -395,12 +399,23 @@ export function GlobeVisualizationView({
   const onMapZoomOutToGlobeRef = useRef(onMapZoomOutToGlobe);
   const mapCenterRef = useRef(mapCenter);
   const selectedPlaceRef = useRef(selectedPlace);
+  const solarTimeRef = useRef(new Date());
   const globeShaderRef = useRef<THREE.Shader | null>(null);
   const nightTextureRef = useRef<THREE.Texture | null>(null);
   const sunGroupRef = useRef<THREE.Group | null>(null);
   const directionalLightRef = useRef<THREE.DirectionalLight | null>(null);
   const sunDirectionRef = useRef(new THREE.Vector3(1, 0, 0));
   const mapsApiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
+  const solarTime = useMemo(() => {
+    const next = new Date(selectedDate);
+    next.setHours(
+      liveClock.getHours(),
+      liveClock.getMinutes(),
+      liveClock.getSeconds(),
+      liveClock.getMilliseconds(),
+    );
+    return next;
+  }, [liveClock, selectedDate]);
   const globeMaterial = useMemo(() => {
     const material = new THREE.MeshPhongMaterial({
       color: new THREE.Color("#ffffff"),
@@ -505,9 +520,7 @@ export function GlobeVisualizationView({
       )) as GoogleMarkerLibrary;
       if (typeof markerLibrary.Marker === "function") {
         markerConstructorRef.current = markerLibrary.Marker;
-      } else if (
-        typeof markerLibrary.AdvancedMarkerElement === "function"
-      ) {
+      } else if (typeof markerLibrary.AdvancedMarkerElement === "function") {
         markerConstructorRef.current =
           markerLibrary.AdvancedMarkerElement as unknown as GoogleMapMarkerConstructor;
       }
@@ -516,10 +529,7 @@ export function GlobeVisualizationView({
     if (!mapConstructorRef.current && typeof mapsApi.Map === "function") {
       mapConstructorRef.current = mapsApi.Map;
     }
-    if (
-      !markerConstructorRef.current &&
-      typeof mapsApi.Marker === "function"
-    ) {
+    if (!markerConstructorRef.current && typeof mapsApi.Marker === "function") {
       markerConstructorRef.current = mapsApi.Marker;
     }
 
@@ -561,10 +571,14 @@ export function GlobeVisualizationView({
   }, [selectedPlace]);
 
   useEffect(() => {
-    const refreshSolarTime = () => setSolarTime(new Date());
-    refreshSolarTime();
+    solarTimeRef.current = solarTime;
+  }, [solarTime]);
+
+  useEffect(() => {
+    const refreshClock = () => setLiveClock(new Date());
+    refreshClock();
     const intervalId = window.setInterval(
-      refreshSolarTime,
+      refreshClock,
       SUN_REFRESH_INTERVAL_MS,
     );
 
@@ -589,11 +603,7 @@ export function GlobeVisualizationView({
 
     let cancelled = false;
     const initializeMap = async (attempt = 0) => {
-      if (
-        cancelled ||
-        !mapContainerRef.current ||
-        !window.google?.maps
-      ) {
+      if (cancelled || !mapContainerRef.current || !window.google?.maps) {
         return;
       }
       const constructorsReady = await ensureGoogleMapConstructors();
@@ -604,7 +614,9 @@ export function GlobeVisualizationView({
             void initializeMap(attempt + 1);
           }, 100);
         } else {
-          setMapError("Google Maps 초기화가 지연되고 있습니다. 새로고침 후 다시 시도해 주세요.");
+          setMapError(
+            "Google Maps 초기화가 지연되고 있습니다. 새로고침 후 다시 시도해 주세요.",
+          );
         }
         return;
       }
@@ -676,7 +688,9 @@ export function GlobeVisualizationView({
         return;
       }
       if (attempt >= 50) {
-        setMapError("Google Maps 스크립트가 준비되지 않았습니다. 새로고침 후 다시 시도해 주세요.");
+        setMapError(
+          "Google Maps 스크립트가 준비되지 않았습니다. 새로고침 후 다시 시도해 주세요.",
+        );
         return;
       }
       window.setTimeout(() => {
@@ -748,9 +762,7 @@ export function GlobeVisualizationView({
     map.setCenter(center);
     map.setZoom(MAP_ENTRY_ZOOM);
     const zoom = map.getZoom() ?? MAP_ENTRY_ZOOM;
-    setMapZoom((previousZoom) =>
-      previousZoom === zoom ? previousZoom : zoom,
-    );
+    setMapZoom((previousZoom) => (previousZoom === zoom ? previousZoom : zoom));
   }, [isMapView]);
 
   const syncSunState = useCallback(
@@ -801,7 +813,7 @@ export function GlobeVisualizationView({
 
     directionalLightRef.current = directionalLight;
     globe.lights([ambientLight, directionalLight]);
-    syncSunState(new Date());
+    syncSunState(solarTimeRef.current);
 
     let isDisposed = false;
     const textureLoader = new THREE.TextureLoader();
@@ -815,8 +827,9 @@ export function GlobeVisualizationView({
         }
 
         nightTexture.colorSpace = THREE.SRGBColorSpace;
-        nightTexture.anisotropy =
-          globe.renderer().capabilities.getMaxAnisotropy();
+        nightTexture.anisotropy = globe
+          .renderer()
+          .capabilities.getMaxAnisotropy();
         nightTexture.needsUpdate = true;
         nightTextureRef.current = nightTexture;
 
@@ -888,7 +901,7 @@ export function GlobeVisualizationView({
         sunGroup.add(core);
         globe.scene().add(sunGroup);
         sunGroupRef.current = sunGroup;
-        syncSunState(new Date());
+        syncSunState(solarTimeRef.current);
       })
       .catch(() => {
         // The sun is decorative and should fail silently if its sprite is unavailable.
@@ -957,6 +970,12 @@ export function GlobeVisualizationView({
         subtitle={hoverSubtitle}
         topIssue={hoverLayer === "country" ? hoverCountryTopIssue : null}
       />
+      <GlobeDateNavigator
+        visible={!isLanding}
+        date={selectedDate}
+        isSubdued={isIssuePanelOpen || zoomAltitude < 0.8}
+        onDateChange={setSelectedDate}
+      />
       {canUseMapView && (
         <div className="absolute top-24 lg:top-28 right-4 z-30 rounded-xl border border-border bg-card/80 px-3 py-2 backdrop-blur-md">
           <div className="flex items-center gap-3">
@@ -1012,9 +1031,7 @@ export function GlobeVisualizationView({
                 globeMaterial={globeMaterial}
                 onGlobeReady={() => setIsGlobeReady(true)}
                 backgroundImageUrl={
-                  isLanding
-                    ? undefined
-                    : GLOBE_BACKGROUND_URL
+                  isLanding ? undefined : GLOBE_BACKGROUND_URL
                 }
                 backgroundColor="rgba(0,0,0,0)"
                 polygonsData={displayPolygons}
@@ -1145,4 +1162,3 @@ export function GlobeVisualizationView({
     </div>
   );
 }
-
