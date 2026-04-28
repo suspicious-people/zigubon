@@ -2,6 +2,7 @@ import type { IssueData } from "@/features/main/components/globe.types";
 
 export type IntentType =
   | "GREETING"
+  | "CLOSE_MODAL"
   | "PERSONAL_ISSUE"
   | "WORLD_TOP_ISSUE"
   | "WEATHER"
@@ -38,6 +39,10 @@ export type GreetingIntent = BaseIntent & {
   type: "GREETING";
 };
 
+export type CloseModalIntent = BaseIntent & {
+  type: "CLOSE_MODAL";
+};
+
 export type WorldTopIssueIntent = BaseIntent & {
   type: "WORLD_TOP_ISSUE";
 };
@@ -68,6 +73,7 @@ export type UnknownIntent = BaseIntent & {
 
 export type ChatIntent =
   | GreetingIntent
+  | CloseModalIntent
   | PersonalIssueIntent
   | WorldTopIssueIntent
   | WeatherIntent

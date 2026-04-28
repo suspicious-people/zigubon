@@ -55,11 +55,13 @@ export type MapViewContext = {
 type UiState = {
   activeModal: ActiveModal;
   infoModal: InfoModalState;
+  voiceModeEnabled: boolean;
   pendingIssueFocus: PendingIssueFocus | null;
   pendingCountryFocus: PendingCountryFocus | null;
   rightPanel: RightPanelState;
   mapViewContext: MapViewContext;
   setActiveModal: (modal: ActiveModal) => void;
+  setVoiceModeEnabled: (enabled: boolean) => void;
   closeModal: () => void;
   openInfoModal: (type: InfoModalType, payload?: InfoModalPayload) => void;
   closeInfoModal: () => void;
@@ -146,11 +148,13 @@ function isSameInfoModalPayload(
 export const useUiStore = create<UiState>((set) => ({
   activeModal: "none",
   infoModal: initialInfoModal,
+  voiceModeEnabled: false,
   pendingIssueFocus: null,
   pendingCountryFocus: null,
   rightPanel: initialRightPanel,
   mapViewContext: initialMapViewContext,
   setActiveModal: (modal) => set({ activeModal: modal }),
+  setVoiceModeEnabled: (enabled) => set({ voiceModeEnabled: enabled }),
   closeModal: () => set({ activeModal: "none" }),
   openInfoModal: (type, payload) =>
     set((state) => {

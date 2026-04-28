@@ -14,6 +14,11 @@ type ChatbotMessageListProps = {
   messageListRef: React.RefObject<HTMLDivElement | null>;
 };
 
+const USER_SOURCE_LABELS = {
+  TEXT: "텍스트",
+  VOICE: "음성",
+} as const;
+
 export function ChatbotMessageList({
   messages,
   onActionClick,
@@ -46,6 +51,11 @@ export function ChatbotMessageList({
                 : "rounded-tl-md border border-white/10 bg-white/7 text-white/90",
             )}
           >
+            {message.role === "user" && message.source ? (
+              <span className="mb-2 inline-flex rounded-full border border-white/20 bg-white/10 px-2 py-0.5 text-[11px] font-semibold tracking-[0.08em] text-white/80">
+                {USER_SOURCE_LABELS[message.source]}
+              </span>
+            ) : null}
             <p className="whitespace-pre-wrap break-words">{message.text}</p>
             {message.actions?.length ? (
               <div className="mt-3 flex flex-wrap gap-2">

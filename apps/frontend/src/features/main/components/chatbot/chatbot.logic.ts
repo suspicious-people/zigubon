@@ -2,6 +2,7 @@ import type { ChatIntent } from "@/features/main/components/chatbot/chatbot.inte
 import type { InfoModalType } from "@/store/ui-store";
 import type {
   ChatAction,
+  ChatInputSource,
   ChatMessage,
 } from "@/features/main/components/chatbot/chatbot.types";
 import type { CountryCatalogItem } from "@/features/main/components/chatbot/chatbot.intent.types";
@@ -52,12 +53,16 @@ export function createMessage(
   role: ChatMessage["role"],
   text: string,
   actions?: ChatAction[],
+  options?: {
+    source?: ChatInputSource;
+  },
 ): ChatMessage {
   return {
     id: `${role}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     role,
     text,
     actions,
+    source: options?.source,
   };
 }
 
@@ -122,6 +127,10 @@ function formatSupportedRequestExamples() {
 export function summarizeIntent(intent: ChatIntent) {
   if (intent.type === "GREETING") {
     return "인사";
+  }
+
+  if (intent.type === "CLOSE_MODAL") {
+    return "창 닫기";
   }
 
   if (intent.type === "PERSONAL_ISSUE") {
@@ -195,6 +204,12 @@ export function buildModalReply(
     return {
       text: '안녕하세요. 궁금한 세계 이슈나 날씨를 바로 찾아드릴게요.\n\n"세계 Top 이슈 보여줘", "서울 날씨 알려줘", "나한테 영향 있을 만한 이슈 있어?"처럼 말해 주세요.',
       actions: INFO_MODAL_ACTIONS,
+    };
+  }
+
+  if (intent.type === "CLOSE_MODAL") {
+    return {
+      text: "열려 있는 창을 닫았어요.",
     };
   }
 

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 export type VoiceAgentStatus =
   | "IDLE"
   | "REQUESTING_PERMISSION"
+  | "STANDBY"
   | "WAITING"
   | "LISTENING"
   | "PROCESSING_TRANSCRIPT"
@@ -55,8 +56,6 @@ type BrowserWindowWithSpeechRecognition = Window & {
   webkitSpeechRecognition?: BrowserSpeechRecognitionConstructor;
 };
 
-const UNDERSTANDING_DELAY_MS = 700;
-const EXECUTING_DELAY_MS = 1700;
 const RESTART_DELAY_MS = 350;
 const FAILURE_RECOVERY_DELAY_MS = 1400;
 
@@ -92,6 +91,7 @@ export function useVoiceConversation() {
   const [isVoiceMode, setIsVoiceMode] = useState(false);
   const [isSupported, setIsSupported] = useState(false);
   const [status, setStatus] = useState<VoiceAgentStatus>("IDLE");
+  const [isStandbyMode, setIsStandbyMode] = useState(false);
   const [transcript, setTranscript] = useState("");
   const [transcriptVersion, setTranscriptVersion] = useState(0);
   const [interimTranscript, setInterimTranscript] = useState("");
@@ -100,6 +100,7 @@ export function useVoiceConversation() {
   const isVoiceModeRef = useRef(false);
   const isRecognitionRunningRef = useRef(false);
   const isRecognitionStartingRef = useRef(false);
+  const isStandbyModeRef = useRef(false);
   const statusRef = useRef<VoiceAgentStatus>("IDLE");
   const manualStopRef = useRef(false);
   const hasFinalResultRef = useRef(false);
@@ -159,25 +160,66 @@ export function useVoiceConversation() {
     setTranscriptVersion((current) => current + 1);
     setInterimTranscript("");
     setErrorMessage(null);
+    if (isStandbyModeRef.current) {
+      updateStatus("STANDBY");
+      return;
+    }
     updateStatus("PROCESSING_TRANSCRIPT");
+  };
 
-    stageTimeoutsRef.current = [
-      window.setTimeout(() => {
-        if (!isVoiceModeRef.current) {
-          return;
-        }
+  const updateStandbyMode = (nextStandbyMode: boolean) => {
+    isStandbyModeRef.current = nextStandbyMode;
+    setIsStandbyMode(nextStandbyMode);
+  };
 
-        updateStatus("TRANSCRIPT_READY");
-      }, UNDERSTANDING_DELAY_MS),
-      window.setTimeout(() => {
-        if (!isVoiceModeRef.current) {
-          return;
-        }
+  const completeVoiceTurn = (options?: {
+    errorMessage?: string;
+    restartDelayMs?: number;
+  }) => {
+    if (!isVoiceModeRef.current) {
+      return;
+    }
 
-        updateStatus("WAITING");
-        scheduleListeningRestart();
-      }, EXECUTING_DELAY_MS),
-    ];
+    clearStageTimeouts();
+    setTranscript("");
+    setInterimTranscript("");
+    setErrorMessage(options?.errorMessage ?? null);
+    updateStatus(isStandbyModeRef.current ? "STANDBY" : "WAITING");
+    scheduleListeningRestart(options?.restartDelayMs ?? RESTART_DELAY_MS);
+  };
+
+  const enterStandbyMode = (options?: {
+    errorMessage?: string;
+    restartDelayMs?: number;
+  }) => {
+    if (!isVoiceModeRef.current) {
+      return;
+    }
+
+    updateStandbyMode(true);
+    clearStageTimeouts();
+    setTranscript("");
+    setInterimTranscript("");
+    setErrorMessage(options?.errorMessage ?? null);
+    updateStatus("STANDBY");
+    scheduleListeningRestart(options?.restartDelayMs ?? RESTART_DELAY_MS);
+  };
+
+  const resumeActiveMode = (options?: {
+    errorMessage?: string;
+    restartDelayMs?: number;
+  }) => {
+    if (!isVoiceModeRef.current) {
+      return;
+    }
+
+    updateStandbyMode(false);
+    clearStageTimeouts();
+    setTranscript("");
+    setInterimTranscript("");
+    setErrorMessage(options?.errorMessage ?? null);
+    updateStatus("WAITING");
+    scheduleListeningRestart(options?.restartDelayMs ?? RESTART_DELAY_MS);
   };
 
   const ensureRecognition = () => {
@@ -202,12 +244,12 @@ export function useVoiceConversation() {
       isRecognitionStartingRef.current = false;
       hasFinalResultRef.current = false;
       hasInterimResultRef.current = false;
-      updateStatus("WAITING");
+      updateStatus(isStandbyModeRef.current ? "STANDBY" : "WAITING");
       setErrorMessage(null);
     };
 
     recognition.onspeechstart = () => {
-      updateStatus("LISTENING");
+      updateStatus(isStandbyModeRef.current ? "STANDBY" : "LISTENING");
       setErrorMessage(null);
     };
 
@@ -228,6 +270,18 @@ export function useVoiceConversation() {
         } else {
           nextInterimTranscript = `${nextInterimTranscript} ${segment}`.trim();
         }
+      }
+
+      if (isStandbyModeRef.current) {
+        setInterimTranscript("");
+
+        if (!finalTranscript) {
+          return;
+        }
+
+        hasFinalResultRef.current = true;
+        queuePostRecognitionStages(finalTranscript);
+        return;
       }
 
       setInterimTranscript(nextInterimTranscript);
@@ -253,6 +307,13 @@ export function useVoiceConversation() {
       isRecognitionStartingRef.current = false;
       clearStageTimeouts();
       setInterimTranscript("");
+
+      if (isStandbyModeRef.current && event.error === "no-speech") {
+        updateStatus("STANDBY");
+        setErrorMessage(null);
+        scheduleListeningRestart(FAILURE_RECOVERY_DELAY_MS);
+        return;
+      }
 
       if (event.error === "not-allowed" || event.error === "service-not-allowed") {
         updateStatus("PERMISSION_DENIED");
@@ -294,6 +355,13 @@ export function useVoiceConversation() {
         return;
       }
 
+      if (isStandbyModeRef.current) {
+        updateStatus("STANDBY");
+        setErrorMessage(null);
+        scheduleListeningRestart(FAILURE_RECOVERY_DELAY_MS);
+        return;
+      }
+
       updateStatus("FAILED");
       setErrorMessage(
         hasInterimResultRef.current
@@ -327,7 +395,7 @@ export function useVoiceConversation() {
     manualStopRef.current = false;
     setErrorMessage(null);
     setInterimTranscript("");
-    updateStatus("WAITING");
+    updateStatus(isStandbyModeRef.current ? "STANDBY" : "WAITING");
     isRecognitionStartingRef.current = true;
 
     try {
@@ -341,7 +409,9 @@ export function useVoiceConversation() {
     }
   };
 
-  const enterVoiceMode = async () => {
+  const enterVoiceMode = async (options?: {
+    startInStandby?: boolean;
+  }) => {
     const SpeechRecognitionConstructor = getSpeechRecognitionConstructor();
 
     if (!SpeechRecognitionConstructor) {
@@ -350,7 +420,7 @@ export function useVoiceConversation() {
       isVoiceModeRef.current = false;
       updateStatus("UNSUPPORTED");
       setErrorMessage("현재 브라우저에서는 음성 인식을 지원하지 않아요. 텍스트 입력으로 계속 사용할 수 있어요.");
-      return;
+      return false;
     }
 
     setIsVoiceMode(true);
@@ -359,6 +429,7 @@ export function useVoiceConversation() {
     setTranscriptVersion(0);
     setInterimTranscript("");
     setErrorMessage(null);
+    updateStandbyMode(Boolean(options?.startInStandby));
     updateStatus("REQUESTING_PERMISSION");
 
     try {
@@ -375,16 +446,19 @@ export function useVoiceConversation() {
       setErrorMessage(
         "브라우저에서 마이크 권한이 차단되어 있어요. 주소창의 권한 설정에서 마이크를 허용해 주세요.",
       );
-      return;
+      return false;
     }
 
     startListening();
+    return true;
   };
 
   const exitVoiceMode = () => {
     setIsVoiceMode(false);
     isVoiceModeRef.current = false;
     clearStageTimeouts();
+    updateStandbyMode(false);
+    setTranscript("");
     setInterimTranscript("");
     setErrorMessage(null);
     updateStatus("STOPPING");
@@ -405,12 +479,16 @@ export function useVoiceConversation() {
   }, []);
 
   return {
+    completeVoiceTurn,
     enterVoiceMode,
+    enterStandbyMode,
     errorMessage,
     exitVoiceMode,
     interimTranscript,
     isSupported,
+    isStandbyMode,
     isVoiceMode,
+    resumeActiveMode,
     startListening,
     status,
     transcript,

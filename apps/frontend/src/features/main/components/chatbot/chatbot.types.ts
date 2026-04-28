@@ -1,5 +1,12 @@
 import type { InfoModalPayload, InfoModalType } from "@/store/ui-store";
 
+export type ChatInputSource = "TEXT" | "VOICE";
+
+export type ChatbotRequest = {
+  message: string;
+  source: ChatInputSource;
+};
+
 export type ChatAction =
   | {
       kind: "info-modal";
@@ -26,4 +33,5 @@ export type ChatMessage = {
   role: "bot" | "user";
   text: string;
   actions?: ChatAction[];
+  source?: ChatInputSource;
 };

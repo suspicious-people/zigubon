@@ -39,6 +39,11 @@ const STATUS_META: Record<VoiceAgentStatus, StatusMeta> = {
     icon: LoaderCircle,
     className: "border-amber-300/35 bg-amber-300/15 text-amber-50",
   },
+  STANDBY: {
+    label: "호출 대기",
+    icon: MicOff,
+    className: "border-violet-300/30 bg-violet-300/12 text-violet-50",
+  },
   WAITING: {
     label: "대기 중",
     icon: Mic,
@@ -50,7 +55,7 @@ const STATUS_META: Record<VoiceAgentStatus, StatusMeta> = {
     className: "border-emerald-300/35 bg-emerald-400/15 text-emerald-50",
   },
   PROCESSING_TRANSCRIPT: {
-    label: "정리 중",
+    label: "처리 중",
     icon: Brain,
     className: "border-amber-300/35 bg-amber-300/15 text-amber-50",
   },
@@ -85,11 +90,16 @@ function getCaption({
   errorMessage,
   interimTranscript,
   isVoiceMode,
+  status,
   transcript,
 }: Pick<
   VoiceConversationPanelProps,
-  "errorMessage" | "interimTranscript" | "isVoiceMode" | "transcript"
+  "errorMessage" | "interimTranscript" | "isVoiceMode" | "status" | "transcript"
 >) {
+  if (status === "STANDBY") {
+    return "'하이 보니'라고 말하면 다시 시작해요.";
+  }
+
   if (errorMessage) {
     return errorMessage;
   }
@@ -124,6 +134,7 @@ export function VoiceConversationPanel({
     errorMessage,
     interimTranscript,
     isVoiceMode,
+    status,
     transcript,
   });
 

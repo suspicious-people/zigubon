@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { MessageCircleMore, Sparkles, X } from "lucide-react";
 import { parseChatIntentWithAi } from "@/features/main/components/chatbot/chatbot.ai.api";
 import type { LlmIntentAction } from "@/features/main/components/chatbot/chatbot.ai.types";
@@ -31,6 +31,7 @@ import type {
 } from "@/features/main/components/chatbot/chatbot.intent.types";
 import type {
   ChatAction,
+  ChatbotRequest,
   ChatMessage,
 } from "@/features/main/components/chatbot/chatbot.types";
 import { useVoiceConversation } from "@/features/main/components/chatbot/useVoiceConversation";
@@ -49,6 +50,31 @@ type ChatLlmContext = {
   previousIntent: IntentType | null;
   previousWeatherLocationName: string | null;
 };
+
+const VOICE_WAKE_PHRASES = [
+  "하이보니",
+  "하이버니",
+  "아이보니",
+  "아이버니",
+  "헬로우보니",
+  "헬로보니",
+  "헬로우버니",
+  "헬로버니",
+  "헤이보니",
+  "헤이버니",
+  "해이보니",
+  "해이버니",
+  "하이보닝",
+  "아이보닝",
+];
+const VOICE_CLOSE_PHRASES = [
+  "굿바이보니",
+  "굿바이버니",
+  "바이보니",
+  "바이버니",
+  "아이보리",
+  "바보",
+];
 
 function createChatbotTraceId() {
   return `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -161,6 +187,10 @@ function shouldUseLocalFastPath(intent: ChatIntent) {
     return true;
   }
 
+  if (intent.type === "CLOSE_MODAL") {
+    return true;
+  }
+
   if (intent.type === "COUNTRY_ISSUE_DETAIL") {
     return intent.referenceType !== "none";
   }
@@ -179,7 +209,90 @@ function isIssueOverrideNeeded(rawInput: string, intent: ChatIntent) {
   );
 }
 
+function normalizeVoiceCommand(input: string) {
+  return input.replace(/\s+/g, "").replace(/[?!.,~]/g, "").trim();
+}
+
+function getEditDistance(left: string, right: string) {
+  const rowCount = left.length + 1;
+  const columnCount = right.length + 1;
+  const matrix = Array.from({ length: rowCount }, () =>
+    Array<number>(columnCount).fill(0),
+  );
+
+  for (let row = 0; row < rowCount; row += 1) {
+    matrix[row][0] = row;
+  }
+
+  for (let column = 0; column < columnCount; column += 1) {
+    matrix[0][column] = column;
+  }
+
+  for (let row = 1; row < rowCount; row += 1) {
+    for (let column = 1; column < columnCount; column += 1) {
+      const substitutionCost = left[row - 1] === right[column - 1] ? 0 : 1;
+      matrix[row][column] = Math.min(
+        matrix[row - 1][column] + 1,
+        matrix[row][column - 1] + 1,
+        matrix[row - 1][column - 1] + substitutionCost,
+      );
+    }
+  }
+
+  return matrix[left.length][right.length];
+}
+
+function matchesVoicePhrase(
+  normalizedInput: string,
+  phrases: string[],
+  maxDistance: number,
+) {
+  if (!normalizedInput) {
+    return false;
+  }
+
+  if (phrases.some((phrase) => normalizedInput.includes(phrase))) {
+    return true;
+  }
+
+  return phrases.some((phrase) => {
+    if (Math.abs(normalizedInput.length - phrase.length) > maxDistance) {
+      return false;
+    }
+
+    return getEditDistance(normalizedInput, phrase) <= maxDistance;
+  });
+}
+
+function matchesExactVoicePhrase(normalizedInput: string, phrases: string[]) {
+  if (!normalizedInput) {
+    return false;
+  }
+
+  return phrases.some((phrase) => normalizedInput.includes(phrase));
+}
+
+function playVoiceModeSound(src: string, volume = 0.8) {
+  if (typeof window === "undefined") {
+    return;
+  }
+
+  const audio = new Audio(src);
+  audio.volume = volume;
+  void audio.play().catch(() => {
+    // Ignore playback failures caused by browser autoplay restrictions.
+  });
+}
+
 export function MainChatbotPanel() {
+  const activeModal = useUiStore((state) => state.activeModal);
+  const closeModal = useUiStore((state) => state.closeModal);
+  const infoModal = useUiStore((state) => state.infoModal);
+  const voiceModeEnabled = useUiStore((state) => state.voiceModeEnabled);
+  const setVoiceModeEnabled = useUiStore((state) => state.setVoiceModeEnabled);
+  const closeInfoModal = useUiStore((state) => state.closeInfoModal);
+  const rightPanel = useUiStore((state) => state.rightPanel);
+  const closeRightPanel = useUiStore((state) => state.closeRightPanel);
   const openInfoModal = useUiStore((state) => state.openInfoModal);
   const requestCountryFocus = useUiStore((state) => state.requestCountryFocus);
   const requestIssueFocus = useUiStore((state) => state.requestIssueFocus);
@@ -196,11 +309,15 @@ export function MainChatbotPanel() {
   const messageListRef = useRef<HTMLDivElement | null>(null);
   const handledVoiceTranscriptVersionRef = useRef(0);
   const {
+    completeVoiceTurn,
     enterVoiceMode,
+    enterStandbyMode,
     errorMessage: voiceErrorMessage,
     exitVoiceMode,
     interimTranscript,
+    isStandbyMode,
     isVoiceMode,
+    resumeActiveMode,
     status: voiceStatus,
     transcript: voiceTranscript,
     transcriptVersion: voiceTranscriptVersion,
@@ -317,8 +434,46 @@ export function MainChatbotPanel() {
     const infoModalRequest = resolveChatbotInfoModalRequest(intent);
     let botReply: Pick<ChatMessage, "text" | "actions">;
     let handled = false;
+    const shouldCloseWeatherModal =
+      infoModal.open &&
+      infoModal.type === "weather" &&
+      (intent.type === "COUNTRY_ISSUE_DETAIL" ||
+        intent.type === "COUNTRY_ISSUE_LIST");
 
-    if (intent.type === "COUNTRY_ISSUE_DETAIL") {
+    if (shouldCloseWeatherModal) {
+      closeInfoModal();
+    }
+
+    if (intent.type === "CLOSE_MODAL") {
+      const hasInfoModalOpen = infoModal.open;
+      const hasActiveModalOpen = activeModal !== "none";
+      const hasRightPanelOpen =
+        rightPanel.open ||
+        rightPanel.issueId !== null ||
+        rightPanel.subIssueId !== null;
+
+      if (hasInfoModalOpen) {
+        closeInfoModal();
+      }
+
+      if (hasActiveModalOpen) {
+        closeModal();
+      }
+
+      if (hasRightPanelOpen) {
+        closeRightPanel();
+      }
+
+      botReply =
+        hasInfoModalOpen || hasActiveModalOpen || hasRightPanelOpen
+          ? {
+              text: "열려 있던 창을 닫았어요.",
+            }
+          : {
+              text: "지금 닫을 수 있는 창이 열려 있지 않아요.",
+            };
+      handled = hasInfoModalOpen || hasActiveModalOpen || hasRightPanelOpen;
+    } else if (intent.type === "COUNTRY_ISSUE_DETAIL") {
       if (!intent.country) {
         botReply = buildCountrySelectionReply();
       } else if (intent.issue && intent.issueNumber) {
@@ -556,15 +711,33 @@ export function MainChatbotPanel() {
     return null;
   };
 
-  const submitChatInput = async (rawInput: string) => {
-    const trimmedInput = rawInput.trim();
+  const submitChatRequest = async ({ message, source }: ChatbotRequest) => {
+    const trimmedInput = message.trim();
 
-    if (!trimmedInput || isSubmitting) {
+    if (!trimmedInput) {
+      if (source === "VOICE") {
+        completeVoiceTurn({
+          errorMessage:
+            "음성 인식 결과가 비어 있어 요청을 보내지 않았어요. 다시 한 번 말씀해 주세요.",
+        });
+      }
+      return;
+    }
+
+    if (isSubmitting) {
+      if (source === "VOICE") {
+        completeVoiceTurn({
+          errorMessage:
+            "이전 음성 요청을 처리 중이에요. 잠시 후 다시 말씀해 주세요.",
+        });
+      }
       return;
     }
 
     setIsSubmitting(true);
-    const userMessage = createMessage("user", trimmedInput);
+    const userMessage = createMessage("user", trimmedInput, undefined, {
+      source,
+    });
     try {
       const traceId = createChatbotTraceId();
       const submitStartedAt = performance.now();
@@ -587,7 +760,9 @@ export function MainChatbotPanel() {
           );
 
           setMessages((current) => [...current, userMessage, botMessage]);
-          setInput("");
+          if (source === "TEXT") {
+            setInput("");
+          }
           logChatbotTiming(traceId, "submit_completed", {
             elapsed_ms: (performance.now() - submitStartedAt).toFixed(1),
             mode: "local_fast_path",
@@ -626,7 +801,9 @@ export function MainChatbotPanel() {
           );
 
           setMessages((current) => [...current, userMessage, botMessage]);
-          setInput("");
+          if (source === "TEXT") {
+            setInput("");
+          }
           logChatbotTiming(traceId, "submit_completed", {
             elapsed_ms: (performance.now() - submitStartedAt).toFixed(1),
             mode: "ai_multi_intent",
@@ -648,7 +825,9 @@ export function MainChatbotPanel() {
         );
 
         setMessages((current) => [...current, userMessage, botMessage]);
-        setInput("");
+        if (source === "TEXT") {
+          setInput("");
+        }
         logChatbotTiming(traceId, "submit_completed", {
           elapsed_ms: (performance.now() - submitStartedAt).toFixed(1),
           mode: "ai_single_intent",
@@ -683,7 +862,9 @@ export function MainChatbotPanel() {
           );
 
           setMessages((current) => [...current, userMessage, botMessage]);
-          setInput("");
+          if (source === "TEXT") {
+            setInput("");
+          }
           logChatbotTiming(traceId, "submit_completed", {
             elapsed_ms: (performance.now() - submitStartedAt).toFixed(1),
             mode: "keyword_multi_intent",
@@ -701,15 +882,103 @@ export function MainChatbotPanel() {
       );
 
       setMessages((current) => [...current, userMessage, botMessage]);
-      setInput("");
+      if (source === "TEXT") {
+        setInput("");
+      }
       logChatbotTiming(traceId, "submit_completed", {
         elapsed_ms: (performance.now() - submitStartedAt).toFixed(1),
         mode: "keyword_single_intent",
       });
     } finally {
       setIsSubmitting(false);
+      if (source === "VOICE") {
+        completeVoiceTurn();
+      }
     }
   };
+
+  const handleVoiceTranscriptReady = useEffectEvent((nextTranscript: string) => {
+    const normalizedTranscript = normalizeVoiceCommand(nextTranscript);
+    const isCloseCommand = matchesExactVoicePhrase(
+      normalizedTranscript,
+      VOICE_CLOSE_PHRASES,
+    );
+    const isWakeCommand = matchesVoicePhrase(
+      normalizedTranscript,
+      VOICE_WAKE_PHRASES,
+      2,
+    );
+
+    console.info("[voice][wake-check]", {
+      rawTranscript: nextTranscript,
+      normalizedTranscript,
+      isStandbyMode,
+      isWakeCommand,
+      isCloseCommand,
+    });
+
+    if (isStandbyMode) {
+      if (isWakeCommand) {
+        setIsOpen(true);
+        resumeActiveMode();
+        playVoiceModeSound("/sounds/voice-on.mp3", 0.75);
+        console.info("[voice][wake-check] wake command matched from standby");
+        return;
+      }
+
+      console.info("[voice][wake-check] standby mode ignored transcript");
+      enterStandbyMode();
+      return;
+    }
+
+    if (isCloseCommand) {
+      playVoiceModeSound("/sounds/voice-off.mp3", 1);
+      enterStandbyMode();
+      console.info("[voice][wake-check] standby command matched");
+      return;
+    }
+
+    if (isWakeCommand) {
+      setIsOpen(true);
+      completeVoiceTurn();
+      console.info("[voice][wake-check] wake command ignored while already active");
+      return;
+    }
+
+    console.info("[voice][wake-check] forwarding transcript to chatbot");
+    void submitChatRequest({
+      message: nextTranscript,
+      source: "VOICE",
+    });
+  });
+
+  useEffect(() => {
+    let isCancelled = false;
+
+    const syncVoiceMode = async () => {
+      if (voiceModeEnabled) {
+        if (isVoiceMode) {
+          return;
+        }
+
+        const started = await enterVoiceMode({ startInStandby: true });
+        if (!started && !isCancelled) {
+          setVoiceModeEnabled(false);
+        }
+        return;
+      }
+
+      if (isVoiceMode) {
+        exitVoiceMode();
+      }
+    };
+
+    void syncVoiceMode();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [enterVoiceMode, exitVoiceMode, isVoiceMode, setVoiceModeEnabled, voiceModeEnabled]);
 
   useEffect(() => {
     if (
@@ -721,22 +990,22 @@ export function MainChatbotPanel() {
     }
 
     handledVoiceTranscriptVersionRef.current = voiceTranscriptVersion;
-    setInput(voiceTranscript);
-  }, [isVoiceMode, voiceTranscript, voiceTranscriptVersion]);
+    handleVoiceTranscriptReady(voiceTranscript);
+  }, [handleVoiceTranscriptReady, isVoiceMode, voiceTranscript, voiceTranscriptVersion]);
 
   const handleSubmit = () => {
-    void submitChatInput(input);
+    void submitChatRequest({
+      message: input,
+      source: "TEXT",
+    });
   };
 
   const handleEnterVoiceMode = async () => {
     setIsOpen(true);
-    await enterVoiceMode();
+    setVoiceModeEnabled(true);
   };
 
   const handleClosePanel = () => {
-    if (isVoiceMode) {
-      exitVoiceMode();
-    }
     setIsOpen(false);
   };
 
@@ -758,7 +1027,10 @@ export function MainChatbotPanel() {
     }
 
     if (action.kind === "follow-up-intent") {
-      void submitChatInput(action.inputText);
+      void submitChatRequest({
+        message: action.inputText,
+        source: "TEXT",
+      });
       return;
     }
 
@@ -766,6 +1038,9 @@ export function MainChatbotPanel() {
       countryId: action.countryId,
       issueId: action.issueId,
     });
+    if (infoModal.open && infoModal.type === "weather") {
+      closeInfoModal();
+    }
     setActiveCountryId(action.countryId);
     setMessages((current) => [
       ...current,
@@ -839,15 +1114,17 @@ export function MainChatbotPanel() {
         />
       </section>
 
-      <VoiceConversationPanel
-        errorMessage={voiceErrorMessage}
-        interimTranscript={interimTranscript}
-        isVoiceMode={isVoiceMode}
-        onExit={exitVoiceMode}
-        onStart={handleEnterVoiceMode}
-        status={voiceStatus}
-        transcript={voiceTranscript}
-      />
+      {isVoiceMode ? (
+        <VoiceConversationPanel
+          errorMessage={voiceErrorMessage}
+          interimTranscript={interimTranscript}
+          isVoiceMode={isVoiceMode}
+          onExit={exitVoiceMode}
+          onStart={handleEnterVoiceMode}
+          status={voiceStatus}
+          transcript={voiceTranscript}
+        />
+      ) : null}
     </>
   );
 }

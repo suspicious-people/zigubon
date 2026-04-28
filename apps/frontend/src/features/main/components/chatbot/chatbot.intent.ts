@@ -26,6 +26,8 @@ const ISSUE_INTENT_REGEX = /(이슈|목록|브리핑|현황|소식|뉴스|토픽
 const WEATHER_REGEX = /(날씨|기온|온도|비|눈|weather|forecast)/i;
 const GREETING_REGEX =
   /^(ㅎㅇ|하이|hai|hi|hello|hey|안녕|안녕하세요|반가워|반가워요|반갑습니다)[!?.,~ㅋㅎ\s]*$/i;
+const CLOSE_MODAL_REGEX =
+  /(^|\s)(지금\s*)?(창|모달|화면|팝업)?\s*(닫아줘|닫아 줘|닫아|닫기|꺼줘|꺼 줘|꺼|끄기)(\s|$)/i;
 const PERSONAL_ISSUE_REGEX =
   /(개인\s*맞춤|맞춤\s*이슈|맞춤\s*뉴스|추천\s*이슈|personal)/i;
 const WORLD_TOP_ISSUE_REGEX =
@@ -306,6 +308,10 @@ function isGreetingIntent(input: string) {
   return GREETING_REGEX.test(input.trim());
 }
 
+function isCloseModalIntent(input: string) {
+  return CLOSE_MODAL_REGEX.test(input.trim());
+}
+
 function isPersonalIssueIntent(input: string) {
   return PERSONAL_ISSUE_REGEX.test(input);
 }
@@ -352,6 +358,13 @@ export function detectChatIntent(
   if (isGreetingIntent(trimmedInput)) {
     return {
       type: "GREETING",
+      rawInput: trimmedInput,
+    };
+  }
+
+  if (isCloseModalIntent(trimmedInput)) {
+    return {
+      type: "CLOSE_MODAL",
       rawInput: trimmedInput,
     };
   }
