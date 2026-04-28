@@ -25,7 +25,7 @@ public class SocialAuthController {
       );
     }
     return new RedirectView(
-      "/oauth2/authorization/" + provider.toLowerCase()
+      "/api/oauth2/authorization/" + provider.toLowerCase()
     );
   }
 }

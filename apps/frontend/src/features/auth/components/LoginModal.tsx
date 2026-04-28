@@ -29,6 +29,8 @@ const SOCIAL_LOGIN_OPTIONS: SocialLoginOption[] = [
   },
 ];
 
+const PUBLIC_API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL;
+
 type LoginModalProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -37,17 +39,22 @@ type LoginModalProps = {
 };
 
 export function LoginModal({ open, onOpenChange, onMemberLogin, onNewSignupStart }: LoginModalProps) {
+  const startSocialLogin = (provider: SocialProvider) => {
+    const path = `/api/oauth2/authorization/${provider}`;
+    window.location.href = PUBLIC_API_BASE_URL ? `${PUBLIC_API_BASE_URL.replace(/\/$/, "")}${path}` : path;
+  };
+
   const handleGoogleLogin = () => {
-    window.location.href = "/api/bff/auth/social/google/start";
+    startSocialLogin("google");
   };
 
   const handleKakaoLogin = () => {
-    window.location.href = "/api/bff/auth/social/kakao/start";
+    startSocialLogin("kakao");
   };
 
   const handleProviderClick = (option: SocialLoginOption) => {
     if (option.provider === "naver") {
-      window.location.href = "/api/bff/auth/social/naver/start";
+      startSocialLogin("naver");
       return;
     }
 
