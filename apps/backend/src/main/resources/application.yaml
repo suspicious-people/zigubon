@@ -57,6 +57,8 @@ spring:
             user-name-attribute: response
 
 app:
+  ai:
+    timeout-millis: ${APP_AI_TIMEOUT_MILLIS:10000}
   weather:
     geocoding-base-url: ${APP_WEATHER_GEOCODING_BASE_URL:https://geocoding-api.open-meteo.com}
     forecast-base-url: ${APP_WEATHER_FORECAST_BASE_URL:https://api.open-meteo.com}

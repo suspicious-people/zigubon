@@ -1,4 +1,4 @@
-import { AI_BASE_URL, API_BASE_URL, BFF_BASE_PATH } from "@/lib/constants";
+import { API_BASE_URL, BFF_BASE_PATH } from "@/lib/constants";
 import { mapFrontendApiPathToBackend } from "@/lib/backend-path";
 
 type QueryValue = string | number | boolean | null | undefined;
@@ -52,10 +52,6 @@ export function requestBackend<T>(path: string, options?: RequestOptions) {
     credentials: "include",
     ...options,
   });
-}
-
-export function requestAiService<T>(path: string, options?: RequestOptions) {
-  return requestJson<T>(`${AI_BASE_URL}${path}`, options);
 }
 
 export function requestBff<T>(path: string, options?: RequestOptions) {

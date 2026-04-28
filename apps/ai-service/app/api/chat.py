@@ -21,26 +21,38 @@ def parse_chat_intent(
     request: Request,
 ) -> IntentParseResult:
     trace_id = request.headers.get("x-chatbot-trace-id", "-")
+    request_id = request.headers.get("x-request-id", "-")
+    user_id = request.headers.get("x-user-id", "anonymous")
+    request_type = request.headers.get("x-ai-request-type", "CHAT_INTENT_PARSE")
     started_at = time.perf_counter()
     logger.info(
-        "[chatbot][ai][%s] endpoint_received message_length=%s",
+        "[chatbot][ai][%s] endpoint_received request_id=%s user_id=%s request_type=%s message_length=%s",
         trace_id,
+        request_id,
+        user_id,
+        request_type,
         len(payload.message),
     )
     try:
         result = parse_intent(payload, trace_id=trace_id)
     except IntentParseServiceError as exc:
         logger.warning(
-            "[chatbot][ai][%s] endpoint_failed total_ms=%.1f detail=%s",
+            "[chatbot][ai][%s] endpoint_failed request_id=%s user_id=%s request_type=%s total_ms=%.1f detail=%s",
             trace_id,
+            request_id,
+            user_id,
+            request_type,
             (time.perf_counter() - started_at) * 1000,
             str(exc),
         )
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         logger.exception(
-            "[chatbot][ai][%s] endpoint_unexpected total_ms=%.1f",
+            "[chatbot][ai][%s] endpoint_unexpected request_id=%s user_id=%s request_type=%s total_ms=%.1f",
             trace_id,
+            request_id,
+            user_id,
+            request_type,
             (time.perf_counter() - started_at) * 1000,
         )
         raise HTTPException(
@@ -55,8 +67,11 @@ def parse_chat_intent(
         result.fallback_recommended = True
 
     logger.info(
-        "[chatbot][ai][%s] endpoint_completed total_ms=%.1f confidence=%.2f fallback=%s",
+        "[chatbot][ai][%s] endpoint_completed request_id=%s user_id=%s request_type=%s total_ms=%.1f confidence=%.2f fallback=%s",
         trace_id,
+        request_id,
+        user_id,
+        request_type,
         (time.perf_counter() - started_at) * 1000,
         result.confidence,
         result.fallback_recommended,

@@ -21,9 +21,13 @@ export async function proxyToBackend(request: NextRequest, path: string) {
   const contentType = request.headers.get("content-type");
   const authorization = request.headers.get("authorization");
   const cookie = request.headers.get("cookie");
+  const requestId = request.headers.get("x-request-id");
+  const chatbotTraceId = request.headers.get("x-chatbot-trace-id");
   if (contentType) headers.set("content-type", contentType);
   if (authorization) headers.set("authorization", authorization);
   if (cookie) headers.set("cookie", cookie);
+  if (requestId) headers.set("x-request-id", requestId);
+  if (chatbotTraceId) headers.set("x-chatbot-trace-id", chatbotTraceId);
   headers.set("accept", "application/json");
 
   const method = request.method.toUpperCase();

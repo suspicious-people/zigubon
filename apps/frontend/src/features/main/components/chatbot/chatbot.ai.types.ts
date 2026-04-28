@@ -32,3 +32,12 @@ export type LlmIntentParseResponse = {
   fallback_recommended: boolean;
   source: "llm";
 };
+
+export type LlmIntentParseApiResponse = {
+  success: boolean;
+  data: LlmIntentParseResponse | null;
+  error?: {
+    code: string;
+    message: string;
+  } | null;
+};

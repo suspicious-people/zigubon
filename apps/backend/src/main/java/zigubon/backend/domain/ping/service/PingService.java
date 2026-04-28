@@ -2,27 +2,25 @@ package zigubon.backend.domain.ping.service;
 
 import java.time.Instant;
 import java.util.Map;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import zigubon.backend.domain.ping.dto.response.AiPingResponse;
 import zigubon.backend.domain.ping.dto.response.PingResponse;
+import zigubon.backend.global.ai.AiServiceUrlResolver;
 
 @Service
 public class PingService {
 
   private final RestClient restClient;
-  private final String aiServiceBaseUrl;
+  private final AiServiceUrlResolver aiServiceUrlResolver;
 
   public PingService(
     RestClient.Builder restClientBuilder,
-    @Value(
-      "${AI_SERVICE_BASE_URL:http://localhost:8000}"
-    ) String aiServiceBaseUrl
+    AiServiceUrlResolver aiServiceUrlResolver
   ) {
     this.restClient = restClientBuilder.build();
-    this.aiServiceBaseUrl = aiServiceBaseUrl;
+    this.aiServiceUrlResolver = aiServiceUrlResolver;
   }
 
   public PingResponse ping() {
@@ -33,10 +31,7 @@ public class PingService {
     String checkedAt = Instant.now().toString();
 
     try {
-      String healthUrl = String.format(
-        "%s/health",
-        aiServiceBaseUrl.replaceAll("/+$", "")
-      );
+      String healthUrl = aiServiceUrlResolver.buildUrl("/health");
       ResponseEntity<Map> response = restClient
         .get()
         .uri(healthUrl)

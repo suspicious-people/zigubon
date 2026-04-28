@@ -1,5 +1,6 @@
 import { requestBff } from "@/lib/api-client";
 import type {
+  LlmIntentParseApiResponse,
   LlmIntentParseRequest,
   LlmIntentParseResponse,
 } from "@/features/main/components/chatbot/chatbot.ai.types";
@@ -8,7 +9,7 @@ export function parseChatIntentWithAi(
   payload: LlmIntentParseRequest,
   traceId?: string,
 ) {
-  return requestBff<LlmIntentParseResponse>("/chat/intent", {
+  return requestBff<LlmIntentParseApiResponse>("/chat/intent", {
     method: "POST",
     headers: traceId
       ? {
@@ -16,5 +17,10 @@ export function parseChatIntentWithAi(
         }
       : undefined,
     body: JSON.stringify(payload),
+  }).then((response) => {
+    if (!response.success || !response.data) {
+      throw new Error(response.error?.message ?? "AI intent parse failed");
+    }
+    return response.data satisfies LlmIntentParseResponse;
   });
 }
