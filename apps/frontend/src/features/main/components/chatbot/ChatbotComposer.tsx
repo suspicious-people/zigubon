@@ -8,12 +8,14 @@ type ChatbotComposerProps = {
   input: string;
   onInputChange: (value: string) => void;
   onSubmit: () => void;
+  disabled?: boolean;
 };
 
 export function ChatbotComposer({
   input,
   onInputChange,
   onSubmit,
+  disabled = false,
 }: ChatbotComposerProps) {
   return (
     <div className="border-t border-white/10 bg-slate-950/85 px-4 py-4">
@@ -24,9 +26,10 @@ export function ChatbotComposer({
         <Textarea
           id="main-chatbot-input"
           value={input}
+          disabled={disabled}
           onChange={(event) => onInputChange(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
+            if (!disabled && event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
               onSubmit();
             }
@@ -39,7 +42,7 @@ export function ChatbotComposer({
           type="button"
           size="icon"
           onClick={onSubmit}
-          disabled={!input.trim()}
+          disabled={disabled || !input.trim()}
           className="h-12 w-12 rounded-2xl"
           aria-label="메시지 전송"
         >

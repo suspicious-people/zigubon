@@ -5,6 +5,12 @@
 1. `.env` 파일 직접 생성:
 - `AI_SERVICE_PORT`
 - `LLM_PROVIDER`
+- `GMS_CHAT_COMPLETIONS_URL`
+- `GMS_KEY`
+- `OPENAI_MODEL`
+- `OPENAI_TIMEOUT_SECONDS`
+- `CHAT_INTENT_MIN_CONFIDENCE`
+- `AI_SERVICE_CORS_ORIGINS`
 - `OPENAI_API_KEY`
 - `POSTGRES_HOST`
 - `POSTGRES_PORT`
@@ -34,6 +40,7 @@ curl http://localhost:8000/health
 - `GET /issues`
 - `POST /summaries`
 - `POST /personalization`
+- `POST /chat/intent-parse`
 - `POST /generate`
 
 Example:

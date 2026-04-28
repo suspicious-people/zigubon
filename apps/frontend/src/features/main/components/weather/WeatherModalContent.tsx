@@ -64,7 +64,7 @@ function parseApiErrorMessage(raw: unknown, fallback: string) {
 }
 
 function formatLocationLabel(location: WeatherLocation) {
-  const name = location.name ?? "이름 없음";
+  const name = location.name ?? "현재 위치";
   if (!location.country) {
     return name;
   }
@@ -181,16 +181,16 @@ function resolveWeatherIcon(iconKey: string) {
   return WEATHER_ICON_MAP[iconKey as keyof typeof WEATHER_ICON_MAP] ?? Cloud;
 }
 
-function containsKorean(text: string) {
-  return /[ㄱ-ㅎㅏ-ㅣ가-힣]/.test(text);
-}
-
 type WeatherModalContentProps = {
   initialQuery?: string;
+  initialLocation?: WeatherLocation | null;
+  hideSearch?: boolean;
 };
 
 export default function WeatherModalContent({
   initialQuery = "",
+  initialLocation = null,
+  hideSearch = false,
 }: WeatherModalContentProps) {
   const [query, setQuery] = useState(initialQuery.trim());
   const [debouncedQuery, setDebouncedQuery] = useState(initialQuery.trim());
@@ -198,7 +198,7 @@ export default function WeatherModalContent({
   const [searchError, setSearchError] = useState<string | null>(null);
   const [locations, setLocations] = useState<WeatherLocation[]>([]);
   const [selectedLocation, setSelectedLocation] =
-    useState<WeatherLocation | null>(null);
+    useState<WeatherLocation | null>(initialLocation);
   const [weatherLoading, setWeatherLoading] = useState(false);
   const [weatherError, setWeatherError] = useState<string | null>(null);
   const [weather, setWeather] = useState<WeatherToday | null>(null);
@@ -212,10 +212,18 @@ export default function WeatherModalContent({
     setDebouncedQuery(trimmedInitialQuery);
     setAliasResolvingQuery(trimmedInitialQuery);
     setSearchError(null);
-    setSelectedLocation(null);
+    setSelectedLocation(initialLocation);
     setWeatherError(null);
     setWeather(null);
-  }, [initialQuery]);
+  }, [initialLocation, initialQuery]);
+
+  useEffect(() => {
+    if (!initialLocation) {
+      return;
+    }
+
+    void loadWeatherForLocation(initialLocation, initialQuery.trim() || undefined);
+  }, [initialLocation, initialQuery]);
 
   async function loadWeatherForLocation(
     location: WeatherLocation,
@@ -255,6 +263,10 @@ export default function WeatherModalContent({
   }
 
   useEffect(() => {
+    if (hideSearch) {
+      return;
+    }
+
     const timerId = window.setTimeout(() => {
       setDebouncedQuery(query.trim());
     }, SEARCH_DEBOUNCE_MS);
@@ -262,9 +274,13 @@ export default function WeatherModalContent({
     return () => {
       window.clearTimeout(timerId);
     };
-  }, [query]);
+  }, [hideSearch, query]);
 
   useEffect(() => {
+    if (hideSearch) {
+      return;
+    }
+
     if (!debouncedQuery) {
       setLocations([]);
       setSearchError(null);
@@ -311,9 +327,13 @@ export default function WeatherModalContent({
     return () => {
       alive = false;
     };
-  }, [aliasResolvingQuery, debouncedQuery]);
+  }, [aliasResolvingQuery, debouncedQuery, hideSearch]);
 
   useEffect(() => {
+    if (hideSearch) {
+      return;
+    }
+
     if (!aliasResolvingQuery) {
       return;
     }
@@ -357,7 +377,7 @@ export default function WeatherModalContent({
     return () => {
       alive = false;
     };
-  }, [aliasResolvingQuery]);
+  }, [aliasResolvingQuery, hideSearch]);
 
   const handleSelectLocation = async (location: WeatherLocation) => {
     setAliasResolvingQuery("");
@@ -372,8 +392,6 @@ export default function WeatherModalContent({
   }, [weather]);
 
   const hourlyForecast = weather?.hourlyForecast ?? [];
-  const hasKoreanQuery = containsKorean(debouncedQuery);
-
   const hourlySummaryText = useMemo(() => {
     if (hourlyForecast.length === 0) {
       return "시간별 강수 예보 정보가 아직 없습니다.";
@@ -400,70 +418,77 @@ export default function WeatherModalContent({
 
   return (
     <div className="space-y-4">
-      <section className="space-y-3 rounded-2xl border border-white/10 bg-black/20 p-4">
-        <p className="text-sm text-white/80">
-          도시명을 입력한 뒤 검색 결과에서 지역을 선택해 오늘 날씨를 조회해
-          주세요.
-        </p>
-        <Input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="도시명을 입력하세요. 예) Seoul, Busan, Tokyo"
-          className="h-10 border-white/20 bg-white/5 text-white placeholder:text-white/50"
-        />
+      {!hideSearch ? (
+        <section className="space-y-3 rounded-2xl border border-white/10 bg-black/20 p-4">
+          <>
+            <p className="text-sm text-white/80">
+              도시명을 입력한 뒤 검색 결과에서 지역을 선택해 오늘 날씨를 조회해
+              주세요.
+            </p>
+            <Input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="도시명을 입력하세요. 예) Seoul, Busan, Tokyo"
+              className="h-10 border-white/20 bg-white/5 text-white placeholder:text-white/50"
+            />
 
-        {!debouncedQuery ? (
-          <p className="text-sm text-white/65">
-            지역명을 입력하면 검색 결과가 표시됩니다.
-          </p>
-        ) : null}
-        {searchLoading ? (
-          <div className="flex items-center gap-2 text-sm text-white/70">
-            <Spinner className="size-4" />
-            지역을 검색 중입니다.
-          </div>
-        ) : null}
-        {searchError ? (
+            {!debouncedQuery ? (
+              <p className="text-sm text-white/65">
+                지역명을 입력하면 검색 결과가 표시됩니다.
+              </p>
+            ) : null}
+            {searchLoading ? (
+              <div className="flex items-center gap-2 text-sm text-white/70">
+                <Spinner className="size-4" />
+                지역을 검색 중입니다.
+              </div>
+            ) : null}
+            {searchError ? (
+              <p className="text-sm text-rose-300">{searchError}</p>
+            ) : null}
+            {debouncedQuery &&
+            !searchLoading &&
+            !searchError &&
+            locations.length === 0 ? (
+              <p className="text-sm text-white/65">
+                검색 결과가 없습니다. 조금 더 구체적인 지역명으로 다시 시도해
+                주세요.
+              </p>
+            ) : null}
+
+            {locations.length > 0 ? (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {locations.map((location) => {
+                  const isSelected =
+                    selectedLocation &&
+                    selectedLocation.latitude === location.latitude &&
+                    selectedLocation.longitude === location.longitude;
+                  return (
+                    <Button
+                      key={`${location.latitude}:${location.longitude}:${location.name ?? "unknown"}`}
+                      type="button"
+                      variant={isSelected ? "secondary" : "outline"}
+                      className="h-auto justify-start whitespace-normal border-white/20 bg-white/5 px-3 py-2 text-left text-white hover:bg-white/15"
+                      onClick={() => handleSelectLocation(location)}
+                    >
+                      <span className="inline-flex items-start gap-2">
+                        <MapPin className="mt-0.5 size-4 shrink-0" />
+                        <span className="text-sm">
+                          {formatLocationLabel(location)}
+                        </span>
+                      </span>
+                    </Button>
+                  );
+                })}
+              </div>
+            ) : null}
+          </>
+        </section>
+      ) : searchError ? (
+        <section className="space-y-3 rounded-2xl border border-white/10 bg-black/20 p-4">
           <p className="text-sm text-rose-300">{searchError}</p>
-        ) : null}
-        {debouncedQuery &&
-        !searchLoading &&
-        !searchError &&
-        locations.length === 0 ? (
-          <p className="text-sm text-white/65">
-            {hasKoreanQuery
-              ? "한글 검색 결과가 없습니다. 영어로 검색해 주세요."
-              : "검색 결과가 없습니다."}
-          </p>
-        ) : null}
-
-        {locations.length > 0 ? (
-          <div className="grid gap-2 sm:grid-cols-2">
-            {locations.map((location) => {
-              const isSelected =
-                selectedLocation &&
-                selectedLocation.latitude === location.latitude &&
-                selectedLocation.longitude === location.longitude;
-              return (
-                <Button
-                  key={`${location.latitude}:${location.longitude}:${location.name ?? "unknown"}`}
-                  type="button"
-                  variant={isSelected ? "secondary" : "outline"}
-                  className="h-auto justify-start whitespace-normal border-white/20 bg-white/5 px-3 py-2 text-left text-white hover:bg-white/15"
-                  onClick={() => handleSelectLocation(location)}
-                >
-                  <span className="inline-flex items-start gap-2">
-                    <MapPin className="mt-0.5 size-4 shrink-0" />
-                    <span className="text-sm">
-                      {formatLocationLabel(location)}
-                    </span>
-                  </span>
-                </Button>
-              );
-            })}
-          </div>
-        ) : null}
-      </section>
+        </section>
+      ) : null}
 
       <section className="rounded-2xl border border-white/10 bg-white/[0.06] p-4">
         {!selectedLocation && !weatherLoading && !weather ? (

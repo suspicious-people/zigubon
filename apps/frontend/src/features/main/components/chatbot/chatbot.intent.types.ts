@@ -1,6 +1,7 @@
 import type { IssueData } from "@/features/main/components/globe.types";
 
 export type IntentType =
+  | "GREETING"
   | "PERSONAL_ISSUE"
   | "WORLD_TOP_ISSUE"
   | "WEATHER"
@@ -33,6 +34,10 @@ export type PersonalIssueIntent = BaseIntent & {
   type: "PERSONAL_ISSUE";
 };
 
+export type GreetingIntent = BaseIntent & {
+  type: "GREETING";
+};
+
 export type WorldTopIssueIntent = BaseIntent & {
   type: "WORLD_TOP_ISSUE";
 };
@@ -62,6 +67,7 @@ export type UnknownIntent = BaseIntent & {
 };
 
 export type ChatIntent =
+  | GreetingIntent
   | PersonalIssueIntent
   | WorldTopIssueIntent
   | WeatherIntent
@@ -71,6 +77,8 @@ export type ChatIntent =
 
 export type DetectChatIntentOptions = {
   activeCountryId?: string | null;
+  previousIntentType?: IntentType | null;
+  previousWeatherLocationName?: string | null;
   countryCatalog: CountryCatalogItem[];
   countryCatalogById: Map<string, CountryCatalogItem>;
 };

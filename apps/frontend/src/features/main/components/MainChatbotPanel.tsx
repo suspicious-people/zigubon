@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MessageCircleMore, Sparkles, X } from "lucide-react";
+import { parseChatIntentWithAi } from "@/features/main/components/chatbot/chatbot.ai.api";
+import type { LlmIntentAction } from "@/features/main/components/chatbot/chatbot.ai.types";
 import { ChatbotComposer } from "@/features/main/components/chatbot/ChatbotComposer";
 import { ChatbotMessageList } from "@/features/main/components/chatbot/ChatbotMessageList";
 import {
@@ -22,21 +24,172 @@ import {
 } from "@/features/main/components/chatbot/chatbot.intent";
 import { resolveChatbotInfoModalRequest } from "@/features/main/components/chatbot/chatbot.modal";
 import { splitChatInputIntoIntentTexts } from "@/features/main/components/chatbot/chatbot.multi-intent";
-import type { ChatIntent } from "@/features/main/components/chatbot/chatbot.intent.types";
+import type {
+  ChatIntent,
+  IntentType,
+} from "@/features/main/components/chatbot/chatbot.intent.types";
 import type {
   ChatAction,
   ChatMessage,
 } from "@/features/main/components/chatbot/chatbot.types";
+import {
+  resolveWeatherLocation,
+  searchWeatherLocations,
+} from "@/features/weather/service";
+import type { WeatherLocation } from "@/features/weather/types";
 import { cn } from "@/lib/utils";
+import type { InfoModalPayload } from "@/store/ui-store";
 import { useUiStore } from "@/store/ui-store";
+
+const AI_INTENT_CONFIDENCE_THRESHOLD = 0.6;
+
+type ChatLlmContext = {
+  previousIntent: IntentType | null;
+  previousWeatherLocationName: string | null;
+};
+
+function createChatbotTraceId() {
+  return `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function logChatbotTiming(
+  traceId: string,
+  stage: string,
+  details?: Record<string, string | number | boolean | null | undefined>,
+) {
+  const formattedDetails = details
+    ? Object.entries(details)
+        .map(([key, value]) => `${key}=${String(value)}`)
+        .join(" ")
+    : "";
+  console.info(
+    `[chatbot][frontend][${traceId}] ${stage}${formattedDetails ? ` ${formattedDetails}` : ""}`,
+  );
+}
+
+function toChatIntentFromLlmAction(action: LlmIntentAction): ChatIntent {
+  const rawInput = action.raw_segment.trim();
+
+  if (action.intent === "PERSONAL_ISSUE") {
+    return {
+      type: "PERSONAL_ISSUE",
+      rawInput,
+    };
+  }
+
+  if (action.intent === "GREETING") {
+    return {
+      type: "GREETING",
+      rawInput,
+    };
+  }
+
+  if (action.intent === "WORLD_TOP_ISSUE") {
+    return {
+      type: "WORLD_TOP_ISSUE",
+      rawInput,
+    };
+  }
+
+  if (action.intent === "WEATHER") {
+    const locationName = action.params.location_name?.trim() || null;
+    return {
+      type: "WEATHER",
+      rawInput,
+      locationName,
+      needsLocation: locationName === null,
+    };
+  }
+
+  return {
+    type: "UNKNOWN",
+    rawInput,
+  };
+}
+
+function formatWeatherLocationLabel(location: WeatherLocation) {
+  const name = location.name ?? "현재 위치";
+  if (!location.country) {
+    return name;
+  }
+  return `${name}, ${location.country}`;
+}
+
+function buildWeatherModalPayload(
+  location: WeatherLocation,
+  query?: string | null,
+): InfoModalPayload {
+  return {
+    weatherLocationName: query ?? null,
+    weatherResolvedLocation: location,
+    weatherHideSearch: true,
+  };
+}
+
+function buildWeatherClarifyActions(
+  rawInput: string,
+  locations: WeatherLocation[],
+): ChatAction[] {
+  const suffixMatch = rawInput.match(/(날씨|기온|온도|비|눈).*$/);
+  const suffix = suffixMatch?.[0] ?? "날씨 알려줘";
+
+  return locations.slice(0, 4).map((location) => ({
+    kind: "follow-up-intent",
+    label: formatWeatherLocationLabel(location),
+    inputText: `${formatWeatherLocationLabel(location)} ${suffix}`.trim(),
+  }));
+}
+
+function isCurrentLocationReference(value: string | null | undefined) {
+  const normalized = value?.trim().replace(/\s+/g, "") ?? "";
+  return (
+    normalized === "여기" ||
+    normalized === "여긴" ||
+    normalized === "여기도" ||
+    normalized === "여기요" ||
+    normalized === "현재위치" ||
+    normalized === "지금여기" ||
+    normalized === "이곳" ||
+    normalized === "이쪽"
+  );
+}
+
+function shouldUseLocalFastPath(intent: ChatIntent) {
+  if (intent.type === "GREETING") {
+    return true;
+  }
+
+  if (intent.type === "COUNTRY_ISSUE_DETAIL") {
+    return intent.referenceType !== "none";
+  }
+
+  if (intent.type === "WEATHER") {
+    return !intent.needsLocation;
+  }
+
+  return false;
+}
+
+function isIssueOverrideNeeded(rawInput: string, intent: ChatIntent) {
+  return (
+    intent.type === "WEATHER" &&
+    /(이슈|목록|브리핑|현황|소식|뉴스|토픽|issue|정보)/i.test(rawInput)
+  );
+}
 
 export function MainChatbotPanel() {
   const openInfoModal = useUiStore((state) => state.openInfoModal);
   const requestCountryFocus = useUiStore((state) => state.requestCountryFocus);
   const requestIssueFocus = useUiStore((state) => state.requestIssueFocus);
+  const mapViewContext = useUiStore((state) => state.mapViewContext);
   const [isOpen, setIsOpen] = useState(false);
   const [input, setInput] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [activeCountryId, setActiveCountryId] = useState<string | null>(null);
+  const [chatLlmContext, setChatLlmContext] = useState<ChatLlmContext>({
+    previousIntent: null,
+    previousWeatherLocationName: null,
+  });
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
   const messageListRef = useRef<HTMLDivElement | null>(null);
   const countryCatalog = useMemo(() => buildCountryCatalog(), []);
@@ -62,11 +215,87 @@ export function MainChatbotPanel() {
   const detectIntent = (rawInput: string) =>
     keywordIntentDetector.detect(rawInput, {
       activeCountryId,
+      previousIntentType: chatLlmContext.previousIntent,
+      previousWeatherLocationName: chatLlmContext.previousWeatherLocationName,
       countryCatalog,
       countryCatalogById,
     });
 
+  const rememberIntentContext = (intent: ChatIntent) => {
+    if (
+      intent.type !== "WEATHER" &&
+      intent.type !== "PERSONAL_ISSUE" &&
+      intent.type !== "WORLD_TOP_ISSUE"
+    ) {
+      return;
+    }
+
+    setChatLlmContext((current) => ({
+      previousIntent: intent.type,
+      previousWeatherLocationName:
+        intent.type === "WEATHER"
+          ? (intent.locationName ?? current.previousWeatherLocationName)
+          : current.previousWeatherLocationName,
+    }));
+  };
+
+  const detectIntentWithAi = async (rawInput: string, traceId: string) => {
+    const startedAt = performance.now();
+    try {
+      const response = await parseChatIntentWithAi({
+        message: rawInput,
+        context: {
+          previous_intent: chatLlmContext.previousIntent,
+          previous_weather_location_name:
+            chatLlmContext.previousWeatherLocationName,
+          active_country_id: activeCountryId,
+        },
+      }, traceId);
+      logChatbotTiming(traceId, "ai_intent_parse_done", {
+        elapsed_ms: (performance.now() - startedAt).toFixed(1),
+        confidence: response.confidence,
+        fallback_recommended: response.fallback_recommended,
+        actions: response.actions.length,
+      });
+
+      if (
+        response.fallback_recommended ||
+        response.confidence < AI_INTENT_CONFIDENCE_THRESHOLD ||
+        response.actions.length === 0
+      ) {
+        logChatbotTiming(traceId, "ai_intent_parse_fallback");
+        return null;
+      }
+
+      const intents = response.actions.map(toChatIntentFromLlmAction);
+      if (intents.every((intent) => intent.type === "UNKNOWN")) {
+        return null;
+      }
+
+      return intents;
+    } catch {
+      logChatbotTiming(traceId, "ai_intent_parse_failed", {
+        elapsed_ms: (performance.now() - startedAt).toFixed(1),
+      });
+      return null;
+    }
+  };
+
   const runIntent = (
+    intent: ChatIntent,
+    traceId: string,
+  ): Promise<{
+    botReply: Pick<ChatMessage, "text" | "actions">;
+    handled: boolean;
+  }> => {
+    if (intent.type === "WEATHER" && !intent.needsLocation) {
+      return handleWeatherIntent(intent, traceId);
+    }
+
+    return Promise.resolve(runNonWeatherIntent(intent));
+  };
+
+  const runNonWeatherIntent = (
     intent: ChatIntent,
   ): {
     botReply: Pick<ChatMessage, "text" | "actions">;
@@ -119,6 +348,7 @@ export function MainChatbotPanel() {
     } else {
       botReply = buildModalReply(intent);
       handled =
+        intent.type === "GREETING" ||
         intent.type === "PERSONAL_ISSUE" ||
         intent.type === "WORLD_TOP_ISSUE" ||
         (intent.type === "WEATHER" && !intent.needsLocation);
@@ -128,66 +358,348 @@ export function MainChatbotPanel() {
       openInfoModal(infoModalRequest.type, infoModalRequest.payload);
     }
 
+    rememberIntentContext(intent);
+
     return {
       botReply,
       handled,
     };
   };
 
-  const submitChatInput = (rawInput: string) => {
+  const handleWeatherIntent = async (
+    intent: Extract<ChatIntent, { type: "WEATHER" }>,
+    traceId: string,
+  ): Promise<{
+    botReply: Pick<ChatMessage, "text" | "actions">;
+    handled: boolean;
+  }> => {
+    const locationQuery = intent.locationName?.trim() || "";
+    if (!locationQuery) {
+      return {
+        botReply: buildModalReply(intent),
+        handled: false,
+      };
+    }
+
+    if (isCurrentLocationReference(locationQuery)) {
+      const mapLocation = resolveMapWeatherLocation();
+      if (!mapLocation) {
+        return {
+          handled: false,
+          botReply: {
+            text: "지금 지도에서 보고 있는 장소 기준으로 날씨를 보여드리려면 먼저 장소를 검색하거나 지도를 원하는 위치로 이동해 주세요.",
+          },
+        };
+      }
+
+      const payload = buildWeatherModalPayload(mapLocation);
+      openInfoModal("weather", payload);
+      rememberIntentContext({
+        ...intent,
+        locationName: mapLocation.name ?? "지도 위치",
+        needsLocation: false,
+      });
+
+      return {
+        handled: true,
+        botReply: {
+          text: `${formatWeatherLocationLabel(mapLocation)} 기준으로 오늘 날씨를 바로 열었어요.`,
+          actions: [
+            {
+              kind: "info-modal",
+              label: "같은 위치 날씨 다시 열기",
+              infoModalType: "weather",
+              infoModalPayload: payload,
+            },
+          ],
+        },
+      };
+    }
+
+    try {
+      const resolveStartedAt = performance.now();
+      const resolvedResponse = await resolveWeatherLocation(locationQuery);
+      logChatbotTiming(traceId, "weather_resolve_done", {
+        query: locationQuery,
+        elapsed_ms: (performance.now() - resolveStartedAt).toFixed(1),
+        success: resolvedResponse.success,
+        has_data: Boolean(resolvedResponse.data),
+      });
+      if (resolvedResponse.success && resolvedResponse.data) {
+        const payload = buildWeatherModalPayload(
+          resolvedResponse.data,
+          locationQuery,
+        );
+        openInfoModal("weather", payload);
+        rememberIntentContext(intent);
+
+        return {
+          handled: true,
+          botReply: {
+            text: `${formatWeatherLocationLabel(resolvedResponse.data)} 기준으로 오늘 날씨를 바로 열었어요.`,
+            actions: [
+              {
+                kind: "info-modal",
+                label: "같은 지역 날씨 다시 열기",
+                infoModalType: "weather",
+                infoModalPayload: payload,
+              },
+            ],
+          },
+        };
+      }
+
+      const searchStartedAt = performance.now();
+      const searchResponse = await searchWeatherLocations(locationQuery);
+      logChatbotTiming(traceId, "weather_search_done", {
+        query: locationQuery,
+        elapsed_ms: (performance.now() - searchStartedAt).toFixed(1),
+        success: searchResponse.success,
+        result_count: searchResponse.data?.length ?? 0,
+      });
+      if (!searchResponse.success) {
+        return {
+          handled: false,
+          botReply: {
+            text: `${locationQuery} 날씨 요청으로 이해했어요. 지역을 바로 특정하지 못해서 조금 더 구체적으로 알려주시면 이어서 도와드릴게요.`,
+          },
+        };
+      }
+
+      const locations = searchResponse.data ?? [];
+      if (locations.length === 1) {
+        const payload = buildWeatherModalPayload(locations[0], locationQuery);
+        openInfoModal("weather", payload);
+        rememberIntentContext(intent);
+
+        return {
+          handled: true,
+          botReply: {
+            text: `${formatWeatherLocationLabel(locations[0])} 기준으로 오늘 날씨를 바로 열었어요.`,
+            actions: [
+              {
+                kind: "info-modal",
+                label: "같은 지역 날씨 다시 열기",
+                infoModalType: "weather",
+                infoModalPayload: payload,
+              },
+            ],
+          },
+        };
+      }
+
+      if (locations.length > 1) {
+        return {
+          handled: false,
+          botReply: {
+            text: `${locationQuery} 검색 결과가 여러 개예요. 어느 지역을 말씀하신 건지 한 번만 더 골라 주세요.`,
+            actions: buildWeatherClarifyActions(intent.rawInput, locations),
+          },
+        };
+      }
+
+      return {
+        handled: false,
+        botReply: {
+          text: `${locationQuery}에 해당하는 지역을 찾지 못했어요. 조금 더 구체적인 지명으로 다시 말씀해 주세요.`,
+        },
+      };
+    } catch {
+      logChatbotTiming(traceId, "weather_intent_failed", {
+        query: locationQuery,
+      });
+      return {
+        handled: false,
+        botReply: {
+          text: `${locationQuery} 날씨 요청을 처리하는 중 문제가 생겼어요. 지역명을 조금 더 구체적으로 다시 말씀해 주세요.`,
+        },
+      };
+    }
+  };
+
+  const resolveMapWeatherLocation = () => {
+    if (mapViewContext.selectedPlace) {
+      const location: WeatherLocation = {
+        name: mapViewContext.selectedPlace.name,
+        country: null,
+        latitude: mapViewContext.selectedPlace.lat,
+        longitude: mapViewContext.selectedPlace.lng,
+        timezone: null,
+      };
+      return location;
+    }
+
+    if (mapViewContext.center) {
+      const location: WeatherLocation = {
+        name: mapViewContext.countryName ?? "지도 위치",
+        country: null,
+        latitude: mapViewContext.center.lat,
+        longitude: mapViewContext.center.lng,
+        timezone: null,
+      };
+      return location;
+    }
+
+    return null;
+  };
+
+  const submitChatInput = async (rawInput: string) => {
     const trimmedInput = rawInput.trim();
 
-    if (!trimmedInput) {
+    if (!trimmedInput || isSubmitting) {
       return;
     }
 
+    setIsSubmitting(true);
     const userMessage = createMessage("user", trimmedInput);
-    const splitInputs = splitChatInputIntoIntentTexts(trimmedInput);
+    try {
+      const traceId = createChatbotTraceId();
+      const submitStartedAt = performance.now();
+      logChatbotTiming(traceId, "submit_started", {
+        raw_input: trimmedInput,
+      });
 
-    if (splitInputs.length >= 2) {
-      const currentInput = splitInputs[0];
-      const pendingInput = splitInputs[1];
-      const currentIntent = detectIntent(currentInput);
-      const pendingIntent = detectIntent(pendingInput);
+      const splitInputs = splitChatInputIntoIntentTexts(trimmedInput);
+      if (splitInputs.length === 1) {
+        const fastPathIntent = detectIntent(trimmedInput);
+        if (shouldUseLocalFastPath(fastPathIntent)) {
+          logChatbotTiming(traceId, "local_fast_path_hit", {
+            intent: fastPathIntent.type,
+          });
+          const result = await runIntent(fastPathIntent, traceId);
+          const botMessage = createMessage(
+            "bot",
+            result.botReply.text,
+            result.botReply.actions,
+          );
+
+          setMessages((current) => [...current, userMessage, botMessage]);
+          setInput("");
+          logChatbotTiming(traceId, "submit_completed", {
+            elapsed_ms: (performance.now() - submitStartedAt).toFixed(1),
+            mode: "local_fast_path",
+          });
+          return;
+        }
+      }
+
+      const aiIntents = await detectIntentWithAi(trimmedInput, traceId);
+      const normalizedAiIntents = aiIntents?.map((intent) =>
+        isIssueOverrideNeeded(trimmedInput, intent)
+          ? detectIntent(trimmedInput)
+          : intent,
+      );
+
+      if (normalizedAiIntents && normalizedAiIntents.length >= 2) {
+        const currentIntent = normalizedAiIntents[0];
+        const pendingIntent = normalizedAiIntents[1];
+
+        if (
+          currentIntent.type !== "UNKNOWN" &&
+          pendingIntent.type !== "UNKNOWN"
+        ) {
+          const currentResult = await runIntent(currentIntent, traceId);
+          const multiReply = buildMultiIntentReply({
+            currentIntent,
+            pendingIntent,
+            pendingInputText: pendingIntent.rawInput,
+            currentReply: currentResult.botReply,
+            currentHandled: currentResult.handled,
+          });
+          const botMessage = createMessage(
+            "bot",
+            multiReply.text,
+            multiReply.actions,
+          );
+
+          setMessages((current) => [...current, userMessage, botMessage]);
+          setInput("");
+          logChatbotTiming(traceId, "submit_completed", {
+            elapsed_ms: (performance.now() - submitStartedAt).toFixed(1),
+            mode: "ai_multi_intent",
+          });
+          return;
+        }
+      }
 
       if (
-        currentIntent.type !== "UNKNOWN" &&
-        pendingIntent.type !== "UNKNOWN"
+        normalizedAiIntents &&
+        normalizedAiIntents.length === 1 &&
+        normalizedAiIntents[0].type !== "UNKNOWN"
       ) {
-        const currentResult = runIntent(currentIntent);
-        const multiReply = buildMultiIntentReply({
-          currentIntent,
-          pendingIntent,
-          pendingInputText: pendingInput,
-          currentReply: currentResult.botReply,
-          currentHandled: currentResult.handled,
-        });
+        const result = await runIntent(normalizedAiIntents[0], traceId);
         const botMessage = createMessage(
           "bot",
-          multiReply.text,
-          multiReply.actions,
+          result.botReply.text,
+          result.botReply.actions,
         );
 
         setMessages((current) => [...current, userMessage, botMessage]);
         setInput("");
+        logChatbotTiming(traceId, "submit_completed", {
+          elapsed_ms: (performance.now() - submitStartedAt).toFixed(1),
+          mode: "ai_single_intent",
+        });
         return;
       }
+
+      logChatbotTiming(traceId, "keyword_fallback_started");
+
+      if (splitInputs.length >= 2) {
+        const currentInput = splitInputs[0];
+        const pendingInput = splitInputs[1];
+        const currentIntent = detectIntent(currentInput);
+        const pendingIntent = detectIntent(pendingInput);
+
+        if (
+          currentIntent.type !== "UNKNOWN" &&
+          pendingIntent.type !== "UNKNOWN"
+        ) {
+          const currentResult = await runIntent(currentIntent, traceId);
+          const multiReply = buildMultiIntentReply({
+            currentIntent,
+            pendingIntent,
+            pendingInputText: pendingInput,
+            currentReply: currentResult.botReply,
+            currentHandled: currentResult.handled,
+          });
+          const botMessage = createMessage(
+            "bot",
+            multiReply.text,
+            multiReply.actions,
+          );
+
+          setMessages((current) => [...current, userMessage, botMessage]);
+          setInput("");
+          logChatbotTiming(traceId, "submit_completed", {
+            elapsed_ms: (performance.now() - submitStartedAt).toFixed(1),
+            mode: "keyword_multi_intent",
+          });
+          return;
+        }
+      }
+
+      const intent = detectIntent(trimmedInput);
+      const result = await runIntent(intent, traceId);
+      const botMessage = createMessage(
+        "bot",
+        result.botReply.text,
+        result.botReply.actions,
+      );
+
+      setMessages((current) => [...current, userMessage, botMessage]);
+      setInput("");
+      logChatbotTiming(traceId, "submit_completed", {
+        elapsed_ms: (performance.now() - submitStartedAt).toFixed(1),
+        mode: "keyword_single_intent",
+      });
+    } finally {
+      setIsSubmitting(false);
     }
-
-    const intent = detectIntent(trimmedInput);
-    const result = runIntent(intent);
-    const botMessage = createMessage(
-      "bot",
-      result.botReply.text,
-      result.botReply.actions,
-    );
-
-    setMessages((current) => [...current, userMessage, botMessage]);
-    setInput("");
   };
 
   const handleSubmit = () => {
-    submitChatInput(input);
+    void submitChatInput(input);
   };
 
   const handleActionClick = (action: ChatAction) => {
@@ -200,15 +712,15 @@ export function MainChatbotPanel() {
         createMessage(
           "bot",
           weatherLocationName
-            ? `${weatherLocationName} 기준으로 ${INFO_MODAL_LABELS[action.infoModalType]} 모달을 다시 열었어요.`
-            : `${INFO_MODAL_LABELS[action.infoModalType]} 모달을 열었어요. 화면 연결 흐름이 자연스러운지 같이 확인해보면 됩니다.`,
+            ? `${weatherLocationName} 기준으로 ${INFO_MODAL_LABELS[action.infoModalType]}를 다시 열었어요.`
+            : `${INFO_MODAL_LABELS[action.infoModalType]}를 다시 열었어요.`,
         ),
       ]);
       return;
     }
 
     if (action.kind === "follow-up-intent") {
-      submitChatInput(action.inputText);
+      void submitChatInput(action.inputText);
       return;
     }
 
@@ -258,9 +770,9 @@ export function MainChatbotPanel() {
                 <Sparkles className="h-5 w-5" />
               </div>
               <div>
-                <p className="text-sm font-semibold">지구본 챗봇</p>
+                <p className="text-sm font-semibold">지구본 도우미</p>
                 <p className="text-xs text-white/65">
-                  입력 UI와 모달 호출 흐름을 테스트하는 화면
+                  세계 이슈와 날씨를 빠르게 찾아드릴게요
                 </p>
               </div>
             </div>
@@ -285,6 +797,7 @@ export function MainChatbotPanel() {
           input={input}
           onInputChange={setInput}
           onSubmit={handleSubmit}
+          disabled={isSubmitting}
         />
       </section>
     </>

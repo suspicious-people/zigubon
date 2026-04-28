@@ -43,7 +43,7 @@ export const INITIAL_MESSAGES: ChatMessage[] = [
   {
     id: "chatbot-welcome",
     role: "bot",
-    text: '안녕하세요. 지금은 챗봇 기본 UI를 테스트하는 단계예요. 메시지를 보내면 이후 의도 판별 흐름으로 넘길 수 있도록 사용자 입력과 챗봇 응답 형태를 먼저 확인할 수 있어요.\n\n나라 이름을 포함해 "미국이 궁금해", "일본 2번 이슈 보여줘", "해당 나라의 반도체 이슈 알려줘"처럼 말하면 국가 이동과 이슈 열기 흐름도 함께 테스트할 수 있어요.',
+    text: '안녕하세요. 세계 이슈, 맞춤 이슈, 날씨 정보를 빠르게 찾아드릴게요.\n\n"지금 세계에서 큰 이슈 뭐야?", "서울 날씨 알려줘", "미국 2번 이슈 보여줘"처럼 편하게 물어보세요.',
     actions: INFO_MODAL_ACTIONS,
   },
 ];
@@ -120,6 +120,10 @@ function formatSupportedRequestExamples() {
 }
 
 export function summarizeIntent(intent: ChatIntent) {
+  if (intent.type === "GREETING") {
+    return "인사";
+  }
+
   if (intent.type === "PERSONAL_ISSUE") {
     return "개인 맞춤 이슈";
   }
@@ -187,15 +191,22 @@ export function buildMultiIntentReply(params: {
 export function buildModalReply(
   intent: ChatIntent,
 ): Pick<ChatMessage, "text" | "actions"> {
+  if (intent.type === "GREETING") {
+    return {
+      text: '안녕하세요. 궁금한 세계 이슈나 날씨를 바로 찾아드릴게요.\n\n"세계 Top 이슈 보여줘", "서울 날씨 알려줘", "나한테 영향 있을 만한 이슈 있어?"처럼 말해 주세요.',
+      actions: INFO_MODAL_ACTIONS,
+    };
+  }
+
   if (intent.type === "WEATHER") {
     if (intent.needsLocation) {
       return {
-        text: `날씨 요청으로 이해했어요. 어느 지역 날씨가 궁금한지 알려주면 바로 날씨 모달로 연결할게요.\n\n예를 들어 ${SUPPORTED_REQUEST_EXAMPLES[2]}처럼 말해 주세요.`,
+        text: `날씨 요청으로 이해했어요. 어느 지역 날씨가 궁금한지 알려주면 바로 확인해드릴게요.\n\n예를 들어 ${SUPPORTED_REQUEST_EXAMPLES[2]}처럼 말해 주세요.`,
       };
     }
 
     return {
-      text: `${intent.locationName} 날씨 요청으로 이해했고 날씨 모달을 열었어요.\n\n검색창에 지역명을 넣어두었으니 검색 결과에서 원하는 지역을 선택해 오늘 날씨를 확인해 주세요.`,
+      text: `${intent.locationName} 기준으로 오늘 날씨를 열었어요.`,
       actions: [
         createInfoModalAction("같은 지역으로 다시 열기", "weather", {
           weatherLocationName: intent.locationName,
@@ -206,7 +217,7 @@ export function buildModalReply(
 
   if (intent.type === "PERSONAL_ISSUE") {
     return {
-      text: "개인 맞춤 이슈 요청으로 이해했고 기존 개인 맞춤 이슈 모달을 열었어요.",
+      text: "나에게 영향이 있을 만한 이슈를 확인할 수 있게 맞춤 이슈를 열었어요.",
       actions: [
         createInfoModalAction("맞춤 이슈 다시 열기", "personalized_issues"),
       ],
@@ -215,7 +226,7 @@ export function buildModalReply(
 
   if (intent.type === "WORLD_TOP_ISSUE") {
     return {
-      text: "세계 Top 이슈 요청으로 이해했고 기존 세계 Top 이슈 모달을 열었어요.",
+      text: "지금 주목할 만한 세계 Top 이슈를 열었어요.",
       actions: [
         createInfoModalAction("세계 Top 이슈 다시 열기", "world_top_issues"),
       ],

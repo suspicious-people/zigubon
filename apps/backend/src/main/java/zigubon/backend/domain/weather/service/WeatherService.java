@@ -19,10 +19,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -317,7 +317,6 @@ public class WeatherService {
     return normalized;
   }
 
-  @Transactional
   public void registerLocationAlias(
     String searchQuery,
     String locationName,
@@ -673,7 +672,33 @@ public class WeatherService {
     if (existingAlias.isPresent()) {
       weatherAlias.increaseHitCount();
     }
-    weatherLocationAliasRepository.save(weatherAlias);
+    try {
+      weatherLocationAliasRepository.save(weatherAlias);
+    } catch (DataIntegrityViolationException ignored) {
+      // Concurrent or repeated alias insert can race on the unique key.
+      // In that case we keep the main weather response successful and
+      // best-effort refresh the existing alias record instead of failing.
+      weatherLocationAliasRepository
+        .findByNormalizedAliasAndLatitudeAndLongitude(
+          normalizedAlias,
+          latitude,
+          longitude
+        )
+        .ifPresent(existing -> {
+          existing.updateLocationMeta(
+            Objects.requireNonNullElse(trimToNull(cityName), alias),
+            trimToNull(country),
+            trimToNull(timezone),
+            source
+          );
+          existing.increaseHitCount();
+          try {
+            weatherLocationAliasRepository.save(existing);
+          } catch (DataIntegrityViolationException ignoredAgain) {
+            // Another request updated it first. Alias persistence is best-effort.
+          }
+        });
+    }
   }
 
   private String normalizeAlias(String value) {

@@ -120,6 +120,7 @@ export default function GlobeVisualization({
   const setRightPanelCountry = useUiStore(
     (state) => state.setRightPanelCountry,
   );
+  const setMapViewContext = useUiStore((state) => state.setMapViewContext);
   const openIssueRightPanel = useUiStore((state) => state.openIssueRightPanel);
   const openSubIssueRightPanel = useUiStore(
     (state) => state.openSubIssueRightPanel,
@@ -311,6 +312,20 @@ export default function GlobeVisualization({
     setSelectedSubIssueId(null);
     setRightPanelCountry(selectedCountry?.properties.ISO_A3 ?? null);
   }, [selectedCountry?.properties.ISO_A3, setRightPanelCountry]);
+
+  useEffect(() => {
+    setMapViewContext({
+      selectedPlace,
+      center: viewCenter,
+      countryName: selectedCountry ? getLocalizedCountryName(selectedCountry) : null,
+    });
+  }, [
+    getLocalizedCountryName,
+    selectedCountry,
+    selectedPlace,
+    setMapViewContext,
+    viewCenter,
+  ]);
 
   useEffect(() => {
     if (!selectedCountry) {

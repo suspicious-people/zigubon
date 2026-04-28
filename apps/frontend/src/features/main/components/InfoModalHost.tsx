@@ -85,6 +85,8 @@ export function InfoModalHost() {
       return (
         <WeatherModalContent
           initialQuery={infoModal.payload?.weatherLocationName ?? ""}
+          initialLocation={infoModal.payload?.weatherResolvedLocation ?? null}
+          hideSearch={infoModal.payload?.weatherHideSearch ?? false}
         />
       );
     }

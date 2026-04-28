@@ -1,5 +1,7 @@
 import { create } from "zustand";
 import type { SignupStep } from "@/store/auth-store";
+import type { PlaceSearchResult } from "@/features/main/components/globe.types";
+import type { WeatherLocation } from "@/features/weather/types";
 
 export type ActiveModal =
   | "none"
@@ -14,6 +16,8 @@ export type InfoModalType =
   | "weather";
 export type InfoModalPayload = {
   weatherLocationName?: string | null;
+  weatherResolvedLocation?: WeatherLocation | null;
+  weatherHideSearch?: boolean;
 };
 export type RightPanelMode = "issue" | "subissue";
 export type InfoModalState = {
@@ -39,12 +43,22 @@ export type RightPanelState = {
   mode: RightPanelMode;
 };
 
+export type MapViewContext = {
+  selectedPlace: PlaceSearchResult | null;
+  center: {
+    lat: number;
+    lng: number;
+  } | null;
+  countryName: string | null;
+};
+
 type UiState = {
   activeModal: ActiveModal;
   infoModal: InfoModalState;
   pendingIssueFocus: PendingIssueFocus | null;
   pendingCountryFocus: PendingCountryFocus | null;
   rightPanel: RightPanelState;
+  mapViewContext: MapViewContext;
   setActiveModal: (modal: ActiveModal) => void;
   closeModal: () => void;
   openInfoModal: (type: InfoModalType, payload?: InfoModalPayload) => void;
@@ -67,6 +81,7 @@ type UiState = {
     subIssueId: string;
   }) => void;
   closeRightPanel: () => void;
+  setMapViewContext: (payload: MapViewContext) => void;
 };
 
 const initialRightPanel: RightPanelState = {
@@ -83,6 +98,12 @@ const initialInfoModal: InfoModalState = {
   payload: null,
 };
 
+const initialMapViewContext: MapViewContext = {
+  selectedPlace: null,
+  center: null,
+  countryName: null,
+};
+
 const toSignupModal = (step: SignupStep): ActiveModal => {
   if (step === 2) return "signup_step2";
   if (step === 3) return "signup_step3";
@@ -93,13 +114,17 @@ function normalizeInfoModalPayload(
   payload?: InfoModalPayload,
 ): InfoModalPayload | null {
   const weatherLocationName = payload?.weatherLocationName?.trim() || null;
+  const weatherResolvedLocation = payload?.weatherResolvedLocation ?? null;
+  const weatherHideSearch = Boolean(payload?.weatherHideSearch);
 
-  if (!weatherLocationName) {
+  if (!weatherLocationName && !weatherResolvedLocation) {
     return null;
   }
 
   return {
     weatherLocationName,
+    weatherResolvedLocation,
+    weatherHideSearch,
   };
 }
 
@@ -109,7 +134,12 @@ function isSameInfoModalPayload(
 ) {
   return (
     (current?.weatherLocationName ?? null) ===
-    (next?.weatherLocationName ?? null)
+      (next?.weatherLocationName ?? null) &&
+    (current?.weatherResolvedLocation?.latitude ?? null) ===
+      (next?.weatherResolvedLocation?.latitude ?? null) &&
+    (current?.weatherResolvedLocation?.longitude ?? null) ===
+      (next?.weatherResolvedLocation?.longitude ?? null) &&
+    (current?.weatherHideSearch ?? false) === (next?.weatherHideSearch ?? false)
   );
 }
 
@@ -119,6 +149,7 @@ export const useUiStore = create<UiState>((set) => ({
   pendingIssueFocus: null,
   pendingCountryFocus: null,
   rightPanel: initialRightPanel,
+  mapViewContext: initialMapViewContext,
   setActiveModal: (modal) => set({ activeModal: modal }),
   closeModal: () => set({ activeModal: "none" }),
   openInfoModal: (type, payload) =>
@@ -254,6 +285,24 @@ export const useUiStore = create<UiState>((set) => ({
           subIssueId: null,
           mode: "issue",
         },
+      };
+    }),
+  setMapViewContext: (payload) =>
+    set((state) => {
+      const samePlaceId =
+        state.mapViewContext.selectedPlace?.id === payload.selectedPlace?.id;
+      const sameCenter =
+        state.mapViewContext.center?.lat === payload.center?.lat &&
+        state.mapViewContext.center?.lng === payload.center?.lng;
+      const sameCountryName =
+        state.mapViewContext.countryName === payload.countryName;
+
+      if (samePlaceId && sameCenter && sameCountryName) {
+        return state;
+      }
+
+      return {
+        mapViewContext: payload,
       };
     }),
 }));

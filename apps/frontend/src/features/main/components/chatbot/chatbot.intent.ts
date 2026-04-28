@@ -22,7 +22,10 @@ const COUNTRY_ALIAS_OVERRIDES: Record<string, string[]> = {
 
 const COUNTRY_REFERENCE_REGEX = /(그\s*나라|해당\s*나라|이\s*나라|이\s*국가)/;
 const ISSUE_LIST_REGEX = /(이슈|목록|브리핑|현황|소식|뉴스|토픽|issue)/i;
+const ISSUE_INTENT_REGEX = /(이슈|목록|브리핑|현황|소식|뉴스|토픽|issue|정보)/i;
 const WEATHER_REGEX = /(날씨|기온|온도|비|눈|weather|forecast)/i;
+const GREETING_REGEX =
+  /^(ㅎㅇ|하이|hai|hi|hello|hey|안녕|안녕하세요|반가워|반가워요|반갑습니다)[!?.,~ㅋㅎ\s]*$/i;
 const PERSONAL_ISSUE_REGEX =
   /(개인\s*맞춤|맞춤\s*이슈|맞춤\s*뉴스|추천\s*이슈|personal)/i;
 const WORLD_TOP_ISSUE_REGEX =
@@ -30,6 +33,10 @@ const WORLD_TOP_ISSUE_REGEX =
 const DETAIL_NUMBER_REGEX = /(\d{1,2})\s*번/;
 const TRAILING_LOCATION_PARTICLE_REGEX =
   /(은|는|이|가|을|를|에|에서|의|쪽|지역)$/;
+const FOLLOW_UP_TRAILING_LOCATION_PARTICLE_REGEX =
+  /(은|는|이|가|을|를|에|에서|의|쪽|지역|도)$/;
+const LEADING_FOLLOW_UP_PREFIX_REGEX =
+  /^(그럼|그러면|그렇다면|그건|그거|이번엔|이번에는|그다음|다음은|다음으로)\s*/;
 const WEATHER_LOCATION_STOPWORDS = new Set([
   "날씨",
   "기온",
@@ -166,6 +173,23 @@ function extractWeatherLocation(
   return null;
 }
 
+function extractWeatherLocationFromFollowUp(input: string) {
+  const quotedText = extractQuotedText(input);
+  const cleanedQuotedText = cleanLocationCandidate(quotedText);
+  if (cleanedQuotedText) {
+    return cleanedQuotedText;
+  }
+
+  const normalizedInput = input
+    .trim()
+    .replace(LEADING_FOLLOW_UP_PREFIX_REGEX, "")
+    .replace(/[?!.,]+$/g, "")
+    .replace(FOLLOW_UP_TRAILING_LOCATION_PARTICLE_REGEX, "")
+    .trim();
+
+  return cleanLocationCandidate(normalizedInput);
+}
+
 function getExplicitIssueReference(input: string) {
   const numberMatch = input.match(DETAIL_NUMBER_REGEX);
   if (numberMatch) {
@@ -278,6 +302,10 @@ function isWeatherIntent(input: string) {
   return WEATHER_REGEX.test(input);
 }
 
+function isGreetingIntent(input: string) {
+  return GREETING_REGEX.test(input.trim());
+}
+
 function isPersonalIssueIntent(input: string) {
   return PERSONAL_ISSUE_REGEX.test(input);
 }
@@ -287,7 +315,11 @@ function isWorldTopIssueIntent(input: string) {
 }
 
 function isIssueListIntent(input: string) {
-  return /(궁금|이슈|목록|브리핑|현황|무슨|뭐가|보여|알려)/.test(input);
+  return /(궁금|정보|이슈|목록|브리핑|현황|무슨|뭐가|보여|알려)/.test(input);
+}
+
+function hasExplicitIssueIntent(input: string) {
+  return ISSUE_INTENT_REGEX.test(input);
 }
 
 function hasIssueContextIntent(
@@ -317,7 +349,50 @@ export function detectChatIntent(
     resolvedCountry ??
     getCountryFromContext(options.activeCountryId, options.countryCatalogById);
 
+  if (isGreetingIntent(trimmedInput)) {
+    return {
+      type: "GREETING",
+      rawInput: trimmedInput,
+    };
+  }
+
   if (isWeatherIntent(trimmedInput)) {
+    if (hasExplicitIssueIntent(trimmedInput)) {
+      const explicitReference = getExplicitIssueReference(trimmedInput);
+
+      if (contextualCountry) {
+        const matchedIssue = resolveIssueFromInput(
+          trimmedInput,
+          contextualCountry.issues,
+        );
+
+        if (
+          explicitReference.referenceType !== "none" ||
+          matchedIssue.referenceType === "title"
+        ) {
+          return {
+            type: "COUNTRY_ISSUE_DETAIL",
+            rawInput: trimmedInput,
+            country: contextualCountry,
+            issue: matchedIssue.issue,
+            issueNumber: matchedIssue.issueNumber,
+            referenceType:
+              matchedIssue.referenceType !== "none"
+                ? matchedIssue.referenceType
+                : explicitReference.referenceType,
+            requestedIssueName:
+              matchedIssue.matchedTitle ?? explicitReference.requestedIssueName,
+          };
+        }
+
+        return {
+          type: "COUNTRY_ISSUE_LIST",
+          rawInput: trimmedInput,
+          country: contextualCountry,
+        };
+      }
+    }
+
     const locationName = extractWeatherLocation(
       trimmedInput,
       options.countryCatalog,
@@ -329,6 +404,26 @@ export function detectChatIntent(
       locationName,
       needsLocation: locationName === null,
     };
+  }
+
+  if (
+    options.previousIntentType === "WEATHER" &&
+    !isPersonalIssueIntent(trimmedInput) &&
+    !isWorldTopIssueIntent(trimmedInput) &&
+    !hasExplicitIssueIntent(trimmedInput)
+  ) {
+    const locationName =
+      extractWeatherLocation(trimmedInput, options.countryCatalog) ??
+      extractWeatherLocationFromFollowUp(trimmedInput);
+
+    if (locationName) {
+      return {
+        type: "WEATHER",
+        rawInput: trimmedInput,
+        locationName,
+        needsLocation: false,
+      };
+    }
   }
 
   if (
