@@ -26,11 +26,14 @@ import {
   splitRingIntoArcs,
 } from "@/features/main/components/globe.geometry";
 import type {
+  CountryIssueData,
   CountryFeature,
   GeoJsonData,
   GlobeController,
+  IssueData,
   LabelData,
   PlaceSearchResult,
+  SubIssueData,
 } from "@/features/main/components/globe.types";
 import { GlobeVisualizationView } from "@/features/main/components/GlobeVisualizationView";
 import {
@@ -49,6 +52,90 @@ import { useGlobePolygons } from "@/features/main/components/useGlobePolygons";
 import { searchPlacesByText } from "@/features/main/place-search.api";
 import { useUiStore } from "@/store/ui-store";
 
+const DEFAULT_SUB_ISSUE_TEMPLATES: Array<{
+  title: string;
+  detail: (issueTitle: string, iso: string) => string;
+}> = [
+  {
+    title: "?? ??",
+    detail: (issueTitle, iso) =>
+      `${iso}? "${issueTitle}"? ??? ?? ??? ???? ?????.`,
+  },
+  {
+    title: "????",
+    detail: (issueTitle, iso) =>
+      `"${issueTitle}"? ${iso} ????????? ??? 1?/2? ????? ?????.`,
+  },
+  {
+    title: "?? ??",
+    detail: (issueTitle) =>
+      `"${issueTitle}"? ??? ?? ?? ? ????? ??? ?????.`,
+  },
+  {
+    title: "?? ? ??",
+    detail: (issueTitle) =>
+      `"${issueTitle}"? ?? ??? ?????? ??? ?? ??? ?????.`,
+  },
+  {
+    title: "????",
+    detail: (issueTitle) =>
+      `"${issueTitle}"? ?? ??? ????? ?? ?? ??? ?????.`,
+  },
+  {
+    title: "????",
+    detail: (issueTitle) =>
+      `"${issueTitle}"? ?? ?? ??? ?? ?? ???? ???? ?????.`,
+  },
+  {
+    title: "?? ?????",
+    detail: (issueTitle) =>
+      `"${issueTitle}"? ?? ????? ??? ???????? ???? ??????.`,
+  },
+  {
+    title: "??/?? ??",
+    detail: (issueTitle) =>
+      `"${issueTitle}" ?? ?????? ?? ??? ?? ??? ?????.`,
+  },
+  {
+    title: "?? ??",
+    detail: (issueTitle) =>
+      `"${issueTitle}" ?? ??????????? ??? ??? ?????.`,
+  },
+  {
+    title: "?? ????",
+    detail: (issueTitle) =>
+      `"${issueTitle}"? ???????? ????? ?????? ?????.`,
+  },
+];
+
+function expandSubIssues(issue: IssueData, iso: string): SubIssueData[] {
+  const existingByTitle = new Map(issue.subIssues.map((subIssue) => [subIssue.title, subIssue]));
+
+  return DEFAULT_SUB_ISSUE_TEMPLATES.map((template, index) => {
+    const existing = existingByTitle.get(template.title);
+    return {
+      id: existing?.id ?? `${issue.id}-sub-${index + 1}`,
+      title: template.title,
+      detail: existing?.detail ?? template.detail(issue.title, iso),
+    };
+  });
+}
+
+function normalizeCountryIssueData(
+  countryIssueData: CountryIssueData,
+  iso: string,
+): CountryIssueData {
+  return {
+    ...countryIssueData,
+    issues: countryIssueData.issues.map((issue) => ({
+      ...issue,
+      subIssues: expandSubIssues(issue, iso),
+    })),
+  };
+}
+
+type SubIssueViewMode = "zoom" | "drilldown" | null;
+
 export default function GlobeVisualization({
   isLanding = false,
 }: { isLanding?: boolean } = {}) {
@@ -59,6 +146,11 @@ export default function GlobeVisualization({
   const VISIBILITY_THRESHOLD_BUFFER = 0.01;
   const ISSUE_FOCUS_ALTITUDE_MIN = 0.25;
   const ISSUE_FOCUS_ALTITUDE_MAX = 0.48;
+  const SUB_ISSUE_SPLIT_ZOOM_THRESHOLD = 0.45;
+  const SUB_ISSUE_ZOOM_THRESHOLD = 0.16;
+  const SUB_ISSUE_LIST_FOCUS_ALTITUDE = 0.32;
+  const SUB_ISSUE_SPLIT_ZOOM_EPSILON = 0.001;
+  const COUNTRY_CLICK_FOCUS_ALTITUDE = 0.44;
   const ISSUE_COLOR = "rgba(122, 190, 255, 0.56)";
   const ISSUE_ACTIVE_COLOR = "rgba(255, 242, 196, 0.9)";
   const SUB_ISSUE_COLOR = "rgba(52, 211, 235, 0.56)";
@@ -87,6 +179,8 @@ export default function GlobeVisualization({
   const [selectedSubIssueId, setSelectedSubIssueId] = useState<string | null>(
     null,
   );
+  const [subIssueViewMode, setSubIssueViewMode] =
+    useState<SubIssueViewMode>(null);
   const [isLoaded, setIsLoaded] = useState(false);
   const [zoomAltitude, setZoomAltitude] = useState(2.0);
   const [viewCenter, setViewCenter] = useState({ lat: 25, lng: 0 });
@@ -202,7 +296,7 @@ export default function GlobeVisualization({
     globeStageRef,
     hoverReleaseHoldMs: HOVER_RELEASE_HOLD_MS,
   });
-  // GeoJSON 데이터 로드
+  // GeoJSON ?°ì´??ë¡ë
   useEffect(() => {
     fetch(
       "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson",
@@ -214,7 +308,7 @@ export default function GlobeVisualization({
         );
         setCountries(filtered);
 
-        // 라벨 데이터 생성
+        // ?¼ë²¨ ?°ì´???ì±
         const labels = filtered.map((country) => {
           const center = getPolygonCenter(country);
           return {
@@ -230,11 +324,11 @@ export default function GlobeVisualization({
       });
   }, []);
 
-  // 지구본 초기 설정
+  // ì§êµ¬ë³¸ ì´ê¸° ?¤ì 
   useEffect(() => {
     if (!isLoaded) return;
 
-    // next/dynamic으로 인해 ref 할당이 useEffect 이후에 완료될 수 있으므로 polling 적용
+    // next/dynamic?¼ë¡ ?¸í´ ref ? ë¹??useEffect ?´í???ë£?????ì¼ë¯ë¡?polling ?ì©
     const interval = setInterval(() => {
       const globe = globeEl.current as GlobeController;
       if (globe && globe.controls && globe.controls()) {
@@ -247,7 +341,7 @@ export default function GlobeVisualization({
           globe.controls().autoRotateSpeed = initialSpeed;
         }
 
-        // 랜딩 페이지일 경우 스크롤/드래그 완전히 차단 (이중 안전장치)
+        // ?ë© ?ì´ì§??ê²½ì° ?¤í¬ë¡??ëê·??ì ??ì°¨ë¨ (?´ì¤ ?ì ?¥ì¹)
         globe.controls().enableZoom = !isLanding;
         if (isLanding) {
           globe.controls().enablePan = false;
@@ -308,9 +402,13 @@ export default function GlobeVisualization({
   }, [applyAutoRotateByAltitude, selectedSubIssueId, zoomAltitude]);
 
   useEffect(() => {
-    setSelectedIssueId(null);
-    setSelectedSubIssueId(null);
     setRightPanelCountry(selectedCountry?.properties.ISO_A3 ?? null);
+
+    if (!selectedCountry) {
+      setSelectedIssueId(null);
+      setSelectedSubIssueId(null);
+      setSubIssueViewMode(null);
+    }
   }, [selectedCountry?.properties.ISO_A3, setRightPanelCountry]);
 
   useEffect(() => {
@@ -410,13 +508,13 @@ export default function GlobeVisualization({
       const results = await searchPlacesByText(query);
       setPlaceResults(results);
       if (results.length === 0) {
-        setPlaceSearchError("검색 결과가 없습니다.");
+        setPlaceSearchError("ê²??ê²°ê³¼ê° ?ìµ?ë¤.");
       }
     } catch (error) {
       const message =
         error instanceof Error
           ? error.message
-          : "장소 검색 중 오류가 발생했습니다.";
+          : "?¥ì ê²??ì¤??¤ë¥ê° ë°ì?ìµ?ë¤.";
       setPlaceSearchError(message);
     } finally {
       setIsPlaceSearching(false);
@@ -429,6 +527,7 @@ export default function GlobeVisualization({
       setSelectedCountry(null);
       setSelectedIssueId(null);
       setSelectedSubIssueId(null);
+      setSubIssueViewMode(null);
       setHoverD(null);
       focusOnCoordinates(place.lat, place.lng, 0.34, 900);
     },
@@ -452,6 +551,28 @@ export default function GlobeVisualization({
     (lat: number, lng: number, altitude: number) =>
       normalizeLongitude(lng - calculateLngOffsetForRightPanel(lat, altitude)),
     [],
+  );
+  const focusCountryTop10View = useCallback(
+    (country: CountryFeature | null, duration = 760) => {
+      if (!country) return;
+      const targetLabel = labelData.find(
+        (label) => label.iso === country.properties.ISO_A3,
+      );
+      const targetCenter =
+        country.properties.ISO_A3 === "KOR"
+          ? getInteriorPointFromRing(getPrimaryRing(country))
+          : (targetLabel ?? getPolygonCenter(country));
+      const targetAltitude = COUNTRY_CLICK_FOCUS_ALTITUDE;
+      const targetLng = getUiBiasedLng(targetCenter.lng, targetAltitude);
+      focusOnCoordinates(targetCenter.lat, targetLng, targetAltitude, duration);
+    },
+    [
+      focusOnCoordinates,
+      getInteriorPointFromRing,
+      getPrimaryRing,
+      getUiBiasedLng,
+      labelData,
+    ],
   );
 
   const labelCenterByIso = useMemo(() => {
@@ -509,13 +630,15 @@ export default function GlobeVisualization({
     return nameMap;
   }, [countries, getLocalizedCountryName]);
   const countryIssueByIso = useMemo(() => {
-    const issueMap = new Map<string, (typeof COUNTRY_ISSUES)[string]>();
+    const issueMap = new Map<string, CountryIssueData>();
     for (const country of countries) {
       const iso = country.properties.ISO_A3;
       const countryName = countryNameByIso.get(iso) ?? country.properties.NAME;
+      const baseCountryIssueData =
+        COUNTRY_ISSUES[iso] ?? buildFallbackCountryIssue(countryName, iso);
       issueMap.set(
         iso,
-        COUNTRY_ISSUES[iso] ?? buildFallbackCountryIssue(countryName, iso),
+        normalizeCountryIssueData(baseCountryIssueData, iso),
       );
     }
     return issueMap;
@@ -525,7 +648,7 @@ export default function GlobeVisualization({
     for (const [iso, countryIssueData] of countryIssueByIso) {
       topIssueMap.set(
         iso,
-        countryIssueData.issues[0]?.title ?? "이슈 정보 없음",
+        countryIssueData.issues[0]?.title ?? "?´ì ?ë³´ ?ì",
       );
     }
     return topIssueMap;
@@ -579,7 +702,7 @@ export default function GlobeVisualization({
         return {
           iso,
           name,
-          description: `${name}은(는) ${selectedCountryName}의 "${selectedIssue.title}" 이슈와 연결되는 ${context} 흐름에서 함께 관찰해야 할 국가입니다.`,
+          description: `${name}?(?? ${selectedCountryName}??"${selectedIssue.title}" ?´ì? ?°ê²°?ë ${context} ?ë¦?ì ?¨ê» ê´ì°°í´????êµ???ë??`,
         };
       });
   }, [
@@ -600,7 +723,7 @@ export default function GlobeVisualization({
   const panelIssueSummary = useMemo(() => {
     if (!selectedIssue) return "";
     if (selectedSubIssue) {
-      return `${selectedIssue.title} 이슈 안에서 "${selectedSubIssue.title}" 핵심은 ${selectedSubIssue.detail}`;
+      return `${selectedIssue.title} ?´ì ?ì??"${selectedSubIssue.title}" ?µì¬? ${selectedSubIssue.detail}`;
     }
     return selectedIssue.summary;
   }, [selectedIssue, selectedSubIssue]);
@@ -608,16 +731,16 @@ export default function GlobeVisualization({
     if (!selectedIssue) return "";
     const context = getIssueRelationContext(selectedIssue.title);
     if (selectedSubIssue) {
-      return `"${selectedSubIssue.title}"를 이해하려면 상위 이슈인 "${selectedIssue.title}"의 ${context} 구조를 먼저 봐야 합니다. 정책 변화 속도, 주요 국가 반응, 공급·수요 지표를 함께 확인하면 맥락을 빠르게 잡을 수 있습니다.`;
+      return `"${selectedSubIssue.title}"ë¥??´í´?ë ¤ë©??ì ?´ì??"${selectedIssue.title}"??${context} êµ¬ì¡°ë¥?ë¨¼ì? ë´ì¼ ?©ë?? ?ì± ë³???ë, ì£¼ì êµ?? ë°ì, ê³µê¸Â·?ì ì§?ë? ?¨ê» ?ì¸?ë©´ ë§¥ë½??ë¹ ë¥´ê²??¡ì ???ìµ?ë¤.`;
     }
-    return `"${selectedIssue.title}"은(는) ${context} 축에서 움직이는 이슈입니다. 글로벌 정책, 주요국 시장 신호, 산업 체인 변화를 같이 봐야 변동의 원인을 정확히 해석할 수 있습니다.`;
+    return `"${selectedIssue.title}"?(?? ${context} ì¶ì???ì§ì´???´ì?ë?? ê¸ë¡ë² ?ì±, ì£¼ìêµ??ì¥ ? í¸, ?°ì ì²´ì¸ ë³?ë? ê°ì´ ë´ì¼ ë³?ì ?ì¸???í???´ì?????ìµ?ë¤.`;
   }, [selectedIssue, selectedSubIssue]);
   const panelPersonalizedImpact = useMemo(() => {
     if (!selectedIssue) return "";
     if (selectedSubIssue) {
-      return `개인 관점에서는 "${selectedSubIssue.title}"가 소비 물가, 일자리 안정성, 투자 변동성에 직접 영향을 줄 수 있습니다. 본인의 관심 산업·자산·직무와 연결해 영향도를 우선순위로 점검하는 것이 좋습니다.`;
+      return `ê°ì¸ ê´?ì?ë "${selectedSubIssue.title}"ê° ?ë¹ ë¬¼ê?, ?¼ìë¦??ì ?? ?¬ì ë³?ì±??ì§ì  ?í¥??ì¤????ìµ?ë¤. ë³¸ì¸??ê´???°ìÂ·?ì°Â·ì§ë¬´? ?°ê²°???í¥?ë? ?°ì ?ìë¡??ê??ë ê²ì´ ì¢ìµ?ë¤.`;
     }
-    return `"${selectedIssue.title}"는 개인에게 생활비, 커리어 기회, 자산 가격 변동으로 체감됩니다. 사용자의 관심사(산업/투자/소비 패턴)에 맞춰 영향 경로를 분리해 보면 의사결정이 쉬워집니다.`;
+    return `"${selectedIssue.title}"??ê°ì¸?ê² ?íë¹? ì»¤ë¦¬??ê¸°í, ?ì° ê°ê²?ë³?ì¼ë¡?ì²´ê°?©ë?? ?¬ì©?ì ê´?¬ì¬(?°ì/?¬ì/?ë¹ ?¨í´)??ë§ì¶° ?í¥ ê²½ë¡ë¥?ë¶ë¦¬??ë³´ë©´ ?ì¬ê²°ì ???¬ìì§ë??`;
   }, [selectedIssue, selectedSubIssue]);
   const koreaBaseRing = useMemo(() => {
     if (!selectedCountry || selectedCountry.properties.ISO_A3 !== "KOR")
@@ -696,28 +819,6 @@ export default function GlobeVisualization({
       getCountryFocusAltitude(selectedCountry) + VISIBILITY_THRESHOLD_BUFFER
     );
   }, [VISIBILITY_THRESHOLD_BUFFER, getCountryFocusAltitude, selectedCountry]);
-  const selectedCountrySubIssueZoomThreshold = useMemo(() => {
-    if (!selectedCountry) return ISSUE_FOCUS_ALTITUDE_MIN;
-    const countryAltitude = getCountryFocusAltitude(selectedCountry);
-    const issueFocusAltitude =
-      getIssueFocusAltitudeByCountryAltitude(countryAltitude);
-
-    if (issueFocusAltitude <= ISSUE_FOCUS_ALTITUDE_MIN) {
-      return ISSUE_FOCUS_ALTITUDE_MIN;
-    }
-
-    return Math.min(
-      ISSUE_FOCUS_ALTITUDE_MAX + VISIBILITY_THRESHOLD_BUFFER,
-      issueFocusAltitude + VISIBILITY_THRESHOLD_BUFFER,
-    );
-  }, [
-    ISSUE_FOCUS_ALTITUDE_MAX,
-    ISSUE_FOCUS_ALTITUDE_MIN,
-    VISIBILITY_THRESHOLD_BUFFER,
-    getCountryFocusAltitude,
-    getIssueFocusAltitudeByCountryAltitude,
-    selectedCountry,
-  ]);
   const centerCountryIssueZoomThreshold = useMemo(() => {
     if (!centerCountry) return COUNTRY_FOCUS_ALTITUDE;
     return getCountryFocusAltitude(centerCountry) + VISIBILITY_THRESHOLD_BUFFER;
@@ -743,10 +844,41 @@ export default function GlobeVisualization({
   ]);
   const isCountryIssueVisible =
     Boolean(selectedCountry) &&
-    zoomAltitude <= selectedCountryIssueZoomThreshold;
+    zoomAltitude <=
+      SUB_ISSUE_SPLIT_ZOOM_THRESHOLD + SUB_ISSUE_SPLIT_ZOOM_EPSILON;
   const isSubIssueZoomLevel =
     Boolean(selectedCountry) &&
-    zoomAltitude <= selectedCountrySubIssueZoomThreshold;
+    zoomAltitude <=
+      SUB_ISSUE_ZOOM_THRESHOLD + SUB_ISSUE_SPLIT_ZOOM_EPSILON;
+  useEffect(() => {
+    if (!selectedCountry || !selectedIssueId) {
+      if (subIssueViewMode !== null) {
+        setSubIssueViewMode(null);
+      }
+      return;
+    }
+
+    if (subIssueViewMode === "drilldown") {
+      return;
+    }
+
+    if (isSubIssueZoomLevel) {
+      if (subIssueViewMode !== "zoom") {
+        setSubIssueViewMode("zoom");
+      }
+      return;
+    }
+
+    if (!selectedSubIssueId && subIssueViewMode === "zoom") {
+      setSubIssueViewMode(null);
+    }
+  }, [
+    isSubIssueZoomLevel,
+    selectedCountry,
+    selectedIssueId,
+    selectedSubIssueId,
+    subIssueViewMode,
+  ]);
   const isKoreaSegmentationActive =
     ENABLE_KOREA_SEGMENTATION &&
     selectedCountry?.properties.ISO_A3 === "KOR" &&
@@ -887,8 +1019,8 @@ export default function GlobeVisualization({
     isLanding,
     isCountryIssueVisible,
     isSubIssueZoomLevel,
+    subIssueViewMode,
     isKoreaSegmentationActive,
-    visibleCountries,
     countries,
     labelData,
     labelCenterByIso,
@@ -896,7 +1028,6 @@ export default function GlobeVisualization({
     selectedCountryIssue,
     selectedIssueId,
     selectedSubIssueId,
-    countryIssueByIso,
     countryNameByIso,
     countryTopIssueByIso,
     koreaIssueRegions,
@@ -912,6 +1043,8 @@ export default function GlobeVisualization({
     setSelectedIssueId,
     setSelectedSubIssueId,
     setLabelButtonHoverState,
+    hideLabelsDuringTransition:
+      Boolean(selectedSubIssueId) && isFocusTransitioning,
   });
   const renderCountryLabelElement = useCallback(
     (d: object) => buildCountryLabelElement(d as LabelData),
@@ -919,11 +1052,12 @@ export default function GlobeVisualization({
   );
 
   const {
-    focusOnCountry,
-    handleIssueSelect,
+    focusOnCountry: focusOnCountryBase,
+    handleIssueSelect: handleIssueSelectBase,
+    handleIssueDrillDown: handleIssueDrillDownBase,
     handleSubIssueSelect,
-    handleCloseRightPanel,
-    handlePolygonClick,
+    handleCloseRightPanel: handleCloseRightPanelBase,
+    handlePolygonClick: handlePolygonClickBase,
     filteredCountries,
   } = useGlobeFocusHandlers({
     countries,
@@ -932,11 +1066,15 @@ export default function GlobeVisualization({
     issueLabels,
     selectedCountry,
     selectedCountryIssue,
+    countryIssueByIso,
     isKoreaSegmentationActive,
     koreaIssueRegions,
     koreaAllSubIssueRegions,
     getLocalizedCountryName,
     getCountryFocusAltitude,
+    countryClickFocusAltitude: COUNTRY_CLICK_FOCUS_ALTITUDE,
+    subIssueZoomThreshold: SUB_ISSUE_ZOOM_THRESHOLD,
+    subIssueListFocusAltitude: SUB_ISSUE_LIST_FOCUS_ALTITUDE,
     getIssueFocusAltitude,
     getSubIssueFocusAltitude,
     getUiBiasedLng,
@@ -951,6 +1089,42 @@ export default function GlobeVisualization({
     setSelectedIssueId,
     setSelectedSubIssueId,
   });
+  const focusOnCountry = useCallback(
+    (country: CountryFeature) => {
+      setSubIssueViewMode(null);
+      focusOnCountryBase(country);
+    },
+    [focusOnCountryBase],
+  );
+  const handleIssueSelect = useCallback(
+    (issueId: string) => {
+      setSubIssueViewMode(null);
+      handleIssueSelectBase(issueId);
+    },
+    [handleIssueSelectBase],
+  );
+  const handleIssueDrillDown = useCallback(
+    (issueId: string) => {
+      setSubIssueViewMode("drilldown");
+      handleIssueDrillDownBase(issueId);
+    },
+    [handleIssueDrillDownBase],
+  );
+  const handleCloseRightPanel = useCallback(() => {
+    setSubIssueViewMode(null);
+    handleCloseRightPanelBase();
+  }, [handleCloseRightPanelBase]);
+  const handlePolygonClick = useCallback(
+    (d: object) => {
+      const feature = d as RenderPolygonFeature;
+      const layer = feature.properties.__layer ?? "country";
+      if (layer !== "subIssue") {
+        setSubIssueViewMode(null);
+      }
+      handlePolygonClickBase(d);
+    },
+    [handlePolygonClickBase],
+  );
   const handleIssueSelectRef = useRef(handleIssueSelect);
   useEffect(() => {
     handleIssueSelectRef.current = handleIssueSelect;
@@ -1045,10 +1219,10 @@ export default function GlobeVisualization({
   const hoverTitle = useMemo(() => {
     if (!hoverD) return "";
     if (hoverLayer === "issue") {
-      return `이슈: ${hoverIssueTitle ?? hoverD.properties.__issueId ?? ""}`;
+      return `?´ì: ${hoverIssueTitle ?? hoverD.properties.__issueId ?? ""}`;
     }
     if (hoverLayer === "subIssue") {
-      return `서브이슈: ${hoverSubIssueTitle ?? hoverD.properties.__subIssueId ?? ""}`;
+      return `?ë¸?´ì: ${hoverSubIssueTitle ?? hoverD.properties.__subIssueId ?? ""}`;
     }
     return getLocalizedCountryName(hoverD);
   }, [
@@ -1061,17 +1235,46 @@ export default function GlobeVisualization({
   const hoverSubtitle =
     hoverLayer === "country"
       ? `ISO: ${hoverD?.properties.ISO_A3 ?? ""}`
-      : "클릭 시 확대/분할 전환";
+      : "?´ë¦­ ???ë?/ë¶í  ?í";
   const isIssuePanelOpen = Boolean(
     selectedCountry && selectedCountryIssue && rightPanel.open,
   );
   const panelSelectedIssueId = rightPanel.issueId ?? selectedIssueId;
   const panelSelectedSubIssueId = rightPanel.subIssueId ?? selectedSubIssueId;
+  const isDetailMode = Boolean(panelSelectedSubIssueId);
+  const handleReturnToTop10 = useCallback(() => {
+    setSubIssueViewMode(null);
+    setSelectedSubIssueId(null);
+    focusCountryTop10View(selectedCountry);
+  }, [focusCountryTop10View, selectedCountry]);
+  const handleBackFromDetail = useCallback(() => {
+    handleReturnToTop10();
+  }, [handleReturnToTop10]);
+  const handleGlobeBackgroundClick = useCallback(() => {
+    if (!selectedCountry) return;
+    if (isSubIssueZoomLevel || selectedSubIssueId) {
+      handleReturnToTop10();
+      return;
+    }
+    if (isIssuePanelOpen) {
+      handleCloseRightPanel();
+    }
+  }, [
+    handleCloseRightPanel,
+    handleReturnToTop10,
+    isIssuePanelOpen,
+    isSubIssueZoomLevel,
+    selectedCountry,
+    selectedSubIssueId,
+  ]);
   const rightPanelWidthCss = "clamp(480px, 44vw, 760px)";
-  const shouldReserveSubIssueLane = Boolean(
+  const shouldReserveIssueLane = Boolean(
     !isLanding &&
       isDesktopViewport &&
-      isIssuePanelOpen &&
+      isIssuePanelOpen,
+  );
+  const shouldReserveSubIssueLane = Boolean(
+    shouldReserveIssueLane &&
       panelSelectedSubIssueId,
   );
   const globeCanvasWidth = isLanding
@@ -1080,10 +1283,13 @@ export default function GlobeVisualization({
   const centeredGlobeShiftPx = isLanding
     ? 0
     : Math.round((globeCanvasWidth - viewportSize.width) / 2);
+  const issueGlobeShiftPx = Math.round(viewportSize.width * 0.6);
   const subIssueGlobeShiftPx = Math.round(viewportSize.width * 0.8);
   const totalGlobeShiftPx = shouldReserveSubIssueLane
     ? subIssueGlobeShiftPx
-    : centeredGlobeShiftPx;
+    : shouldReserveIssueLane
+      ? issueGlobeShiftPx
+      : centeredGlobeShiftPx;
 
   return (
     <GlobeVisualizationView
@@ -1104,6 +1310,7 @@ export default function GlobeVisualization({
       getPolygonAltitude={getPolygonAltitude}
       onPolygonHover={handlePolygonHover}
       onPolygonClick={handlePolygonClick}
+      onGlobeBackgroundClick={handleGlobeBackgroundClick}
       onZoom={handleZoom}
       displayLabels={displayLabels}
       renderCountryLabelElement={renderCountryLabelElement}
@@ -1120,7 +1327,14 @@ export default function GlobeVisualization({
       relatedCountries={relatedCountries}
       getLocalizedCountryName={getLocalizedCountryName}
       onCloseRightPanel={handleCloseRightPanel}
+      onIssueSelect={handleIssueSelect}
+      onIssueDrillDown={handleIssueDrillDown}
       onSubIssueSelect={handleSubIssueSelect}
+      onBackFromDetail={handleBackFromDetail}
+      onReturnToTop10={handleReturnToTop10}
+      isDetailMode={isDetailMode}
+      isSubIssueZoomLevel={isSubIssueZoomLevel}
+      subIssueViewMode={subIssueViewMode}
       countryQuery={countryQuery}
       filteredCountries={filteredCountries}
       placeQuery={placeQuery}

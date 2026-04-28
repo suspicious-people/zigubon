@@ -1,5 +1,5 @@
 import { Search, MapPinned, Flag } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import CountryIssueRightPanel from "@/features/main/components/CountryIssueRightPanel";
 import { Button } from "@/components/ui/action/button";
 import { Input } from "@/components/ui/form/input";
@@ -45,59 +45,293 @@ export function GlobeHoverInfoCard({
       className={`absolute top-24 lg:top-28 left-6 lg:left-10 z-20 rounded-xl p-4 shadow-2xl border backdrop-blur-md transition-all duration-200 ${kindStyle}`}
     >
       <div className="text-primary font-bold text-xl">{title}</div>
-      <div className="text-cyan-50/75 text-sm mt-1">{subtitle}</div>
+      <div className="mt-1 text-sm text-cyan-50/75">{subtitle}</div>
       {topIssue && (
-        <div className="text-cyan-100/80 text-xs mt-1">탑1 이슈: {topIssue}</div>
+        <div className="mt-1 text-xs text-cyan-100/80">대표 이슈: {topIssue}</div>
       )}
     </div>
   );
 }
 
-type GlobeSubIssueFloatingListProps = {
+type GlobeMiddleIssueListProps = {
   rightPanelWidthCss: string;
-  selectedIssue: IssueData;
-  selectedSubIssueId: string;
+  selectedCountryIssue: CountryIssueData;
+  selectedIssueId: string | null;
+  selectedSubIssueId: string | null;
+  onIssueSelect: (issueId: string) => void;
+  onIssueDrillDown: (issueId: string) => void;
   onSubIssueSelect: (subIssueId: string) => void;
+  onBackFromDetail: () => void;
+  onReturnToTop10: () => void;
+  isDetailMode: boolean;
+  isSubIssueZoomLevel: boolean;
+  subIssueViewMode: "zoom" | "drilldown" | null;
 };
 
-export function GlobeSubIssueFloatingList({
+export function GlobeMiddleIssueList({
   rightPanelWidthCss,
-  selectedIssue,
+  selectedCountryIssue,
+  selectedIssueId,
   selectedSubIssueId,
+  onIssueSelect,
+  onIssueDrillDown,
   onSubIssueSelect,
-}: GlobeSubIssueFloatingListProps) {
+  onBackFromDetail,
+  onReturnToTop10,
+  isDetailMode,
+  isSubIssueZoomLevel,
+  subIssueViewMode,
+}: GlobeMiddleIssueListProps) {
+  const [expandedIssueId, setExpandedIssueId] = useState<string | null>(null);
+  const issues = useMemo(
+    () => selectedCountryIssue.issues.slice(0, 10),
+    [selectedCountryIssue],
+  );
+  const activeIssueId = selectedIssueId ?? issues[0]?.id ?? null;
+  const expandedIssue = useMemo(
+    () => issues.find((issue) => issue.id === expandedIssueId) ?? null,
+    [expandedIssueId, issues],
+  );
+  const isZoomSubIssueMode =
+    subIssueViewMode === "zoom" &&
+    (isSubIssueZoomLevel || Boolean(selectedSubIssueId));
+  const allSubIssues = useMemo(
+    () =>
+      issues.flatMap((issue) =>
+        issue.subIssues.map((subIssue) => ({
+          issueId: issue.id,
+          issueTitle: issue.title,
+          subIssue,
+        })),
+      ),
+    [issues],
+  );
+
+  useEffect(() => {
+    setExpandedIssueId(null);
+  }, [selectedCountryIssue]);
+
+  useEffect(() => {
+    if (!expandedIssueId) return;
+    if (issues.some((issue) => issue.id === expandedIssueId)) return;
+    setExpandedIssueId(null);
+  }, [expandedIssueId, issues]);
+
+  useEffect(() => {
+    if (!activeIssueId) return;
+    if (subIssueViewMode !== "drilldown") return;
+    setExpandedIssueId(activeIssueId);
+  }, [activeIssueId, subIssueViewMode]);
+
+  useEffect(() => {
+    if (!isZoomSubIssueMode) return;
+    setExpandedIssueId(null);
+  }, [isZoomSubIssueMode]);
+
+  useEffect(() => {
+    if (subIssueViewMode !== null) return;
+    setExpandedIssueId(null);
+  }, [subIssueViewMode]);
+
   return (
     <div
-      className="absolute top-1/2 -translate-y-1/2 z-30 w-[300px] p-6 lg:flex flex-col gap-6 pointer-events-none"
+      className="absolute top-1/2 -translate-y-1/2 z-30 w-[320px] p-6 lg:flex flex-col gap-6 pointer-events-none"
       style={{ right: rightPanelWidthCss }}
     >
-      <div className="pointer-events-auto flex flex-col gap-4">
-        {selectedIssue.subIssues.map((sub) => {
-          const isActive = sub.id === selectedSubIssueId;
-          return (
-            <button
-              key={sub.id}
-              onClick={() => onSubIssueSelect(sub.id)}
-              className={`group flex items-center gap-4 text-left transition-all ${isActive ? "scale-105" : "hover:translate-x-2"
-                }`}
-            >
-              <div
-                className={`h-px transition-all ${isActive
-                  ? "w-12 bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.8)]"
-                  : "w-6 bg-white/30 group-hover:bg-white/60 group-hover:w-8"
-                  }`}
-              />
-              <span
-                className={`text-lg tracking-wide transition-colors ${isActive
-                  ? "text-cyan-200 font-bold drop-shadow-[0_0_4px_rgba(34,211,238,0.5)]"
-                  : "text-white/60 group-hover:text-white"
-                  }`}
+      <div className="pointer-events-auto flex max-h-[72vh] flex-col gap-3 overflow-y-auto pr-1">
+        {isZoomSubIssueMode ? (
+          <>
+            <div className="rounded-xl border border-sky-200/20 bg-slate-950/35 px-3 py-2 backdrop-blur">
+              <p className="text-[11px] uppercase tracking-[0.14em] text-sky-100/70">
+                Top 10 전체 서브이슈
+              </p>
+              <p className="mt-1 text-xs text-sky-100/80">
+                확대 진입 상태에서는 Top10 모든 이슈의 서브이슈를 함께 표시합니다.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 w-fit justify-start px-1 text-xs text-cyan-100 hover:bg-cyan-500/10"
+                onClick={() => onReturnToTop10()}
               >
-                {sub.title}
-              </span>
-            </button>
-          );
-        })}
+                Top10 목록으로
+              </Button>
+            </div>
+            {allSubIssues.map(({ issueId, issueTitle, subIssue }, index) => {
+              const isActive = subIssue.id === selectedSubIssueId;
+              return (
+                <button
+                  key={`${issueId}-${subIssue.id}`}
+                  type="button"
+                  onClick={() => onSubIssueSelect(subIssue.id)}
+                  className={`group flex items-start gap-3 rounded-lg border px-3 py-2 text-left transition-all ${
+                    isActive
+                      ? "scale-[1.02] border-cyan-300/55 bg-cyan-500/10"
+                      : "border-white/15 bg-white/5 hover:translate-x-1 hover:border-white/30"
+                  }`}
+                >
+                  <div
+                    className={`mt-[1px] h-5 w-5 shrink-0 rounded-full border text-center text-[11px] leading-[18px] ${
+                      isActive
+                        ? "border-cyan-300 text-cyan-100 bg-cyan-500/20"
+                        : "border-white/30 text-white/80 bg-white/10"
+                    }`}
+                  >
+                    {index + 1}
+                  </div>
+                  <span
+                    className={`text-sm leading-5 transition-colors ${
+                      isActive
+                        ? "font-semibold text-cyan-100"
+                        : "text-white/80 group-hover:text-white"
+                    }`}
+                  >
+                    {issueTitle} · {subIssue.title}
+                  </span>
+                </button>
+              );
+            })}
+          </>
+        ) : expandedIssue ? (
+          <>
+            <div className="rounded-xl border border-sky-200/20 bg-slate-950/35 px-3 py-2 backdrop-blur">
+              <p className="text-[11px] uppercase tracking-[0.14em] text-sky-100/70">
+                선택 이슈 서브이슈
+              </p>
+              <p className="mt-1 text-sm font-semibold text-sky-100">
+                {expandedIssue.title}
+              </p>
+              <p className="mt-1 text-[11px] text-cyan-100/75">
+                자세히 보기로 진입했기 때문에 선택한 이슈의 서브이슈만 표시합니다.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 w-fit justify-start px-1 text-xs text-cyan-100 hover:bg-cyan-500/10"
+                onClick={() => {
+                  setExpandedIssueId(null);
+                  onReturnToTop10();
+                }}
+              >
+                Top10 목록으로
+              </Button>
+              {isDetailMode && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 w-fit border-cyan-300/55 bg-cyan-950/30 px-2.5 text-xs text-cyan-100 hover:bg-cyan-900/35"
+                  onClick={() => onBackFromDetail()}
+                >
+                  뒤로가기
+                </Button>
+              )}
+            </div>
+            {expandedIssue.subIssues.map((subIssue, index) => {
+              const isActive = subIssue.id === selectedSubIssueId;
+              return (
+                <button
+                  key={subIssue.id}
+                  type="button"
+                  onClick={() => onSubIssueSelect(subIssue.id)}
+                  className={`group flex items-start gap-3 rounded-lg border px-3 py-2 text-left transition-all ${
+                    isActive
+                      ? "scale-[1.02] border-cyan-300/55 bg-cyan-500/10"
+                      : "border-white/15 bg-white/5 hover:translate-x-1 hover:border-white/30"
+                  }`}
+                >
+                  <div
+                    className={`mt-[1px] h-5 w-5 shrink-0 rounded-full border text-center text-[11px] leading-[18px] ${
+                      isActive
+                        ? "border-cyan-300 text-cyan-100 bg-cyan-500/20"
+                        : "border-white/30 text-white/80 bg-white/10"
+                    }`}
+                  >
+                    {index + 1}
+                  </div>
+                  <span
+                    className={`text-sm leading-5 transition-colors ${
+                      isActive
+                        ? "font-semibold text-cyan-100"
+                        : "text-white/80 group-hover:text-white"
+                    }`}
+                  >
+                    {subIssue.title}
+                  </span>
+                </button>
+              );
+            })}
+          </>
+        ) : (
+          <>
+            <div className="rounded-xl border border-sky-200/20 bg-slate-950/35 px-3 py-2 backdrop-blur">
+              <p className="text-[11px] uppercase tracking-[0.14em] text-sky-100/70">
+                Top 10 메인 이슈
+              </p>
+              <p className="mt-1 text-xs text-sky-100/80">
+                이슈를 선택하거나 자세히 보기로 서브이슈 화면에 진입할 수 있습니다.
+              </p>
+            </div>
+            {issues.map((issue, index) => {
+              const isActive = issue.id === activeIssueId;
+              return (
+                <div
+                  key={issue.id}
+                  className={`rounded-lg border px-3 py-2 transition-colors ${
+                    isActive
+                      ? "border-cyan-300/55 bg-cyan-500/10"
+                      : "border-white/15 bg-white/5"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onIssueSelect(issue.id)}
+                    className="flex w-full items-start gap-3 text-left"
+                  >
+                    <div
+                      className={`mt-[1px] h-5 w-5 shrink-0 rounded-full border text-center text-[11px] leading-[18px] ${
+                        isActive
+                          ? "border-cyan-300 text-cyan-100 bg-cyan-500/20"
+                          : "border-white/30 text-white/80 bg-white/10"
+                      }`}
+                    >
+                      {index + 1}
+                    </div>
+                    <span
+                      className={`text-sm leading-5 ${
+                        isActive
+                          ? "font-semibold text-cyan-100"
+                          : "text-white/85"
+                      }`}
+                    >
+                      {issue.title}
+                    </span>
+                  </button>
+                  <div className="mt-2 flex justify-end">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 px-2 text-xs"
+                      onClick={() => {
+                        onIssueDrillDown(issue.id);
+                        setExpandedIssueId(issue.id);
+                      }}
+                    >
+                      자세히 보기
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </>
+        )}
       </div>
     </div>
   );
@@ -117,14 +351,21 @@ type GlobeIssuePanelSectionProps = {
   relatedCountries: RelatedCountryInfo[];
   getLocalizedCountryName: (country: CountryFeature) => string;
   onClose: () => void;
+  onIssueSelect: (issueId: string) => void;
+  onIssueDrillDown: (issueId: string) => void;
   onSubIssueSelect: (subIssueId: string) => void;
+  onBackFromDetail: () => void;
+  onReturnToTop10: () => void;
+  isDetailMode: boolean;
+  isSubIssueZoomLevel: boolean;
+  subIssueViewMode: "zoom" | "drilldown" | null;
 };
 
 export function GlobeIssuePanelSection({
   isVisible,
   selectedCountry,
   selectedCountryIssue,
-  selectedIssue,
+  selectedIssue: _selectedIssue,
   panelSelectedIssueId,
   panelSelectedSubIssueId,
   rightPanelWidthCss,
@@ -134,20 +375,33 @@ export function GlobeIssuePanelSection({
   relatedCountries,
   getLocalizedCountryName,
   onClose,
+  onIssueSelect,
+  onIssueDrillDown,
   onSubIssueSelect,
+  onBackFromDetail,
+  onReturnToTop10,
+  isDetailMode,
+  isSubIssueZoomLevel,
+  subIssueViewMode,
 }: GlobeIssuePanelSectionProps) {
   if (!isVisible || !selectedCountry || !selectedCountryIssue) return null;
 
   return (
     <>
-      {panelSelectedSubIssueId && selectedIssue && (
-        <GlobeSubIssueFloatingList
-          rightPanelWidthCss={rightPanelWidthCss}
-          selectedIssue={selectedIssue}
-          selectedSubIssueId={panelSelectedSubIssueId}
-          onSubIssueSelect={onSubIssueSelect}
-        />
-      )}
+      <GlobeMiddleIssueList
+        rightPanelWidthCss={rightPanelWidthCss}
+        selectedCountryIssue={selectedCountryIssue}
+        selectedIssueId={panelSelectedIssueId}
+        selectedSubIssueId={panelSelectedSubIssueId}
+        onIssueSelect={onIssueSelect}
+        onIssueDrillDown={onIssueDrillDown}
+        onSubIssueSelect={onSubIssueSelect}
+        onBackFromDetail={onBackFromDetail}
+        onReturnToTop10={onReturnToTop10}
+        isDetailMode={isDetailMode}
+        isSubIssueZoomLevel={isSubIssueZoomLevel}
+        subIssueViewMode={subIssueViewMode}
+      />
 
       <CountryIssueRightPanel
         countryName={getLocalizedCountryName(selectedCountry)}
@@ -290,7 +544,7 @@ export function GlobeCountrySidebar({
 
   if (!visible) return null;
 
-    return (
+  return (
     <div
       className="pointer-events-auto absolute bottom-12 right-5 top-[46%] z-30 hidden w-[clamp(200px,14vw,236px)] overflow-hidden rounded-[2rem] border border-transparent bg-black/20 shadow-[0_18px_42px_rgba(2,8,20,0.18)] backdrop-blur-md lg:flex"
       style={{
@@ -548,21 +802,21 @@ export function GlobeZoomBadge({
     >
       <div className="flex items-end gap-4">
         <div>
-          <p className="text-muted-foreground text-xs">Globe Zoom (altitude)</p>
-          <p className="text-foreground text-lg font-semibold leading-tight">
+          <p className="text-xs text-muted-foreground">지구본 줌(고도)</p>
+          <p className="text-lg font-semibold leading-tight text-foreground">
             {zoomAltitude.toFixed(2)}
           </p>
         </div>
         <div className="h-8 w-px bg-border" />
         <div>
-          <p className="text-muted-foreground text-xs">Map Zoom (2D)</p>
-          <p className="text-foreground text-lg font-semibold leading-tight">
+          <p className="text-xs text-muted-foreground">지도 줌(2D)</p>
+          <p className="text-lg font-semibold leading-tight text-foreground">
             {mapZoom !== null ? mapZoom.toFixed(1) : "-"}
           </p>
-          <p className="text-[10px] text-muted-foreground leading-tight">
+          <p className="text-[10px] leading-tight text-muted-foreground">
             {isMapView
-              ? `${mapExitToGlobeZoom.toFixed(1)} 미만이면 3D 복귀`
-              : "2D에서 휠 확대/축소"}
+              ? `${mapExitToGlobeZoom.toFixed(1)} 미만이면 3D로 복귀`
+              : "2D에서 확대/축소 가능"}
           </p>
         </div>
       </div>
@@ -578,9 +832,9 @@ export function GlobeBottomGuide({ visible }: GlobeBottomGuideProps) {
   if (!visible) return null;
 
   return (
-    <div className="absolute bottom-6 left-6 lg:left-10 z-10">
-      <p className="text-muted-foreground text-xs lg:text-sm">
-        드래그하여 회전 | 스크롤로 확대/축소
+    <div className="absolute bottom-6 left-6 z-10 lg:left-10">
+      <p className="text-xs text-muted-foreground lg:text-sm">
+        드래그로 회전 | 스크롤로 확대/축소
       </p>
     </div>
   );

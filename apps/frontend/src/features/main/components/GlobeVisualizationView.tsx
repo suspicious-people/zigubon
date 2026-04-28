@@ -49,6 +49,9 @@ const SUN_LIGHT_DISTANCE_MULTIPLIER = 18;
 const SUN_REFRESH_INTERVAL_MS = 60_000;
 const TERMINATOR_SMOOTHNESS = 0.16;
 const NIGHT_LIGHT_INTENSITY = 1.35;
+const EARTH_SURFACE_SHININESS = 2;
+const EARTH_SURFACE_SPECULAR_COLOR = "#0f141a";
+const SUN_DIRECTIONAL_LIGHT_INTENSITY = 0.82 * Math.PI;
 
 function getDayOfYearUtc(date: Date) {
   const startOfYear = Date.UTC(date.getUTCFullYear(), 0, 0);
@@ -261,6 +264,7 @@ type GlobeVisualizationViewProps = {
   getPolygonAltitude: (d: object) => number;
   onPolygonHover: (d: object | null) => void;
   onPolygonClick: (d: object) => void;
+  onGlobeBackgroundClick: () => void;
   onZoom: (pov: { lat: number; lng: number; altitude: number }) => void;
   displayLabels: LabelData[];
   renderCountryLabelElement: (d: object) => HTMLDivElement;
@@ -278,7 +282,14 @@ type GlobeVisualizationViewProps = {
   relatedCountries: RelatedCountryInfo[];
   getLocalizedCountryName: (country: CountryFeature) => string;
   onCloseRightPanel: () => void;
+  onIssueSelect: (issueId: string) => void;
+  onIssueDrillDown: (issueId: string) => void;
   onSubIssueSelect: (subIssueId: string) => void;
+  onBackFromDetail: () => void;
+  onReturnToTop10: () => void;
+  isDetailMode: boolean;
+  isSubIssueZoomLevel: boolean;
+  subIssueViewMode: "zoom" | "drilldown" | null;
   countryQuery: string;
   filteredCountries: CountryFeature[];
   placeQuery: string;
@@ -319,6 +330,7 @@ export function GlobeVisualizationView({
   getPolygonAltitude,
   onPolygonHover,
   onPolygonClick,
+  onGlobeBackgroundClick,
   onZoom,
   displayLabels,
   renderCountryLabelElement,
@@ -335,7 +347,14 @@ export function GlobeVisualizationView({
   relatedCountries,
   getLocalizedCountryName,
   onCloseRightPanel,
+  onIssueSelect,
+  onIssueDrillDown,
   onSubIssueSelect,
+  onBackFromDetail,
+  onReturnToTop10,
+  isDetailMode,
+  isSubIssueZoomLevel,
+  subIssueViewMode,
   countryQuery,
   filteredCountries,
   placeQuery,
@@ -364,6 +383,8 @@ export function GlobeVisualizationView({
   const [mapZoom, setMapZoom] = useState<number | null>(null);
   const [solarTime, setSolarTime] = useState(() => new Date());
   const canShowMapView = !isLanding;
+  const canUseMapView =
+    canShowMapView && Boolean(selectedPlace) && !selectedCountry;
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const googleMapRef = useRef<GoogleMapInstance | null>(null);
   const googleMarkerRef = useRef<GoogleMapMarkerLike | null>(null);
@@ -383,8 +404,8 @@ export function GlobeVisualizationView({
   const globeMaterial = useMemo(() => {
     const material = new THREE.MeshPhongMaterial({
       color: new THREE.Color("#ffffff"),
-      shininess: 8,
-      specular: new THREE.Color("#3b4450"),
+      shininess: EARTH_SURFACE_SHININESS,
+      specular: new THREE.Color(EARTH_SURFACE_SPECULAR_COLOR),
       bumpScale: 7,
     });
 
@@ -512,10 +533,16 @@ export function GlobeVisualizationView({
       setMapZoom(null);
       return;
     }
+    if (!selectedPlace || selectedCountry) {
+      setIsMapView(false);
+      setMapError(null);
+      setMapZoom(null);
+      return;
+    }
     if (zoomAltitude <= AUTO_MAP_SWITCH_ALTITUDE) {
       setIsMapView(true);
     }
-  }, [canShowMapView, zoomAltitude]);
+  }, [canShowMapView, selectedCountry, selectedPlace, zoomAltitude]);
 
   useEffect(() => {
     isMapViewRef.current = isMapView;
@@ -551,7 +578,7 @@ export function GlobeVisualizationView({
   }, [globeMaterial]);
 
   useEffect(() => {
-    if (!canShowMapView || !isLoaded || typeof window === "undefined") return;
+    if (!canUseMapView || !isLoaded || typeof window === "undefined") return;
     if (!mapsApiKey) {
       setMapError(
         "NEXT_PUBLIC_GOOGLE_MAPS_API_KEY가 없어 2D 지도를 불러올 수 없습니다.",
@@ -694,12 +721,7 @@ export function GlobeVisualizationView({
         zoomListenerRef.current = null;
       }
     };
-  }, [
-    canShowMapView,
-    ensureGoogleMapConstructors,
-    isLoaded,
-    mapsApiKey,
-  ]);
+  }, [canUseMapView, ensureGoogleMapConstructors, isLoaded, mapsApiKey]);
 
   useEffect(() => {
     const map = googleMapRef.current;
@@ -774,7 +796,7 @@ export function GlobeVisualizationView({
     const ambientLight = new THREE.AmbientLight(0x7f8ea4, 0.12 * Math.PI);
     const directionalLight = new THREE.DirectionalLight(
       0xfff7df,
-      1.05 * Math.PI,
+      SUN_DIRECTIONAL_LIGHT_INTENSITY,
     );
 
     directionalLightRef.current = directionalLight;
@@ -935,7 +957,7 @@ export function GlobeVisualizationView({
         subtitle={hoverSubtitle}
         topIssue={hoverLayer === "country" ? hoverCountryTopIssue : null}
       />
-      {canShowMapView && (
+      {canUseMapView && (
         <div className="absolute top-24 lg:top-28 right-4 z-30 rounded-xl border border-border bg-card/80 px-3 py-2 backdrop-blur-md">
           <div className="flex items-center gap-3">
             <Button
@@ -1002,6 +1024,7 @@ export function GlobeVisualizationView({
                 polygonAltitude={getPolygonAltitude}
                 onPolygonHover={onPolygonHover}
                 onPolygonClick={onPolygonClick}
+                onGlobeClick={onGlobeBackgroundClick}
                 onZoom={onZoom}
                 polygonsTransitionDuration={200}
                 htmlElementsData={displayLabels}
@@ -1077,7 +1100,14 @@ export function GlobeVisualizationView({
         relatedCountries={relatedCountries}
         getLocalizedCountryName={getLocalizedCountryName}
         onClose={onCloseRightPanel}
+        onIssueSelect={onIssueSelect}
+        onIssueDrillDown={onIssueDrillDown}
         onSubIssueSelect={onSubIssueSelect}
+        onBackFromDetail={onBackFromDetail}
+        onReturnToTop10={onReturnToTop10}
+        isDetailMode={isDetailMode}
+        isSubIssueZoomLevel={isSubIssueZoomLevel}
+        subIssueViewMode={subIssueViewMode}
       />
 
       <GlobeCountrySidebar

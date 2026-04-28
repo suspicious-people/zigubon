@@ -13,8 +13,8 @@ type UseGlobeLabelsParams = {
   isLanding: boolean;
   isCountryIssueVisible: boolean;
   isSubIssueZoomLevel: boolean;
+  subIssueViewMode: "zoom" | "drilldown" | null;
   isKoreaSegmentationActive: boolean;
-  visibleCountries: CountryFeature[];
   countries: CountryFeature[];
   labelData: LabelData[];
   labelCenterByIso: Map<string, { lat: number; lng: number }>;
@@ -22,7 +22,6 @@ type UseGlobeLabelsParams = {
   selectedCountryIssue: CountryIssueData | null;
   selectedIssueId: string | null;
   selectedSubIssueId: string | null;
-  countryIssueByIso: Map<string, CountryIssueData>;
   countryNameByIso: Map<string, string>;
   countryTopIssueByIso: Map<string, string>;
   koreaIssueRegions: RenderPolygonFeature[];
@@ -47,14 +46,15 @@ type UseGlobeLabelsParams = {
   setSelectedIssueId: Dispatch<SetStateAction<string | null>>;
   setSelectedSubIssueId: Dispatch<SetStateAction<string | null>>;
   setLabelButtonHoverState: (hovered: boolean) => void;
+  hideLabelsDuringTransition?: boolean;
 };
 
 export function useGlobeLabels({
   isLanding,
   isCountryIssueVisible,
   isSubIssueZoomLevel,
+  subIssueViewMode,
   isKoreaSegmentationActive,
-  visibleCountries,
   countries,
   labelData,
   labelCenterByIso,
@@ -62,7 +62,6 @@ export function useGlobeLabels({
   selectedCountryIssue,
   selectedIssueId,
   selectedSubIssueId,
-  countryIssueByIso,
   countryNameByIso,
   countryTopIssueByIso,
   koreaIssueRegions,
@@ -78,50 +77,148 @@ export function useGlobeLabels({
   setSelectedIssueId,
   setSelectedSubIssueId,
   setLabelButtonHoverState,
+  hideLabelsDuringTransition = false,
 }: UseGlobeLabelsParams) {
+  const topIssueAnchors = useMemo(() => {
+    if (!selectedCountry || !selectedCountryIssue) return [];
+
+    const iso = selectedCountry.properties.ISO_A3;
+    const center = labelCenterByIso.get(iso) ?? getPolygonCenter(selectedCountry);
+    const topIssues = selectedCountryIssue.issues.slice(0, 10);
+    const innerRingCount = Math.ceil(topIssues.length / 2);
+
+    return topIssues.map((issue, index) => {
+      const isOuterRing = index >= innerRingCount;
+      const ringIndex = isOuterRing ? index - innerRingCount : index;
+      const ringCount = isOuterRing
+        ? Math.max(topIssues.length - innerRingCount, 1)
+        : Math.max(innerRingCount, 1);
+      const angleOffset = isOuterRing ? Math.PI / Math.max(ringCount, 2) : 0;
+      const angle = (Math.PI * 2 * ringIndex) / ringCount + angleOffset;
+      const radius = isOuterRing ? 3.5 : 2.35;
+
+      return {
+        issue,
+        index,
+        lat: center.lat + Math.sin(angle) * radius,
+        lng: center.lng + Math.cos(angle) * radius,
+      };
+    });
+  }, [labelCenterByIso, selectedCountry, selectedCountryIssue]);
+
   const issueLabels = useMemo(() => {
-    if (!isCountryIssueVisible || visibleCountries.length === 0) return [];
+    if (!isCountryIssueVisible) return [];
     if (isKoreaSegmentationActive) return [];
+    if (!selectedCountry) return [];
 
-    const maxIssuesPerCountry =
-      visibleCountries.length <= 2
-        ? 6
-        : visibleCountries.length <= 5
-          ? 4
-          : 2;
+    const iso = selectedCountry.properties.ISO_A3;
+    return topIssueAnchors.map(({ issue, lat, lng }) => ({
+      id: `${iso}-${issue.id}`,
+      lat,
+      lng,
+      issueTitle: issue.title,
+      iso,
+      kind: "issue" as const,
+      issueId: issue.id,
+    }));
+  }, [isCountryIssueVisible, isKoreaSegmentationActive, selectedCountry, topIssueAnchors]);
 
-    return visibleCountries.flatMap((country, countryIndex) => {
-      const iso = country.properties.ISO_A3;
-      const countryIssueData = countryIssueByIso.get(iso);
-      if (!countryIssueData) return [];
+  const selectedIssueSubLabels = useMemo(() => {
+    if (!isCountryIssueVisible || !isSubIssueZoomLevel) return [];
+    if (isKoreaSegmentationActive) return [];
+    if (!selectedCountry || !selectedCountryIssue) return [];
 
-      const center = labelCenterByIso.get(iso) ?? getPolygonCenter(country);
-      const issues = countryIssueData.issues.slice(0, maxIssuesPerCountry);
-      const issueCount = Math.max(issues.length, 1);
-      const angleOffset = ((countryIndex % 6) * Math.PI) / 10;
+    const topIssues = selectedCountryIssue.issues.slice(0, 10);
+    const activeIssue =
+      topIssues.find((issue) => issue.id === selectedIssueId) ?? topIssues[0] ?? null;
+    const isZoomAggregatedMode = subIssueViewMode !== "drilldown";
+    const targetIssues = isZoomAggregatedMode
+      ? topIssues
+      : activeIssue
+        ? [activeIssue]
+        : [];
+    if (targetIssues.length === 0) return [];
 
-      return issues.map((issue, index) => {
-        const angle = (Math.PI * 2 * index) / issueCount + angleOffset;
-        const radius = 1.35 + (index % 2) * 0.85;
-        const latOffset = Math.sin(angle) * radius;
-        const lngOffset = Math.cos(angle) * radius;
+    const countryCenter =
+      labelCenterByIso.get(selectedCountry.properties.ISO_A3) ??
+      getPolygonCenter(selectedCountry);
+    const anchorByIssueId = new Map(
+      topIssueAnchors.map((anchor) => [
+        anchor.issue.id,
+        {
+          lat: anchor.lat,
+          lng: anchor.lng,
+          index: anchor.index,
+        },
+      ]),
+    );
+    const totalIssueCount = Math.max(topIssues.length, 1);
+    const miniRingCapacity = 4;
+
+    return targetIssues.flatMap((issue) => {
+      const anchor = anchorByIssueId.get(issue.id);
+      const anchorLat = anchor?.lat ?? countryCenter.lat;
+      const anchorLng = anchor?.lng ?? countryCenter.lng;
+      const issueOrder = anchor?.index ?? 0;
+      const issueAngleBase = (Math.PI * 2 * issueOrder) / totalIssueCount;
+
+      return issue.subIssues.map((subIssue, subIndex) => {
+        const ringIndex = Math.floor(subIndex / miniRingCapacity);
+        const indexInRing = subIndex % miniRingCapacity;
+        const ringCount = Math.min(
+          miniRingCapacity,
+          issue.subIssues.length - ringIndex * miniRingCapacity,
+        );
+        const ringAngleOffset =
+          ringIndex % 2 === 1 ? Math.PI / Math.max(ringCount, 2) : 0;
+        const angle =
+          issueAngleBase +
+          (Math.PI * 2 * indexInRing) / Math.max(ringCount, 1) +
+          ringAngleOffset;
+        const radius = 0.38 + ringIndex * 0.2;
+        const lat = anchorLat + Math.sin(angle) * radius;
+        const lng = anchorLng + Math.cos(angle) * radius;
+
         return {
-          id: `${iso}-${issue.id}`,
-          lat: center.lat + latOffset,
-          lng: center.lng + lngOffset,
-          issueTitle: `${iso} · ${issue.title}`,
-          iso,
-          kind: "issue" as const,
+          id: `${selectedCountry.properties.ISO_A3}-${issue.id}-${subIssue.id}`,
+          lat,
+          lng,
+          issueTitle: subIssue.title,
+          iso: selectedCountry.properties.ISO_A3,
+          kind: "subIssue" as const,
           issueId: issue.id,
+          subIssueId: subIssue.id,
+          isActive: selectedSubIssueId === subIssue.id,
+          onClick: () => {
+            setSelectedIssueId(issue.id);
+            setSelectedSubIssueId(subIssue.id);
+            const targetAltitude = getSubIssueFocusAltitude(selectedCountry);
+            focusOnCoordinates(
+              lat,
+              getSubIssueBiasedLng(lat, lng, targetAltitude),
+              targetAltitude,
+              700,
+            );
+          },
         } satisfies LabelData;
       });
     });
   }, [
-    countryIssueByIso,
+    focusOnCoordinates,
+    getSubIssueBiasedLng,
+    getSubIssueFocusAltitude,
     isCountryIssueVisible,
     isKoreaSegmentationActive,
+    isSubIssueZoomLevel,
     labelCenterByIso,
-    visibleCountries,
+    selectedCountry,
+    selectedCountryIssue,
+    selectedIssueId,
+    selectedSubIssueId,
+    subIssueViewMode,
+    topIssueAnchors,
+    setSelectedIssueId,
+    setSelectedSubIssueId,
   ]);
 
   const koreaPolygonLabels = useMemo(() => {
@@ -142,7 +239,7 @@ export function useGlobeLabels({
           id: `label-${subIssueId ?? region.properties.ISO_A3}`,
           lat: anchor.lat,
           lng: anchor.lng,
-          issueTitle: subIssue?.title ?? "서브이슈",
+          issueTitle: subIssue?.title ?? "서브 이슈",
           iso: region.properties.ISO_A3,
           kind: "subIssue" as const,
           issueId,
@@ -216,87 +313,39 @@ export function useGlobeLabels({
     setSelectedSubIssueId,
   ]);
 
-  const globeLabels = useMemo(() => {
-    if (!isCountryIssueVisible) return [];
-
-    if (isSubIssueZoomLevel && selectedCountry && selectedCountryIssue) {
-      const allSubIssues = selectedCountryIssue.issues.flatMap((issue) =>
-        issue.subIssues.map((subIssue) => ({ issue, subIssue })),
-      );
-      const totalCount = allSubIssues.length;
-      if (totalCount === 0) return [];
-
-      const center = getPolygonCenter(selectedCountry);
-      return allSubIssues.map(({ issue, subIssue }, index) => {
-        const angle = (Math.PI * 2 * index) / Math.max(totalCount, 1);
-        const radius = 2.3 + (index % 3) * 0.55;
-        const latOffset = Math.sin(angle) * radius;
-        const lngOffset = Math.cos(angle) * radius;
-        const lat = center.lat + latOffset;
-        const lng = center.lng + lngOffset;
-
-        return {
-          id: subIssue.id,
-          lat,
-          lng,
-          issueTitle: subIssue.title,
-          iso: selectedCountry.properties.ISO_A3,
-          kind: "subIssue" as const,
-          issueId: issue.id,
-          subIssueId: subIssue.id,
-          isActive: selectedSubIssueId === subIssue.id,
-          onClick: () => {
-            setSelectedIssueId(issue.id);
-            setSelectedSubIssueId(subIssue.id);
-            const targetAltitude = getSubIssueFocusAltitude(selectedCountry);
-            focusOnCoordinates(
-              lat,
-              getSubIssueBiasedLng(lat, lng, targetAltitude),
-              targetAltitude,
-              700,
-            );
-          },
-        } satisfies LabelData;
-      });
-    }
-
-    return issueLabels.map((label) => ({
-      ...label,
-      isActive: selectedIssueId === label.issueId,
-      onClick: () => {
-        const focusCountry =
-          countries.find((country) => country.properties.ISO_A3 === label.iso) ??
-          null;
-        setSelectedCountry(focusCountry);
-        setSelectedIssueId(label.issueId ?? null);
-        setSelectedSubIssueId(null);
-        const targetAltitude = getIssueFocusAltitude(focusCountry);
-        focusOnCoordinates(
-          label.lat,
-          getUiBiasedLng(label.lng, targetAltitude),
-          targetAltitude,
-          820,
-        );
-      },
-    }));
-  }, [
-    countries,
-    focusOnCoordinates,
-    getIssueFocusAltitude,
-    getSubIssueBiasedLng,
-    getSubIssueFocusAltitude,
-    getUiBiasedLng,
-    isCountryIssueVisible,
-    isSubIssueZoomLevel,
-    issueLabels,
-    selectedCountry,
-    selectedCountryIssue,
-    selectedIssueId,
-    selectedSubIssueId,
-    setSelectedCountry,
-    setSelectedIssueId,
-    setSelectedSubIssueId,
-  ]);
+  const globeIssueLabels = useMemo(
+    () =>
+      issueLabels.map((label) => ({
+        ...label,
+        isActive: selectedIssueId === label.issueId,
+        onClick: () => {
+          const focusCountry =
+            countries.find((country) => country.properties.ISO_A3 === label.iso) ??
+            null;
+          setSelectedCountry(focusCountry);
+          setSelectedIssueId(label.issueId ?? null);
+          setSelectedSubIssueId(null);
+          const targetAltitude = getIssueFocusAltitude(focusCountry);
+          focusOnCoordinates(
+            label.lat,
+            getUiBiasedLng(label.lng, targetAltitude),
+            targetAltitude,
+            820,
+          );
+        },
+      })),
+    [
+      countries,
+      focusOnCoordinates,
+      getIssueFocusAltitude,
+      getUiBiasedLng,
+      issueLabels,
+      selectedIssueId,
+      setSelectedCountry,
+      setSelectedIssueId,
+      setSelectedSubIssueId,
+    ],
+  );
 
   const defaultCountryTopIssueLabels = useMemo(
     () =>
@@ -316,16 +365,23 @@ export function useGlobeLabels({
 
   const baseDisplayLabels = useMemo(() => {
     if (isLanding) return [];
+    if (hideLabelsDuringTransition) return [];
     if (!isCountryIssueVisible) return defaultCountryTopIssueLabels;
     if (isKoreaSegmentationActive) return koreaPolygonLabels;
-    return globeLabels;
+    if (isSubIssueZoomLevel && selectedIssueSubLabels.length > 0) {
+      return selectedIssueSubLabels;
+    }
+    return globeIssueLabels;
   }, [
     defaultCountryTopIssueLabels,
-    globeLabels,
+    globeIssueLabels,
+    hideLabelsDuringTransition,
     isCountryIssueVisible,
     isKoreaSegmentationActive,
     isLanding,
+    isSubIssueZoomLevel,
     koreaPolygonLabels,
+    selectedIssueSubLabels,
   ]);
 
   const displayLabels = useMemo(

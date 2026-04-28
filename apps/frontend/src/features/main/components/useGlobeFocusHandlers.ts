@@ -16,11 +16,15 @@ type UseGlobeFocusHandlersParams = {
   issueLabels: LabelData[];
   selectedCountry: CountryFeature | null;
   selectedCountryIssue: CountryIssueData | null;
+  countryIssueByIso: Map<string, CountryIssueData>;
   isKoreaSegmentationActive: boolean;
   koreaIssueRegions: RenderPolygonFeature[];
   koreaAllSubIssueRegions: RenderPolygonFeature[];
   getLocalizedCountryName: (country: CountryFeature) => string;
   getCountryFocusAltitude: (country: CountryFeature) => number;
+  countryClickFocusAltitude: number;
+  subIssueZoomThreshold: number;
+  subIssueListFocusAltitude: number;
   getIssueFocusAltitude: (country: CountryFeature | null) => number;
   getSubIssueFocusAltitude: (country: CountryFeature | null) => number;
   getUiBiasedLng: (lng: number, altitude: number) => number;
@@ -48,11 +52,15 @@ export function useGlobeFocusHandlers({
   issueLabels,
   selectedCountry,
   selectedCountryIssue,
+  countryIssueByIso,
   isKoreaSegmentationActive,
   koreaIssueRegions,
   koreaAllSubIssueRegions,
   getLocalizedCountryName,
   getCountryFocusAltitude,
+  countryClickFocusAltitude,
+  subIssueZoomThreshold,
+  subIssueListFocusAltitude,
   getIssueFocusAltitude,
   getSubIssueFocusAltitude,
   getUiBiasedLng,
@@ -69,7 +77,9 @@ export function useGlobeFocusHandlers({
 }: UseGlobeFocusHandlersParams) {
   const focusOnCountry = useCallback(
     (country: CountryFeature) => {
-      setSelectedIssueId(null);
+      const defaultIssueId =
+        countryIssueByIso.get(country.properties.ISO_A3)?.issues[0]?.id ?? null;
+      setSelectedIssueId(defaultIssueId);
       setSelectedSubIssueId(null);
       setSelectedCountry(country);
       setHoverD(null);
@@ -80,13 +90,13 @@ export function useGlobeFocusHandlers({
         country.properties.ISO_A3 === "KOR"
           ? getInteriorPointFromRing(getPrimaryRing(country))
           : (targetLabel ?? getPolygonCenter(country));
-      const targetAltitude = getCountryFocusAltitude(country);
+      const targetAltitude = countryClickFocusAltitude;
       const targetLng = getUiBiasedLng(targetCenter.lng, targetAltitude);
       focusOnCoordinates(targetCenter.lat, targetLng, targetAltitude, 900);
     },
     [
       focusOnCoordinates,
-      getCountryFocusAltitude,
+      countryClickFocusAltitude,
       getInteriorPointFromRing,
       getPrimaryRing,
       getUiBiasedLng,
@@ -95,6 +105,7 @@ export function useGlobeFocusHandlers({
       setSelectedCountry,
       setSelectedIssueId,
       setSelectedSubIssueId,
+      countryIssueByIso,
     ],
   );
 
@@ -115,7 +126,10 @@ export function useGlobeFocusHandlers({
         );
         if (targetRegion) {
           const center = getPolygonCenter(targetRegion);
-          const targetAltitude = getIssueFocusAltitude(selectedCountry);
+          const targetAltitude = Math.max(
+            getIssueFocusAltitude(selectedCountry),
+            subIssueZoomThreshold + 0.02,
+          );
           focusOnCoordinates(
             center.lat,
             getUiBiasedLng(center.lng, targetAltitude),
@@ -128,7 +142,10 @@ export function useGlobeFocusHandlers({
 
       const targetLabel = issueLabels.find((label) => label.issueId === issueId);
       if (targetLabel) {
-        const targetAltitude = getIssueFocusAltitude(selectedCountry);
+        const targetAltitude = Math.max(
+          getIssueFocusAltitude(selectedCountry),
+          subIssueZoomThreshold + 0.02,
+        );
         focusOnCoordinates(
           targetLabel.lat,
           getUiBiasedLng(targetLabel.lng, targetAltitude),
@@ -139,7 +156,10 @@ export function useGlobeFocusHandlers({
       }
 
       const center = getPolygonCenter(selectedCountry);
-      const targetAltitude = getIssueFocusAltitude(selectedCountry);
+      const targetAltitude = Math.max(
+        getIssueFocusAltitude(selectedCountry),
+        subIssueZoomThreshold + 0.02,
+      );
       focusOnCoordinates(
         center.lat,
         getUiBiasedLng(center.lng, targetAltitude),
@@ -156,8 +176,74 @@ export function useGlobeFocusHandlers({
       koreaIssueRegions,
       selectedCountry,
       selectedCountryIssue,
+      subIssueZoomThreshold,
       setSelectedIssueId,
       setSelectedSubIssueId,
+    ],
+  );
+  const handleIssueDrillDown = useCallback(
+    (issueId: string) => {
+      if (!selectedCountry || !selectedCountryIssue) return;
+      const issueExists = selectedCountryIssue.issues.some(
+        (issue) => issue.id === issueId,
+      );
+      if (!issueExists) return;
+
+      setSelectedIssueId(issueId);
+      setSelectedSubIssueId(null);
+
+      const targetAltitude = Math.max(
+        0.12,
+        Math.min(subIssueListFocusAltitude, subIssueZoomThreshold - 0.005),
+      );
+
+      if (isKoreaSegmentationActive) {
+        const targetRegion = koreaIssueRegions.find(
+          (region) => region.properties.__issueId === issueId,
+        );
+        if (targetRegion) {
+          const center = getPolygonCenter(targetRegion);
+          focusOnCoordinates(
+            center.lat,
+            getUiBiasedLng(center.lng, targetAltitude),
+            targetAltitude,
+            900,
+          );
+          return;
+        }
+      }
+
+      const targetLabel = issueLabels.find((label) => label.issueId === issueId);
+      if (targetLabel) {
+        focusOnCoordinates(
+          targetLabel.lat,
+          getUiBiasedLng(targetLabel.lng, targetAltitude),
+          targetAltitude,
+          900,
+        );
+        return;
+      }
+
+      const center = getPolygonCenter(selectedCountry);
+      focusOnCoordinates(
+        center.lat,
+        getUiBiasedLng(center.lng, targetAltitude),
+        targetAltitude,
+        900,
+      );
+    },
+    [
+      focusOnCoordinates,
+      getUiBiasedLng,
+      isKoreaSegmentationActive,
+      issueLabels,
+      koreaIssueRegions,
+      selectedCountry,
+      selectedCountryIssue,
+      setSelectedIssueId,
+      setSelectedSubIssueId,
+      subIssueListFocusAltitude,
+      subIssueZoomThreshold,
     ],
   );
 
@@ -299,6 +385,7 @@ export function useGlobeFocusHandlers({
   return {
     focusOnCountry,
     handleIssueSelect,
+    handleIssueDrillDown,
     handleSubIssueSelect,
     handleCloseRightPanel,
     handlePolygonClick,
