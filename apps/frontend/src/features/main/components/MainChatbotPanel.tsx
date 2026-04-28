@@ -6,6 +6,7 @@ import { parseChatIntentWithAi } from "@/features/main/components/chatbot/chatbo
 import type { LlmIntentAction } from "@/features/main/components/chatbot/chatbot.ai.types";
 import { ChatbotComposer } from "@/features/main/components/chatbot/ChatbotComposer";
 import { ChatbotMessageList } from "@/features/main/components/chatbot/ChatbotMessageList";
+import { VoiceConversationPanel } from "@/features/main/components/chatbot/VoiceConversationPanel";
 import {
   buildIssueActions,
   buildCountrySelectionReply,
@@ -32,6 +33,7 @@ import type {
   ChatAction,
   ChatMessage,
 } from "@/features/main/components/chatbot/chatbot.types";
+import { useVoiceConversation } from "@/features/main/components/chatbot/useVoiceConversation";
 import {
   resolveWeatherLocation,
   searchWeatherLocations,
@@ -192,6 +194,17 @@ export function MainChatbotPanel() {
   });
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
   const messageListRef = useRef<HTMLDivElement | null>(null);
+  const handledVoiceTranscriptVersionRef = useRef(0);
+  const {
+    enterVoiceMode,
+    errorMessage: voiceErrorMessage,
+    exitVoiceMode,
+    interimTranscript,
+    isVoiceMode,
+    status: voiceStatus,
+    transcript: voiceTranscript,
+    transcriptVersion: voiceTranscriptVersion,
+  } = useVoiceConversation();
   const countryCatalog = useMemo(() => buildCountryCatalog(), []);
   const countryCatalogById = useMemo(
     () =>
@@ -698,8 +711,33 @@ export function MainChatbotPanel() {
     }
   };
 
+  useEffect(() => {
+    if (
+      !isVoiceMode ||
+      !voiceTranscript ||
+      voiceTranscriptVersion === handledVoiceTranscriptVersionRef.current
+    ) {
+      return;
+    }
+
+    handledVoiceTranscriptVersionRef.current = voiceTranscriptVersion;
+    setInput(voiceTranscript);
+    void submitChatInput(voiceTranscript);
+  }, [isVoiceMode, voiceTranscript, voiceTranscriptVersion]);
+
   const handleSubmit = () => {
     void submitChatInput(input);
+  };
+
+  const handleEnterVoiceMode = () => {
+    enterVoiceMode();
+  };
+
+  const handleClosePanel = () => {
+    if (isVoiceMode) {
+      exitVoiceMode();
+    }
+    setIsOpen(false);
   };
 
   const handleActionClick = (action: ChatAction) => {
@@ -778,7 +816,7 @@ export function MainChatbotPanel() {
             </div>
             <button
               type="button"
-              onClick={() => setIsOpen(false)}
+              onClick={handleClosePanel}
               className="rounded-full border border-white/10 bg-white/5 p-2 text-white/75 transition-colors hover:bg-white/10 hover:text-white"
               aria-label="챗봇 닫기"
             >
@@ -800,6 +838,16 @@ export function MainChatbotPanel() {
           disabled={isSubmitting}
         />
       </section>
+
+      <VoiceConversationPanel
+        errorMessage={voiceErrorMessage}
+        interimTranscript={interimTranscript}
+        isVoiceMode={isVoiceMode}
+        onExit={exitVoiceMode}
+        onStart={handleEnterVoiceMode}
+        status={voiceStatus}
+        transcript={voiceTranscript}
+      />
     </>
   );
 }
