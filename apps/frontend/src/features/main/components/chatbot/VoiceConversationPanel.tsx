@@ -29,39 +29,54 @@ type StatusMeta = {
 };
 
 const STATUS_META: Record<VoiceAgentStatus, StatusMeta> = {
-  idle: {
+  IDLE: {
+    label: "음성 모드 꺼짐",
+    icon: MicOff,
+    className: "border-white/15 bg-white/8 text-white/75",
+  },
+  REQUESTING_PERMISSION: {
+    label: "권한 요청 중",
+    icon: LoaderCircle,
+    className: "border-amber-300/35 bg-amber-300/15 text-amber-50",
+  },
+  WAITING: {
     label: "대기 중",
     icon: Mic,
     className: "border-sky-300/25 bg-sky-400/12 text-sky-50",
   },
-  listening: {
+  LISTENING: {
     label: "듣는 중",
     icon: Mic,
     className: "border-emerald-300/35 bg-emerald-400/15 text-emerald-50",
   },
-  understanding: {
-    label: "이해 중",
+  PROCESSING_TRANSCRIPT: {
+    label: "정리 중",
     icon: Brain,
     className: "border-amber-300/35 bg-amber-300/15 text-amber-50",
   },
-  executing: {
-    label: "실행 중",
+  TRANSCRIPT_READY: {
+    label: "준비 완료",
     icon: LoaderCircle,
     className: "border-fuchsia-300/30 bg-fuchsia-300/14 text-fuchsia-50",
   },
-  failed: {
+  FAILED: {
     label: "인식 실패",
     icon: TriangleAlert,
     className: "border-rose-300/35 bg-rose-400/14 text-rose-50",
   },
-  "permission-denied": {
+  PERMISSION_DENIED: {
     label: "권한 필요",
     icon: ShieldAlert,
     className: "border-orange-300/35 bg-orange-400/14 text-orange-50",
   },
-  unsupported: {
+  UNSUPPORTED: {
     label: "미지원",
     icon: MicOff,
+    className: "border-white/15 bg-white/8 text-white/75",
+  },
+  STOPPING: {
+    label: "종료 중",
+    icon: X,
     className: "border-white/15 bg-white/8 text-white/75",
   },
 };
@@ -91,7 +106,7 @@ function getCaption({
     return "음성을 기다리고 있어요.";
   }
 
-  return "클릭하면 음성 인식을 시작해요.";
+  return "클릭하면 음성 대기 모드를 시작해요.";
 }
 
 export function VoiceConversationPanel({
@@ -120,14 +135,16 @@ export function VoiceConversationPanel({
         className={cn(
           "flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition-colors",
           meta.className,
-          status === "listening" && "animate-pulse",
+          status === "LISTENING" && "animate-pulse",
         )}
         aria-label={isVoiceMode ? "음성 대화 종료" : "음성 대화 시작"}
       >
         <Icon
           className={cn(
             "h-5 w-5",
-            status === "executing" && "animate-spin",
+            (status === "REQUESTING_PERMISSION" ||
+              status === "TRANSCRIPT_READY") &&
+              "animate-spin",
           )}
         />
       </button>

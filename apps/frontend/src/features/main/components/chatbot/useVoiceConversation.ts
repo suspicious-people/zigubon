@@ -3,13 +3,16 @@
 import { useEffect, useRef, useState } from "react";
 
 export type VoiceAgentStatus =
-  | "idle"
-  | "listening"
-  | "understanding"
-  | "executing"
-  | "failed"
-  | "permission-denied"
-  | "unsupported";
+  | "IDLE"
+  | "REQUESTING_PERMISSION"
+  | "WAITING"
+  | "LISTENING"
+  | "PROCESSING_TRANSCRIPT"
+  | "TRANSCRIPT_READY"
+  | "FAILED"
+  | "PERMISSION_DENIED"
+  | "UNSUPPORTED"
+  | "STOPPING";
 
 type BrowserSpeechRecognitionAlternative = {
   transcript: string;
@@ -88,7 +91,7 @@ function toFailureMessage(error: string) {
 export function useVoiceConversation() {
   const [isVoiceMode, setIsVoiceMode] = useState(false);
   const [isSupported, setIsSupported] = useState(false);
-  const [status, setStatus] = useState<VoiceAgentStatus>("idle");
+  const [status, setStatus] = useState<VoiceAgentStatus>("IDLE");
   const [transcript, setTranscript] = useState("");
   const [transcriptVersion, setTranscriptVersion] = useState(0);
   const [interimTranscript, setInterimTranscript] = useState("");
@@ -96,9 +99,11 @@ export function useVoiceConversation() {
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const isVoiceModeRef = useRef(false);
   const isRecognitionRunningRef = useRef(false);
-  const statusRef = useRef<VoiceAgentStatus>("idle");
+  const isRecognitionStartingRef = useRef(false);
+  const statusRef = useRef<VoiceAgentStatus>("IDLE");
   const manualStopRef = useRef(false);
   const hasFinalResultRef = useRef(false);
+  const hasInterimResultRef = useRef(false);
   const stageTimeoutsRef = useRef<number[]>([]);
   const restartTimeoutRef = useRef<number | null>(null);
 
@@ -124,6 +129,7 @@ export function useVoiceConversation() {
 
     manualStopRef.current = true;
     isRecognitionRunningRef.current = false;
+    isRecognitionStartingRef.current = false;
     recognitionRef.current.abort();
   };
 
@@ -153,7 +159,7 @@ export function useVoiceConversation() {
     setTranscriptVersion((current) => current + 1);
     setInterimTranscript("");
     setErrorMessage(null);
-    updateStatus("understanding");
+    updateStatus("PROCESSING_TRANSCRIPT");
 
     stageTimeoutsRef.current = [
       window.setTimeout(() => {
@@ -161,14 +167,14 @@ export function useVoiceConversation() {
           return;
         }
 
-        updateStatus("executing");
+        updateStatus("TRANSCRIPT_READY");
       }, UNDERSTANDING_DELAY_MS),
       window.setTimeout(() => {
         if (!isVoiceModeRef.current) {
           return;
         }
 
-        updateStatus("idle");
+        updateStatus("WAITING");
         scheduleListeningRestart();
       }, EXECUTING_DELAY_MS),
     ];
@@ -193,12 +199,15 @@ export function useVoiceConversation() {
 
     recognition.onstart = () => {
       isRecognitionRunningRef.current = true;
-      updateStatus("idle");
+      isRecognitionStartingRef.current = false;
+      hasFinalResultRef.current = false;
+      hasInterimResultRef.current = false;
+      updateStatus("WAITING");
       setErrorMessage(null);
     };
 
     recognition.onspeechstart = () => {
-      updateStatus("listening");
+      updateStatus("LISTENING");
       setErrorMessage(null);
     };
 
@@ -223,7 +232,8 @@ export function useVoiceConversation() {
 
       setInterimTranscript(nextInterimTranscript);
       if (nextInterimTranscript) {
-        updateStatus("listening");
+        hasInterimResultRef.current = true;
+        updateStatus("LISTENING");
       }
 
       if (!finalTranscript) {
@@ -231,7 +241,7 @@ export function useVoiceConversation() {
       }
 
       hasFinalResultRef.current = true;
-      queuePostRecognitionStages("안녕하세요");
+      queuePostRecognitionStages(finalTranscript);
     };
 
     recognition.onerror = (event) => {
@@ -240,31 +250,35 @@ export function useVoiceConversation() {
       }
 
       isRecognitionRunningRef.current = false;
+      isRecognitionStartingRef.current = false;
       clearStageTimeouts();
       setInterimTranscript("");
 
       if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-        updateStatus("permission-denied");
+        updateStatus("PERMISSION_DENIED");
         setErrorMessage(
           "브라우저에서 마이크 권한이 차단되어 있어요. 주소창의 권한 설정에서 마이크를 허용해 주세요.",
         );
         return;
       }
 
-      updateStatus("failed");
+      updateStatus("FAILED");
       setErrorMessage(toFailureMessage(event.error));
       scheduleListeningRestart(FAILURE_RECOVERY_DELAY_MS);
     };
 
     recognition.onend = () => {
       isRecognitionRunningRef.current = false;
+      isRecognitionStartingRef.current = false;
 
       if (manualStopRef.current) {
         manualStopRef.current = false;
+        updateStatus("IDLE");
         return;
       }
 
       if (!isVoiceModeRef.current) {
+        updateStatus("IDLE");
         return;
       }
 
@@ -273,15 +287,20 @@ export function useVoiceConversation() {
       }
 
       if (
-        statusRef.current === "failed" ||
-        statusRef.current === "permission-denied" ||
-        statusRef.current === "unsupported"
+        statusRef.current === "FAILED" ||
+        statusRef.current === "PERMISSION_DENIED" ||
+        statusRef.current === "UNSUPPORTED"
       ) {
         return;
       }
 
-      updateStatus("idle");
-      scheduleListeningRestart();
+      updateStatus("FAILED");
+      setErrorMessage(
+        hasInterimResultRef.current
+          ? "인식된 음성을 transcript로 확정하지 못했어요. 다시 한 번 말씀해 주세요."
+          : "음성이 감지되지 않았어요. 조금 더 또렷하게 다시 말씀해 주세요.",
+      );
+      scheduleListeningRestart(FAILURE_RECOVERY_DELAY_MS);
     };
 
     recognitionRef.current = recognition;
@@ -290,42 +309,75 @@ export function useVoiceConversation() {
   };
 
   const startListening = () => {
-    if (isRecognitionRunningRef.current) {
+    if (isRecognitionRunningRef.current || isRecognitionStartingRef.current) {
       return;
     }
 
     const recognition = ensureRecognition();
 
     if (!recognition) {
-      updateStatus("unsupported");
+      updateStatus("UNSUPPORTED");
       setErrorMessage("현재 브라우저에서는 음성 인식을 지원하지 않아요.");
       return;
     }
 
     clearStageTimeouts();
     hasFinalResultRef.current = false;
+    hasInterimResultRef.current = false;
     manualStopRef.current = false;
     setErrorMessage(null);
     setInterimTranscript("");
+    updateStatus("WAITING");
+    isRecognitionStartingRef.current = true;
 
     try {
       recognition.start();
     } catch {
       isRecognitionRunningRef.current = false;
-      updateStatus("failed");
+      isRecognitionStartingRef.current = false;
+      updateStatus("FAILED");
       setErrorMessage("음성 인식을 다시 시작하지 못했어요. 잠시 후 다시 시도해 주세요.");
       scheduleListeningRestart(FAILURE_RECOVERY_DELAY_MS);
     }
   };
 
-  const enterVoiceMode = () => {
+  const enterVoiceMode = async () => {
+    const SpeechRecognitionConstructor = getSpeechRecognitionConstructor();
+
+    if (!SpeechRecognitionConstructor) {
+      setIsSupported(false);
+      setIsVoiceMode(false);
+      isVoiceModeRef.current = false;
+      updateStatus("UNSUPPORTED");
+      setErrorMessage("현재 브라우저에서는 음성 인식을 지원하지 않아요. 텍스트 입력으로 계속 사용할 수 있어요.");
+      return;
+    }
+
     setIsVoiceMode(true);
     isVoiceModeRef.current = true;
     setTranscript("");
     setTranscriptVersion(0);
     setInterimTranscript("");
     setErrorMessage(null);
-    updateStatus("idle");
+    updateStatus("REQUESTING_PERMISSION");
+
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error("media-devices-unavailable");
+      }
+
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach((track) => track.stop());
+    } catch {
+      setIsVoiceMode(false);
+      isVoiceModeRef.current = false;
+      updateStatus("PERMISSION_DENIED");
+      setErrorMessage(
+        "브라우저에서 마이크 권한이 차단되어 있어요. 주소창의 권한 설정에서 마이크를 허용해 주세요.",
+      );
+      return;
+    }
+
     startListening();
   };
 
@@ -335,8 +387,12 @@ export function useVoiceConversation() {
     clearStageTimeouts();
     setInterimTranscript("");
     setErrorMessage(null);
-    updateStatus("idle");
+    updateStatus("STOPPING");
     stopRecognition();
+
+    if (!recognitionRef.current) {
+      updateStatus("IDLE");
+    }
   };
 
   useEffect(() => {

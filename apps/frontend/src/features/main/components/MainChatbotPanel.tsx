@@ -722,15 +722,15 @@ export function MainChatbotPanel() {
 
     handledVoiceTranscriptVersionRef.current = voiceTranscriptVersion;
     setInput(voiceTranscript);
-    void submitChatInput(voiceTranscript);
   }, [isVoiceMode, voiceTranscript, voiceTranscriptVersion]);
 
   const handleSubmit = () => {
     void submitChatInput(input);
   };
 
-  const handleEnterVoiceMode = () => {
-    enterVoiceMode();
+  const handleEnterVoiceMode = async () => {
+    setIsOpen(true);
+    await enterVoiceMode();
   };
 
   const handleClosePanel = () => {
