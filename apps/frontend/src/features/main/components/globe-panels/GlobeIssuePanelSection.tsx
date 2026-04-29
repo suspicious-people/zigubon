@@ -1,0 +1,91 @@
+import CountryIssueRightPanel from "@/features/main/components/CountryIssueRightPanel";
+import { GlobeMiddleIssueList } from "@/features/main/components/globe-panels/GlobeMiddleIssueList";
+import type {
+  CountryFeature,
+  CountryIssueData,
+  IssueData,
+} from "@/features/main/components/globe.types";
+import type { RelatedCountryInfo } from "@/features/main/components/globeVisualization.shared";
+
+type GlobeIssuePanelSectionProps = {
+  isVisible: boolean;
+  selectedCountry: CountryFeature | null;
+  selectedCountryIssue: CountryIssueData | null;
+  selectedIssue: IssueData | null;
+  panelSelectedIssueId: string | null;
+  panelSelectedSubIssueId: string | null;
+  rightPanelWidthCss: string;
+  issueSummary: string;
+  backgroundKnowledge: string;
+  personalizedImpact: string;
+  relatedCountries: RelatedCountryInfo[];
+  getLocalizedCountryName: (country: CountryFeature) => string;
+  onClose: () => void;
+  onIssueSelect: (issueId: string) => void;
+  onIssueDrillDown: (issueId: string) => void;
+  onSubIssueSelect: (subIssueId: string) => void;
+  onBackFromDetail: () => void;
+  onReturnToTop10: () => void;
+  isDetailMode: boolean;
+  isSubIssueZoomLevel: boolean;
+  subIssueViewMode: "zoom" | "drilldown" | null;
+};
+
+export function GlobeIssuePanelSection({
+  isVisible,
+  selectedCountry,
+  selectedCountryIssue,
+  selectedIssue: _selectedIssue,
+  panelSelectedIssueId,
+  panelSelectedSubIssueId,
+  rightPanelWidthCss,
+  issueSummary,
+  backgroundKnowledge,
+  personalizedImpact,
+  relatedCountries,
+  getLocalizedCountryName,
+  onClose,
+  onIssueSelect,
+  onIssueDrillDown,
+  onSubIssueSelect,
+  onBackFromDetail,
+  onReturnToTop10,
+  isDetailMode,
+  isSubIssueZoomLevel,
+  subIssueViewMode,
+}: GlobeIssuePanelSectionProps) {
+  if (!isVisible || !selectedCountry || !selectedCountryIssue) return null;
+
+  return (
+    <>
+      <GlobeMiddleIssueList
+        rightPanelWidthCss={rightPanelWidthCss}
+        selectedCountryIssue={selectedCountryIssue}
+        selectedIssueId={panelSelectedIssueId}
+        selectedSubIssueId={panelSelectedSubIssueId}
+        onIssueSelect={onIssueSelect}
+        onIssueDrillDown={onIssueDrillDown}
+        onSubIssueSelect={onSubIssueSelect}
+        onBackFromDetail={onBackFromDetail}
+        onReturnToTop10={onReturnToTop10}
+        isDetailMode={isDetailMode}
+        isSubIssueZoomLevel={isSubIssueZoomLevel}
+        subIssueViewMode={subIssueViewMode}
+      />
+
+      <CountryIssueRightPanel
+        countryName={getLocalizedCountryName(selectedCountry)}
+        countryCode={selectedCountry.properties.ISO_A3}
+        issues={selectedCountryIssue.issues}
+        selectedIssueId={panelSelectedIssueId}
+        selectedSubIssueId={panelSelectedSubIssueId}
+        issueSummary={issueSummary}
+        backgroundKnowledge={backgroundKnowledge}
+        personalizedImpact={personalizedImpact}
+        relatedCountries={relatedCountries}
+        onClose={onClose}
+        onSubIssueSelect={onSubIssueSelect}
+      />
+    </>
+  );
+}

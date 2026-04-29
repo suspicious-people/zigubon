@@ -20,6 +20,40 @@ import {
   GlobeIssuePanelSection,
   GlobeZoomBadge,
 } from "@/features/main/components/GlobeVisualizationPanels";
+import {
+  AUTO_MAP_SWITCH_ALTITUDE,
+  EARTH_SURFACE_SHININESS,
+  EARTH_SURFACE_SPECULAR_COLOR,
+  GLOBE_BACKGROUND_URL,
+  GLOBE_BUMP_TEXTURE_URL,
+  GLOBE_DAY_TEXTURE_URL,
+  GLOBE_NIGHT_TEXTURE_URL,
+  MAP_ENTRY_ZOOM,
+  MAP_EXIT_TO_GLOBE_ZOOM,
+  MAP_LAYER_TYPE,
+  NIGHT_LIGHT_INTENSITY,
+  SUN_DIRECTIONAL_LIGHT_INTENSITY,
+  SUN_DISTANCE_ALTITUDE,
+  SUN_LIGHT_DISTANCE_MULTIPLIER,
+  SUN_REFRESH_INTERVAL_MS,
+  SUN_SPRITE_URL,
+  TERMINATOR_SMOOTHNESS,
+} from "@/features/main/components/globe-view.constants";
+import type {
+  GoogleMapCenter,
+  GoogleMapConstructor,
+  GoogleMapInstance,
+  GoogleMapLibrary,
+  GoogleMapMarkerConstructor,
+  GoogleMapMarkerLike,
+  GoogleMapsEventListener,
+  GoogleMarkerLibrary,
+} from "@/features/main/components/globe-view.google-map";
+import {
+  createSunGlowTexture,
+  disposeSunGroup,
+  getSubsolarCoordinates,
+} from "@/features/main/components/globe-view.sun";
 import { STAR_FIELD } from "@/features/main/components/globe.helpers";
 import type {
   CountryFeature,
@@ -35,218 +69,6 @@ import type {
 } from "@/features/main/components/globeVisualization.shared";
 
 const Globe = dynamic(() => import("react-globe.gl"), { ssr: false });
-const AUTO_MAP_SWITCH_ALTITUDE = 0.25;
-const MAP_ENTRY_ZOOM = 6;
-const MAP_EXIT_TO_GLOBE_ZOOM = 6;
-const MAP_LAYER_TYPE = "hybrid";
-const GLOBE_DAY_TEXTURE_URL = "/textures/earth-topo-bathy-5400x2700.png";
-const GLOBE_NIGHT_TEXTURE_URL = "/textures/earth-night-8192x4096.png";
-const GLOBE_BUMP_TEXTURE_URL =
-  "//unpkg.com/three-globe/example/img/earth-topology.png";
-const GLOBE_BACKGROUND_URL =
-  "//unpkg.com/three-globe/example/img/night-sky.png";
-const SUN_SPRITE_URL = "/images/sun.png";
-const SUN_DISTANCE_ALTITUDE = 22;
-const SUN_LIGHT_DISTANCE_MULTIPLIER = 18;
-const SUN_REFRESH_INTERVAL_MS = 60_000;
-const TERMINATOR_SMOOTHNESS = 0.16;
-const NIGHT_LIGHT_INTENSITY = 1.35;
-const EARTH_SURFACE_SHININESS = 2;
-const EARTH_SURFACE_SPECULAR_COLOR = "#0f141a";
-const SUN_DIRECTIONAL_LIGHT_INTENSITY = 0.82 * Math.PI;
-
-function getDayOfYearUtc(date: Date) {
-  const startOfYear = Date.UTC(date.getUTCFullYear(), 0, 0);
-  const currentDay = Date.UTC(
-    date.getUTCFullYear(),
-    date.getUTCMonth(),
-    date.getUTCDate(),
-  );
-  return Math.floor((currentDay - startOfYear) / 86_400_000);
-}
-
-function normalizeLongitude(longitude: number) {
-  return ((((longitude + 180) % 360) + 360) % 360) - 180;
-}
-
-function getSubsolarCoordinates(date: Date) {
-  const dayOfYear = getDayOfYearUtc(date);
-  const utcHours =
-    date.getUTCHours() +
-    date.getUTCMinutes() / 60 +
-    date.getUTCSeconds() / 3_600 +
-    date.getUTCMilliseconds() / 3_600_000;
-  const gamma = ((2 * Math.PI) / 365) * (dayOfYear - 1 + (utcHours - 12) / 24);
-  const equationOfTime =
-    229.18 *
-    (0.000075 +
-      0.001868 * Math.cos(gamma) -
-      0.032077 * Math.sin(gamma) -
-      0.014615 * Math.cos(2 * gamma) -
-      0.040849 * Math.sin(2 * gamma));
-  const declination =
-    0.006918 -
-    0.399912 * Math.cos(gamma) +
-    0.070257 * Math.sin(gamma) -
-    0.006758 * Math.cos(2 * gamma) +
-    0.000907 * Math.sin(2 * gamma) -
-    0.002697 * Math.cos(3 * gamma) +
-    0.00148 * Math.sin(3 * gamma);
-  const utcMinutes = utcHours * 60;
-
-  return {
-    lat: THREE.MathUtils.radToDeg(declination),
-    lng: normalizeLongitude(180 - utcMinutes / 4 - equationOfTime / 4),
-  };
-}
-
-function disposeSunGroup(group: THREE.Group) {
-  const sunTexture = group.userData.sunTexture as THREE.Texture | undefined;
-  const glowTexture = group.userData.glowTexture as THREE.Texture | undefined;
-  if (sunTexture) {
-    sunTexture.dispose();
-  }
-  if (glowTexture) {
-    glowTexture.dispose();
-  }
-
-  group.traverse((object: THREE.Object3D) => {
-    if (!(object instanceof THREE.Sprite)) return;
-    object.material.dispose();
-  });
-}
-
-function createSunGlowTexture() {
-  const canvas = document.createElement("canvas");
-  canvas.width = 512;
-  canvas.height = 512;
-
-  const context = canvas.getContext("2d");
-  if (!context) return null;
-
-  const center = canvas.width / 2;
-  const radius = canvas.width / 2;
-
-  const radialGradient = context.createRadialGradient(
-    center,
-    center,
-    0,
-    center,
-    center,
-    radius,
-  );
-  radialGradient.addColorStop(0, "rgba(255, 248, 220, 0.95)");
-  radialGradient.addColorStop(0.1, "rgba(255, 239, 192, 0.9)");
-  radialGradient.addColorStop(0.22, "rgba(255, 204, 120, 0.62)");
-  radialGradient.addColorStop(0.42, "rgba(255, 164, 72, 0.28)");
-  radialGradient.addColorStop(0.68, "rgba(255, 126, 38, 0.11)");
-  radialGradient.addColorStop(1, "rgba(255, 112, 24, 0)");
-  context.fillStyle = radialGradient;
-  context.fillRect(0, 0, canvas.width, canvas.height);
-
-  context.save();
-  context.translate(center, center);
-  context.globalCompositeOperation = "lighter";
-
-  for (let index = 0; index < 12; index += 1) {
-    context.rotate(Math.PI / 12);
-    const beamGradient = context.createLinearGradient(0, -radius, 0, radius);
-    beamGradient.addColorStop(0, "rgba(255, 210, 120, 0)");
-    beamGradient.addColorStop(0.46, "rgba(255, 210, 120, 0)");
-    beamGradient.addColorStop(0.5, "rgba(255, 233, 176, 0.32)");
-    beamGradient.addColorStop(0.54, "rgba(255, 210, 120, 0)");
-    beamGradient.addColorStop(1, "rgba(255, 210, 120, 0)");
-    context.fillStyle = beamGradient;
-    context.fillRect(-7, -radius, 14, radius * 2);
-  }
-
-  context.restore();
-
-  return new THREE.CanvasTexture(canvas);
-}
-
-type GoogleMapCenter = {
-  lat: number;
-  lng: number;
-};
-
-type GoogleLatLng = {
-  lat: () => number;
-  lng: () => number;
-};
-
-type GoogleMapsEventListener = {
-  remove: () => void;
-};
-
-type GoogleMapOptions = {
-  center: GoogleMapCenter;
-  zoom: number;
-  mapTypeId: "roadmap" | "satellite" | "hybrid";
-  fullscreenControl: boolean;
-  mapTypeControl: boolean;
-  streetViewControl: boolean;
-  gestureHandling: "greedy";
-  zoomControl: boolean;
-};
-
-type GoogleMapInstance = {
-  setCenter: (center: GoogleMapCenter) => void;
-  setZoom: (zoom: number) => void;
-  setMapTypeId: (mapTypeId: "roadmap" | "satellite" | "hybrid") => void;
-  getZoom: () => number | undefined;
-  getCenter: () => GoogleLatLng | undefined;
-  addListener: (
-    eventName: "zoom_changed",
-    handler: () => void,
-  ) => GoogleMapsEventListener;
-};
-
-type GoogleMapConstructor = new (
-  element: HTMLElement,
-  options: GoogleMapOptions,
-) => GoogleMapInstance;
-
-type GoogleMapMarkerLike = {
-  setMap?: (map: null) => void;
-  map?: GoogleMapInstance | null;
-};
-
-type GoogleMapMarkerConstructor = new (options: {
-  map: GoogleMapInstance;
-  position: GoogleMapCenter;
-  title: string;
-}) => GoogleMapMarkerLike;
-
-type GoogleMapLibrary = {
-  Map?: GoogleMapConstructor;
-};
-
-type GoogleMarkerLibrary = {
-  Marker?: GoogleMapMarkerConstructor;
-  AdvancedMarkerElement?: new (options: {
-    map: GoogleMapInstance;
-    position: GoogleMapCenter;
-    title?: string;
-  }) => GoogleMapMarkerLike;
-};
-
-type GoogleMapsNamespace = {
-  maps: {
-    Map?: GoogleMapConstructor;
-    Marker?: GoogleMapMarkerConstructor;
-    importLibrary?: (
-      library: "maps" | "marker",
-    ) => Promise<GoogleMapLibrary | GoogleMarkerLibrary>;
-  };
-};
-
-declare global {
-  interface Window {
-    google?: GoogleMapsNamespace;
-  }
-}
-
 type GlobeVisualizationViewProps = {
   isLanding: boolean;
   hoverD: RenderPolygonFeature | null;
