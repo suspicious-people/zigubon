@@ -63,7 +63,7 @@ export default function CountryIssueRightPanel({
 
   return (
     <aside
-      className="absolute right-0 top-[73px] bottom-0 z-40 hidden flex-col border-l border-indigo-200/10 bg-card/80 p-4 shadow-[-18px_0_48px_rgba(2,6,23,0.22)] backdrop-blur-xl lg:flex"
+      className="absolute bottom-6 right-6 top-6 z-40 hidden flex-col overflow-hidden rounded-[1.5rem] border border-indigo-200/15 bg-card/75 p-4 shadow-[0_24px_70px_rgba(2,6,23,0.36)] ring-1 ring-white/5 backdrop-blur-xl lg:flex"
       style={{ width: "clamp(480px, 44vw, 760px)" }}
     >
       <div className="mb-4 flex items-start justify-between gap-3 border-b border-indigo-200/30 pb-4">
@@ -96,7 +96,7 @@ export default function CountryIssueRightPanel({
           이슈를 클릭하면 오른쪽에서 이슈 상세와 서브이슈 목록을 볼 수 있습니다.
         </div>
       ) : (
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <div className={panelSectionClassName}>
             <p className={sectionLabelClassName}>
               1. 이슈 설명 요약

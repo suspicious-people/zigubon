@@ -1460,7 +1460,7 @@ export default function GlobeVisualization({
     selectedCountry,
     selectedSubIssueId,
   ]);
-  const rightPanelWidthCss = "clamp(480px, 44vw, 760px)";
+  const rightPanelWidthCss = "calc(clamp(480px, 44vw, 760px) + 24px)";
   const shouldReserveIssueLane = Boolean(
     !isLanding && isDesktopViewport && isIssuePanelOpen,
   );
