@@ -59,8 +59,8 @@ frontend-sonarqube:
         echo "SONAR_TOKEN is not set. Skipping SonarQube analysis."
       fi
 
-backend-validate:
-  stage: validate
+# 백엔드 공통 설정 (services/variables 중복 제거용 앵커)
+.backend-base: &backend-base
   image: gradle:8.5-jdk21-alpine
   services:
     - name: pgvector/pgvector:pg16
@@ -73,11 +73,15 @@ backend-validate:
     POSTGRES_PASSWORD: zigubon1234
     SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/zigubon
     SPRING_DATA_REDIS_HOST: redis
-  except:
-    - master
   before_script:
     - cd apps/backend
     - chmod +x gradlew
+
+backend-validate:
+  <<: *backend-base
+  stage: validate
+  except:
+    - master
   script:
     - ./gradlew clean test --parallel
   cache:
@@ -90,14 +94,11 @@ backend-validate:
     policy: pull-push
 
 backend-sonarqube:
+  <<: *backend-base
   stage: validate
-  image: gradle:8.5-jdk21-alpine
   # master 브랜치를 타겟으로 하는 MR에서만 실행
   rules:
     - if: '$CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "master"'
-  before_script:
-    - cd apps/backend
-    - chmod +x gradlew
   script:
     - |
       if [ -n "$SONAR_TOKEN" ]; then
