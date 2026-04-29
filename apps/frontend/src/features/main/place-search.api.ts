@@ -1,5 +1,5 @@
 import { requestBff } from "@/lib/api-client";
-import type { PlaceSearchResult } from "@/features/main/components/globe.types";
+import type { PlaceSearchResult } from "@/features/main/components/globe/lib/globe.types";
 
 type PlaceSearchResponse = {
   results: PlaceSearchResult[];

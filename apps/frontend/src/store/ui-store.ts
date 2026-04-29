@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { SignupStep } from "@/store/auth-store";
-import type { PlaceSearchResult } from "@/features/main/components/globe.types";
+import type { PlaceSearchResult } from "@/features/main/components/globe/lib/globe.types";
 import type { WeatherLocation } from "@/features/weather/types";
 
 export type ActiveModal =

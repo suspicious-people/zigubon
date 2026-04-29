@@ -1,6 +1,6 @@
 "use client";
 
-import GlobeVisualization from "@/features/main/components/GlobeVisualization";
+import GlobeVisualization from "@/features/main/components/globe/GlobeVisualization";
 import { usePathname } from "next/navigation";
 
 type GlobeStageLayoutProps = {
