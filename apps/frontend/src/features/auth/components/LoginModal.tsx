@@ -1,6 +1,13 @@
 "use client";
 
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/overlay/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/overlay/dialog";
+import { API_BASE_URL } from "@/lib/constants";
 import type { SocialProvider, UserRole } from "@/store/auth-store";
 
 type SocialLoginOption = {
@@ -29,19 +36,25 @@ const SOCIAL_LOGIN_OPTIONS: SocialLoginOption[] = [
   },
 ];
 
-const PUBLIC_API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL;
-
 type LoginModalProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onMemberLogin: (payload: { userId: string; userRole: UserRole }) => void;
-  onNewSignupStart: (payload: { userId: string; provider: Exclude<SocialProvider, "google"> }) => void;
+  onNewSignupStart: (payload: {
+    userId: string;
+    provider: Exclude<SocialProvider, "google">;
+  }) => void;
 };
 
-export function LoginModal({ open, onOpenChange, onMemberLogin, onNewSignupStart }: LoginModalProps) {
+export function LoginModal({
+  open,
+  onOpenChange,
+  onMemberLogin,
+  onNewSignupStart,
+}: LoginModalProps) {
   const startSocialLogin = (provider: SocialProvider) => {
     const path = `/api/oauth2/authorization/${provider}`;
-    window.location.href = PUBLIC_API_BASE_URL ? `${PUBLIC_API_BASE_URL.replace(/\/$/, "")}${path}` : path;
+    window.location.href = `${API_BASE_URL}${path}`;
   };
 
   const handleGoogleLogin = () => {
@@ -74,7 +87,9 @@ export function LoginModal({ open, onOpenChange, onMemberLogin, onNewSignupStart
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-3xl border border-white/20 bg-[#0d1a2f]/95 p-0 text-white shadow-[0_28px_90px_rgba(2,8,22,0.72)] backdrop-blur-xl">
         <DialogHeader className="px-8 pb-3 pt-8 text-left">
-          <DialogTitle className="text-3xl font-semibold tracking-tight text-white">로그인</DialogTitle>
+          <DialogTitle className="text-3xl font-semibold tracking-tight text-white">
+            로그인
+          </DialogTitle>
           <DialogDescription className="text-base text-white/70">
             소셜 계정으로 빠르게 시작하고 개인화 이슈를 받아보세요.
           </DialogDescription>

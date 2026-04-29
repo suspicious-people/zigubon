@@ -5,6 +5,7 @@ import { Switch } from "@/components/ui/form/switch";
 import { LoginModal } from "@/features/auth/components/LoginModal";
 import { SignupModal } from "@/features/auth/components/SignupModal";
 import { MyPageModal } from "@/features/profile/components/MyPageModal";
+import { API_BASE_URL } from "@/lib/constants";
 import { useAuthStore } from "@/store/auth-store";
 import { isSignupModalActive, useUiStore } from "@/store/ui-store";
 
@@ -53,8 +54,9 @@ export default function FloatingAuthControls() {
 
   const handleLogout = async () => {
     try {
-      await fetch("/api/bff/auth/logout", {
+      await fetch(`${API_BASE_URL}/api/auth/logout`, {
         method: "POST",
+        credentials: "include",
       });
     } finally {
       logout();

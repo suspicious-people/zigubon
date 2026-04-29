@@ -7,6 +7,7 @@ import { isSignupModalActive, useUiStore } from "@/store/ui-store";
 import { LoginModal } from "@/features/auth/components/LoginModal";
 import { SignupModal } from "@/features/auth/components/SignupModal";
 import { MyPageModal } from "@/features/profile/components/MyPageModal";
+import { API_BASE_URL } from "@/lib/constants";
 
 export default function Header() {
   const isLoggedIn = useAuthStore((state) => state.isLoggedIn);
@@ -44,8 +45,9 @@ export default function Header() {
 
   const handleLogout = async () => {
     try {
-      await fetch("/api/bff/auth/logout", {
+      await fetch(`${API_BASE_URL}/api/auth/logout`, {
         method: "POST",
+        credentials: "include",
       });
     } finally {
       logout();

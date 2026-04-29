@@ -12,6 +12,7 @@ import { useRouter } from "next/navigation";
 import { useAuthStore, type SocialProvider } from "@/store/auth-store";
 import { useUiStore } from "@/store/ui-store";
 import { toast } from "@/hooks/use-toast";
+import { API_BASE_URL } from "@/lib/constants";
 import {
   SOCIAL_LINK_INTENT_STORAGE_KEY,
   type SocialLinkIntent,
@@ -201,17 +202,20 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
   const handleComplete = async () => {
     setIsCompleting(true);
     try {
-      const response = await fetch("/api/bff/auth/social/signup/complete", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
+      const response = await fetch(
+        `${API_BASE_URL}/api/auth/social/signup/complete`,
+        {
+          method: "POST",
+          credentials: "include",
         },
-        body: JSON.stringify({}),
-      });
+      );
 
-      const payload = (await response.json()) as ApiResponse<SocialSignupCompleteResult>;
+      const payload =
+        (await response.json()) as ApiResponse<SocialSignupCompleteResult>;
       if (!response.ok || !payload.success || !payload.data) {
-        throw new Error(payload.error?.message ?? "회원가입 완료 처리에 실패했습니다.");
+        throw new Error(
+          payload.error?.message ?? "회원가입 완료 처리에 실패했습니다.",
+        );
       }
 
       login({
@@ -255,7 +259,7 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
       SOCIAL_LINK_INTENT_STORAGE_KEY,
       JSON.stringify(linkIntent),
     );
-    window.location.href = `/api/bff/auth/social/${provider}/start`;
+    window.location.href = `${API_BASE_URL}/api/auth/social/${provider}/start`;
   };
 
   const handleStartAiMode = () => {

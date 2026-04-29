@@ -14,7 +14,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.HttpStatus;
 import zigubon.backend.domain.auth.dto.request.SocialLinkConfirmRequest;
-import zigubon.backend.domain.auth.dto.request.SocialSignupCompleteRequest;
 import zigubon.backend.domain.auth.dto.response.SocialLinkConfirmResponse;
 import zigubon.backend.domain.auth.dto.response.UserSummaryResponse;
 import zigubon.backend.domain.auth.security.AuthCookieService;
@@ -63,10 +62,7 @@ public class AuthAccountController {
   ) {
     UUID sourceUserId = parseUuid(request.sourceUserId(), "sourceUserId");
     UUID targetUserId = parseUuid(request.targetUserId(), "targetUserId");
-    String sourceAccessToken = resolveSourceAccessToken(
-      request.sourceAccessToken(),
-      httpServletRequest
-    );
+    String sourceAccessToken = resolveSourceAccessToken(httpServletRequest);
 
     SocialLinkConfirmResponse linkResult = socialAuthService.linkSocialAccountToExistingUser(
       sourceUserId,
@@ -84,22 +80,17 @@ public class AuthAccountController {
       new SocialLinkConfirmResponse(
         linkResult.userId(),
         linkResult.userRole(),
-        linkResult.linkedProvider(),
-        memberSession.accessToken()
+        linkResult.linkedProvider()
       )
     );
   }
 
   @PostMapping("/social/signup/complete")
   public ApiResponse<SocialLinkConfirmResponse> completeSocialSignup(
-    @RequestBody(required = false) SocialSignupCompleteRequest request,
     HttpServletRequest httpServletRequest,
     HttpServletResponse httpServletResponse
   ) {
-    String sourceAccessToken = resolveSourceAccessToken(
-      request != null ? request.sourceAccessToken() : null,
-      httpServletRequest
-    );
+    String sourceAccessToken = resolveSourceAccessToken(httpServletRequest);
     SocialLinkConfirmResponse signupResult = socialAuthService.completeSocialSignup(
       sourceAccessToken
     );
@@ -113,8 +104,7 @@ public class AuthAccountController {
       new SocialLinkConfirmResponse(
         signupResult.userId(),
         signupResult.userRole(),
-        signupResult.linkedProvider(),
-        memberSession.accessToken()
+        signupResult.linkedProvider()
       )
     );
   }
@@ -211,14 +201,7 @@ public class AuthAccountController {
       );
   }
 
-  private String resolveSourceAccessToken(
-    String sourceAccessToken,
-    HttpServletRequest request
-  ) {
-    if (sourceAccessToken != null && !sourceAccessToken.isBlank()) {
-      return sourceAccessToken;
-    }
-
+  private String resolveSourceAccessToken(HttpServletRequest request) {
     return authCookieService
       .extractAccessToken(request)
       .orElseThrow(() ->

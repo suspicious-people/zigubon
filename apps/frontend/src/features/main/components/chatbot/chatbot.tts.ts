@@ -1,5 +1,7 @@
 "use client";
 
+import { API_BASE_URL } from "@/lib/constants";
+
 export type SpeechAdapter = {
   isSupported: () => boolean;
   speak: (text: string) => Promise<void>;
@@ -124,12 +126,13 @@ class OpenAiSpeechAdapter implements SpeechAdapter {
       console.info("[chatbot][tts] ai_speech_request", {
         textLength: trimmedText.length,
       });
-      const response = await fetch("/api/bff/chat/speech", {
+      const response = await fetch(`${API_BASE_URL}/api/ai/chat/speech`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Accept: "audio/mpeg, application/json",
         },
+        credentials: "include",
         body: JSON.stringify({
           input: trimmedText,
         }),

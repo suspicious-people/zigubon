@@ -324,11 +324,7 @@ public class SocialAuthService {
       return new SocialLinkConfirmResponse(
         existingUser.getId().toString(),
         existingUser.getUserRole().name(),
-        providerToClientValue(provider),
-        jwtTokenProvider.generateAccessToken(
-          existingUser.getId().toString(),
-          existingUser.getUserRole().name()
-        )
+        providerToClientValue(provider)
       );
     }
 
@@ -346,11 +342,7 @@ public class SocialAuthService {
     return new SocialLinkConfirmResponse(
       newUser.getId().toString(),
       newUser.getUserRole().name(),
-      providerToClientValue(provider),
-      jwtTokenProvider.generateAccessToken(
-        newUser.getId().toString(),
-        newUser.getUserRole().name()
-      )
+      providerToClientValue(provider)
     );
   }
 
@@ -422,11 +414,7 @@ public class SocialAuthService {
     return new SocialLinkConfirmResponse(
       targetUser.getId().toString(),
       targetUser.getUserRole().name(),
-      sourceProvider.name().toLowerCase(Locale.ROOT),
-      jwtTokenProvider.generateAccessToken(
-        targetUser.getId().toString(),
-        targetUser.getUserRole().name()
-      )
+      sourceProvider.name().toLowerCase(Locale.ROOT)
     );
   }
 
@@ -494,11 +482,7 @@ public class SocialAuthService {
     return new SocialLinkConfirmResponse(
       targetUser.getId().toString(),
       targetUser.getUserRole().name(),
-      sourceProvider.name().toLowerCase(Locale.ROOT),
-      jwtTokenProvider.generateAccessToken(
-        targetUser.getId().toString(),
-        targetUser.getUserRole().name()
-      )
+      sourceProvider.name().toLowerCase(Locale.ROOT)
     );
   }
 

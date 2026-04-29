@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
+import { API_BASE_URL } from "@/lib/constants";
 import { useAuthStore, type UserRole } from "@/store/auth-store";
 
 type AuthMeResponse = {
@@ -27,9 +28,10 @@ function resolveUserRole(value: string | null | undefined): UserRole | null {
 }
 
 async function fetchMe() {
-  const response = await fetch("/api/bff/auth/me", {
+  const response = await fetch(`${API_BASE_URL}/api/auth/me`, {
     method: "GET",
     cache: "no-store",
+    credentials: "include",
   });
   return response;
 }
@@ -56,9 +58,13 @@ export default function AuthSessionSync() {
         let meResponse = await fetchMe();
 
         if (meResponse.status === 401) {
-          const refreshResponse = await fetch("/api/bff/auth/refresh", {
-            method: "POST",
-          });
+          const refreshResponse = await fetch(
+            `${API_BASE_URL}/api/auth/refresh`,
+            {
+              method: "POST",
+              credentials: "include",
+            },
+          );
           if (refreshResponse.ok) {
             meResponse = await fetchMe();
           }
@@ -71,7 +77,8 @@ export default function AuthSessionSync() {
           return;
         }
 
-        const payload = (await meResponse.json()) as ApiResponse<AuthMeResponse>;
+        const payload =
+          (await meResponse.json()) as ApiResponse<AuthMeResponse>;
         if (!payload.success || !payload.data) {
           resetToGuestSafely();
           return;

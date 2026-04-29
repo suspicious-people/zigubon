@@ -1,4 +1,4 @@
-import { requestBff } from "@/lib/api-client";
+import { requestBackend } from "@/lib/api-client";
 import type {
   LlmIntentParseApiResponse,
   LlmIntentParseRequest,
@@ -9,7 +9,7 @@ export function parseChatIntentWithAi(
   payload: LlmIntentParseRequest,
   traceId?: string,
 ) {
-  return requestBff<LlmIntentParseApiResponse>("/chat/intent", {
+  return requestBackend<LlmIntentParseApiResponse>("/api/ai/chat/intent", {
     method: "POST",
     headers: traceId
       ? {

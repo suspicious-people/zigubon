@@ -5,9 +5,14 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/action/button";
 import { Card, CardContent } from "@/components/ui/display/card";
-import { useAuthStore, type SocialProvider, type UserRole } from "@/store/auth-store";
+import {
+  useAuthStore,
+  type SocialProvider,
+  type UserRole,
+} from "@/store/auth-store";
 import { useUiStore } from "@/store/ui-store";
 import { toast } from "@/hooks/use-toast";
+import { API_BASE_URL } from "@/lib/constants";
 import {
   SOCIAL_LINK_INTENT_STORAGE_KEY,
   type SocialLinkIntent,
@@ -29,7 +34,11 @@ type ApiResponse<T> = {
   } | null;
 };
 
-const SOCIAL_PROVIDER_SET = new Set<SocialProvider>(["google", "kakao", "naver"]);
+const SOCIAL_PROVIDER_SET = new Set<SocialProvider>([
+  "google",
+  "kakao",
+  "naver",
+]);
 
 function isSocialProvider(value: string | null): value is SocialProvider {
   return value !== null && SOCIAL_PROVIDER_SET.has(value as SocialProvider);
@@ -94,22 +103,27 @@ function SocialLinkConfirmContent() {
           ? `?provider=${encodeURIComponent(targetProvider)}`
           : "";
         const response = await fetch(
-          `/api/bff/auth/users/${targetUserId}/summary${query}`,
+          `${API_BASE_URL}/api/auth/users/${targetUserId}/summary${query}`,
           {
             method: "GET",
             cache: "no-store",
+            credentials: "include",
           },
         );
 
         const payload = (await response.json()) as ApiResponse<UserSummary>;
         if (!response.ok || !payload.success || !payload.data) {
-          throw new Error(payload.error?.message ?? "계정 정보를 불러오지 못했습니다.");
+          throw new Error(
+            payload.error?.message ?? "계정 정보를 불러오지 못했습니다.",
+          );
         }
 
         setSummary(payload.data);
       } catch (error) {
         const message =
-          error instanceof Error ? error.message : "계정 정보를 불러오지 못했습니다.";
+          error instanceof Error
+            ? error.message
+            : "계정 정보를 불러오지 못했습니다.";
         setErrorMessage(message);
       } finally {
         setLoading(false);
@@ -123,11 +137,10 @@ function SocialLinkConfirmContent() {
   const providerNickname = summary?.providerNickname?.trim() || null;
 
   const handleResumeOnboardingWithSourceAccount = () => {
-    if (
-      !linkIntent?.sourceUserId ||
-      !linkIntent.sourceProvider
-    ) {
-      setErrorMessage("초기 소셜 로그인 정보가 없어 가입을 완료할 수 없습니다.");
+    if (!linkIntent?.sourceUserId || !linkIntent.sourceProvider) {
+      setErrorMessage(
+        "초기 소셜 로그인 정보가 없어 가입을 완료할 수 없습니다.",
+      );
       return;
     }
 
@@ -168,17 +181,21 @@ function SocialLinkConfirmContent() {
     setSubmitting(true);
     setErrorMessage(null);
     try {
-      const response = await fetch("/api/bff/auth/social/link/confirm", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
+      const response = await fetch(
+        `${API_BASE_URL}/api/auth/social/link/confirm`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          credentials: "include",
+          body: JSON.stringify({
+            sourceUserId,
+            sourceProvider,
+            targetUserId,
+          }),
         },
-        body: JSON.stringify({
-          sourceUserId,
-          sourceProvider,
-          targetUserId,
-        }),
-      });
+      );
 
       const payload = (await response.json()) as ApiResponse<{
         userId: string;
@@ -222,7 +239,9 @@ function SocialLinkConfirmContent() {
       <div className="pointer-events-auto flex h-full w-full items-center justify-center p-6">
         <Card className="w-full max-w-md border-border/80 bg-card/88 text-foreground">
           <CardContent className="space-y-3 pt-6">
-            <h1 className="text-2xl font-semibold">연동 정보를 확인할 수 없습니다.</h1>
+            <h1 className="text-2xl font-semibold">
+              연동 정보를 확인할 수 없습니다.
+            </h1>
             <p className="text-muted-foreground text-sm">
               다시 소셜 로그인을 진행해 주세요.
             </p>
@@ -242,7 +261,9 @@ function SocialLinkConfirmContent() {
       <div className="pointer-events-auto flex h-full w-full items-center justify-center p-6">
         <Card className="w-full max-w-lg border-border/80 bg-card/88 text-foreground shadow-[0_24px_80px_rgba(2,8,22,0.45)]">
           <CardContent className="space-y-3 pt-6">
-            <h1 className="text-2xl font-semibold tracking-tight">계정 연동 불가</h1>
+            <h1 className="text-2xl font-semibold tracking-tight">
+              계정 연동 불가
+            </h1>
             <p className="mt-3 rounded-lg border border-rose-300/30 bg-rose-300/10 px-3 py-2 text-sm text-rose-100">
               선택한 계정이 기존 회원이 아니라서 연동할 수 없습니다.
             </p>
@@ -278,7 +299,9 @@ function SocialLinkConfirmContent() {
       <Card className="w-full max-w-lg border-border/80 bg-card/88 text-foreground shadow-[0_24px_80px_rgba(2,8,22,0.45)]">
         <CardContent className="space-y-4 pt-6">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight">기존 계정 연동 확인</h1>
+            <h1 className="text-2xl font-semibold tracking-tight">
+              기존 계정 연동 확인
+            </h1>
             <p className="text-muted-foreground mt-2 text-sm">
               기존 계정 정보를 확인한 뒤 맞으면 연동을 완료합니다.
             </p>
@@ -286,27 +309,37 @@ function SocialLinkConfirmContent() {
 
           <div className="rounded-[1.15rem] border border-border/75 bg-background/22 p-4 text-sm backdrop-blur-lg">
             {loading ? (
-              <p className="text-muted-foreground">기존 계정 정보를 불러오는 중...</p>
+              <p className="text-muted-foreground">
+                기존 계정 정보를 불러오는 중...
+              </p>
             ) : (
               <>
                 <p>
                   <span className="text-muted-foreground">계정 ID: </span>
-                  <span className="text-foreground font-medium">{summary?.userId ?? targetUserId}</span>
+                  <span className="text-foreground font-medium">
+                    {summary?.userId ?? targetUserId}
+                  </span>
                 </p>
                 {providerEmail ? (
                   <p className="mt-2">
                     <span className="text-muted-foreground">이메일: </span>
-                    <span className="text-foreground font-medium">{providerEmail}</span>
+                    <span className="text-foreground font-medium">
+                      {providerEmail}
+                    </span>
                   </p>
                 ) : null}
                 {providerNickname ? (
                   <p className="mt-2">
                     <span className="text-muted-foreground">닉네임: </span>
-                    <span className="text-foreground font-medium">{providerNickname}</span>
+                    <span className="text-foreground font-medium">
+                      {providerNickname}
+                    </span>
                   </p>
                 ) : null}
                 {!providerEmail && !providerNickname ? (
-                  <p className="text-muted-foreground mt-2">표시할 계정 정보가 없습니다.</p>
+                  <p className="text-muted-foreground mt-2">
+                    표시할 계정 정보가 없습니다.
+                  </p>
                 ) : null}
               </>
             )}
