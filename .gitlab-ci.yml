@@ -8,6 +8,16 @@
 #   - EC2_USER : 서버 접속 유저명 (예: ubuntu)
 #   - MATTERMOST_WEBHOOK_URL : Mattermost 알림을 위한 Webhook URL
 
+# 중복 파이프라인 방지:
+# MR이 열려있는 브랜치에 push하면 branch 파이프라인은 생성하지 않고
+# merge_request_event 파이프라인만 생성함
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'   # MR 파이프라인 허용
+    - if: '$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS'
+      when: never                                           # MR 있는 브랜치 push 시 branch 파이프라인 차단
+    - if: '$CI_COMMIT_BRANCH'                              # MR 없는 브랜치 push는 허용 (master 배포 등)
+
 variables:
   DOCKER_DRIVER: overlay2
   DOCKER_BUILDKIT: 1
@@ -23,8 +33,9 @@ stages:
 frontend-validate:
   stage: validate
   image: node:20-alpine
-  except:
-    - master
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'   # 모든 MR에서 실행 (feature→develop, develop→master 포함)
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH != "master"'
   before_script:
     - cd apps/frontend
     - npm install -g pnpm@10.28.1
@@ -44,7 +55,7 @@ frontend-sonarqube:
   image: sonarsource/sonar-scanner-cli:latest
   # master 브랜치를 타겟으로 하는 MR에서만 실행
   rules:
-    - if: '$CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "master"'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "master"'
   script:
     - |
       if [ -n "$SONAR_TOKEN" ]; then
@@ -80,8 +91,9 @@ frontend-sonarqube:
 backend-validate:
   <<: *backend-base
   stage: validate
-  except:
-    - master
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'   # 모든 MR에서 실행 (feature→develop, develop→master 포함)
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH != "master"'
   script:
     - ./gradlew clean test --parallel
   cache:
@@ -98,7 +110,7 @@ backend-sonarqube:
   stage: validate
   # master 브랜치를 타겟으로 하는 MR에서만 실행
   rules:
-    - if: '$CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "master"'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "master"'
   script:
     - |
       if [ -n "$SONAR_TOKEN" ]; then
@@ -116,9 +128,8 @@ backend-sonarqube:
 .deploy-template: &deploy-template
   stage: deploy
   image: docker:24-cli
-  only:
-    refs:
-      - master
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "master" && $CI_PIPELINE_SOURCE == "push"'
   before_script:
     - apk add --no-cache openssh-client git curl
     - mkdir -p ~/.ssh
