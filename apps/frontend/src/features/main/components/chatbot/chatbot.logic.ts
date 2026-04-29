@@ -105,7 +105,7 @@ export function buildIssueNotFoundReply(country: CountryCatalogItem) {
 
 export function buildCountrySelectionReply() {
   return {
-    text: '어느 나라를 기준으로 볼지 먼저 알려주면 바로 연결할 수 있어요. 예를 들어 "미국 이슈 알려줘", "일본 2번 이슈 보여줘", "독일 반도체 이슈 설명해줘"처럼 말해 주세요.',
+    text: '어느 나라를 기준으로 볼지 먼저 알려주면 바로 연결할 수 있어요. 예를 들어 "미국 이슈 알려줘", "일본 2번 이슈 보여줘", "아랍 에너지 이슈 설명해줘"처럼 말해 주세요.',
   };
 }
 

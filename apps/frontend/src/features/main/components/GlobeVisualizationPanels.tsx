@@ -1,6 +1,7 @@
 import { addDays, format, isSameDay, startOfDay } from "date-fns";
 import { Search, MapPinned, Flag } from "lucide-react";
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -140,9 +141,7 @@ export function GlobeDateNavigator({
     setIsCalendarOpen(false);
   };
   const isTodaySelected = isSameDay(date, today);
-  const restingClassName = isSubdued
-    ? "-translate-y-12"
-    : "-translate-y-7";
+  const restingClassName = isSubdued ? "-translate-y-12" : "-translate-y-7";
   const orbitClassName = isSubdued
     ? "opacity-45 group-hover:opacity-100 group-focus-within:opacity-100"
     : "opacity-60 group-hover:opacity-100 group-focus-within:opacity-100";
@@ -347,201 +346,243 @@ export function GlobeMiddleIssueList({
   selectedCountryIssue,
   selectedIssueId,
   selectedSubIssueId,
-  onIssueSelect,
+  onIssueSelect: _onIssueSelect,
   onIssueDrillDown,
   onSubIssueSelect,
   onBackFromDetail,
   onReturnToTop10,
   isDetailMode,
-  isSubIssueZoomLevel,
-  subIssueViewMode,
+  isSubIssueZoomLevel: _isSubIssueZoomLevel,
+  subIssueViewMode: _subIssueViewMode,
 }: GlobeMiddleIssueListProps) {
-  const [expandedIssueId, setExpandedIssueId] = useState<string | null>(null);
+  const floatingListDragRef = useRef<{
+    pointerId: number | null;
+    startY: number;
+    scrollTop: number;
+    didDrag: boolean;
+  }>({
+    pointerId: null,
+    startY: 0,
+    scrollTop: 0,
+    didDrag: false,
+  });
+  const floatingListRef = useRef<HTMLDivElement | null>(null);
+  const subIssueButtonRefs = useRef(new Map<string, HTMLButtonElement>());
   const issues = useMemo(
     () => selectedCountryIssue.issues.slice(0, 10),
     [selectedCountryIssue],
   );
   const activeIssueId = selectedIssueId ?? issues[0]?.id ?? null;
-  const expandedIssue = useMemo(
-    () => issues.find((issue) => issue.id === expandedIssueId) ?? null,
-    [expandedIssueId, issues],
-  );
-  const isZoomSubIssueMode =
-    subIssueViewMode === "zoom" &&
-    (isSubIssueZoomLevel || Boolean(selectedSubIssueId));
-  const allSubIssues = useMemo(
+  const activeIssue = useMemo(
     () =>
-      issues.flatMap((issue) =>
-        issue.subIssues.map((subIssue) => ({
-          issueId: issue.id,
-          issueTitle: issue.title,
-          subIssue,
-        })),
-      ),
-    [issues],
+      issues.find((issue) => issue.id === activeIssueId) ?? issues[0] ?? null,
+    [activeIssueId, issues],
   );
+  const shouldShowSubIssueList = Boolean(selectedSubIssueId && activeIssue);
+
+  const requestCenterFloatingSubIssue = useCallback((subIssueId: string) => {
+    const container = floatingListRef.current;
+    const target = subIssueButtonRefs.current.get(subIssueId);
+    if (!container || !target) return null;
+
+    return window.requestAnimationFrame(() => {
+      const containerRect = container.getBoundingClientRect();
+      const targetRect = target.getBoundingClientRect();
+      const targetCenterOffset =
+        targetRect.top -
+        containerRect.top -
+        (containerRect.height - targetRect.height) / 2;
+      container.scrollTo({
+        top: Math.max(0, container.scrollTop + targetCenterOffset),
+        behavior: "smooth",
+      });
+    });
+  }, []);
 
   useEffect(() => {
-    setExpandedIssueId(null);
-  }, [selectedCountryIssue]);
+    if (!shouldShowSubIssueList || !selectedSubIssueId) return;
+    const frameId = requestCenterFloatingSubIssue(selectedSubIssueId);
+    if (frameId === null) return;
 
-  useEffect(() => {
-    if (!expandedIssueId) return;
-    if (issues.some((issue) => issue.id === expandedIssueId)) return;
-    setExpandedIssueId(null);
-  }, [expandedIssueId, issues]);
+    return () => window.cancelAnimationFrame(frameId);
+  }, [
+    requestCenterFloatingSubIssue,
+    selectedSubIssueId,
+    shouldShowSubIssueList,
+  ]);
 
-  useEffect(() => {
-    if (!activeIssueId) return;
-    if (subIssueViewMode !== "drilldown") return;
-    setExpandedIssueId(activeIssueId);
-  }, [activeIssueId, subIssueViewMode]);
+  const handleFloatingListPointerDown = (
+    event: ReactPointerEvent<HTMLDivElement>,
+  ) => {
+    const eventTarget = event.target;
+    const targetElement = eventTarget instanceof Element ? eventTarget : null;
+    const startedOnButton = Boolean(targetElement?.closest("button"));
 
-  useEffect(() => {
-    if (!isZoomSubIssueMode) return;
-    setExpandedIssueId(null);
-  }, [isZoomSubIssueMode]);
+    const target = event.currentTarget;
+    floatingListDragRef.current = {
+      pointerId: event.pointerId,
+      startY: event.clientY,
+      scrollTop: target.scrollTop,
+      didDrag: false,
+    };
+    if (!startedOnButton) {
+      target.setPointerCapture(event.pointerId);
+    }
+  };
 
-  useEffect(() => {
-    if (subIssueViewMode !== null) return;
-    setExpandedIssueId(null);
-  }, [subIssueViewMode]);
+  const handleFloatingListPointerMove = (
+    event: ReactPointerEvent<HTMLDivElement>,
+  ) => {
+    const dragState = floatingListDragRef.current;
+    if (dragState.pointerId !== event.pointerId) return;
+
+    const deltaY = event.clientY - dragState.startY;
+    if (Math.abs(deltaY) > 3) {
+      dragState.didDrag = true;
+    }
+
+    if (dragState.didDrag) {
+      event.currentTarget.scrollTop = dragState.scrollTop - deltaY;
+      event.preventDefault();
+    }
+  };
+
+  const handleFloatingListPointerEnd = (
+    event: ReactPointerEvent<HTMLDivElement>,
+  ) => {
+    const dragState = floatingListDragRef.current;
+    if (dragState.pointerId !== event.pointerId) return;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    dragState.pointerId = null;
+  };
+
+  const shouldIgnoreFloatingClick = () => {
+    if (!floatingListDragRef.current.didDrag) return false;
+    window.setTimeout(() => {
+      floatingListDragRef.current.didDrag = false;
+    }, 0);
+    return true;
+  };
+
+  const openIssueSubIssueList = (issueId: string) => {
+    onIssueDrillDown(issueId);
+  };
+
+  const renderFloatingSubIssueList = (
+    issue: IssueData,
+    showBackButton: boolean,
+  ) => (
+    <>
+      <div className="relative z-10 flex items-center justify-between gap-4 px-1">
+        <p className="min-w-0 flex-1 truncate text-lg font-semibold text-cyan-50 drop-shadow-[0_0_14px_rgba(103,232,249,0.35)]">
+          {issue.title}
+        </p>
+        <button
+          type="button"
+          className="relative isolate h-8 shrink-0 rounded-md border border-cyan-100/12 px-3 text-xs font-medium text-cyan-50/78 outline-none transition-all duration-200 before:absolute before:inset-0 before:-z-10 before:rounded-md before:bg-[linear-gradient(135deg,rgba(103,232,249,0.18),rgba(56,189,248,0.045)_46%,rgba(15,23,42,0.2))] before:shadow-[0_0_18px_rgba(34,211,238,0.12)] hover:border-cyan-100/28 hover:text-cyan-50 hover:before:bg-[linear-gradient(135deg,rgba(103,232,249,0.25),rgba(56,189,248,0.07)_46%,rgba(15,23,42,0.24))] focus-visible:ring-2 focus-visible:ring-cyan-200/40"
+          onClick={() => {
+            if (showBackButton && isDetailMode) {
+              onBackFromDetail();
+              return;
+            }
+            onReturnToTop10();
+          }}
+        >
+          뒤로가기
+        </button>
+      </div>
+      <div
+        ref={floatingListRef}
+        className="relative z-10 mt-7 max-h-[54vh] cursor-grab overflow-y-auto px-1 active:cursor-grabbing [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        onPointerDown={handleFloatingListPointerDown}
+        onPointerMove={handleFloatingListPointerMove}
+        onPointerUp={handleFloatingListPointerEnd}
+        onPointerCancel={handleFloatingListPointerEnd}
+      >
+        <div className="flex flex-col gap-5 py-2 pr-3">
+          {issue.subIssues.map((subIssue, index) => {
+            const isActive = subIssue.id === selectedSubIssueId;
+            const middleIndex = (issue.subIssues.length - 1) / 2;
+            const normalizedArc =
+              middleIndex === 0 ? 0 : (index - middleIndex) / middleIndex;
+            const arcDepth = 1 - Math.min(1, Math.abs(normalizedArc));
+            const arcOffset = Math.round(arcDepth * 42);
+            const activeOffset = isActive ? 10 : 0;
+            const arcScale = isActive ? 1.035 : 0.96 + arcDepth * 0.04;
+
+            return (
+              <button
+                key={subIssue.id}
+                ref={(node) => {
+                  if (node) {
+                    subIssueButtonRefs.current.set(subIssue.id, node);
+                    return;
+                  }
+                  subIssueButtonRefs.current.delete(subIssue.id);
+                }}
+                type="button"
+                onClick={() => {
+                  if (shouldIgnoreFloatingClick()) return;
+                  requestCenterFloatingSubIssue(subIssue.id);
+                  onSubIssueSelect(subIssue.id);
+                }}
+                className={`group relative flex w-full items-center gap-4 px-1 py-1 text-left transition-all duration-200 ${
+                  isActive ? "z-10" : "hover:z-10"
+                }`}
+                style={{
+                  transform: `translateX(${arcOffset + activeOffset}px) scale(${arcScale})`,
+                  transformOrigin: "left center",
+                }}
+              >
+                <span
+                  className={`h-px w-12 shrink-0 bg-gradient-to-r from-transparent transition-opacity ${
+                    isActive
+                      ? "via-cyan-100/90 to-cyan-100/10 opacity-100"
+                      : "via-cyan-100/35 to-cyan-100/5 opacity-70 group-hover:opacity-100"
+                  }`}
+                />
+                <span
+                  className={`min-w-0 flex-1 truncate text-base leading-6 transition-all ${
+                    isActive
+                      ? "font-semibold text-cyan-50 drop-shadow-[0_0_16px_rgba(103,232,249,0.48)]"
+                      : "text-cyan-50/76 drop-shadow-[0_0_10px_rgba(103,232,249,0.16)] group-hover:text-cyan-50 group-hover:drop-shadow-[0_0_14px_rgba(103,232,249,0.34)]"
+                  }`}
+                >
+                  {subIssue.title}
+                </span>
+                <span
+                  className={`h-px w-5 shrink-0 bg-gradient-to-r from-cyan-100/5 to-transparent transition-opacity ${
+                    isActive
+                      ? "opacity-90"
+                      : "opacity-35 group-hover:opacity-70"
+                  }`}
+                />
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </>
+  );
 
   return (
     <div
-      className="absolute top-1/2 -translate-y-1/2 z-30 w-[320px] p-6 lg:flex flex-col gap-6 pointer-events-none"
+      className={`absolute top-1/2 -translate-y-1/2 z-30 p-6 lg:flex flex-col gap-6 pointer-events-none ${
+        shouldShowSubIssueList ? "w-[min(420px,calc(100vw-2rem))]" : "w-[320px]"
+      }`}
       style={{ right: rightPanelWidthCss }}
     >
-      <div className="pointer-events-auto flex max-h-[72vh] flex-col gap-3 overflow-y-auto pr-1">
-        {isZoomSubIssueMode ? (
-          <>
-            <div className="rounded-xl border border-sky-200/20 bg-slate-950/35 px-3 py-2 backdrop-blur">
-              <p className="text-[11px] uppercase tracking-[0.14em] text-sky-100/70">
-                Top 10 전체 서브이슈
-              </p>
-              <p className="mt-1 text-xs text-sky-100/80">
-                확대 진입 상태에서는 Top10 모든 이슈의 서브이슈를 함께 표시합니다.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-7 w-fit justify-start px-1 text-xs text-cyan-100 hover:bg-cyan-500/10"
-                onClick={() => onReturnToTop10()}
-              >
-                Top10 목록으로
-              </Button>
-            </div>
-            {allSubIssues.map(({ issueId, issueTitle, subIssue }, index) => {
-              const isActive = subIssue.id === selectedSubIssueId;
-              return (
-                <button
-                  key={`${issueId}-${subIssue.id}`}
-                  type="button"
-                  onClick={() => onSubIssueSelect(subIssue.id)}
-                  className={`group flex items-start gap-3 rounded-lg border px-3 py-2 text-left transition-all ${
-                    isActive
-                      ? "scale-[1.02] border-cyan-300/55 bg-cyan-500/10"
-                      : "border-white/15 bg-white/5 hover:translate-x-1 hover:border-white/30"
-                  }`}
-                >
-                  <div
-                    className={`mt-[1px] h-5 w-5 shrink-0 rounded-full border text-center text-[11px] leading-[18px] ${
-                      isActive
-                        ? "border-cyan-300 text-cyan-100 bg-cyan-500/20"
-                        : "border-white/30 text-white/80 bg-white/10"
-                    }`}
-                  >
-                    {index + 1}
-                  </div>
-                  <span
-                    className={`text-sm leading-5 transition-colors ${
-                      isActive
-                        ? "font-semibold text-cyan-100"
-                        : "text-white/80 group-hover:text-white"
-                    }`}
-                  >
-                    {issueTitle} · {subIssue.title}
-                  </span>
-                </button>
-              );
-            })}
-          </>
-        ) : expandedIssue ? (
-          <>
-            <div className="rounded-xl border border-sky-200/20 bg-slate-950/35 px-3 py-2 backdrop-blur">
-              <p className="text-[11px] uppercase tracking-[0.14em] text-sky-100/70">
-                선택 이슈 서브이슈
-              </p>
-              <p className="mt-1 text-sm font-semibold text-sky-100">
-                {expandedIssue.title}
-              </p>
-              <p className="mt-1 text-[11px] text-cyan-100/75">
-                자세히 보기로 진입했기 때문에 선택한 이슈의 서브이슈만 표시합니다.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-7 w-fit justify-start px-1 text-xs text-cyan-100 hover:bg-cyan-500/10"
-                onClick={() => {
-                  setExpandedIssueId(null);
-                  onReturnToTop10();
-                }}
-              >
-                Top10 목록으로
-              </Button>
-              {isDetailMode && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-7 w-fit border-cyan-300/55 bg-cyan-950/30 px-2.5 text-xs text-cyan-100 hover:bg-cyan-900/35"
-                  onClick={() => onBackFromDetail()}
-                >
-                  뒤로가기
-                </Button>
-              )}
-            </div>
-            {expandedIssue.subIssues.map((subIssue, index) => {
-              const isActive = subIssue.id === selectedSubIssueId;
-              return (
-                <button
-                  key={subIssue.id}
-                  type="button"
-                  onClick={() => onSubIssueSelect(subIssue.id)}
-                  className={`group flex items-start gap-3 rounded-lg border px-3 py-2 text-left transition-all ${
-                    isActive
-                      ? "scale-[1.02] border-cyan-300/55 bg-cyan-500/10"
-                      : "border-white/15 bg-white/5 hover:translate-x-1 hover:border-white/30"
-                  }`}
-                >
-                  <div
-                    className={`mt-[1px] h-5 w-5 shrink-0 rounded-full border text-center text-[11px] leading-[18px] ${
-                      isActive
-                        ? "border-cyan-300 text-cyan-100 bg-cyan-500/20"
-                        : "border-white/30 text-white/80 bg-white/10"
-                    }`}
-                  >
-                    {index + 1}
-                  </div>
-                  <span
-                    className={`text-sm leading-5 transition-colors ${
-                      isActive
-                        ? "font-semibold text-cyan-100"
-                        : "text-white/80 group-hover:text-white"
-                    }`}
-                  >
-                    {subIssue.title}
-                  </span>
-                </button>
-              );
-            })}
-          </>
+      <div
+        className={
+          shouldShowSubIssueList
+            ? "pointer-events-auto relative flex max-h-[76vh] flex-col overflow-visible bg-transparent p-0"
+            : "pointer-events-auto flex max-h-[72vh] flex-col gap-3 overflow-y-auto pr-1"
+        }
+      >
+        {shouldShowSubIssueList && activeIssue ? (
+          renderFloatingSubIssueList(activeIssue, true)
         ) : (
           <>
             <div className="rounded-xl border border-sky-200/20 bg-slate-950/35 px-3 py-2 backdrop-blur">
@@ -549,59 +590,43 @@ export function GlobeMiddleIssueList({
                 Top 10 메인 이슈
               </p>
               <p className="mt-1 text-xs text-sky-100/80">
-                이슈를 선택하거나 자세히 보기로 서브이슈 화면에 진입할 수 있습니다.
+                이슈를 선택하면 지구본 위에 연결된 서브이슈가 표시됩니다.
               </p>
             </div>
             {issues.map((issue, index) => {
               const isActive = issue.id === activeIssueId;
               return (
-                <div
+                <button
                   key={issue.id}
-                  className={`rounded-lg border px-3 py-2 transition-colors ${
+                  type="button"
+                  onClick={() => openIssueSubIssueList(issue.id)}
+                  className={`group w-full rounded-lg border px-3 py-2 text-left transition-all ${
                     isActive
                       ? "border-cyan-300/55 bg-cyan-500/10"
-                      : "border-white/15 bg-white/5"
+                      : "border-white/15 bg-white/5 hover:translate-x-1 hover:border-white/30 hover:bg-white/[0.07]"
                   }`}
                 >
-                  <button
-                    type="button"
-                    onClick={() => onIssueSelect(issue.id)}
-                    className="flex w-full items-start gap-3 text-left"
-                  >
-                    <div
+                  <div className="flex w-full items-start gap-3">
+                    <span
                       className={`mt-[1px] h-5 w-5 shrink-0 rounded-full border text-center text-[11px] leading-[18px] ${
                         isActive
-                          ? "border-cyan-300 text-cyan-100 bg-cyan-500/20"
-                          : "border-white/30 text-white/80 bg-white/10"
+                          ? "border-cyan-300 bg-cyan-500/20 text-cyan-100"
+                          : "border-white/30 bg-white/10 text-white/80 group-hover:border-white/45 group-hover:text-white"
                       }`}
                     >
                       {index + 1}
-                    </div>
+                    </span>
                     <span
                       className={`text-sm leading-5 ${
                         isActive
                           ? "font-semibold text-cyan-100"
-                          : "text-white/85"
+                          : "text-white/85 group-hover:text-white"
                       }`}
                     >
                       {issue.title}
                     </span>
-                  </button>
-                  <div className="mt-2 flex justify-end">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="h-7 px-2 text-xs"
-                      onClick={() => {
-                        onIssueDrillDown(issue.id);
-                        setExpandedIssueId(issue.id);
-                      }}
-                    >
-                      자세히 보기
-                    </Button>
                   </div>
-                </div>
+                </button>
               );
             })}
           </>
@@ -834,8 +859,9 @@ export function GlobeCountrySidebar({
     >
       <aside className="relative flex h-full w-full flex-col overflow-hidden bg-transparent">
         <div
-          className={`relative z-10 rounded-t-[2rem] border-x border-t border-white/10 px-4 pt-5 ${showSearchControls ? "pb-1" : "pb-1"
-            }`}
+          className={`relative z-10 rounded-t-[2rem] border-x border-t border-white/10 px-4 pt-5 ${
+            showSearchControls ? "pb-1" : "pb-1"
+          }`}
         >
           <div className="mb-2 flex items-center gap-1.5">
             <h2 className="text-sm font-semibold text-cyan-50">Countries</h2>
@@ -853,10 +879,11 @@ export function GlobeCountrySidebar({
           </div>
 
           <div
-            className={`overflow-hidden rounded-[1rem] border border-white/10 bg-black/32 shadow-[0_14px_30px_rgba(2,8,20,0.22)] backdrop-blur-md transition-all duration-300 ease-out ${showSearchControls
-              ? "max-h-56 w-full p-1.5 opacity-100"
-              : "max-h-0 w-full border-transparent bg-transparent p-0 opacity-0"
-              }`}
+            className={`overflow-hidden rounded-[1rem] border border-white/10 bg-black/32 shadow-[0_14px_30px_rgba(2,8,20,0.22)] backdrop-blur-md transition-all duration-300 ease-out ${
+              showSearchControls
+                ? "max-h-56 w-full p-1.5 opacity-100"
+                : "max-h-0 w-full border-transparent bg-transparent p-0 opacity-0"
+            }`}
           >
             {showSearchControls && (
               <div className="space-y-1">
@@ -866,10 +893,11 @@ export function GlobeCountrySidebar({
                     variant="ghost"
                     size="sm"
                     onClick={() => setSearchMode("country")}
-                    className={`h-6 flex-1 gap-1 rounded-md px-1.5 text-[10px] shadow-none ${isCountryMode
-                      ? "bg-cyan-400/14 text-cyan-100 hover:bg-cyan-400/18"
-                      : "text-cyan-50/45 hover:bg-white/[0.06] hover:text-cyan-50/80"
-                      }`}
+                    className={`h-6 flex-1 gap-1 rounded-md px-1.5 text-[10px] shadow-none ${
+                      isCountryMode
+                        ? "bg-cyan-400/14 text-cyan-100 hover:bg-cyan-400/18"
+                        : "text-cyan-50/45 hover:bg-white/[0.06] hover:text-cyan-50/80"
+                    }`}
                   >
                     <Flag className="h-3 w-3" />
                     국가
@@ -879,10 +907,11 @@ export function GlobeCountrySidebar({
                     variant="ghost"
                     size="sm"
                     onClick={() => setSearchMode("place")}
-                    className={`h-6 flex-1 gap-1 rounded-md px-1.5 text-[10px] shadow-none ${!isCountryMode
-                      ? "bg-cyan-400/14 text-cyan-100 hover:bg-cyan-400/18"
-                      : "text-cyan-50/45 hover:bg-white/[0.06] hover:text-cyan-50/80"
-                      }`}
+                    className={`h-6 flex-1 gap-1 rounded-md px-1.5 text-[10px] shadow-none ${
+                      !isCountryMode
+                        ? "bg-cyan-400/14 text-cyan-100 hover:bg-cyan-400/18"
+                        : "text-cyan-50/45 hover:bg-white/[0.06] hover:text-cyan-50/80"
+                    }`}
                   >
                     <MapPinned className="h-3 w-3" />
                     장소
@@ -941,10 +970,11 @@ export function GlobeCountrySidebar({
                           onClick={() => onPlaceFocus(place)}
                           variant={isSelected ? "secondary" : "ghost"}
                           size="sm"
-                          className={`h-auto w-full flex-col items-start gap-0.5 rounded-md px-2 py-1.5 text-left transition-colors ${isSelected
-                            ? "justify-start border-cyan-300/15 bg-cyan-300/14 text-cyan-50 shadow-none hover:bg-cyan-300/18"
-                            : "justify-start border-transparent bg-white/[0.03] text-cyan-50/85 shadow-none hover:bg-white/[0.08]"
-                            }`}
+                          className={`h-auto w-full flex-col items-start gap-0.5 rounded-md px-2 py-1.5 text-left transition-colors ${
+                            isSelected
+                              ? "justify-start border-cyan-300/15 bg-cyan-300/14 text-cyan-50 shadow-none hover:bg-cyan-300/18"
+                              : "justify-start border-transparent bg-white/[0.03] text-cyan-50/85 shadow-none hover:bg-white/[0.08]"
+                          }`}
                           title={place.address}
                         >
                           <p className="truncate text-[11px] font-medium">
@@ -983,8 +1013,9 @@ export function GlobeCountrySidebar({
             ) : (
               <div
                 ref={listContainerRef}
-                className={`h-full overflow-y-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${showSearchControls ? "pt-0 pb-[34%]" : "pt-0 pb-[24%]"
-                  }`}
+                className={`h-full overflow-y-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
+                  showSearchControls ? "pt-0 pb-[34%]" : "pt-0 pb-[24%]"
+                }`}
                 style={{
                   msOverflowStyle: "none",
                   WebkitMaskImage: listFadeMask,
@@ -1012,12 +1043,13 @@ export function GlobeCountrySidebar({
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className={`mb-0.5 h-10 w-full rounded-[1rem] px-3 py-0 text-right transition-all duration-200 ${isSelected
-                        ? "justify-end bg-cyan-300/14 text-cyan-50 shadow-[0_0_18px_rgba(56,189,248,0.12)] hover:bg-cyan-300/16"
-                        : isHoveredCountry
-                          ? "justify-end bg-white/[0.08] text-cyan-50/92"
-                          : "justify-end text-cyan-50/46 hover:bg-white/[0.05] hover:text-cyan-50/78"
-                        }`}
+                      className={`mb-0.5 h-10 w-full rounded-[1rem] px-3 py-0 text-right transition-all duration-200 ${
+                        isSelected
+                          ? "justify-end bg-cyan-300/14 text-cyan-50 shadow-[0_0_18px_rgba(56,189,248,0.12)] hover:bg-cyan-300/16"
+                          : isHoveredCountry
+                            ? "justify-end bg-white/[0.08] text-cyan-50/92"
+                            : "justify-end text-cyan-50/46 hover:bg-white/[0.05] hover:text-cyan-50/78"
+                      }`}
                       onMouseEnter={() => {
                         if (isFocusTransitioning) return;
                         onCountryHover(country);
@@ -1030,12 +1062,13 @@ export function GlobeCountrySidebar({
                     >
                       <div className="flex w-full min-w-0 flex-row-reverse items-center justify-start gap-2">
                         <span
-                          className={`h-1 w-1 rounded-full transition-all ${isSelected
-                            ? "bg-cyan-200 shadow-[0_0_10px_rgba(165,243,252,0.8)]"
-                            : isHoveredCountry
-                              ? "bg-cyan-200/70"
-                              : "bg-cyan-100/20"
-                            }`}
+                          className={`h-1 w-1 rounded-full transition-all ${
+                            isSelected
+                              ? "bg-cyan-200 shadow-[0_0_10px_rgba(165,243,252,0.8)]"
+                              : isHoveredCountry
+                                ? "bg-cyan-200/70"
+                                : "bg-cyan-100/20"
+                          }`}
                         />
                         <p className="truncate text-right text-[12px] font-medium leading-tight tracking-[0.01em]">
                           {getLocalizedCountryName(country)}
@@ -1077,10 +1110,11 @@ export function GlobeZoomBadge({
 
   return (
     <div
-      className={`absolute right-4 bottom-6 z-20 bg-card/80 border border-border rounded-xl px-4 py-3 backdrop-blur-md ${isIssuePanelOpen
-        ? "lg:right-[calc(clamp(480px,44vw,760px)+220px)]"
-        : "lg:right-[600px]"
-        }`}
+      className={`absolute right-4 bottom-6 z-20 bg-card/80 border border-border rounded-xl px-4 py-3 backdrop-blur-md ${
+        isIssuePanelOpen
+          ? "lg:right-[calc(clamp(480px,44vw,760px)+220px)]"
+          : "lg:right-[600px]"
+      }`}
     >
       <div className="flex items-end gap-4">
         <div>

@@ -1,27 +1,42 @@
 "use client";
 
-import { useMemo, type Dispatch, type SetStateAction } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import { getPolygonCenter } from "@/features/main/components/globe.helpers";
 import type {
   CountryFeature,
   CountryIssueData,
   LabelData,
+  SubIssueData,
 } from "@/features/main/components/globe.types";
-import type { RenderPolygonFeature } from "@/features/main/components/globeVisualization.shared";
+import {
+  getAngularDistanceDeg,
+  type RenderPolygonFeature,
+} from "@/features/main/components/globeVisualization.shared";
 
 type UseGlobeLabelsParams = {
   isLanding: boolean;
   isCountryIssueVisible: boolean;
   isSubIssueZoomLevel: boolean;
+  subIssueDensityLimit: number;
+  hideMainIssueLabels: boolean;
   subIssueViewMode: "zoom" | "drilldown" | null;
+  subIssueDrillDownAltitude: number;
   isKoreaSegmentationActive: boolean;
   countries: CountryFeature[];
   labelData: LabelData[];
   labelCenterByIso: Map<string, { lat: number; lng: number }>;
+  viewCenter: { lat: number; lng: number };
   selectedCountry: CountryFeature | null;
   selectedCountryIssue: CountryIssueData | null;
   selectedIssueId: string | null;
   selectedSubIssueId: string | null;
+  zoomAnchorIssueId: string | null;
   countryNameByIso: Map<string, string>;
   countryTopIssueByIso: Map<string, string>;
   koreaIssueRegions: RenderPolygonFeature[];
@@ -33,7 +48,6 @@ type UseGlobeLabelsParams = {
     altitude: number,
     duration?: number,
   ) => void;
-  getIssueFocusAltitude: (country: CountryFeature | null) => number;
   getSubIssueFocusAltitude: (country: CountryFeature | null) => number;
   getSubIssueBiasedLng: (lat: number, lng: number, altitude: number) => number;
   getUiBiasedLng: (lng: number, altitude: number) => number;
@@ -45,30 +59,140 @@ type UseGlobeLabelsParams = {
   setSelectedCountry: Dispatch<SetStateAction<CountryFeature | null>>;
   setSelectedIssueId: Dispatch<SetStateAction<string | null>>;
   setSelectedSubIssueId: Dispatch<SetStateAction<string | null>>;
+  setZoomAnchorIssueId: Dispatch<SetStateAction<string | null>>;
   setLabelButtonHoverState: (hovered: boolean) => void;
+  onIssueDrillDownStart: (issueId: string) => void;
   hideLabelsDuringTransition?: boolean;
+};
+
+const getRankedSubIssues = (subIssues: SubIssueData[]) =>
+  subIssues
+    .map((subIssue, index) => ({ subIssue, index }))
+    .sort((a, b) => {
+      if (
+        typeof a.subIssue.relevanceRank === "number" ||
+        typeof b.subIssue.relevanceRank === "number"
+      ) {
+        return (
+          (a.subIssue.relevanceRank ?? Number.POSITIVE_INFINITY) -
+            (b.subIssue.relevanceRank ?? Number.POSITIVE_INFINITY) ||
+          a.index - b.index
+        );
+      }
+
+      if (
+        typeof a.subIssue.relevanceScore === "number" ||
+        typeof b.subIssue.relevanceScore === "number"
+      ) {
+        return (
+          (b.subIssue.relevanceScore ?? Number.NEGATIVE_INFINITY) -
+            (a.subIssue.relevanceScore ?? Number.NEGATIVE_INFINITY) ||
+          a.index - b.index
+        );
+      }
+
+      return a.index - b.index;
+    })
+    .map(({ subIssue }) => subIssue);
+
+const clampGlobeLat = (lat: number) => Math.max(-82, Math.min(82, lat));
+
+const normalizeGlobeLng = (lng: number) => {
+  if (lng > 180) return lng - 360;
+  if (lng < -180) return lng + 360;
+  return lng;
+};
+
+const getSubIssueOrbitOffset = (index: number) => {
+  const offsets = [
+    { forward: 1.35, side: -1.05 },
+    { forward: 1.65, side: 1.18 },
+    { forward: 2.7, side: -2.25 },
+    { forward: 2.58, side: 0.08 },
+    { forward: 2.86, side: 1.78 },
+    { forward: 3.42, side: -0.98 },
+    { forward: 4.35, side: 0.75 },
+    { forward: 4.95, side: 1.55 },
+    { forward: 4.45, side: -0.02 },
+    { forward: 3.7, side: 3.0 },
+  ];
+  const fallbackForward = 1.35 + Math.floor(index / 2) * 0.72;
+  const fallbackSide = index % 2 === 0 ? -1.42 : 1.42;
+
+  return offsets[index] ?? { forward: fallbackForward, side: fallbackSide };
+};
+
+const getSubIssueClusterFocusPoint = ({
+  anchorLat,
+  anchorLng,
+  countryCenter,
+  issueOrder,
+  totalIssueCount,
+  subIssueCount,
+}: {
+  anchorLat: number;
+  anchorLng: number;
+  countryCenter: { lat: number; lng: number };
+  issueOrder: number;
+  totalIssueCount: number;
+  subIssueCount: number;
+}) => {
+  const fallbackAngleBase = (Math.PI * 2 * issueOrder) / totalIssueCount;
+  const outwardAngle =
+    anchorLat === countryCenter.lat && anchorLng === countryCenter.lng
+      ? fallbackAngleBase
+      : Math.atan2(
+          anchorLat - countryCenter.lat,
+          anchorLng - countryCenter.lng,
+        );
+  const outwardLat = Math.sin(outwardAngle);
+  const outwardLng = Math.cos(outwardAngle);
+  const sideLat = Math.sin(outwardAngle + Math.PI / 2);
+  const sideLng = Math.cos(outwardAngle + Math.PI / 2);
+  const anchorWeight = 1.7;
+  let latSum = anchorLat * anchorWeight;
+  let lngSum = anchorLng * anchorWeight;
+  let weightSum = anchorWeight;
+
+  for (let index = 0; index < subIssueCount; index += 1) {
+    const { forward, side } = getSubIssueOrbitOffset(index);
+    latSum += clampGlobeLat(anchorLat + outwardLat * forward + sideLat * side);
+    lngSum += normalizeGlobeLng(
+      anchorLng + outwardLng * forward + sideLng * side,
+    );
+    weightSum += 1;
+  }
+
+  return {
+    lat: clampGlobeLat(latSum / weightSum),
+    lng: normalizeGlobeLng(lngSum / weightSum),
+  };
 };
 
 export function useGlobeLabels({
   isLanding,
   isCountryIssueVisible,
   isSubIssueZoomLevel,
+  subIssueDensityLimit,
+  hideMainIssueLabels,
   subIssueViewMode,
+  subIssueDrillDownAltitude,
   isKoreaSegmentationActive,
   countries,
   labelData,
   labelCenterByIso,
+  viewCenter,
   selectedCountry,
   selectedCountryIssue,
   selectedIssueId,
   selectedSubIssueId,
+  zoomAnchorIssueId,
   countryNameByIso,
   countryTopIssueByIso,
   koreaIssueRegions,
   koreaAllSubIssueRegions,
   koreaInteriorCenter,
   focusOnCoordinates,
-  getIssueFocusAltitude,
   getSubIssueFocusAltitude,
   getSubIssueBiasedLng,
   getUiBiasedLng,
@@ -76,14 +200,17 @@ export function useGlobeLabels({
   setSelectedCountry,
   setSelectedIssueId,
   setSelectedSubIssueId,
+  setZoomAnchorIssueId,
   setLabelButtonHoverState,
+  onIssueDrillDownStart,
   hideLabelsDuringTransition = false,
 }: UseGlobeLabelsParams) {
   const topIssueAnchors = useMemo(() => {
     if (!selectedCountry || !selectedCountryIssue) return [];
 
     const iso = selectedCountry.properties.ISO_A3;
-    const center = labelCenterByIso.get(iso) ?? getPolygonCenter(selectedCountry);
+    const center =
+      labelCenterByIso.get(iso) ?? getPolygonCenter(selectedCountry);
     const topIssues = selectedCountryIssue.issues.slice(0, 10);
     const innerRingCount = Math.ceil(topIssues.length / 2);
 
@@ -100,6 +227,10 @@ export function useGlobeLabels({
       return {
         issue,
         index,
+        rankWeight:
+          topIssues.length <= 1
+            ? 1
+            : 1 - index / Math.max(topIssues.length - 1, 1),
         lat: center.lat + Math.sin(angle) * radius,
         lng: center.lng + Math.cos(angle) * radius,
       };
@@ -112,7 +243,7 @@ export function useGlobeLabels({
     if (!selectedCountry) return [];
 
     const iso = selectedCountry.properties.ISO_A3;
-    return topIssueAnchors.map(({ issue, lat, lng }) => ({
+    return topIssueAnchors.map(({ issue, lat, lng, rankWeight }) => ({
       id: `${iso}-${issue.id}`,
       lat,
       lng,
@@ -120,23 +251,108 @@ export function useGlobeLabels({
       iso,
       kind: "issue" as const,
       issueId: issue.id,
+      rankWeight,
     }));
-  }, [isCountryIssueVisible, isKoreaSegmentationActive, selectedCountry, topIssueAnchors]);
+  }, [
+    isCountryIssueVisible,
+    isKoreaSegmentationActive,
+    selectedCountry,
+    topIssueAnchors,
+  ]);
+
+  const nearestIssueAnchor = useMemo(() => {
+    if (!isSubIssueZoomLevel || topIssueAnchors.length === 0) return null;
+
+    return topIssueAnchors.reduce<(typeof topIssueAnchors)[number] | null>(
+      (nearest, anchor) => {
+        if (!nearest) return anchor;
+
+        const nearestDistance = getAngularDistanceDeg(viewCenter, {
+          lat: nearest.lat,
+          lng: nearest.lng,
+        });
+        const anchorDistance = getAngularDistanceDeg(viewCenter, {
+          lat: anchor.lat,
+          lng: anchor.lng,
+        });
+
+        return anchorDistance < nearestDistance ? anchor : nearest;
+      },
+      null,
+    );
+  }, [isSubIssueZoomLevel, topIssueAnchors, viewCenter]);
+
+  const [lockedZoomIssueId, setLockedZoomIssueId] = useState<string | null>(
+    null,
+  );
+  const topIssueIds = useMemo(
+    () =>
+      selectedCountryIssue?.issues.slice(0, 10).map((issue) => issue.id) ?? [],
+    [selectedCountryIssue],
+  );
+  const validZoomAnchorIssueId =
+    zoomAnchorIssueId && topIssueIds.includes(zoomAnchorIssueId)
+      ? zoomAnchorIssueId
+      : null;
+
+  useEffect(() => {
+    const shouldLockZoomIssue =
+      isCountryIssueVisible &&
+      isSubIssueZoomLevel &&
+      !selectedSubIssueId &&
+      subIssueViewMode !== "drilldown" &&
+      topIssueIds.length > 0;
+
+    if (!shouldLockZoomIssue) {
+      if (lockedZoomIssueId) setLockedZoomIssueId(null);
+      return;
+    }
+
+    if (lockedZoomIssueId && topIssueIds.includes(lockedZoomIssueId)) return;
+
+    const nextIssueId =
+      validZoomAnchorIssueId ??
+      nearestIssueAnchor?.issue.id ??
+      topIssueIds[0] ??
+      null;
+    if (nextIssueId && nextIssueId !== lockedZoomIssueId) {
+      setLockedZoomIssueId(nextIssueId);
+    }
+  }, [
+    isCountryIssueVisible,
+    isSubIssueZoomLevel,
+    lockedZoomIssueId,
+    nearestIssueAnchor?.issue.id,
+    selectedSubIssueId,
+    subIssueViewMode,
+    topIssueIds,
+    validZoomAnchorIssueId,
+  ]);
+
+  const unlockedNearestIssueId = lockedZoomIssueId
+    ? null
+    : (nearestIssueAnchor?.issue.id ?? null);
 
   const selectedIssueSubLabels = useMemo(() => {
     if (!isCountryIssueVisible || !isSubIssueZoomLevel) return [];
+    if (subIssueDensityLimit <= 0) return [];
     if (isKoreaSegmentationActive) return [];
     if (!selectedCountry || !selectedCountryIssue) return [];
 
     const topIssues = selectedCountryIssue.issues.slice(0, 10);
+    const visualIssueId =
+      subIssueViewMode === "drilldown" || selectedSubIssueId
+        ? selectedIssueId
+        : (lockedZoomIssueId ??
+          validZoomAnchorIssueId ??
+          unlockedNearestIssueId ??
+          topIssues[0]?.id ??
+          null);
     const activeIssue =
-      topIssues.find((issue) => issue.id === selectedIssueId) ?? topIssues[0] ?? null;
-    const isZoomAggregatedMode = subIssueViewMode !== "drilldown";
-    const targetIssues = isZoomAggregatedMode
-      ? topIssues
-      : activeIssue
-        ? [activeIssue]
-        : [];
+      topIssues.find((issue) => issue.id === visualIssueId) ??
+      topIssues[0] ??
+      null;
+    const targetIssues = activeIssue ? [activeIssue] : [];
     if (targetIssues.length === 0) return [];
 
     const countryCenter =
@@ -149,35 +365,63 @@ export function useGlobeLabels({
           lat: anchor.lat,
           lng: anchor.lng,
           index: anchor.index,
+          rankWeight: anchor.rankWeight,
         },
       ]),
     );
     const totalIssueCount = Math.max(topIssues.length, 1);
-    const miniRingCapacity = 4;
-
     return targetIssues.flatMap((issue) => {
+      const rankedSubIssues = getRankedSubIssues(issue.subIssues);
+      const densityLimit = Math.min(
+        rankedSubIssues.length,
+        Math.max(1, subIssueDensityLimit),
+      );
+      const visibleSubIssues = rankedSubIssues.slice(0, densityLimit);
+      const activeSubIssue =
+        selectedSubIssueId &&
+        rankedSubIssues.find((subIssue) => subIssue.id === selectedSubIssueId);
+      if (
+        activeSubIssue &&
+        !visibleSubIssues.some((subIssue) => subIssue.id === activeSubIssue.id)
+      ) {
+        visibleSubIssues.splice(
+          Math.max(visibleSubIssues.length - 1, 0),
+          visibleSubIssues.length > 0 ? 1 : 0,
+          activeSubIssue,
+        );
+      }
+
       const anchor = anchorByIssueId.get(issue.id);
       const anchorLat = anchor?.lat ?? countryCenter.lat;
       const anchorLng = anchor?.lng ?? countryCenter.lng;
       const issueOrder = anchor?.index ?? 0;
-      const issueAngleBase = (Math.PI * 2 * issueOrder) / totalIssueCount;
-
-      return issue.subIssues.map((subIssue, subIndex) => {
-        const ringIndex = Math.floor(subIndex / miniRingCapacity);
-        const indexInRing = subIndex % miniRingCapacity;
-        const ringCount = Math.min(
-          miniRingCapacity,
-          issue.subIssues.length - ringIndex * miniRingCapacity,
-        );
-        const ringAngleOffset =
-          ringIndex % 2 === 1 ? Math.PI / Math.max(ringCount, 2) : 0;
-        const angle =
-          issueAngleBase +
-          (Math.PI * 2 * indexInRing) / Math.max(ringCount, 1) +
-          ringAngleOffset;
-        const radius = 0.38 + ringIndex * 0.2;
-        const lat = anchorLat + Math.sin(angle) * radius;
-        const lng = anchorLng + Math.cos(angle) * radius;
+      const issueRankWeight = anchor?.rankWeight ?? 0.5;
+      const fallbackAngleBase = (Math.PI * 2 * issueOrder) / totalIssueCount;
+      const outwardAngle =
+        anchorLat === countryCenter.lat && anchorLng === countryCenter.lng
+          ? fallbackAngleBase
+          : Math.atan2(
+              anchorLat - countryCenter.lat,
+              anchorLng - countryCenter.lng,
+            );
+      const outwardLat = Math.sin(outwardAngle);
+      const outwardLng = Math.cos(outwardAngle);
+      const sideLat = Math.sin(outwardAngle + Math.PI / 2);
+      const sideLng = Math.cos(outwardAngle + Math.PI / 2);
+      return visibleSubIssues.map((subIssue, subIndex) => {
+        const subIssueRankWeight =
+          visibleSubIssues.length <= 1
+            ? 1
+            : 1 - subIndex / Math.max(visibleSubIssues.length - 1, 1);
+        const { forward, side } = getSubIssueOrbitOffset(subIndex);
+        const deltaLat = outwardLat * forward + sideLat * side;
+        const deltaLng = outwardLng * forward + sideLng * side;
+        const stemLat = clampGlobeLat(anchorLat + deltaLat * 0.28);
+        const stemLng = normalizeGlobeLng(anchorLng + deltaLng * 0.28);
+        const elbowLat = clampGlobeLat(anchorLat + deltaLat * 0.78);
+        const elbowLng = normalizeGlobeLng(anchorLng + deltaLng * 0.78);
+        const lat = clampGlobeLat(anchorLat + deltaLat);
+        const lng = normalizeGlobeLng(anchorLng + deltaLng);
 
         return {
           id: `${selectedCountry.properties.ISO_A3}-${issue.id}-${subIssue.id}`,
@@ -188,6 +432,11 @@ export function useGlobeLabels({
           kind: "subIssue" as const,
           issueId: issue.id,
           subIssueId: subIssue.id,
+          rankWeight: Math.max(issueRankWeight * 0.72, subIssueRankWeight),
+          connectorPoints: [
+            [stemLat, stemLng],
+            [elbowLat, elbowLng],
+          ],
           isActive: selectedSubIssueId === subIssue.id,
           onClick: () => {
             setSelectedIssueId(issue.id);
@@ -211,12 +460,16 @@ export function useGlobeLabels({
     isKoreaSegmentationActive,
     isSubIssueZoomLevel,
     labelCenterByIso,
+    lockedZoomIssueId,
     selectedCountry,
     selectedCountryIssue,
     selectedIssueId,
     selectedSubIssueId,
     subIssueViewMode,
+    subIssueDensityLimit,
     topIssueAnchors,
+    unlockedNearestIssueId,
+    validZoomAnchorIssueId,
     setSelectedIssueId,
     setSelectedSubIssueId,
   ]);
@@ -227,14 +480,20 @@ export function useGlobeLabels({
     if (isSubIssueZoomLevel && koreaAllSubIssueRegions.length > 0) {
       const issueCenter =
         koreaInteriorCenter ??
-        (selectedCountry ? getPolygonCenter(selectedCountry) : { lat: 0, lng: 0 });
+        (selectedCountry
+          ? getPolygonCenter(selectedCountry)
+          : { lat: 0, lng: 0 });
       return koreaAllSubIssueRegions.map((region) => {
         const arc = region.properties.__arc ?? [];
         const anchor = getLabelPointAlongArc(issueCenter, arc, 0.64);
         const issueId = region.properties.__issueId;
-        const issue = selectedCountryIssue?.issues.find((item) => item.id === issueId);
+        const issue = selectedCountryIssue?.issues.find(
+          (item) => item.id === issueId,
+        );
         const subIssueId = region.properties.__subIssueId;
-        const subIssue = issue?.subIssues.find((item) => item.id === subIssueId);
+        const subIssue = issue?.subIssues.find(
+          (item) => item.id === subIssueId,
+        );
         return {
           id: `label-${subIssueId ?? region.properties.ISO_A3}`,
           lat: anchor.lat,
@@ -264,12 +523,16 @@ export function useGlobeLabels({
     if (!selectedCountryIssue) return [];
     const countryCenter =
       koreaInteriorCenter ??
-      (selectedCountry ? getPolygonCenter(selectedCountry) : { lat: 0, lng: 0 });
+      (selectedCountry
+        ? getPolygonCenter(selectedCountry)
+        : { lat: 0, lng: 0 });
     return koreaIssueRegions.map((region, index) => {
       const arc = region.properties.__arc ?? [];
       const anchor = getLabelPointAlongArc(countryCenter, arc, 0.78);
       const issueId = region.properties.__issueId;
-      const issue = selectedCountryIssue.issues.find((item) => item.id === issueId);
+      const issue = selectedCountryIssue.issues.find(
+        (item) => item.id === issueId,
+      );
       return {
         id: `label-${issueId ?? region.properties.ISO_A3}-${index}`,
         lat: anchor.lat,
@@ -281,21 +544,20 @@ export function useGlobeLabels({
         isActive: selectedIssueId === issueId,
         onClick: () => {
           if (!issueId) return;
+          onIssueDrillDownStart(issueId);
           setSelectedIssueId(issueId);
           setSelectedSubIssueId(null);
-          const targetAltitude = getIssueFocusAltitude(selectedCountry);
           focusOnCoordinates(
             anchor.lat,
-            getUiBiasedLng(anchor.lng, targetAltitude),
-            targetAltitude,
-            820,
+            getUiBiasedLng(anchor.lng, subIssueDrillDownAltitude),
+            subIssueDrillDownAltitude,
+            900,
           );
         },
       } satisfies LabelData;
     });
   }, [
     focusOnCoordinates,
-    getIssueFocusAltitude,
     getLabelPointAlongArc,
     getSubIssueBiasedLng,
     getSubIssueFocusAltitude,
@@ -311,6 +573,8 @@ export function useGlobeLabels({
     selectedSubIssueId,
     setSelectedIssueId,
     setSelectedSubIssueId,
+    onIssueDrillDownStart,
+    subIssueDrillDownAltitude,
   ]);
 
   const globeIssueLabels = useMemo(
@@ -319,31 +583,61 @@ export function useGlobeLabels({
         ...label,
         isActive: selectedIssueId === label.issueId,
         onClick: () => {
+          if (!label.issueId) return;
           const focusCountry =
-            countries.find((country) => country.properties.ISO_A3 === label.iso) ??
-            null;
+            countries.find(
+              (country) => country.properties.ISO_A3 === label.iso,
+            ) ?? null;
+          const topIssues = selectedCountryIssue?.issues.slice(0, 10) ?? [];
+          const targetIssue =
+            topIssues.find((issue) => issue.id === label.issueId) ?? null;
+          const countryCenter =
+            (focusCountry &&
+              labelCenterByIso.get(focusCountry.properties.ISO_A3)) ??
+            (focusCountry ? getPolygonCenter(focusCountry) : null);
+          const issueOrder = Math.max(
+            topIssues.findIndex((issue) => issue.id === label.issueId),
+            0,
+          );
+          const focusPoint =
+            countryCenter && targetIssue
+              ? getSubIssueClusterFocusPoint({
+                  anchorLat: label.lat,
+                  anchorLng: label.lng,
+                  countryCenter,
+                  issueOrder,
+                  totalIssueCount: Math.max(topIssues.length, 1),
+                  subIssueCount: Math.min(targetIssue.subIssues.length, 10),
+                })
+              : { lat: label.lat, lng: label.lng };
+
+          onIssueDrillDownStart(label.issueId);
+          setZoomAnchorIssueId(label.issueId);
           setSelectedCountry(focusCountry);
-          setSelectedIssueId(label.issueId ?? null);
+          setSelectedIssueId(label.issueId);
           setSelectedSubIssueId(null);
-          const targetAltitude = getIssueFocusAltitude(focusCountry);
           focusOnCoordinates(
-            label.lat,
-            getUiBiasedLng(label.lng, targetAltitude),
-            targetAltitude,
-            820,
+            focusPoint.lat,
+            getUiBiasedLng(focusPoint.lng, subIssueDrillDownAltitude),
+            subIssueDrillDownAltitude,
+            900,
           );
         },
       })),
     [
       countries,
       focusOnCoordinates,
-      getIssueFocusAltitude,
       getUiBiasedLng,
       issueLabels,
+      labelCenterByIso,
+      onIssueDrillDownStart,
       selectedIssueId,
+      selectedCountryIssue,
       setSelectedCountry,
       setSelectedIssueId,
       setSelectedSubIssueId,
+      setZoomAnchorIssueId,
+      subIssueDrillDownAltitude,
     ],
   );
 
@@ -351,7 +645,8 @@ export function useGlobeLabels({
     () =>
       labelData.map((label) => {
         const countryName = countryNameByIso.get(label.iso) ?? label.iso;
-        const topIssue = countryTopIssueByIso.get(label.iso) ?? "이슈 정보 없음";
+        const topIssue =
+          countryTopIssueByIso.get(label.iso) ?? "이슈 정보 없음";
         return {
           ...label,
           issueTitle: topIssue,
@@ -366,21 +661,33 @@ export function useGlobeLabels({
   const baseDisplayLabels = useMemo(() => {
     if (isLanding) return [];
     if (hideLabelsDuringTransition) return [];
-    if (!isCountryIssueVisible) return defaultCountryTopIssueLabels;
+    if (!isCountryIssueVisible) {
+      return hideMainIssueLabels ? [] : defaultCountryTopIssueLabels;
+    }
     if (isKoreaSegmentationActive) return koreaPolygonLabels;
     if (isSubIssueZoomLevel && selectedIssueSubLabels.length > 0) {
-      return selectedIssueSubLabels;
+      const activeIssueId =
+        selectedIssueSubLabels[0]?.issueId ?? selectedIssueId;
+      return [
+        ...globeIssueLabels.map((label) => ({
+          ...label,
+          isActive: label.issueId === activeIssueId,
+        })),
+        ...selectedIssueSubLabels,
+      ];
     }
     return globeIssueLabels;
   }, [
     defaultCountryTopIssueLabels,
     globeIssueLabels,
     hideLabelsDuringTransition,
+    hideMainIssueLabels,
     isCountryIssueVisible,
     isKoreaSegmentationActive,
     isLanding,
     isSubIssueZoomLevel,
     koreaPolygonLabels,
+    selectedIssueId,
     selectedIssueSubLabels,
   ]);
 
@@ -390,11 +697,16 @@ export function useGlobeLabels({
         if (!label.onClick) return label;
         return {
           ...label,
-          onHoverStart: () => setLabelButtonHoverState(true),
+          onHoverStart: () => {
+            if (label.kind === "issue" && label.issueId) {
+              setZoomAnchorIssueId(label.issueId);
+            }
+            setLabelButtonHoverState(true);
+          },
           onHoverEnd: () => setLabelButtonHoverState(false),
         };
       }),
-    [baseDisplayLabels, setLabelButtonHoverState],
+    [baseDisplayLabels, setLabelButtonHoverState, setZoomAnchorIssueId],
   );
 
   return {

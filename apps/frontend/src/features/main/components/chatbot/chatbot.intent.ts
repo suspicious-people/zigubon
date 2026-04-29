@@ -2,7 +2,6 @@ import {
   COUNTRY_ISSUES,
   COUNTRY_NAME_KO,
 } from "@/features/main/components/globe.constants";
-import { buildFallbackCountryIssue } from "@/features/main/components/globe.helpers";
 import type { IssueData } from "@/features/main/components/globe.types";
 import type {
   ChatIntent,
@@ -16,8 +15,7 @@ const COUNTRY_ALIAS_OVERRIDES: Record<string, string[]> = {
   KOR: ["한국", "남한", "코리아"],
   USA: ["미국", "usa", "us", "america", "unitedstates"],
   JPN: ["일본", "japan"],
-  CHN: ["중국", "china"],
-  GBR: ["영국", "uk", "britain", "unitedkingdom"],
+  ARE: ["아랍", "아랍에미리트", "uae", "emirates", "unitedarabemirates"],
 };
 
 const COUNTRY_REFERENCE_REGEX = /(그\s*나라|해당\s*나라|이\s*나라|이\s*국가)/;
@@ -63,10 +61,8 @@ const WEATHER_LOCATION_STOPWORDS = new Set([
 ]);
 
 export function buildCountryCatalog(): CountryCatalogItem[] {
-  return Object.entries(COUNTRY_NAME_KO).map(([countryId, countryName]) => {
-    const fallbackIssues =
-      COUNTRY_ISSUES[countryId]?.issues ??
-      buildFallbackCountryIssue(countryName, countryId).issues;
+  return Object.entries(COUNTRY_ISSUES).map(([countryId, countryIssueData]) => {
+    const countryName = COUNTRY_NAME_KO[countryId] ?? countryId;
     const normalizedName = countryName.replace(/\s+/g, "");
     const aliases = Array.from(
       new Set([
@@ -82,7 +78,7 @@ export function buildCountryCatalog(): CountryCatalogItem[] {
       countryId,
       countryName,
       aliases,
-      issues: fallbackIssues,
+      issues: countryIssueData.issues,
     };
   });
 }

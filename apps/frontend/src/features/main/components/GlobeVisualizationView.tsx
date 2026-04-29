@@ -24,6 +24,7 @@ import { STAR_FIELD } from "@/features/main/components/globe.helpers";
 import type {
   CountryFeature,
   CountryIssueData,
+  CountryOutlinePath,
   IssueData,
   LabelData,
   PlaceSearchResult,
@@ -261,7 +262,13 @@ type GlobeVisualizationViewProps = {
   globeRef: MutableRefObject<GlobeMethods | undefined>;
   displayPolygons: RenderPolygonFeature[];
   getPolygonCapColor: (d: object) => string;
+  getPolygonSideColor: (d: object) => string;
+  getPolygonStrokeColor: (d: object) => string;
   getPolygonAltitude: (d: object) => number;
+  countryOutlinePaths: CountryOutlinePath[];
+  getCountryOutlinePathColor: (d: object) => string;
+  getCountryOutlinePathStroke: (d: object) => number;
+  pathTransitionDuration: number;
   onPolygonHover: (d: object | null) => void;
   onPolygonClick: (d: object) => void;
   onGlobeBackgroundClick: () => void;
@@ -327,7 +334,13 @@ export function GlobeVisualizationView({
   globeRef,
   displayPolygons,
   getPolygonCapColor,
+  getPolygonSideColor,
+  getPolygonStrokeColor,
   getPolygonAltitude,
+  countryOutlinePaths,
+  getCountryOutlinePathColor,
+  getCountryOutlinePathStroke,
+  pathTransitionDuration,
   onPolygonHover,
   onPolygonClick,
   onGlobeBackgroundClick,
@@ -1035,15 +1048,24 @@ export function GlobeVisualizationView({
                 }
                 backgroundColor="rgba(0,0,0,0)"
                 polygonsData={displayPolygons}
-                polygonCapColor={() => "rgba(0, 0, 0, 0)"}
-                polygonSideColor={() => "rgba(0, 0, 0, 0)"}
-                polygonStrokeColor={(d) => getPolygonCapColor(d)}
+                polygonCapColor={getPolygonCapColor}
+                polygonSideColor={getPolygonSideColor}
+                polygonStrokeColor={getPolygonStrokeColor}
                 polygonAltitude={getPolygonAltitude}
                 onPolygonHover={onPolygonHover}
                 onPolygonClick={onPolygonClick}
                 onGlobeClick={onGlobeBackgroundClick}
                 onZoom={onZoom}
-                polygonsTransitionDuration={200}
+                polygonsTransitionDuration={520}
+                pathsData={countryOutlinePaths}
+                pathPoints={(path) => (path as CountryOutlinePath).points}
+                pathColor={getCountryOutlinePathColor}
+                pathStroke={getCountryOutlinePathStroke}
+                pathPointAlt={0.009}
+                pathResolution={1}
+                pathDashLength={1}
+                pathDashGap={0}
+                pathTransitionDuration={pathTransitionDuration}
                 htmlElementsData={displayLabels}
                 htmlLat={(d) => (d as LabelData).lat}
                 htmlLng={(d) => (d as LabelData).lng}

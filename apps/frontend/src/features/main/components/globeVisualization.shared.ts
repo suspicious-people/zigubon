@@ -21,47 +21,47 @@ type IssueRelationRule = {
   context: string;
 };
 
-const DEFAULT_RELATED_COUNTRIES = ["USA", "CHN", "JPN", "DEU", "IND"];
+const DEFAULT_RELATED_COUNTRIES = ["USA", "KOR", "JPN", "ARE"];
 
 const ISSUE_RELATION_RULES: IssueRelationRule[] = [
   {
     keywords: ["반도체", "chip", "semiconductor"],
-    countries: ["USA", "JPN", "CHN", "DEU", "VNM"],
+    countries: ["USA", "KOR", "JPN", "ARE"],
     context: "반도체 공급망·수요 사이클",
   },
   {
     keywords: ["수출", "물류", "공급망", "무역"],
-    countries: ["CHN", "USA", "JPN", "DEU", "VNM"],
+    countries: ["KOR", "JPN", "USA", "ARE"],
     context: "글로벌 교역·물류 흐름",
   },
   {
     keywords: ["환율", "금리", "국채", "금융"],
-    countries: ["USA", "JPN", "GBR", "CHE", "CAN"],
+    countries: ["USA", "JPN", "KOR", "ARE"],
     context: "환율·금리·자본시장",
   },
   {
     keywords: ["에너지", "전기요금", "탄소", "기후"],
-    countries: ["SAU", "QAT", "ARE", "USA", "RUS"],
+    countries: ["ARE", "USA", "KOR", "JPN"],
     context: "에너지 가격·전환 정책",
   },
   {
     keywords: ["배터리", "전동화", "자동차"],
-    countries: ["CHN", "USA", "DEU", "JPN", "POL"],
+    countries: ["KOR", "USA", "JPN", "ARE"],
     context: "배터리·전동화 산업경쟁",
   },
   {
     keywords: ["ai", "인프라", "기술", "디지털"],
-    countries: ["USA", "CHN", "JPN", "IND", "SGP"],
+    countries: ["USA", "JPN", "KOR", "ARE"],
     context: "AI·디지털 인프라 투자",
   },
   {
     keywords: ["고용", "청년", "임금"],
-    countries: ["JPN", "DEU", "FRA", "USA", "CAN"],
+    countries: ["JPN", "KOR", "USA", "ARE"],
     context: "노동시장·임금 구조",
   },
   {
     keywords: ["주택", "가계부채"],
-    countries: ["USA", "CAN", "AUS", "GBR", "NLD"],
+    countries: ["USA", "KOR", "JPN", "ARE"],
     context: "부동산·가계금융 안정성",
   },
 ];
@@ -116,7 +116,10 @@ export const getAngularDistanceDeg = (
 export const normalizeLongitude = (lng: number) =>
   ((((lng + 180) % 360) + 360) % 360) - 180;
 
-export const calculateLngOffsetForRightPanel = (lat: number, altitude: number) => {
+export const calculateLngOffsetForRightPanel = (
+  lat: number,
+  altitude: number,
+) => {
   const baseOffset = 25 * altitude;
   const latRad = (lat * Math.PI) / 180;
   const cosLat = Math.max(0.2, Math.cos(latRad));

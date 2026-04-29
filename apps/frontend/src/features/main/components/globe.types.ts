@@ -27,11 +27,20 @@ export interface LabelData {
   subIssueId?: string;
   countryName?: string;
   topIssueTitle?: string;
+  visualScale?: number;
+  rankWeight?: number;
+  connectorPoints?: [number, number][];
   isActive?: boolean;
   isHovered?: boolean;
   onClick?: () => void;
   onHoverStart?: () => void;
   onHoverEnd?: () => void;
+}
+
+export interface CountryOutlinePath {
+  id: string;
+  kind: "selected" | "hovered" | "subIssueLink";
+  points: [number, number][];
 }
 
 export interface PlaceSearchResult {
@@ -54,6 +63,8 @@ export interface SubIssueData {
   id: string;
   title: string;
   detail: string;
+  relevanceRank?: number;
+  relevanceScore?: number;
 }
 
 export interface IssueData {
