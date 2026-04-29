@@ -39,6 +39,25 @@ frontend-validate:
       - apps/frontend/node_modules/
     policy: pull-push
 
+frontend-sonarqube:
+  stage: validate
+  image: sonarsource/sonar-scanner-cli:latest
+  except:
+    - master
+  script:
+    - |
+      if [ -n "$SONAR_TOKEN" ]; then
+        echo "Running SonarQube Analysis for Frontend..."
+        sonar-scanner \
+          -Dsonar.projectKey=zigubon \
+          -Dsonar.sources=apps/frontend/src \
+          -Dsonar.host.url=$SONAR_HOST_URL \
+          -Dsonar.token=$SONAR_TOKEN \
+          -Dsonar.exclusions="**/node_modules/**,**/.next/**,**/public/**,**/*.test.ts,**/*.test.tsx,**/*.spec.ts,**/*.spec.tsx"
+      else
+        echo "SONAR_TOKEN is not set. Skipping SonarQube analysis."
+      fi
+
 backend-validate:
   stage: validate
   image: gradle:8.5-jdk21-alpine
