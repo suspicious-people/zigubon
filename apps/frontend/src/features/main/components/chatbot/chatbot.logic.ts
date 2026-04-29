@@ -8,11 +8,19 @@ import type {
 import type { CountryCatalogItem } from "@/features/main/components/chatbot/chatbot.intent.types";
 import type { IssueData } from "@/features/main/components/globe.types";
 import type { InfoModalPayload } from "@/store/ui-store";
+import {
+  buildCountryIssueListSpeechText,
+  buildGreetingSpeechText,
+  buildIssueOpenSpeechText,
+  buildPersonalizedIssueSpeechText,
+  buildWeatherLookupSpeechText,
+  buildWorldTopIssueSpeechText,
+} from "@/features/main/components/chatbot/chatbot.speech";
 
 const SUPPORTED_REQUEST_EXAMPLES = [
-  '"개인 맞춤 이슈 보여줘"',
-  '"세계 Top 이슈 열어줘"',
-  '"서울 날씨 알려줘"',
+  '"미국 이슈 알려줘"',
+  '"오늘 주요 이슈 보여줘"',
+  '"서울 날씨 어때?"',
 ];
 
 function createInfoModalAction(
@@ -29,22 +37,22 @@ function createInfoModalAction(
 }
 
 export const INFO_MODAL_ACTIONS: ChatAction[] = [
-  createInfoModalAction("세계 Top 이슈 열기", "world_top_issues"),
-  createInfoModalAction("맞춤 이슈 열기", "personalized_issues"),
-  createInfoModalAction("날씨 정보 열기", "weather"),
+  createInfoModalAction("주요 이슈 보기", "world_top_issues"),
+  createInfoModalAction("맞춤 이슈 보기", "personalized_issues"),
+  createInfoModalAction("날씨 확인", "weather"),
 ];
 
 export const INFO_MODAL_LABELS: Record<InfoModalType, string> = {
-  world_top_issues: "세계 Top 이슈",
+  world_top_issues: "주요 이슈",
   personalized_issues: "맞춤 이슈",
-  weather: "날씨 정보",
+  weather: "날씨",
 };
 
 export const INITIAL_MESSAGES: ChatMessage[] = [
   {
     id: "chatbot-welcome",
     role: "bot",
-    text: '안녕하세요. 세계 이슈, 맞춤 이슈, 날씨 정보를 빠르게 찾아드릴게요.\n\n"지금 세계에서 큰 이슈 뭐야?", "서울 날씨 알려줘", "미국 2번 이슈 보여줘"처럼 편하게 물어보세요.',
+    text: '안녕하세요. 필요한 정보를 빠르게 찾아드릴게요.\n\n국가별 이슈, 오늘의 주요 이슈, 맞춤 이슈, 날씨를 물어볼 수 있어요. 예를 들어 "미국 이슈 알려줘", "서울 날씨 어때?", "나에게 중요한 이슈 보여줘"처럼 입력해 보세요.',
     actions: INFO_MODAL_ACTIONS,
   },
 ];
@@ -55,12 +63,16 @@ export function createMessage(
   actions?: ChatAction[],
   options?: {
     source?: ChatInputSource;
+    speechText?: string;
+    status?: ChatMessage["status"];
   },
 ): ChatMessage {
   return {
     id: `${role}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     role,
     text,
+    status: options?.status,
+    speechText: options?.speechText,
     actions,
     source: options?.source,
   };
@@ -71,7 +83,7 @@ export function formatIssueList(countryName: string, issues: IssueData[]) {
     .map((issue, index) => `${index + 1}. ${issue.title}`)
     .join("\n");
 
-  return `${countryName}에서 지금 확인할 수 있는 이슈 목록입니다.\n${issueLines}\n\n원하면 "2번 이슈 보여줘" 또는 "반도체 이슈 보여줘"처럼 이어서 말해 주세요.`;
+  return `${countryName}에서 확인되는 주요 이슈입니다.\n${issueLines}\n\n자세히 보고 싶은 항목이 있으면 "2번 이슈 보여줘" 또는 "반도체 이슈 설명해줘"처럼 입력해 주세요.`;
 }
 
 export function buildIssueActions(country: CountryCatalogItem): ChatAction[] {
@@ -91,14 +103,23 @@ export function buildIssueOpenReply(
   issueNumber: number,
 ) {
   return {
-    text: `${country.countryName}의 ${issueNumber}번 이슈 "${issue.title}"를 열었어요.\n\n${issue.summary}\n\n오른쪽 패널에서 상세 설명과 관련 정보까지 이어서 확인할 수 있어요.`,
+    text: `${country.countryName}의 ${issueNumber}번 이슈 "${issue.title}"를 열었습니다.\n\n${issue.summary}\n\n오른쪽 패널에서 배경과 관련 내용을 이어서 확인할 수 있어요.`,
+    speechText: buildIssueOpenSpeechText(
+      country.countryName,
+      issue,
+      issueNumber,
+    ),
     actions: buildIssueActions(country),
   };
 }
 
 export function buildIssueNotFoundReply(country: CountryCatalogItem) {
   return {
-    text: `요청한 이슈를 ${country.countryName} 목록에서 바로 찾지 못했어요.\n\n${formatIssueList(country.countryName, country.issues)}`,
+    text: `말씀하신 이슈를 ${country.countryName} 목록에서 정확히 찾지 못했습니다.\n\n대신 현재 확인 가능한 이슈를 보여드릴게요.\n\n${formatIssueList(country.countryName, country.issues)}`,
+    speechText: buildCountryIssueListSpeechText(
+      country.countryName,
+      country.issues,
+    ),
     actions: buildIssueActions(country),
   };
 }
@@ -138,7 +159,7 @@ export function summarizeIntent(intent: ChatIntent) {
   }
 
   if (intent.type === "WORLD_TOP_ISSUE") {
-    return "세계 Top 이슈";
+    return "주요 이슈";
   }
 
   if (intent.type === "WEATHER") {
@@ -176,20 +197,22 @@ export function buildMultiIntentReply(params: {
   currentIntent: ChatIntent;
   pendingIntent: ChatIntent;
   pendingInputText: string;
-  currentReply: Pick<ChatMessage, "text" | "actions">;
+  currentReply: Pick<ChatMessage, "text" | "actions" | "speechText">;
   currentHandled: boolean;
-}): Pick<ChatMessage, "text" | "actions"> {
+}): Pick<ChatMessage, "text" | "actions" | "speechText"> {
   const currentSummary = summarizeIntent(params.currentIntent);
   const pendingSummary = summarizeIntent(params.pendingIntent);
   const introText = params.currentHandled
-    ? `요청이 2개 있어요.\n한 번에 하나씩 처리할 수 있어서 먼저 '${currentSummary}'를 보여드릴게요.\n'${pendingSummary}'는 이어서 바로 확인할 수 있어요.`
-    : `요청이 2개 있어요.\n한 번에 하나씩 처리할 수 있어서 먼저 '${currentSummary}'부터 확인하고 있어요.\n지금 요청은 추가 정보가 더 필요해서, 원하면 '${pendingSummary}'를 먼저 볼 수 있어요.`;
+    ? `요청을 두 가지로 이해했어요.\n먼저 '${currentSummary}'를 보여드릴게요. '${pendingSummary}'는 아래 버튼으로 이어서 확인할 수 있어요.`
+    : `요청을 두 가지로 이해했어요.\n먼저 '${currentSummary}'를 확인하고 있습니다. 추가 정보가 필요하면 '${pendingSummary}'를 먼저 볼 수도 있어요.`;
   const followUpLabel = params.currentHandled
-    ? `${pendingSummary} 이어서 보기`
+    ? `${pendingSummary} 보기`
     : `${pendingSummary} 먼저 보기`;
 
   return {
     text: `${introText}\n\n${params.currentReply.text}`,
+    speechText:
+      `${currentSummary}를 먼저 보여드릴게요. ${params.currentReply.speechText ?? ""}`.trim(),
     actions: [
       ...(params.currentReply.actions ?? []),
       createFollowUpIntentAction(followUpLabel, params.pendingInputText),
@@ -199,31 +222,42 @@ export function buildMultiIntentReply(params: {
 
 export function buildModalReply(
   intent: ChatIntent,
-): Pick<ChatMessage, "text" | "actions"> {
+): Pick<ChatMessage, "text" | "actions" | "speechText"> {
   if (intent.type === "GREETING") {
     return {
-      text: '안녕하세요. 궁금한 세계 이슈나 날씨를 바로 찾아드릴게요.\n\n"세계 Top 이슈 보여줘", "서울 날씨 알려줘", "나한테 영향 있을 만한 이슈 있어?"처럼 말해 주세요.',
+      text: '안녕하세요. 국가별 이슈와 날씨를 빠르게 안내해드릴게요.\n\n"오늘 주요 이슈 보여줘", "서울 날씨 어때?", "나에게 중요한 이슈 보여줘"처럼 입력해 보세요.',
+      speechText: buildGreetingSpeechText(),
       actions: INFO_MODAL_ACTIONS,
     };
   }
 
   if (intent.type === "CLOSE_MODAL") {
     return {
-      text: "열려 있는 창을 닫았어요.",
+      text: "열려 있던 창을 닫았습니다.",
+      speechText: "열려 있던 창을 닫았습니다.",
     };
   }
 
   if (intent.type === "WEATHER") {
     if (intent.needsLocation) {
       return {
-        text: `날씨 요청으로 이해했어요. 어느 지역 날씨가 궁금한지 알려주면 바로 확인해드릴게요.\n\n예를 들어 ${SUPPORTED_REQUEST_EXAMPLES[2]}처럼 말해 주세요.`,
+        text: `어느 지역의 날씨가 궁금한지 알려주세요.\n\n예를 들어 ${SUPPORTED_REQUEST_EXAMPLES[2]}처럼 입력하면 바로 확인해드릴게요.`,
+        speechText:
+          "어느 지역의 날씨가 궁금한지 알려주시면 바로 확인해드릴게요.",
       };
     }
 
     return {
-      text: `${intent.locationName} 기준으로 오늘 날씨를 열었어요.`,
+      text: `${intent.locationName}의 오늘 날씨를 확인했습니다.`,
+      speechText: buildWeatherLookupSpeechText({
+        name: intent.locationName,
+        country: null,
+        latitude: 0,
+        longitude: 0,
+        timezone: null,
+      }),
       actions: [
-        createInfoModalAction("같은 지역으로 다시 열기", "weather", {
+        createInfoModalAction("같은 지역 다시 보기", "weather", {
           weatherLocationName: intent.locationName,
         }),
       ],
@@ -232,24 +266,28 @@ export function buildModalReply(
 
   if (intent.type === "PERSONAL_ISSUE") {
     return {
-      text: "나에게 영향이 있을 만한 이슈를 확인할 수 있게 맞춤 이슈를 열었어요.",
+      text: "관심사와 관련도가 높은 맞춤 이슈를 준비했습니다.",
+      speechText: buildPersonalizedIssueSpeechText(),
       actions: [
-        createInfoModalAction("맞춤 이슈 다시 열기", "personalized_issues"),
+        createInfoModalAction("맞춤 이슈 다시 보기", "personalized_issues"),
       ],
     };
   }
 
   if (intent.type === "WORLD_TOP_ISSUE") {
     return {
-      text: "지금 주목할 만한 세계 Top 이슈를 열었어요.",
+      text: "지금 확인할 만한 주요 글로벌 이슈를 준비했습니다.",
+      speechText: buildWorldTopIssueSpeechText(),
       actions: [
-        createInfoModalAction("세계 Top 이슈 다시 열기", "world_top_issues"),
+        createInfoModalAction("주요 이슈 다시 보기", "world_top_issues"),
       ],
     };
   }
 
   return {
-    text: `알 수 없는 요청으로 분류했어요. 현재 바로 연결할 수 있는 요청 예시는 아래와 같아요.\n${formatSupportedRequestExamples()}`,
+    text: `아직 이 요청은 처리할 수 없습니다. 아래와 같은 요청을 지원하고 있어요.\n${formatSupportedRequestExamples()}`,
+    speechText:
+      "현재는 주요 이슈, 맞춤 이슈, 국가별 이슈, 날씨 요청을 안내할 수 있어요.",
     actions: INFO_MODAL_ACTIONS,
   };
 }

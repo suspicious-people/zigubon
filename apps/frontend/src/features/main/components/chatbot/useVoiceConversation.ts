@@ -67,7 +67,9 @@ function getSpeechRecognitionConstructor() {
   const browserWindow = window as BrowserWindowWithSpeechRecognition;
 
   return (
-    browserWindow.SpeechRecognition ?? browserWindow.webkitSpeechRecognition ?? null
+    browserWindow.SpeechRecognition ??
+    browserWindow.webkitSpeechRecognition ??
+    null
   );
 }
 
@@ -105,6 +107,7 @@ export function useVoiceConversation() {
   const manualStopRef = useRef(false);
   const hasFinalResultRef = useRef(false);
   const hasInterimResultRef = useRef(false);
+  const pauseListeningResolveRef = useRef<(() => void) | null>(null);
   const stageTimeoutsRef = useRef<number[]>([]);
   const restartTimeoutRef = useRef<number | null>(null);
 
@@ -114,13 +117,21 @@ export function useVoiceConversation() {
   };
 
   const clearStageTimeouts = () => {
-    stageTimeoutsRef.current.forEach((timeoutId) => window.clearTimeout(timeoutId));
+    stageTimeoutsRef.current.forEach((timeoutId) =>
+      window.clearTimeout(timeoutId),
+    );
     stageTimeoutsRef.current = [];
 
     if (restartTimeoutRef.current !== null) {
       window.clearTimeout(restartTimeoutRef.current);
       restartTimeoutRef.current = null;
     }
+  };
+
+  const resolveListeningPause = () => {
+    const resolve = pauseListeningResolveRef.current;
+    pauseListeningResolveRef.current = null;
+    resolve?.();
   };
 
   const stopRecognition = () => {
@@ -132,6 +143,26 @@ export function useVoiceConversation() {
     isRecognitionRunningRef.current = false;
     isRecognitionStartingRef.current = false;
     recognitionRef.current.abort();
+  };
+
+  const pauseListeningForSpeech = () => {
+    clearStageTimeouts();
+
+    if (
+      !recognitionRef.current ||
+      (!isRecognitionRunningRef.current && !isRecognitionStartingRef.current)
+    ) {
+      return Promise.resolve();
+    }
+
+    const pausePromise = new Promise<void>((resolve) => {
+      pauseListeningResolveRef.current = resolve;
+      window.setTimeout(resolveListeningPause, 900);
+    });
+
+    stopRecognition();
+
+    return pausePromise;
   };
 
   const scheduleListeningRestart = (delayMs = RESTART_DELAY_MS) => {
@@ -257,7 +288,11 @@ export function useVoiceConversation() {
       let finalTranscript = "";
       let nextInterimTranscript = "";
 
-      for (let index = event.resultIndex; index < event.results.length; index += 1) {
+      for (
+        let index = event.resultIndex;
+        index < event.results.length;
+        index += 1
+      ) {
         const result = event.results[index];
         const segment = result?.[0]?.transcript?.trim();
 
@@ -315,7 +350,10 @@ export function useVoiceConversation() {
         return;
       }
 
-      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+      if (
+        event.error === "not-allowed" ||
+        event.error === "service-not-allowed"
+      ) {
         updateStatus("PERMISSION_DENIED");
         setErrorMessage(
           "브라우저에서 마이크 권한이 차단되어 있어요. 주소창의 권한 설정에서 마이크를 허용해 주세요.",
@@ -335,6 +373,7 @@ export function useVoiceConversation() {
       if (manualStopRef.current) {
         manualStopRef.current = false;
         updateStatus("IDLE");
+        resolveListeningPause();
         return;
       }
 
@@ -404,14 +443,14 @@ export function useVoiceConversation() {
       isRecognitionRunningRef.current = false;
       isRecognitionStartingRef.current = false;
       updateStatus("FAILED");
-      setErrorMessage("음성 인식을 다시 시작하지 못했어요. 잠시 후 다시 시도해 주세요.");
+      setErrorMessage(
+        "음성 인식을 다시 시작하지 못했어요. 잠시 후 다시 시도해 주세요.",
+      );
       scheduleListeningRestart(FAILURE_RECOVERY_DELAY_MS);
     }
   };
 
-  const enterVoiceMode = async (options?: {
-    startInStandby?: boolean;
-  }) => {
+  const enterVoiceMode = async (options?: { startInStandby?: boolean }) => {
     const SpeechRecognitionConstructor = getSpeechRecognitionConstructor();
 
     if (!SpeechRecognitionConstructor) {
@@ -419,7 +458,9 @@ export function useVoiceConversation() {
       setIsVoiceMode(false);
       isVoiceModeRef.current = false;
       updateStatus("UNSUPPORTED");
-      setErrorMessage("현재 브라우저에서는 음성 인식을 지원하지 않아요. 텍스트 입력으로 계속 사용할 수 있어요.");
+      setErrorMessage(
+        "현재 브라우저에서는 음성 인식을 지원하지 않아요. 텍스트 입력으로 계속 사용할 수 있어요.",
+      );
       return false;
     }
 
@@ -475,6 +516,7 @@ export function useVoiceConversation() {
     return () => {
       clearStageTimeouts();
       stopRecognition();
+      resolveListeningPause();
     };
   }, []);
 
@@ -488,6 +530,7 @@ export function useVoiceConversation() {
     isSupported,
     isStandbyMode,
     isVoiceMode,
+    pauseListeningForSpeech,
     resumeActiveMode,
     startListening,
     status,

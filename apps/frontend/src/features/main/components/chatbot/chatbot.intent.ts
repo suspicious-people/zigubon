@@ -29,7 +29,7 @@ const CLOSE_MODAL_REGEX =
 const PERSONAL_ISSUE_REGEX =
   /(개인\s*맞춤|맞춤\s*이슈|맞춤\s*뉴스|추천\s*이슈|personal)/i;
 const WORLD_TOP_ISSUE_REGEX =
-  /(세계\s*(top|톱)?\s*이슈|글로벌\s*(top|톱)?\s*이슈|world\s*top|global\s*top|세계\s*이슈)/i;
+  /((전\s*세계|세계\s*적(?:인)?|세계|글로벌)\s*(top|톱|탑|주요|큰|핫한)?\s*(적인|적)?\s*(이슈|뉴스|토픽)|world\s*top|global\s*top)/i;
 const DETAIL_NUMBER_REGEX = /(\d{1,2})\s*번/;
 const TRAILING_LOCATION_PARTICLE_REGEX =
   /(은|는|이|가|을|를|에|에서|의|쪽|지역)$/;
@@ -365,6 +365,20 @@ export function detectChatIntent(
     };
   }
 
+  if (isPersonalIssueIntent(trimmedInput)) {
+    return {
+      type: "PERSONAL_ISSUE",
+      rawInput: trimmedInput,
+    };
+  }
+
+  if (isWorldTopIssueIntent(trimmedInput)) {
+    return {
+      type: "WORLD_TOP_ISSUE",
+      rawInput: trimmedInput,
+    };
+  }
+
   if (isWeatherIntent(trimmedInput)) {
     if (hasExplicitIssueIntent(trimmedInput)) {
       const explicitReference = getExplicitIssueReference(trimmedInput);
@@ -497,20 +511,6 @@ export function detectChatIntent(
         country: null,
       };
     }
-  }
-
-  if (isPersonalIssueIntent(trimmedInput)) {
-    return {
-      type: "PERSONAL_ISSUE",
-      rawInput: trimmedInput,
-    };
-  }
-
-  if (isWorldTopIssueIntent(trimmedInput)) {
-    return {
-      type: "WORLD_TOP_ISSUE",
-      rawInput: trimmedInput,
-    };
   }
 
   return {

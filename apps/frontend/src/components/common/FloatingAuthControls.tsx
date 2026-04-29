@@ -1,6 +1,7 @@
 "use client";
 
 import { LogOut, User } from "lucide-react";
+import { Switch } from "@/components/ui/form/switch";
 import { LoginModal } from "@/features/auth/components/LoginModal";
 import { SignupModal } from "@/features/auth/components/SignupModal";
 import { MyPageModal } from "@/features/profile/components/MyPageModal";
@@ -16,6 +17,15 @@ export default function FloatingAuthControls() {
   const startSignup = useAuthStore((state) => state.startSignup);
   const logout = useAuthStore((state) => state.logout);
   const activeModal = useUiStore((state) => state.activeModal);
+  const voiceModeEnabled = useUiStore((state) => state.voiceModeEnabled);
+  const setVoiceModeEnabled = useUiStore((state) => state.setVoiceModeEnabled);
+  const speechAnswerEnabled = useUiStore((state) => state.speechAnswerEnabled);
+  const setSpeechAnswerEnabled = useUiStore(
+    (state) => state.setSpeechAnswerEnabled,
+  );
+  const requestSpeechAnswerPreview = useUiStore(
+    (state) => state.requestSpeechAnswerPreview,
+  );
   const openLoginModal = useUiStore((state) => state.openLoginModal);
   const openMyPageModal = useUiStore((state) => state.openMyPageModal);
   const openSignupStepModal = useUiStore((state) => state.openSignupStepModal);
@@ -52,8 +62,45 @@ export default function FloatingAuthControls() {
     }
   };
 
+  const handleSpeechAnswerToggle = (enabled: boolean) => {
+    setSpeechAnswerEnabled(enabled);
+
+    if (enabled) {
+      requestSpeechAnswerPreview();
+    }
+  };
+
   return (
     <div className="pointer-events-auto fixed right-4 top-4 z-[80] flex items-center gap-2 text-white">
+      <div className="flex items-center gap-2">
+        <label
+          htmlFor="floating-voice-mode-toggle"
+          className="flex h-10 items-center gap-2 rounded-full border border-white/12 bg-black/20 px-3 text-xs font-medium text-white/80 shadow-[0_10px_28px_rgba(0,0,0,0.18)] backdrop-blur-md"
+        >
+          <span className="hidden sm:inline">음성 모드</span>
+          <span className="sm:hidden">음성</span>
+          <Switch
+            id="floating-voice-mode-toggle"
+            checked={voiceModeEnabled}
+            onCheckedChange={setVoiceModeEnabled}
+            aria-label="음성 모드 토글"
+          />
+        </label>
+        <label
+          htmlFor="floating-speech-answer-toggle"
+          className="flex h-10 items-center gap-2 rounded-full border border-white/12 bg-black/20 px-3 text-xs font-medium text-white/80 shadow-[0_10px_28px_rgba(0,0,0,0.18)] backdrop-blur-md"
+          title="챗봇 답변을 음성으로 들려줍니다."
+        >
+          <span className="hidden sm:inline">음성 답변</span>
+          <span className="sm:hidden">답변</span>
+          <Switch
+            id="floating-speech-answer-toggle"
+            checked={speechAnswerEnabled}
+            onCheckedChange={handleSpeechAnswerToggle}
+            aria-label="음성 답변 토글"
+          />
+        </label>
+      </div>
       {isLoggedIn ? (
         <>
           <button

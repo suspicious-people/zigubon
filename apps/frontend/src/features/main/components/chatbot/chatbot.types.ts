@@ -32,6 +32,8 @@ export type ChatMessage = {
   id: string;
   role: "bot" | "user";
   text: string;
+  status?: "typing";
+  speechText?: string;
   actions?: ChatAction[];
   source?: ChatInputSource;
 };

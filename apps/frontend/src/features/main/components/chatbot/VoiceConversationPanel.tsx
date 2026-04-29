@@ -97,7 +97,7 @@ function getCaption({
   "errorMessage" | "interimTranscript" | "isVoiceMode" | "status" | "transcript"
 >) {
   if (status === "STANDBY") {
-    return "'하이 보니'라고 말하면 다시 시작해요.";
+    return "'하이 보니'라고 말하면 음성 대화가 시작됩니다.";
   }
 
   if (errorMessage) {
@@ -113,10 +113,10 @@ function getCaption({
   }
 
   if (isVoiceMode) {
-    return "음성을 기다리고 있어요.";
+    return "질문을 말씀해 주세요.";
   }
 
-  return "클릭하면 음성 대기 모드를 시작해요.";
+  return "버튼을 누르면 음성 대화를 시작합니다.";
 }
 
 export function VoiceConversationPanel({

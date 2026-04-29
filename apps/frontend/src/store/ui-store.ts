@@ -56,12 +56,16 @@ type UiState = {
   activeModal: ActiveModal;
   infoModal: InfoModalState;
   voiceModeEnabled: boolean;
+  speechAnswerEnabled: boolean;
+  speechAnswerPreviewRequestId: number;
   pendingIssueFocus: PendingIssueFocus | null;
   pendingCountryFocus: PendingCountryFocus | null;
   rightPanel: RightPanelState;
   mapViewContext: MapViewContext;
   setActiveModal: (modal: ActiveModal) => void;
   setVoiceModeEnabled: (enabled: boolean) => void;
+  setSpeechAnswerEnabled: (enabled: boolean) => void;
+  requestSpeechAnswerPreview: () => void;
   closeModal: () => void;
   openInfoModal: (type: InfoModalType, payload?: InfoModalPayload) => void;
   closeInfoModal: () => void;
@@ -149,12 +153,19 @@ export const useUiStore = create<UiState>((set) => ({
   activeModal: "none",
   infoModal: initialInfoModal,
   voiceModeEnabled: false,
+  speechAnswerEnabled: false,
+  speechAnswerPreviewRequestId: 0,
   pendingIssueFocus: null,
   pendingCountryFocus: null,
   rightPanel: initialRightPanel,
   mapViewContext: initialMapViewContext,
   setActiveModal: (modal) => set({ activeModal: modal }),
   setVoiceModeEnabled: (enabled) => set({ voiceModeEnabled: enabled }),
+  setSpeechAnswerEnabled: (enabled) => set({ speechAnswerEnabled: enabled }),
+  requestSpeechAnswerPreview: () =>
+    set((state) => ({
+      speechAnswerPreviewRequestId: state.speechAnswerPreviewRequestId + 1,
+    })),
   closeModal: () => set({ activeModal: "none" }),
   openInfoModal: (type, payload) =>
     set((state) => {

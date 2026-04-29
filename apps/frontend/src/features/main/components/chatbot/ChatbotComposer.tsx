@@ -26,7 +26,6 @@ export function ChatbotComposer({
         <Textarea
           id="main-chatbot-input"
           value={input}
-          disabled={disabled}
           onChange={(event) => onInputChange(event.target.value)}
           onKeyDown={(event) => {
             if (!disabled && event.key === "Enter" && !event.shiftKey) {
@@ -35,7 +34,7 @@ export function ChatbotComposer({
             }
           }}
           rows={1}
-          placeholder="궁금한 내용을 입력해 주세요."
+          placeholder="국가별 이슈나 날씨를 물어보세요."
           className="min-h-12 resize-none rounded-2xl border-white/12 bg-white/6 px-4 py-3 text-sm text-white placeholder:text-white/40"
         />
         <Button
@@ -50,7 +49,7 @@ export function ChatbotComposer({
         </Button>
       </div>
       <p className="mt-2 text-xs text-white/45">
-        `Enter`로 전송하고 `Shift + Enter`로 줄바꿈할 수 있어요.
+        Enter로 전송하고 Shift + Enter로 줄바꿈할 수 있어요.
       </p>
     </div>
   );
