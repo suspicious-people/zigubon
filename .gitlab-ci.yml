@@ -42,8 +42,9 @@ frontend-validate:
 frontend-sonarqube:
   stage: validate
   image: sonarsource/sonar-scanner-cli:latest
-  except:
-    - master
+  # master 브랜치를 타겟으로 하는 MR에서만 실행
+  rules:
+    - if: '$CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "master"'
   script:
     - |
       if [ -n "$SONAR_TOKEN" ]; then
@@ -79,17 +80,6 @@ backend-validate:
     - chmod +x gradlew
   script:
     - ./gradlew clean test --parallel
-    - |
-      echo "=== Debug Info ==="
-      echo "SONAR_HOST_URL is: $SONAR_HOST_URL"
-      curl -v -I $SONAR_HOST_URL || true
-      echo "=================="
-      if [ -n "$SONAR_TOKEN" ]; then
-        echo "Running SonarQube Analysis..."
-        ./gradlew sonar -Dsonar.host.url=$SONAR_HOST_URL --info
-      else
-        echo "SONAR_TOKEN is not set. Skipping SonarQube analysis."
-      fi
   cache:
     key:
       files:
@@ -98,6 +88,25 @@ backend-validate:
       - apps/backend/.gradle/caches/
       - apps/backend/.gradle/wrapper/
     policy: pull-push
+
+backend-sonarqube:
+  stage: validate
+  image: gradle:8.5-jdk21-alpine
+  # master 브랜치를 타겟으로 하는 MR에서만 실행
+  rules:
+    - if: '$CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "master"'
+  before_script:
+    - cd apps/backend
+    - chmod +x gradlew
+  script:
+    - |
+      if [ -n "$SONAR_TOKEN" ]; then
+        echo "Running SonarQube Analysis for Backend..."
+        ./gradlew test jacocoTestReport sonar -Dsonar.host.url=$SONAR_HOST_URL
+      else
+        echo "SONAR_TOKEN is not set. Skipping SonarQube analysis."
+      fi
+
 
 # ===========================================
 # DEPLOY STAGE (Master Only)
