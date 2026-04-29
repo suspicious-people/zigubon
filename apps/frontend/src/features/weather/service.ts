@@ -1,11 +1,13 @@
 import {
   getTodayWeatherFromApi,
+  getWeatherSpeechSummaryFromApi,
   resolveWeatherLocationFromApi,
   searchWeatherLocationsFromApi,
 } from "@/features/weather/api.client";
 import { searchPlacesByText } from "@/features/main/place-search.api";
 import {
   getTodayWeatherFromServer,
+  getWeatherSpeechSummaryFromServer,
   resolveWeatherLocationFromServer,
   searchWeatherLocationsFromServer,
 } from "@/features/weather/api.server";
@@ -78,6 +80,15 @@ export function getTodayWeather(params: TodayWeatherQuery) {
   return USE_BFF_PROXY
     ? getTodayWeatherFromServer(params)
     : getTodayWeatherFromApi(params);
+}
+
+export function getWeatherSpeechSummary(
+  params: TodayWeatherQuery,
+  traceId?: string,
+) {
+  return USE_BFF_PROXY
+    ? getWeatherSpeechSummaryFromServer(params, traceId)
+    : getWeatherSpeechSummaryFromApi(params, traceId);
 }
 
 async function searchWeatherLocationsFromPlaces(query: string) {

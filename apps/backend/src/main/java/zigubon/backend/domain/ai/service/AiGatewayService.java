@@ -2,11 +2,19 @@ package zigubon.backend.domain.ai.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.ResourceAccessException;
@@ -14,26 +22,49 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import zigubon.backend.domain.ai.dto.request.AiChatIntentRequest;
+import zigubon.backend.domain.ai.dto.request.AiChatSpeechRequest;
+import zigubon.backend.domain.ai.dto.request.AiWeatherSpeechSummaryRequest;
 import zigubon.backend.domain.ai.dto.response.AiChatIntentResponse;
+import zigubon.backend.domain.ai.dto.response.AiWeatherSpeechSummaryResponse;
+import zigubon.backend.domain.ai.entity.TtsAudioCache;
 import zigubon.backend.domain.ai.exception.AiErrorCode;
+import zigubon.backend.domain.ai.repository.TtsAudioCacheRepository;
+import zigubon.backend.domain.weather.dto.response.WeatherTodayResponse;
 import zigubon.backend.global.ai.AiServiceUrlResolver;
 import zigubon.backend.global.exception.BusinessException;
+import zigubon.backend.global.storage.R2StorageService;
 
 @Slf4j
 @Service
 public class AiGatewayService {
 
   private static final String REQUEST_TYPE_CHAT_INTENT = "CHAT_INTENT_PARSE";
+  private static final String REQUEST_TYPE_CHAT_TTS = "CHAT_TTS";
+  private static final String REQUEST_TYPE_WEATHER_SPEECH_SUMMARY =
+    "WEATHER_SPEECH_SUMMARY";
+  private static final String TTS_CACHE_MODEL_SCOPE = "ai-service";
+  private static final String TTS_CACHE_VOICE_SCOPE = "ai-service";
+  private static final String TTS_CACHE_RESPONSE_FORMAT_SCOPE = "ai-service";
 
   private final RestClient restClient;
   private final ObjectMapper objectMapper;
   private final AiServiceUrlResolver aiServiceUrlResolver;
+  private final TtsAudioCacheRepository ttsAudioCacheRepository;
+  private final R2StorageService r2StorageService;
+  private final boolean ttsCacheEnabled;
+  private final String ttsCacheVersion;
+  private final String ttsDefaultInstructions;
 
   public AiGatewayService(
     RestClient.Builder restClientBuilder,
     ObjectMapper objectMapper,
     AiServiceUrlResolver aiServiceUrlResolver,
-    @Value("${app.ai.timeout-millis:10000}") int timeoutMillis
+    TtsAudioCacheRepository ttsAudioCacheRepository,
+    ObjectProvider<R2StorageService> r2StorageServiceProvider,
+    @Value("${app.ai.timeout-millis:10000}") int timeoutMillis,
+    @Value("${app.ai.tts.cache-enabled:true}") boolean ttsCacheEnabled,
+    @Value("${app.ai.tts.cache-version:v1}") String ttsCacheVersion,
+    @Value("${app.ai.tts.default-instructions:}") String ttsDefaultInstructions
   ) {
     SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
     requestFactory.setConnectTimeout(Duration.ofMillis(timeoutMillis));
@@ -42,6 +73,11 @@ public class AiGatewayService {
     this.restClient = restClientBuilder.requestFactory(requestFactory).build();
     this.objectMapper = objectMapper;
     this.aiServiceUrlResolver = aiServiceUrlResolver;
+    this.ttsAudioCacheRepository = ttsAudioCacheRepository;
+    this.r2StorageService = r2StorageServiceProvider.getIfAvailable();
+    this.ttsCacheEnabled = ttsCacheEnabled;
+    this.ttsCacheVersion = normalizeOrDefault(ttsCacheVersion, "v1");
+    this.ttsDefaultInstructions = normalizeNullable(ttsDefaultInstructions);
   }
 
   public AiChatIntentResponse parseChatIntent(
@@ -168,6 +204,418 @@ public class AiGatewayService {
     }
   }
 
+  public ResponseEntity<byte[]> synthesizeChatSpeech(
+    AiChatSpeechRequest payload,
+    String requestId,
+    String traceId,
+    String userId
+  ) {
+    if (payload.input() == null || payload.input().isBlank()) {
+      throw new BusinessException(
+        AiErrorCode.AI_BAD_REQUEST,
+        "input is required."
+      );
+    }
+
+    String normalizedRequestId = normalizeOrDefault(
+      requestId,
+      "ai-" + UUID.randomUUID()
+    );
+    String normalizedTraceId = normalizeOrDefault(traceId, normalizedRequestId);
+    String normalizedUserId = normalizeOrDefault(userId, "anonymous");
+    long startedAt = System.currentTimeMillis();
+
+    log.info(
+      "[ai-gateway] request_received requestId={} userId={} requestType={} traceId={} inputLength={}",
+      normalizedRequestId,
+      normalizedUserId,
+      REQUEST_TYPE_CHAT_TTS,
+      normalizedTraceId,
+      payload.input().length()
+    );
+
+    TtsCacheRequest cacheRequest = buildTtsCacheRequest(payload);
+    Optional<ResponseEntity<byte[]>> cachedResponse = readCachedSpeech(
+      cacheRequest,
+      normalizedRequestId,
+      normalizedUserId,
+      normalizedTraceId,
+      startedAt
+    );
+    if (cachedResponse.isPresent()) {
+      return cachedResponse.get();
+    }
+
+    try {
+      ResponseEntity<byte[]> response = restClient
+        .post()
+        .uri(aiServiceUrlResolver.buildUrl("/chat/speech"))
+        .contentType(MediaType.APPLICATION_JSON)
+        .accept(MediaType.valueOf(cacheRequest.contentType()), MediaType.APPLICATION_JSON)
+        .header("x-request-id", normalizedRequestId)
+        .header("x-chatbot-trace-id", normalizedTraceId)
+        .header("x-user-id", normalizedUserId)
+        .header("x-ai-request-type", REQUEST_TYPE_CHAT_TTS)
+        .body(cacheRequest.toSpeechRequest())
+        .retrieve()
+        .toEntity(byte[].class);
+
+      byte[] responseBody = response.getBody();
+      if (responseBody == null || responseBody.length == 0) {
+        throw new BusinessException(AiErrorCode.AI_UPSTREAM_INVALID_RESPONSE);
+      }
+
+      MediaType contentType = response
+        .getHeaders()
+        .getContentType();
+      String responseContentType = contentType == null
+        ? cacheRequest.contentType()
+        : contentType.toString();
+
+      writeCachedSpeech(
+        cacheRequest,
+        responseBody,
+        responseContentType,
+        normalizedTraceId
+      );
+
+      log.info(
+        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result=success bytes={} elapsedMs={}",
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_CHAT_TTS,
+        normalizedTraceId,
+        responseBody.length,
+        System.currentTimeMillis() - startedAt
+      );
+
+      return buildAudioResponse(responseBody, responseContentType);
+    } catch (RestClientResponseException exception) {
+      log.warn(
+        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result=upstream_error status={} elapsedMs={} error={}",
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_CHAT_TTS,
+        normalizedTraceId,
+        exception.getStatusCode().value(),
+        System.currentTimeMillis() - startedAt,
+        summarizeErrorMessage(exception.getResponseBodyAsString())
+      );
+      throw new BusinessException(
+        AiErrorCode.AI_UPSTREAM_ERROR,
+        "AI service returned status %s.".formatted(
+            exception.getStatusCode().value()
+          )
+      );
+    } catch (ResourceAccessException exception) {
+      boolean timeout = isTimeout(exception);
+      log.warn(
+        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result={} elapsedMs={} error={}",
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_CHAT_TTS,
+        normalizedTraceId,
+        timeout ? "timeout" : "connection_error",
+        System.currentTimeMillis() - startedAt,
+        exception.getMessage()
+      );
+      throw new BusinessException(
+        timeout
+          ? AiErrorCode.AI_UPSTREAM_TIMEOUT
+          : AiErrorCode.AI_UPSTREAM_UNAVAILABLE
+      );
+    } catch (RestClientException exception) {
+      log.warn(
+        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result=rest_client_error elapsedMs={} error={}",
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_CHAT_TTS,
+        normalizedTraceId,
+        System.currentTimeMillis() - startedAt,
+        exception.getMessage()
+      );
+      throw new BusinessException(AiErrorCode.AI_UPSTREAM_ERROR);
+    }
+  }
+
+  public AiWeatherSpeechSummaryResponse summarizeWeatherSpeech(
+    WeatherTodayResponse weather,
+    String requestId,
+    String traceId,
+    String userId
+  ) {
+    if (weather == null) {
+      throw new BusinessException(
+        AiErrorCode.AI_BAD_REQUEST,
+        "weather is required."
+      );
+    }
+
+    String normalizedRequestId = normalizeOrDefault(
+      requestId,
+      "ai-" + UUID.randomUUID()
+    );
+    String normalizedTraceId = normalizeOrDefault(traceId, normalizedRequestId);
+    String normalizedUserId = normalizeOrDefault(userId, "anonymous");
+    long startedAt = System.currentTimeMillis();
+    String locationName = weather.location() == null
+      ? "-"
+      : normalizeOrDefault(weather.location().name(), weather.location().country());
+
+    log.info(
+      "[ai-gateway] request_received requestId={} userId={} requestType={} traceId={} location={}",
+      normalizedRequestId,
+      normalizedUserId,
+      REQUEST_TYPE_WEATHER_SPEECH_SUMMARY,
+      normalizedTraceId,
+      locationName
+    );
+
+    try {
+      AiWeatherSpeechSummaryResponse response = restClient
+        .post()
+        .uri(aiServiceUrlResolver.buildUrl("/chat/weather-speech-summary"))
+        .contentType(MediaType.APPLICATION_JSON)
+        .accept(MediaType.APPLICATION_JSON)
+        .header("x-request-id", normalizedRequestId)
+        .header("x-chatbot-trace-id", normalizedTraceId)
+        .header("x-user-id", normalizedUserId)
+        .header("x-ai-request-type", REQUEST_TYPE_WEATHER_SPEECH_SUMMARY)
+        .body(new AiWeatherSpeechSummaryRequest(weather))
+        .retrieve()
+        .body(AiWeatherSpeechSummaryResponse.class);
+
+      if (
+        response == null ||
+        response.speechText() == null ||
+        response.speechText().isBlank()
+      ) {
+        throw new BusinessException(AiErrorCode.AI_UPSTREAM_INVALID_RESPONSE);
+      }
+
+      log.info(
+        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result=success elapsedMs={} speechLength={}",
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_WEATHER_SPEECH_SUMMARY,
+        normalizedTraceId,
+        System.currentTimeMillis() - startedAt,
+        response.speechText().length()
+      );
+
+      return response;
+    } catch (RestClientResponseException exception) {
+      log.warn(
+        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result=upstream_error status={} elapsedMs={} error={}",
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_WEATHER_SPEECH_SUMMARY,
+        normalizedTraceId,
+        exception.getStatusCode().value(),
+        System.currentTimeMillis() - startedAt,
+        summarizeErrorMessage(exception.getResponseBodyAsString())
+      );
+      throw new BusinessException(
+        AiErrorCode.AI_UPSTREAM_ERROR,
+        "AI service returned status %s.".formatted(
+            exception.getStatusCode().value()
+          )
+      );
+    } catch (ResourceAccessException exception) {
+      boolean timeout = isTimeout(exception);
+      log.warn(
+        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result={} elapsedMs={} error={}",
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_WEATHER_SPEECH_SUMMARY,
+        normalizedTraceId,
+        timeout ? "timeout" : "connection_error",
+        System.currentTimeMillis() - startedAt,
+        exception.getMessage()
+      );
+      throw new BusinessException(
+        timeout
+          ? AiErrorCode.AI_UPSTREAM_TIMEOUT
+          : AiErrorCode.AI_UPSTREAM_UNAVAILABLE
+      );
+    } catch (RestClientException exception) {
+      log.warn(
+        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result=rest_client_error elapsedMs={} error={}",
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_WEATHER_SPEECH_SUMMARY,
+        normalizedTraceId,
+        System.currentTimeMillis() - startedAt,
+        exception.getMessage()
+      );
+      throw new BusinessException(AiErrorCode.AI_UPSTREAM_ERROR);
+    }
+  }
+
+  private Optional<ResponseEntity<byte[]>> readCachedSpeech(
+    TtsCacheRequest cacheRequest,
+    String requestId,
+    String userId,
+    String traceId,
+    long startedAt
+  ) {
+    if (!isTtsCacheAvailable()) {
+      return Optional.empty();
+    }
+
+    Optional<TtsAudioCache> cached = ttsAudioCacheRepository.findByCacheKey(
+      cacheRequest.cacheKey()
+    );
+    if (cached.isEmpty()) {
+      log.info(
+        "[ai-gateway] tts_cache_miss requestId={} userId={} traceId={} cacheKey={}",
+        requestId,
+        userId,
+        traceId,
+        cacheRequest.cacheKey()
+      );
+      return Optional.empty();
+    }
+
+    TtsAudioCache cache = cached.get();
+    try {
+      byte[] audio = r2StorageService.getObject(cache.getObjectKey());
+      if (audio.length == 0) {
+        return Optional.empty();
+      }
+
+      cache.increaseHitCount();
+      ttsAudioCacheRepository.save(cache);
+      log.info(
+        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result=tts_cache_hit cacheKey={} bytes={} elapsedMs={}",
+        requestId,
+        userId,
+        REQUEST_TYPE_CHAT_TTS,
+        traceId,
+        cacheRequest.cacheKey(),
+        audio.length,
+        System.currentTimeMillis() - startedAt
+      );
+
+      return Optional.of(buildAudioResponse(audio, cache.getContentType()));
+    } catch (Exception exception) {
+      log.warn(
+        "[ai-gateway] tts_cache_read_failed requestId={} userId={} traceId={} cacheKey={} objectKey={} error={}",
+        requestId,
+        userId,
+        traceId,
+        cacheRequest.cacheKey(),
+        cache.getObjectKey(),
+        exception.getClass().getSimpleName()
+      );
+      return Optional.empty();
+    }
+  }
+
+  private void writeCachedSpeech(
+    TtsCacheRequest cacheRequest,
+    byte[] audio,
+    String contentType,
+    String traceId
+  ) {
+    if (!isTtsCacheAvailable()) {
+      return;
+    }
+
+    try {
+      r2StorageService.putObject(cacheRequest.objectKey(), audio, contentType);
+      String fileUrl = r2StorageService.getPublicUrl(cacheRequest.objectKey());
+      TtsAudioCache cache = TtsAudioCache.create(
+        cacheRequest.cacheKey(),
+        cacheRequest.inputText(),
+        cacheRequest.normalizedInput(),
+        cacheRequest.model(),
+        cacheRequest.voice(),
+        cacheRequest.responseFormat(),
+        cacheRequest.instructions(),
+        contentType,
+        cacheRequest.objectKey(),
+        fileUrl,
+        audio.length
+      );
+      ttsAudioCacheRepository.save(cache);
+      log.info(
+        "[ai-gateway] tts_cache_write_done traceId={} cacheKey={} objectKey={} bytes={}",
+        traceId,
+        cacheRequest.cacheKey(),
+        cacheRequest.objectKey(),
+        audio.length
+      );
+    } catch (DataIntegrityViolationException exception) {
+      log.info(
+        "[ai-gateway] tts_cache_write_skipped_duplicate traceId={} cacheKey={}",
+        traceId,
+        cacheRequest.cacheKey()
+      );
+    } catch (Exception exception) {
+      log.warn(
+        "[ai-gateway] tts_cache_write_failed traceId={} cacheKey={} error={}",
+        traceId,
+        cacheRequest.cacheKey(),
+        exception.getClass().getSimpleName()
+      );
+    }
+  }
+
+  private boolean isTtsCacheAvailable() {
+    return ttsCacheEnabled && r2StorageService != null;
+  }
+
+  private TtsCacheRequest buildTtsCacheRequest(AiChatSpeechRequest payload) {
+    String inputText = payload.input().trim();
+    String normalizedInput = normalizeCacheText(inputText);
+    String instructions = normalizeNullable(payload.instructions());
+    if (instructions == null) {
+      instructions = ttsDefaultInstructions;
+    }
+
+    String cacheKey = sha256Hex(
+      String.join(
+        "\n",
+        ttsCacheVersion,
+        TTS_CACHE_MODEL_SCOPE,
+        TTS_CACHE_VOICE_SCOPE,
+        TTS_CACHE_RESPONSE_FORMAT_SCOPE,
+        instructions == null ? "" : instructions,
+        normalizedInput
+      )
+    );
+    String objectKey = "tts/%s/%s/%s.%s".formatted(
+      ttsCacheVersion,
+      TTS_CACHE_RESPONSE_FORMAT_SCOPE,
+      cacheKey,
+      "mp3"
+    );
+
+    return new TtsCacheRequest(
+      cacheKey,
+      inputText,
+      normalizedInput,
+      TTS_CACHE_MODEL_SCOPE,
+      TTS_CACHE_VOICE_SCOPE,
+      TTS_CACHE_RESPONSE_FORMAT_SCOPE,
+      instructions,
+      "audio/mpeg",
+      objectKey
+    );
+  }
+
+  private ResponseEntity<byte[]> buildAudioResponse(
+    byte[] audio,
+    String contentType
+  ) {
+    HttpHeaders headers = new HttpHeaders();
+    headers.setContentType(MediaType.valueOf(contentType));
+    headers.setContentLength(audio.length);
+    headers.setCacheControl("no-store");
+    return ResponseEntity.ok().headers(headers).body(audio);
+  }
+
   private String normalizeOrDefault(String value, String defaultValue) {
     if (value == null) {
       return defaultValue;
@@ -175,6 +623,33 @@ public class AiGatewayService {
 
     String normalized = value.trim();
     return normalized.isBlank() ? defaultValue : normalized;
+  }
+
+  private String normalizeNullable(String value) {
+    if (value == null) {
+      return null;
+    }
+
+    String normalized = value.trim();
+    return normalized.isBlank() ? null : normalized;
+  }
+
+  private String normalizeCacheText(String value) {
+    return value.trim().replaceAll("\\s+", " ");
+  }
+
+  private String sha256Hex(String value) {
+    try {
+      MessageDigest digest = MessageDigest.getInstance("SHA-256");
+      byte[] hash = digest.digest(value.getBytes(StandardCharsets.UTF_8));
+      StringBuilder builder = new StringBuilder(hash.length * 2);
+      for (byte item : hash) {
+        builder.append("%02x".formatted(item));
+      }
+      return builder.toString();
+    } catch (NoSuchAlgorithmException exception) {
+      throw new IllegalStateException("SHA-256 is not available.", exception);
+    }
   }
 
   private boolean isTimeout(ResourceAccessException exception) {
@@ -202,5 +677,24 @@ public class AiGatewayService {
     return normalized.length() > 180
       ? normalized.substring(0, 180) + "..."
       : normalized;
+  }
+
+  private record TtsCacheRequest(
+    String cacheKey,
+    String inputText,
+    String normalizedInput,
+    String model,
+    String voice,
+    String responseFormat,
+    String instructions,
+    String contentType,
+    String objectKey
+  ) {
+    private AiChatSpeechRequest toSpeechRequest() {
+      return new AiChatSpeechRequest(
+        inputText,
+        instructions
+      );
+    }
   }
 }

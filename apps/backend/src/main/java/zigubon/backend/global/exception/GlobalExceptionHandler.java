@@ -53,9 +53,13 @@ public class GlobalExceptionHandler {
     } else {
       log.error("BusinessException", e);
     }
-    return ResponseEntity.status(errorCode.getStatus()).body(
-      ApiResponse.error(errorCode.getCode(), errorCode.getMessage())
-    );
+    String message = e.getMessage() != null
+      ? e.getMessage()
+      : errorCode.getMessage();
+    return ResponseEntity
+      .status(errorCode.getStatus())
+      .contentType(MediaType.APPLICATION_JSON)
+      .body(ApiResponse.error(errorCode.getCode(), message));
   }
 
   @ExceptionHandler(MethodArgumentNotValidException.class)

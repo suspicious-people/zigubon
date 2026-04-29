@@ -12,6 +12,12 @@ def _split_csv(value: str | None) -> list[str]:
     return [item.strip() for item in value.split(",") if item.strip()]
 
 
+def _optional_float(value: str | None) -> float | None:
+    if value is None or not value.strip():
+        return None
+    return float(value)
+
+
 @dataclass(frozen=True)
 class Settings:
     app_name: str = "ai-service"
@@ -22,8 +28,62 @@ class Settings:
         "GMS_CHAT_COMPLETIONS_URL",
         "https://gms.ssafy.io/gmsapi/api.openai.com/v1/chat/completions",
     )
+    gms_speech_url: str = os.getenv(
+        "GMS_SPEECH_URL",
+        "https://gms.ssafy.io/gmsapi/api.openai.com/v1/audio/speech",
+    )
     gms_key: str = os.getenv("GMS_KEY", "")
     openai_model: str = os.getenv("OPENAI_MODEL", "gpt-5-mini")
+    tts_provider: str = os.getenv(
+        "TTS_PROVIDER",
+        os.getenv("OPENAI_TTS_PROVIDER", "openai"),
+    )
+    openai_tts_model: str = os.getenv("OPENAI_TTS_MODEL", "gpt-4o-mini-tts")
+    openai_tts_voice: str = os.getenv("OPENAI_TTS_VOICE", "nova")
+    openai_tts_response_format: str = os.getenv("OPENAI_TTS_RESPONSE_FORMAT", "mp3")
+    openai_tts_instructions: str = os.getenv(
+        "OPENAI_TTS_INSTRUCTIONS",
+        "Speak naturally in a warm, clear Korean assistant voice.",
+    )
+    openai_tts_timeout_seconds: float = float(
+        os.getenv("OPENAI_TTS_TIMEOUT_SECONDS", "20")
+    )
+    openai_tts_max_input_chars: int = int(os.getenv("OPENAI_TTS_MAX_INPUT_CHARS", "6000"))
+    openai_tts_cache_enabled: bool = (
+        os.getenv("OPENAI_TTS_CACHE_ENABLED", "true").lower() == "true"
+    )
+    openai_tts_cache_dir: str = os.getenv("OPENAI_TTS_CACHE_DIR", ".tts-cache")
+    openai_tts_cache_version: str = os.getenv("OPENAI_TTS_CACHE_VERSION", "v1")
+    elevenlabs_base_url: str = os.getenv(
+        "ELEVENLABS_BASE_URL",
+        "https://api.elevenlabs.io",
+    )
+    elevenlabs_api_key: str = os.getenv("ELEVENLABS_API_KEY", "")
+    elevenlabs_voice_id: str = os.getenv("ELEVENLABS_VOICE_ID", "")
+    elevenlabs_voice_name: str = os.getenv("ELEVENLABS_VOICE_NAME", "KOREAN HANA LEE")
+    elevenlabs_model_id: str = os.getenv(
+        "ELEVENLABS_MODEL_ID",
+        "eleven_multilingual_v2",
+    )
+    elevenlabs_output_format: str = os.getenv(
+        "ELEVENLABS_OUTPUT_FORMAT",
+        "mp3_44100_128",
+    )
+    elevenlabs_language_code: str = os.getenv("ELEVENLABS_LANGUAGE_CODE", "ko")
+    elevenlabs_apply_text_normalization: str = os.getenv(
+        "ELEVENLABS_APPLY_TEXT_NORMALIZATION",
+        "auto",
+    )
+    elevenlabs_stability: float | None = _optional_float(
+        os.getenv("ELEVENLABS_STABILITY")
+    )
+    elevenlabs_similarity_boost: float | None = _optional_float(
+        os.getenv("ELEVENLABS_SIMILARITY_BOOST")
+    )
+    elevenlabs_style: float | None = _optional_float(os.getenv("ELEVENLABS_STYLE"))
+    elevenlabs_use_speaker_boost: bool = (
+        os.getenv("ELEVENLABS_USE_SPEAKER_BOOST", "false").lower() == "true"
+    )
     openai_intent_model: str = os.getenv(
         "OPENAI_INTENT_MODEL",
         os.getenv("OPENAI_MODEL", "gpt-5-nano"),
@@ -39,6 +99,24 @@ class Settings:
         "OPENAI_EXPLANATION_MODEL",
         os.getenv("OPENAI_MODEL", "gpt-5-mini"),
     )
+    openai_weather_speech_model: str = os.getenv(
+        "OPENAI_WEATHER_SPEECH_MODEL",
+        os.getenv("OPENAI_EXPLANATION_MODEL", os.getenv("OPENAI_MODEL", "gpt-5-mini")),
+    )
+    openai_weather_speech_max_completion_tokens: int = int(
+        os.getenv("OPENAI_WEATHER_SPEECH_MAX_COMPLETION_TOKENS", "256")
+    )
+    openai_weather_speech_reasoning_effort: str = os.getenv(
+        "OPENAI_WEATHER_SPEECH_REASONING_EFFORT",
+        "minimal",
+    )
+    weather_speech_cache_enabled: bool = (
+        os.getenv("WEATHER_SPEECH_CACHE_ENABLED", "true").lower() == "true"
+    )
+    weather_speech_cache_ttl_seconds: int = int(
+        os.getenv("WEATHER_SPEECH_CACHE_TTL_SECONDS", "1200")
+    )
+    weather_speech_cache_version: str = os.getenv("WEATHER_SPEECH_CACHE_VERSION", "v1")
     openai_timeout_seconds: float = float(os.getenv("OPENAI_TIMEOUT_SECONDS", "8"))
     chat_intent_min_confidence: float = float(
         os.getenv("CHAT_INTENT_MIN_CONFIDENCE", "0.6")

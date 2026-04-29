@@ -66,3 +66,13 @@ export type WeatherTodayApiResponse = {
   data: WeatherToday | null;
   error?: ApiError | null;
 };
+
+export type WeatherSpeechSummary = {
+  speechText: string;
+};
+
+export type WeatherSpeechSummaryApiResponse = {
+  success: boolean;
+  data: WeatherSpeechSummary | null;
+  error?: ApiError | null;
+};

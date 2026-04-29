@@ -1,13 +1,24 @@
 import logging
 import time
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 
 from app.chatbot.intent_service import (
     IntentParseRequest,
     IntentParseResult,
     IntentParseServiceError,
     parse_intent,
+)
+from app.chatbot.tts_service import (
+    SpeechSynthesisRequest,
+    SpeechSynthesisServiceError,
+    synthesize_speech,
+)
+from app.chatbot.weather_speech_service import (
+    WeatherSpeechSummaryRequest,
+    WeatherSpeechSummaryResponse,
+    WeatherSpeechSummaryServiceError,
+    summarize_weather_speech,
 )
 from app.core.config import settings
 
@@ -77,4 +88,122 @@ def parse_chat_intent(
         result.fallback_recommended,
     )
 
+    return result
+
+
+@router.post("/speech")
+def synthesize_chat_speech(
+    payload: SpeechSynthesisRequest,
+    request: Request,
+) -> Response:
+    trace_id = request.headers.get("x-chatbot-trace-id", "-")
+    request_id = request.headers.get("x-request-id", "-")
+    user_id = request.headers.get("x-user-id", "anonymous")
+    request_type = request.headers.get("x-ai-request-type", "CHAT_TTS")
+    started_at = time.perf_counter()
+    logger.info(
+        "[chatbot][tts][%s] endpoint_received request_id=%s user_id=%s request_type=%s input_length=%s",
+        trace_id,
+        request_id,
+        user_id,
+        request_type,
+        len(payload.input),
+    )
+
+    try:
+        audio, media_type = synthesize_speech(payload, trace_id=trace_id)
+    except SpeechSynthesisServiceError as exc:
+        logger.warning(
+            "[chatbot][tts][%s] endpoint_failed request_id=%s user_id=%s request_type=%s total_ms=%.1f detail=%s",
+            trace_id,
+            request_id,
+            user_id,
+            request_type,
+            (time.perf_counter() - started_at) * 1000,
+            str(exc),
+        )
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception(
+            "[chatbot][tts][%s] endpoint_unexpected request_id=%s user_id=%s request_type=%s total_ms=%.1f",
+            trace_id,
+            request_id,
+            user_id,
+            request_type,
+            (time.perf_counter() - started_at) * 1000,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail=f"Unexpected speech synthesis failure: {exc.__class__.__name__}",
+        ) from exc
+
+    logger.info(
+        "[chatbot][tts][%s] endpoint_completed request_id=%s user_id=%s request_type=%s total_ms=%.1f bytes=%s",
+        trace_id,
+        request_id,
+        user_id,
+        request_type,
+        (time.perf_counter() - started_at) * 1000,
+        len(audio),
+    )
+
+    return Response(content=audio, media_type=media_type)
+
+
+@router.post("/weather-speech-summary", response_model=WeatherSpeechSummaryResponse)
+def summarize_chat_weather_speech(
+    payload: WeatherSpeechSummaryRequest,
+    request: Request,
+) -> WeatherSpeechSummaryResponse:
+    trace_id = request.headers.get("x-chatbot-trace-id", "-")
+    request_id = request.headers.get("x-request-id", "-")
+    user_id = request.headers.get("x-user-id", "anonymous")
+    request_type = request.headers.get("x-ai-request-type", "WEATHER_SPEECH_SUMMARY")
+    started_at = time.perf_counter()
+    location = payload.weather.location.name or payload.weather.location.country or "-"
+    logger.info(
+        "[chatbot][weather-speech][%s] endpoint_received request_id=%s user_id=%s request_type=%s location=%s",
+        trace_id,
+        request_id,
+        user_id,
+        request_type,
+        location,
+    )
+
+    try:
+        result = summarize_weather_speech(payload, trace_id=trace_id)
+    except WeatherSpeechSummaryServiceError as exc:
+        logger.warning(
+            "[chatbot][weather-speech][%s] endpoint_failed request_id=%s user_id=%s request_type=%s total_ms=%.1f detail=%s",
+            trace_id,
+            request_id,
+            user_id,
+            request_type,
+            (time.perf_counter() - started_at) * 1000,
+            str(exc),
+        )
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception(
+            "[chatbot][weather-speech][%s] endpoint_unexpected request_id=%s user_id=%s request_type=%s total_ms=%.1f",
+            trace_id,
+            request_id,
+            user_id,
+            request_type,
+            (time.perf_counter() - started_at) * 1000,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail=f"Unexpected weather speech summary failure: {exc.__class__.__name__}",
+        ) from exc
+
+    logger.info(
+        "[chatbot][weather-speech][%s] endpoint_completed request_id=%s user_id=%s request_type=%s total_ms=%.1f speech_length=%s",
+        trace_id,
+        request_id,
+        user_id,
+        request_type,
+        (time.perf_counter() - started_at) * 1000,
+        len(result.speechText),
+    )
     return result

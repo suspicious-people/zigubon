@@ -81,4 +81,139 @@ export class BrowserSpeechAdapter implements SpeechAdapter {
   }
 }
 
-export const chatbotSpeechAdapter = new BrowserSpeechAdapter();
+class OpenAiSpeechAdapter implements SpeechAdapter {
+  private readonly fallbackAdapter = new BrowserSpeechAdapter();
+  private activeAbortController: AbortController | null = null;
+  private activeAudio: HTMLAudioElement | null = null;
+  private activeObjectUrl: string | null = null;
+  private activeResolve: (() => void) | null = null;
+
+  isSupported() {
+    if (typeof window === "undefined") {
+      return false;
+    }
+
+    return (
+      (typeof Audio !== "undefined" &&
+        typeof URL !== "undefined" &&
+        typeof fetch !== "undefined") ||
+      this.fallbackAdapter.isSupported()
+    );
+  }
+
+  async speak(text: string) {
+    const trimmedText = text.trim();
+    if (!trimmedText) {
+      console.info("[chatbot][tts] empty_text");
+      return;
+    }
+
+    if (
+      typeof Audio === "undefined" ||
+      typeof URL === "undefined" ||
+      typeof fetch === "undefined"
+    ) {
+      return this.fallbackAdapter.speak(trimmedText);
+    }
+
+    this.stop();
+
+    try {
+      const abortController = new AbortController();
+      this.activeAbortController = abortController;
+      console.info("[chatbot][tts] ai_speech_request", {
+        textLength: trimmedText.length,
+      });
+      const response = await fetch("/api/bff/chat/speech", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "audio/mpeg, application/json",
+        },
+        body: JSON.stringify({
+          input: trimmedText,
+        }),
+        cache: "no-store",
+        signal: abortController.signal,
+      });
+
+      if (!response.ok) {
+        throw new Error(`AI speech request failed: ${response.status}`);
+      }
+
+      const audioBlob = await response.blob();
+      if (audioBlob.size === 0) {
+        throw new Error("AI speech response is empty");
+      }
+
+      if (this.activeAbortController !== abortController) {
+        return;
+      }
+
+      const objectUrl = URL.createObjectURL(audioBlob);
+      const audio = new Audio(objectUrl);
+      this.activeAudio = audio;
+      this.activeObjectUrl = objectUrl;
+
+      await new Promise<void>((resolve) => {
+        const finish = () => {
+          if (this.activeAudio !== audio) {
+            resolve();
+            return;
+          }
+
+          console.info("[chatbot][tts] ai_speech_finished");
+          this.cleanupActivePlayback({ resolvePromise: false });
+          resolve();
+        };
+
+        this.activeResolve = resolve;
+        audio.onended = finish;
+        audio.onerror = finish;
+        void audio.play().catch(finish);
+      });
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") {
+        return;
+      }
+
+      console.warn("[chatbot][tts] ai_speech_failed_fallback", error);
+      this.cleanupActivePlayback();
+      await this.fallbackAdapter.speak(trimmedText);
+    }
+  }
+
+  stop() {
+    this.activeAbortController?.abort();
+    this.activeAbortController = null;
+    this.cleanupActivePlayback();
+    this.fallbackAdapter.stop();
+  }
+
+  private cleanupActivePlayback(options?: { resolvePromise?: boolean }) {
+    const resolve = this.activeResolve;
+    const audio = this.activeAudio;
+    const objectUrl = this.activeObjectUrl;
+
+    this.activeAbortController = null;
+    this.activeResolve = null;
+    this.activeAudio = null;
+    this.activeObjectUrl = null;
+
+    if (audio) {
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+    }
+
+    if (objectUrl) {
+      URL.revokeObjectURL(objectUrl);
+    }
+
+    if (options?.resolvePromise !== false) {
+      resolve?.();
+    }
+  }
+}
+
+export const chatbotSpeechAdapter = new OpenAiSpeechAdapter();

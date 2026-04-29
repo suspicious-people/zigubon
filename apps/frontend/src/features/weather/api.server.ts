@@ -2,6 +2,7 @@ import { requestBff } from "@/lib/api-client";
 import {
   WeatherLocationResolveApiResponse,
   WeatherLocationSearchApiResponse,
+  WeatherSpeechSummaryApiResponse,
   WeatherTodayApiResponse,
 } from "@/features/weather/types";
 
@@ -31,4 +32,17 @@ export function getTodayWeatherFromServer(params: TodayWeatherQuery) {
   return requestBff<WeatherTodayApiResponse>("/weather/today", {
     query: params,
   });
+}
+
+export function getWeatherSpeechSummaryFromServer(
+  params: TodayWeatherQuery,
+  traceId?: string,
+) {
+  return requestBff<WeatherSpeechSummaryApiResponse>(
+    "/weather/speech-summary",
+    {
+      query: params,
+      headers: traceId ? { "x-chatbot-trace-id": traceId } : undefined,
+    },
+  );
 }

@@ -16,19 +16,35 @@ function buildUrl(path: string) {
   return `${BACKEND_BASE_URL}${backendPath}`;
 }
 
+function isBinaryContentType(contentType: string | null) {
+  if (!contentType) {
+    return false;
+  }
+
+  return (
+    contentType.startsWith("audio/") ||
+    contentType.startsWith("video/") ||
+    contentType.startsWith("image/") ||
+    contentType === "application/octet-stream" ||
+    contentType === "application/pdf"
+  );
+}
+
 export async function proxyToBackend(request: NextRequest, path: string) {
   const headers = new Headers();
   const contentType = request.headers.get("content-type");
+  const accept = request.headers.get("accept");
   const authorization = request.headers.get("authorization");
   const cookie = request.headers.get("cookie");
   const requestId = request.headers.get("x-request-id");
   const chatbotTraceId = request.headers.get("x-chatbot-trace-id");
   if (contentType) headers.set("content-type", contentType);
+  if (accept) headers.set("accept", accept);
   if (authorization) headers.set("authorization", authorization);
   if (cookie) headers.set("cookie", cookie);
   if (requestId) headers.set("x-request-id", requestId);
   if (chatbotTraceId) headers.set("x-chatbot-trace-id", chatbotTraceId);
-  headers.set("accept", "application/json");
+  if (!accept) headers.set("accept", "application/json");
 
   const method = request.method.toUpperCase();
   const init: RequestInit = { method, headers };
@@ -38,14 +54,20 @@ export async function proxyToBackend(request: NextRequest, path: string) {
   }
 
   const response = await fetch(buildUrl(path), init);
-  const body = await response.text();
+  const responseContentType =
+    response.headers.get("content-type") ?? "application/json";
+  const body = isBinaryContentType(responseContentType)
+    ? await response.arrayBuffer()
+    : await response.text();
   const nextResponse = new NextResponse(body, {
     status: response.status,
   });
-  nextResponse.headers.set(
-    "content-type",
-    response.headers.get("content-type") ?? "application/json",
-  );
+  nextResponse.headers.set("content-type", responseContentType);
+
+  const contentLength = response.headers.get("content-length");
+  if (contentLength) {
+    nextResponse.headers.set("content-length", contentLength);
+  }
 
   const upstreamHeaders = response.headers as Headers & {
     getSetCookie?: () => string[];

@@ -59,6 +59,9 @@ spring:
 app:
   ai:
     timeout-millis: ${APP_AI_TIMEOUT_MILLIS:10000}
+    tts:
+      cache-enabled: ${APP_AI_TTS_CACHE_ENABLED:true}
+      cache-version: ${APP_AI_TTS_CACHE_VERSION:v1}
   weather:
     geocoding-base-url: ${APP_WEATHER_GEOCODING_BASE_URL:https://geocoding-api.open-meteo.com}
     forecast-base-url: ${APP_WEATHER_FORECAST_BASE_URL:https://api.open-meteo.com}
@@ -79,3 +82,10 @@ app:
       path: ${APP_AUTH_COOKIE_PATH:/}
       secure: ${APP_AUTH_COOKIE_SECURE:false}
       same-site: ${APP_AUTH_COOKIE_SAME_SITE:Lax}
+  r2:
+    enabled: ${APP_R2_ENABLED:true}
+    account-id: ${R2_ACCOUNT_ID:}
+    access-key-id: ${R2_ACCESS_KEY_ID:}
+    secret-access-key: ${R2_SECRET_ACCESS_KEY:}
+    bucket-name: ${R2_BUCKET_NAME:}
+    public-url: ${R2_PUBLIC_URL:}

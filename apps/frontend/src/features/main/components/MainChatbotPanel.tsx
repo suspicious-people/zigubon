@@ -10,7 +10,6 @@ import { VoiceConversationPanel } from "@/features/main/components/chatbot/Voice
 import {
   buildCountryIssueListSpeechText,
   buildWeatherLookupSpeechText,
-  buildWeatherSpeechText,
 } from "@/features/main/components/chatbot/chatbot.speech";
 import {
   buildIssueActions,
@@ -42,7 +41,7 @@ import type {
 import { useChatbotSpeech } from "@/features/main/components/chatbot/useChatbotSpeech";
 import { useVoiceConversation } from "@/features/main/components/chatbot/useVoiceConversation";
 import {
-  getTodayWeather,
+  getWeatherSpeechSummary,
   resolveWeatherLocation,
   searchWeatherLocations,
 } from "@/features/weather/service";
@@ -146,11 +145,7 @@ function toChatIntentFromLlmAction(action: LlmIntentAction): ChatIntent {
 }
 
 function formatWeatherLocationLabel(location: WeatherLocation) {
-  const name = location.name ?? "현재 위치";
-  if (!location.country) {
-    return name;
-  }
-  return `${name}, ${location.country}`;
+  return location.name ?? location.country ?? "현재 위치";
 }
 
 function buildWeatherModalPayload(
@@ -733,30 +728,14 @@ export function MainChatbotPanel() {
     payload: InfoModalPayload;
     traceId: string;
   }): Promise<ChatbotReply> => {
-    const speechFallback = buildWeatherLookupSpeechText(location);
-    let speechText = speechFallback;
-
-    try {
-      const weatherResponse = await getTodayWeather({
-        latitude: location.latitude,
-        longitude: location.longitude,
-        searchQuery: payload.weatherLocationName ?? undefined,
-        locationName: location.name ?? undefined,
-        country: location.country ?? undefined,
-        timezone: location.timezone ?? undefined,
-      });
-
-      if (weatherResponse.success && weatherResponse.data) {
-        speechText = buildWeatherSpeechText(weatherResponse.data);
-      }
-    } catch {
-      logChatbotTiming(traceId, "weather_speech_summary_failed", {
-        location: formatWeatherLocationLabel(location),
-      });
-    }
+    const speechText = await resolveWeatherSpeechText(
+      location,
+      payload,
+      traceId,
+    );
 
     return {
-      text: `${formatWeatherLocationLabel(location)}의 오늘 날씨를 확인했습니다.`,
+      text: speechText,
       speechText,
       actions: [
         {
@@ -767,6 +746,39 @@ export function MainChatbotPanel() {
         },
       ],
     };
+  };
+
+  const resolveWeatherSpeechText = async (
+    location: WeatherLocation,
+    payload: InfoModalPayload,
+    traceId: string,
+  ) => {
+    const fallbackSpeechText = buildWeatherLookupSpeechText(location);
+    try {
+      const startedAt = performance.now();
+      const response = await getWeatherSpeechSummary(
+        {
+          latitude: location.latitude,
+          longitude: location.longitude,
+          searchQuery: payload.weatherLocationName ?? undefined,
+          locationName: location.name ?? undefined,
+          country: location.country ?? undefined,
+          timezone: location.timezone ?? undefined,
+        },
+        traceId,
+      );
+      logChatbotTiming(traceId, "weather_speech_summary_done", {
+        elapsed_ms: (performance.now() - startedAt).toFixed(1),
+        success: response.success,
+        has_data: Boolean(response.data?.speechText),
+      });
+      return response.success && response.data?.speechText
+        ? response.data.speechText
+        : fallbackSpeechText;
+    } catch {
+      logChatbotTiming(traceId, "weather_speech_summary_failed");
+      return fallbackSpeechText;
+    }
   };
 
   const resolveMapWeatherLocation = () => {
@@ -860,8 +872,7 @@ export function MainChatbotPanel() {
     if (!trimmedInput) {
       if (source === "VOICE") {
         completeVoiceTurn({
-          errorMessage:
-            "음성을 인식하지 못했습니다. 다시 한 번 말씀해 주세요.",
+          errorMessage: "음성을 인식하지 못했습니다. 다시 한 번 말씀해 주세요.",
         });
       }
       return;

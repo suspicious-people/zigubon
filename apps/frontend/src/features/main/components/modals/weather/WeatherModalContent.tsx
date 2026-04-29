@@ -64,11 +64,7 @@ function parseApiErrorMessage(raw: unknown, fallback: string) {
 }
 
 function formatLocationLabel(location: WeatherLocation) {
-  const name = location.name ?? "현재 위치";
-  if (!location.country) {
-    return name;
-  }
-  return `${name}, ${location.country}`;
+  return location.name ?? location.country ?? "현재 위치";
 }
 
 function formatTemperature(value: number) {

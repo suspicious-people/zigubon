@@ -673,7 +673,7 @@ public class WeatherService {
       weatherAlias.increaseHitCount();
     }
     try {
-      weatherLocationAliasRepository.save(weatherAlias);
+      weatherLocationAliasRepository.saveAndFlush(weatherAlias);
     } catch (DataIntegrityViolationException ignored) {
       // Concurrent or repeated alias insert can race on the unique key.
       // In that case we keep the main weather response successful and
@@ -693,7 +693,7 @@ public class WeatherService {
           );
           existing.increaseHitCount();
           try {
-            weatherLocationAliasRepository.save(existing);
+            weatherLocationAliasRepository.saveAndFlush(existing);
           } catch (DataIntegrityViolationException ignoredAgain) {
             // Another request updated it first. Alias persistence is best-effort.
           }
