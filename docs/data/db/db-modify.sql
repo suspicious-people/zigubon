@@ -1,0 +1,359 @@
+-- PostgreSQL extensions
+CREATE EXTENSION IF NOT EXISTS pgcrypto; -- gen_random_uuid() 함수 사용을 위한 확장
+CREATE EXTENSION IF NOT EXISTS vector;   -- pgvector 기반 임베딩 컬럼/벡터 인덱스 사용을 위한 확장
+
+/* =========================================================
+   1. Users / profile / topics
+   ========================================================= */
+
+CREATE TABLE users ( -- 서비스 사용자 기본 계정 테이블
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(), -- 사용자 PK
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE'
+        CHECK (status IN ('ACTIVE', 'INACTIVE', 'DELETED')), -- 계정 상태: 활성/비활성/삭제
+    user_role VARCHAR(20) NOT NULL DEFAULT 'USER'
+        CHECK (user_role IN ('USER', 'ADMIN')), -- 사용자 권한: 일반 사용자/관리자
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 계정 생성 시각
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW() -- 계정 정보 마지막 수정 시각
+);
+
+CREATE TABLE user_social_accounts ( -- 사용자와 소셜 로그인 계정을 연결하는 테이블
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(), -- 소셜 계정 연결 PK
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, -- 연결된 사용자, 사용자 삭제 시 함께 삭제
+    provider VARCHAR(20) NOT NULL CHECK (provider IN ('GOOGLE', 'KAKAO', 'NAVER')), -- 소셜 로그인 제공자
+    provider_user_id VARCHAR(255) NOT NULL, -- 제공자 측 사용자 고유 식별자
+    provider_email VARCHAR(255), -- 제공자 측 이메일, 동의 범위에 따라 NULL 가능
+    provider_nickname VARCHAR(255), -- 제공자 측 닉네임, 동의 범위에 따라 NULL 가능
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 소셜 계정 연결 생성 시각
+    UNIQUE (provider, provider_user_id) -- 동일 제공자 내 같은 계정의 중복 연결 방지
+);
+
+CREATE TABLE job_categories ( -- 직업/역할 및 산업군 분류 마스터 테이블
+    id BIGSERIAL PRIMARY KEY, -- 직업/산업군 카테고리 PK
+    parent_id BIGINT REFERENCES job_categories(id) ON DELETE SET NULL, -- 상위 카테고리, 대분류-소분류 계층 표현용
+    category_type VARCHAR(20) NOT NULL CHECK (category_type IN ('ROLE', 'INDUSTRY')), -- ROLE=직무/역할, INDUSTRY=산업군
+    name_ko VARCHAR(100) NOT NULL, -- 한글 카테고리명
+    name_en VARCHAR(100), -- 영문 카테고리명
+    depth INT NOT NULL DEFAULT 1, -- 계층 깊이, 예: 1=대분류, 2=소분류
+    sort_order INT NOT NULL DEFAULT 0, -- 화면 노출 순서
+    is_active BOOLEAN NOT NULL DEFAULT TRUE -- 서비스에서 사용/노출 여부
+);
+
+CREATE TABLE countries ( -- 국가 마스터 테이블
+    id BIGSERIAL PRIMARY KEY, -- 국가 PK
+    iso2 VARCHAR(2) NOT NULL UNIQUE, -- ISO 3166-1 alpha-2 국가 코드, 예: KR, US
+    iso3 VARCHAR(3) NOT NULL UNIQUE, -- ISO 3166-1 alpha-3 국가 코드, 예: KOR, USA
+    name_ko VARCHAR(100) NOT NULL, -- 국가 한글명
+    name_en VARCHAR(100) NOT NULL, -- 국가 영문명
+    region_name VARCHAR(100), -- 지역권 이름, 예: 동아시아, 북미, 중동
+    is_active BOOLEAN NOT NULL DEFAULT TRUE -- 서비스에서 표시/사용 여부
+);
+
+CREATE TABLE user_profiles ( -- 사용자 1:1 프로필 테이블
+    user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, -- 사용자 PK이자 FK, 사용자 삭제 시 프로필도 삭제
+    age_group VARCHAR(20) CHECK (age_group IN ('TEENS', '20S', '30S', '40S', '50S', '60S_PLUS')), -- 사용자 연령대
+    career_status VARCHAR(30) NOT NULL CHECK (
+        career_status IN (
+            'STUDENT',             -- 학생
+            'JOB_SEEKER',          -- 취업준비생
+            'EMPLOYED',            -- 직장인
+            'FREELANCER',          -- 프리랜서
+            'SELF_EMPLOYED',       -- 자영업자
+            'STARTUP_PREPARING',   -- 창업 준비 중
+            'STARTUP_EMPLOYEE',    -- 스타트업 종사자
+            'UNEMPLOYED',          -- 무직
+            'ON_LEAVE',            -- 휴직
+            'CAREER_TRANSITION',   -- 이직/커리어 전환 준비 중
+            'OTHER'                -- 기타
+        )
+    ), -- 현재 커리어 상태
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 프로필 생성 시각
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW() -- 프로필 마지막 수정 시각
+);
+
+CREATE TABLE user_job_categories ( -- 사용자가 선택한 직업/산업군 매핑 테이블
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, -- 직업/산업군을 선택한 사용자
+    job_category_id BIGINT NOT NULL REFERENCES job_categories(id) ON DELETE CASCADE, -- 선택된 직업/산업군 카테고리
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 선택/등록 시각
+    PRIMARY KEY (user_id, job_category_id) -- 사용자별 동일 직업/산업군 중복 선택 방지
+);
+
+CREATE TABLE topics ( -- 관심사/자산/이슈 토픽 마스터 테이블
+    id BIGSERIAL PRIMARY KEY, -- 토픽 PK
+    parent_id BIGINT REFERENCES topics(id) ON DELETE SET NULL, -- 상위 토픽, 계층형 토픽 구성용
+    category VARCHAR(30) NOT NULL CHECK (category IN ('INTEREST', 'ASSET', 'ISSUE')), -- 토픽 분류: 관심사/자산/이슈
+    name_ko VARCHAR(100) NOT NULL, -- 한글 토픽명
+    name_en VARCHAR(100), -- 영문 토픽명
+    sort_order INT NOT NULL DEFAULT 0, -- 화면 노출 순서
+    is_active BOOLEAN NOT NULL DEFAULT TRUE -- 서비스에서 사용/노출 여부
+);
+
+CREATE TABLE user_asset_topics ( -- 사용자가 보유하거나 관심 있는 자산 토픽 매핑 테이블
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, -- 자산 토픽을 가진 사용자
+    topic_id BIGINT NOT NULL REFERENCES topics(id) ON DELETE CASCADE, -- 자산 관련 토픽
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 등록 시각
+    PRIMARY KEY (user_id, topic_id) -- 사용자별 동일 자산 토픽 중복 등록 방지
+);
+
+CREATE TABLE user_interest_topics ( -- 사용자의 일반 관심 토픽 매핑 테이블
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, -- 관심사를 가진 사용자
+    topic_id BIGINT NOT NULL REFERENCES topics(id) ON DELETE CASCADE, -- 관심 토픽
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 등록 시각
+    PRIMARY KEY (user_id, topic_id) -- 사용자별 동일 관심 토픽 중복 등록 방지
+);
+
+/* =========================================================
+   2. News sources / articles / issues
+   ========================================================= */
+
+CREATE TABLE news_sources ( -- 뉴스 출처/언론사 마스터 테이블
+    id BIGSERIAL PRIMARY KEY, -- 뉴스 출처 PK
+    name VARCHAR(150) NOT NULL, -- 언론사 또는 출처 이름
+    domain VARCHAR(255) NOT NULL UNIQUE, -- 출처 도메인, 예: bbc.com, reuters.com
+    home_country_id BIGINT REFERENCES countries(id) ON DELETE SET NULL, -- 출처 본사 또는 대표 국가
+    language_code VARCHAR(10), -- 출처 기본 언어 코드, 예: ko, en, ja
+    ingest_type VARCHAR(20) NOT NULL DEFAULT 'API'
+        CHECK (ingest_type IN ('API', 'RSS', 'CRAWLING', 'MANUAL')), -- 기사 수집 방식
+    is_active BOOLEAN NOT NULL DEFAULT TRUE, -- 현재 수집 대상 여부
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW() -- 출처 등록 시각
+);
+
+-- ★ 위치 변경: 기존 섹션 6 → 섹션 2로 이동
+-- 이유: issues / sub_issues 가 pipeline_run_id FK로 이 테이블을 참조하기 때문에
+--       PostgreSQL은 참조 대상 테이블이 먼저 선언돼 있어야 한다.
+--       기존처럼 섹션 6에 두면 issues 테이블 생성 시점에 pipeline_runs가 없어서 오류 발생.
+CREATE TABLE pipeline_runs (
+    id             BIGSERIAL PRIMARY KEY,
+    run_at         TIMESTAMPTZ NOT NULL UNIQUE, -- 배치 시작 정시각 (예: 2026-04-30 03:00:00+00)
+    status         VARCHAR(20) NOT NULL DEFAULT 'RUNNING'
+                   CHECK (status IN ('RUNNING', 'COMPLETED', 'FAILED')),
+    total_articles INT,                          -- 이번 배치에서 수집된 전체 기사 수
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE issues ( -- 여러 기사/서브이슈를 묶는 상위 이슈 테이블
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(), -- 이슈 PK
+    title_ko VARCHAR(300) NOT NULL, -- 이슈 대표 제목
+    summary_ko TEXT, -- 이슈 요약 설명
+    background_ko TEXT, -- 이슈 배경/맥락 설명
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE'
+        CHECK (status IN ('ACTIVE', 'RESOLVED', 'ARCHIVED')), -- 이슈 상태: 진행 중/해결/보관
+    first_detected_at TIMESTAMPTZ, -- 이슈 최초 감지 시각
+    last_detected_at TIMESTAMPTZ, -- 이슈 마지막 감지 시각
+    representative_country_id BIGINT REFERENCES countries(id) ON DELETE SET NULL, -- 대표 국가, 국가 필터/노출용
+    hot_score NUMERIC(10, 4) NOT NULL DEFAULT 0, -- 이슈 화제성 점수 (현재는 기사 수 기준, 추후 변경 가능)
+    article_count INT NOT NULL DEFAULT 0, -- 연결된 기사 수 캐시
+    embedding VECTOR(384), -- ★ 변경: VECTOR(1536) → VECTOR(384) (파이프라인 임베딩 모델 차원과 통일)
+    pipeline_run_id BIGINT REFERENCES pipeline_runs(id) ON DELETE SET NULL, -- ★ 추가: 이 이슈가 생성된 배치 (시간별 Top 10 조회에 사용)
+    country_rank INT, -- ★ 추가: 해당 배치 내 국가별 순위 (1~10, NULL이면 Top 10 밖)
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 이슈 생성 시각
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW() -- 이슈 마지막 수정 시각
+);
+
+CREATE TABLE sub_issues ( -- 상위 이슈를 세부 사건/쟁점 단위로 나눈 서브이슈 테이블
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(), -- 서브이슈 PK
+    issue_id UUID NOT NULL REFERENCES issues(id) ON DELETE CASCADE, -- 연결된 상위 이슈, 상위 이슈 삭제 시 함께 삭제
+    title_ko VARCHAR(300) NOT NULL, -- 서브이슈 제목
+    summary_ko TEXT, -- 서브이슈 요약 설명
+    first_detected_at TIMESTAMPTZ, -- 서브이슈 최초 감지 시각
+    last_detected_at TIMESTAMPTZ, -- 서브이슈 마지막 감지 시각
+    hot_score NUMERIC(10, 4) NOT NULL DEFAULT 0, -- 서브이슈 화제성 점수
+    article_count INT NOT NULL DEFAULT 0, -- 연결된 기사 수 캐시
+    embedding VECTOR(384), -- ★ 변경: VECTOR(1536) → VECTOR(384) (파이프라인 임베딩 모델 차원과 통일)
+    pipeline_run_id BIGINT REFERENCES pipeline_runs(id) ON DELETE SET NULL, -- ★ 추가: 이 서브이슈가 생성된 배치
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 서브이슈 생성 시각
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW() -- 서브이슈 마지막 수정 시각
+);
+
+CREATE TABLE articles ( -- 수집된 기사 원문/번역/요약 정보를 저장하는 테이블
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(), -- 기사 PK
+    source_id BIGINT NOT NULL REFERENCES news_sources(id) ON DELETE RESTRICT, -- 기사 출처, 출처 삭제 제한
+    external_id VARCHAR(255), -- 외부 API/RSS/크롤러에서 제공한 기사 식별자
+    url TEXT NOT NULL, -- 기사 원문 URL
+    category VARCHAR(100), -- 원문 또는 수집 시스템 기준 기사 카테고리
+    original_language VARCHAR(10), -- 원문 언어 코드
+    original_title TEXT NOT NULL, -- 원문 제목
+    original_content TEXT, -- 원문 본문, 정책/용량상 필요 시 excerpt만 저장 가능
+    translated_title_ko TEXT, -- 한국어 번역 제목
+    translated_content_ko TEXT, -- 한국어 번역 본문
+    summary_ko TEXT, -- 한국어 기사 요약
+    thumbnail_url TEXT, -- 기사 대표 이미지 URL
+    published_at TIMESTAMPTZ, -- 기사 발행 시각
+    collected_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 우리 시스템이 기사를 수집한 시각
+    issue_id UUID REFERENCES issues(id) ON DELETE SET NULL, -- ★ 추가: 1차 클러스터링 결과 직접 연결 (MVP 단계에서 sub_issues 없어도 이슈 조회 가능하도록)
+    sub_issue_id UUID REFERENCES sub_issues(id) ON DELETE SET NULL, -- 현재 연결된 서브이슈, 미분류 또는 삭제 시 NULL
+    cluster_score NUMERIC(10, 4) NOT NULL DEFAULT 0, -- 클러스터링 신뢰도/유사도 점수
+    processing_status VARCHAR(20) NOT NULL DEFAULT 'RAW'
+        CHECK (processing_status IN ('RAW', 'TRANSLATED', 'SUMMARIZED', 'CLUSTERED', 'FAILED')), -- 기사 처리 파이프라인 상태
+    embedding VECTOR(384), -- 기사 임베딩 벡터
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 기사 레코드 생성 시각
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 기사 레코드 마지막 수정 시각
+    UNIQUE (url), -- 동일 URL 기사 중복 저장 방지
+    UNIQUE (source_id, external_id) -- 같은 출처의 동일 외부 기사 ID 중복 저장 방지
+);
+
+CREATE TABLE article_countries ( -- 기사와 관련 국가를 연결하는 매핑 테이블
+    article_id UUID NOT NULL REFERENCES articles(id) ON DELETE CASCADE, -- 연결 기사
+    country_id BIGINT NOT NULL REFERENCES countries(id) ON DELETE CASCADE, -- 기사와 관련된 국가
+    role VARCHAR(20) NOT NULL DEFAULT 'MENTIONED'
+        CHECK (role IN ('PRIMARY', 'AFFECTED', 'MENTIONED')), -- 국가 역할: 핵심/영향/단순 언급
+    score NUMERIC(10, 4) NOT NULL DEFAULT 0, -- 기사와 해당 국가의 관련도 점수
+    PRIMARY KEY (article_id, country_id, role) -- 기사-국가-역할 조합 중복 방지
+);
+
+CREATE TABLE article_topics ( -- 기사와 토픽을 연결하는 매핑 테이블
+    article_id UUID NOT NULL REFERENCES articles(id) ON DELETE CASCADE, -- 연결 기사
+    topic_id BIGINT NOT NULL REFERENCES topics(id) ON DELETE CASCADE, -- 연결 토픽
+    score NUMERIC(10, 4) NOT NULL DEFAULT 0, -- 기사와 토픽의 관련도 점수
+    PRIMARY KEY (article_id, topic_id) -- 기사-토픽 중복 연결 방지
+);
+
+CREATE TABLE issue_topics ( -- 이슈와 토픽을 연결하는 매핑 테이블
+    issue_id UUID NOT NULL REFERENCES issues(id) ON DELETE CASCADE, -- 연결 이슈
+    topic_id BIGINT NOT NULL REFERENCES topics(id) ON DELETE CASCADE, -- 연결 토픽
+    score NUMERIC(10, 4) NOT NULL DEFAULT 0, -- 이슈와 토픽의 관련도 점수
+    PRIMARY KEY (issue_id, topic_id) -- 이슈-토픽 중복 연결 방지
+);
+
+/* =========================================================
+   3. Runtime cache tables
+   ========================================================= */
+
+CREATE TABLE weather_location_aliases ( -- 날씨 조회용 지역명 별칭 캐시 테이블
+    id BIGSERIAL PRIMARY KEY, -- 지역 별칭 캐시 PK
+    alias VARCHAR(200) NOT NULL, -- 사용자가 입력한 원본 지역명/별칭
+    normalized_alias VARCHAR(200) NOT NULL, -- 검색/중복 제거용 정규화 지역명
+    city_name VARCHAR(200) NOT NULL, -- 매핑된 도시명
+    country_name VARCHAR(200), -- 매핑된 국가명
+    latitude DOUBLE PRECISION NOT NULL, -- 위도
+    longitude DOUBLE PRECISION NOT NULL, -- 경도
+    timezone VARCHAR(120), -- 해당 지역 타임존, 예: Asia/Seoul
+    source VARCHAR(30) NOT NULL DEFAULT 'user_selection', -- 별칭 생성 출처, 예: 사용자 선택/외부 API
+    hit_count INT NOT NULL DEFAULT 0, -- 해당 별칭 캐시 사용 횟수
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 캐시 생성 시각
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW() -- 캐시 마지막 갱신 시각
+);
+
+CREATE TABLE tts_audio_caches ( -- TTS 생성 결과 오디오 파일 캐시 테이블
+    id BIGSERIAL PRIMARY KEY, -- TTS 캐시 PK
+    cache_key CHAR(64) NOT NULL, -- 입력/모델/옵션 기반 해시 키, SHA-256 등 64자 키 가정
+    input_text TEXT NOT NULL, -- 원본 TTS 입력 텍스트
+    normalized_input TEXT NOT NULL, -- 캐시 키 생성을 위한 정규화 입력 텍스트
+    model VARCHAR(80) NOT NULL, -- 사용한 TTS 모델명
+    voice VARCHAR(40) NOT NULL, -- 사용한 음성 이름
+    response_format VARCHAR(20) NOT NULL, -- 오디오 응답 포맷, 예: mp3, wav
+    instructions TEXT, -- TTS 스타일/톤 지시문
+    content_type VARCHAR(80) NOT NULL, -- 파일 MIME 타입, 예: audio/mpeg
+    object_key VARCHAR(500) NOT NULL, -- 스토리지 객체 키, 예: S3 object key
+    file_url TEXT NOT NULL, -- 캐시된 오디오 파일 접근 URL
+    byte_size BIGINT NOT NULL, -- 오디오 파일 크기 바이트 단위
+    hit_count INT NOT NULL DEFAULT 0, -- 해당 캐시 사용 횟수
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 캐시 생성 시각
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW() -- 캐시 마지막 갱신 시각
+);
+
+/* =========================================================
+   4. Indexes
+   ========================================================= */
+
+CREATE INDEX idx_user_job_categories_job_category_id
+    ON user_job_categories (job_category_id, user_id); -- 직업/산업군 기준 사용자 조회 최적화
+
+CREATE INDEX idx_user_interest_topics_user_id
+    ON user_interest_topics (user_id); -- 사용자 기준 관심 토픽 조회 최적화
+
+CREATE INDEX idx_user_interest_topics_topic_id
+    ON user_interest_topics (topic_id, user_id); -- 관심 토픽 기준 사용자 조회 최적화
+
+CREATE INDEX idx_user_asset_topics_topic_id
+    ON user_asset_topics (topic_id, user_id); -- 자산 토픽 기준 사용자 조회 최적화
+
+CREATE INDEX idx_news_sources_home_country_id
+    ON news_sources (home_country_id); -- 국가 기준 뉴스 출처 조회 최적화
+
+-- ★ 변경: hot_score DESC → country_rank 기준으로 수정 (미리 계산된 순위로 조회하므로)
+CREATE INDEX idx_issues_representative_country_id
+    ON issues (representative_country_id, country_rank); -- 대표 국가별 이슈 순위 조회 최적화
+
+-- ★ 추가: 배치별 국가별 Top 10 조회에 사용 (시간별, 국가별 이슈 조회의 핵심 인덱스)
+CREATE INDEX idx_issues_pipeline_run_id
+    ON issues (pipeline_run_id, representative_country_id, country_rank);
+
+-- ★ 추가
+CREATE INDEX idx_sub_issues_pipeline_run_id
+    ON sub_issues (pipeline_run_id); -- 배치별 서브이슈 조회 최적화
+
+CREATE INDEX idx_sub_issues_issue_id
+    ON sub_issues (issue_id); -- 상위 이슈 기준 서브이슈 조회 최적화
+
+CREATE INDEX idx_articles_source_id
+    ON articles (source_id); -- 출처 기준 기사 조회 최적화
+
+-- ★ 추가: 1차 클러스터링 결과(issue_id) 기준 기사 조회 최적화
+CREATE INDEX idx_articles_issue_id
+    ON articles (issue_id);
+
+CREATE INDEX idx_articles_sub_issue_id
+    ON articles (sub_issue_id); -- 서브이슈 기준 기사 조회 최적화
+
+CREATE INDEX idx_articles_published_at
+    ON articles (published_at DESC); -- 최신 기사 정렬/조회 최적화
+
+CREATE INDEX idx_articles_processing_status
+    ON articles (processing_status); -- 처리 상태별 기사 조회 최적화
+
+CREATE INDEX idx_article_countries_country_id
+    ON article_countries (country_id, article_id); -- 국가 기준 기사 조회 최적화
+
+CREATE INDEX idx_article_topics_topic_id
+    ON article_topics (topic_id, article_id); -- 토픽 기준 기사 조회 최적화
+
+CREATE INDEX idx_issue_topics_topic_id
+    ON issue_topics (topic_id, issue_id); -- 토픽 기준 이슈 조회 최적화
+
+-- ★ 추가
+CREATE INDEX idx_pipeline_runs_run_at
+    ON pipeline_runs (run_at DESC); -- 최신 배치 조회 최적화
+
+CREATE UNIQUE INDEX ux_weather_location_alias_unique
+    ON weather_location_aliases (normalized_alias, latitude, longitude); -- 동일 정규화 별칭과 좌표 조합 중복 방지
+
+CREATE INDEX ix_weather_location_alias_prefix
+    ON weather_location_aliases (normalized_alias); -- 정규화 지역명 검색 최적화
+
+CREATE UNIQUE INDEX ux_tts_audio_caches_cache_key
+    ON tts_audio_caches (cache_key); -- 동일 TTS 입력/옵션 캐시 중복 생성 방지
+
+CREATE INDEX ix_tts_audio_caches_created_at
+    ON tts_audio_caches (created_at); -- 오래된 TTS 캐시 정리/조회 최적화
+
+/* =========================================================
+   5. Vector indexes
+   ========================================================= */
+
+CREATE INDEX idx_articles_embedding_hnsw
+    ON articles USING hnsw (embedding vector_cosine_ops); -- 기사 임베딩 기반 유사도 검색 최적화
+
+CREATE INDEX idx_sub_issues_embedding_hnsw
+    ON sub_issues USING hnsw (embedding vector_cosine_ops); -- 서브이슈 임베딩 기반 유사도 검색 최적화
+
+CREATE INDEX idx_issues_embedding_hnsw
+    ON issues USING hnsw (embedding vector_cosine_ops); -- 이슈 임베딩 기반 유사도 검색 최적화
+
+/* =========================================================
+   6. 초기 데이터 (파이프라인 실행 전 1회 실행)
+   ★ 추가: articles.source_id / issues.representative_country_id FK 오류 방지
+   ========================================================= */
+
+INSERT INTO countries (iso2, iso3, name_ko, name_en, region_name) VALUES
+    ('JP', 'JPN', '일본', 'Japan',         '동아시아'),
+    ('SA', 'SAU', '아랍', 'Saudi Arabia',  '중동'),
+    ('KR', 'KOR', '한국', 'South Korea',   '동아시아'),
+    ('US', 'USA', '미국', 'United States', '북미')
+ON CONFLICT (iso2) DO NOTHING;
+
+INSERT INTO news_sources (name, domain, language_code, ingest_type) VALUES
+    ('야후재팬',   'news.yahoo.co.jp', 'ja', 'CRAWLING'),
+    ('GNews',      'gnews.io',         'ar', 'API'),
+    ('네이버뉴스', 'news.naver.com',   'ko', 'API'),
+    ('NYT',        'nytimes.com',      'en', 'API')
+ON CONFLICT (domain) DO NOTHING;

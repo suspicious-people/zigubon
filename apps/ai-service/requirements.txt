@@ -1,6 +1,17 @@
+# 기존
 fastapi==0.116.1
 uvicorn[standard]==0.35.0
 python-dotenv==1.1.1
 redis==6.4.0
 psycopg2-binary==2.9.10
 httpx==0.28.1
+
+# 데이터 파이프라인 추가
+bertopic==0.16.4
+sentence-transformers==3.4.1
+umap-learn==0.5.7
+hdbscan==0.8.40
+playwright==1.51.0
+pandas==2.2.3
+numpy==1.26.4
+apscheduler==3.10.4
