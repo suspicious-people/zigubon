@@ -585,6 +585,351 @@ TTS 음성 합성.
 ]
 ```
 
+#### GET `/api/v1/countries/{countryCode}/issues`
+
+국가별 이슈 상세 피드를 반환한다.
+
+S11-1에서는 최신 pipeline run 기준 조회를 우선 구현한다. 이후 달력/시계 기반 과거 조회를 위해 `pipelineRunId`, `asOf` query parameter를 확장 포인트로 둔다.
+
+이 API는 선택된 pipeline run 하나를 깊게 조회하는 상세 API이며, 이슈/서브이슈와 요약에 사용된 기사 목록을 함께 반환한다.
+
+Path:
+
+| 이름          | 타입   | 필수 | 설명                                  |
+| ------------- | ------ | ---- | ------------------------------------- |
+| `countryCode` | string | Y    | 국가 코드. 예: `KOR`, `USA`, `JPN`    |
+
+Query:
+
+| 이름            | 타입     | 필수 | 설명                                      |
+| --------------- | -------- | ---- | ----------------------------------------- |
+| `pipelineRunId` | string   | N    | 특정 pipeline run 기준 조회               |
+| `asOf`          | datetime | N    | 해당 시각 이하의 최신 pipeline run 조회   |
+
+조회 기준:
+
+| 조건 | 동작 |
+| ---- | ---- |
+| `pipelineRunId` 있음 | 해당 pipeline run 기준 조회 |
+| `pipelineRunId` 없음, `asOf` 있음 | `runAt <= asOf` 중 최신 pipeline run 기준 조회 |
+| 둘 다 없음 | 최신 pipeline run 기준 조회 |
+
+정렬:
+
+| 대상 | 정렬/제한 |
+| ---- | --------- |
+| issues | `hot_score DESC` 기준 최대 10개 |
+| subIssues | `hot_score DESC` 기준 조회 |
+| issue summary articles | `issue_summary_articles` 관계 기준 조회 |
+| subIssue summary articles | `sub_issue_summary_articles` 관계 기준 조회 |
+
+응답 `data`:
+
+```json
+{
+  "countryCode": "KOR",
+  "pipelineRun": {
+    "id": "pipeline-run-id",
+    "runAt": "2026-04-30T14:00:00+09:00"
+  },
+  "issues": [
+    {
+      "id": "issue-id",
+      "title": "이슈 제목",
+      "summary": "이슈 요약",
+      "hotScore": 98.5,
+      "summaryArticles": [
+        {
+          "id": "article-id",
+          "title": "기사 제목",
+          "url": "https://example.com/news/1",
+          "sourceName": "뉴스 소스",
+          "publishedAt": "2026-04-30T12:00:00+09:00"
+        }
+      ],
+      "subIssues": [
+        {
+          "id": "sub-issue-id",
+          "title": "서브이슈 제목",
+          "summary": "서브이슈 요약",
+          "hotScore": 87.2,
+          "summaryArticles": [
+            {
+              "id": "article-id",
+              "title": "기사 제목",
+              "url": "https://example.com/news/2",
+              "sourceName": "뉴스 소스",
+              "publishedAt": "2026-04-30T12:30:00+09:00"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
+예외/빈 데이터 정책:
+
+| 상황 | 응답 |
+| ---- | ---- |
+| 존재하지 않는 `countryCode` | `404 Not Found` |
+| pipeline run 자체가 없음 | `200 OK`, `pipelineRun: null`, `issues: []` |
+| pipeline run은 있으나 해당 국가 이슈가 없음 | `200 OK`, `issues: []` |
+
+존재하지 않는 국가 코드 에러:
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "COUNTRY_NOT_FOUND",
+    "message": "존재하지 않는 국가 코드입니다."
+  }
+}
+```
+
+pipeline run이 없는 경우 응답 `data`:
+
+```json
+{
+  "countryCode": "KOR",
+  "pipelineRun": null,
+  "issues": []
+}
+```
+
+#### GET `/api/v1/countries/{countryCode}/issue-timeline/snapshot`
+
+국가별 이슈 타임라인 스냅샷을 반환한다.
+
+달력/시계 기반 탐색 화면의 첫 진입과 과거 구간 prefetch에 사용한다. 첫 진입에서는 선택한 anchor 날짜의 하루 전체 run을 조회하고, anchor 이전 최근 N일은 anchor 시간 기준 `±hourRadius` 시간 범위의 run만 조회한다.
+
+과거 경계 prefetch에서는 이미 보고 있는 anchor 날짜를 다시 full load하지 않고, anchor 날짜의 이전 N일만 sparse로 조회할 수 있다.
+
+기사 목록은 포함하지 않는다.
+
+예시:
+
+```http
+GET /api/v1/countries/KOR/issue-timeline/snapshot?anchor=2026-04-30T16:00:00+09:00&days=5&hourRadius=4
+```
+
+조회 범위:
+
+| 날짜 | coverage | 조회 범위 |
+| ---- | -------- | --------- |
+| `2026-04-30` | `FULL` | 당일 전체 run |
+| `2026-04-29` | `SPARSE` | 12:00 ~ 20:59 run |
+| `2026-04-28` | `SPARSE` | 12:00 ~ 20:59 run |
+| `2026-04-27` | `SPARSE` | 12:00 ~ 20:59 run |
+| `2026-04-26` | `SPARSE` | 12:00 ~ 20:59 run |
+| `2026-04-25` | `SPARSE` | 12:00 ~ 20:59 run |
+
+Path:
+
+| 이름          | 타입   | 필수 | 설명                               |
+| ------------- | ------ | ---- | ---------------------------------- |
+| `countryCode` | string | Y    | 국가 코드. 예: `KOR`, `USA`, `JPN` |
+
+Query:
+
+| 이름         | 타입     | 필수 | 기본값 | 설명                                      |
+| ------------ | -------- | ---- | ------ | ----------------------------------------- |
+| `anchor`     | datetime | Y    | -      | 기준 시각                                 |
+| `days`       | number   | N    | 5      | anchor 날짜 이전으로 sparse 조회할 일수   |
+| `hourRadius` | number   | N    | 4      | 과거 날짜에서 anchor 시간 기준 앞뒤 범위  |
+| `includeAnchorFull` | boolean | N | true | anchor 날짜의 전체 run 포함 여부 |
+
+응답 `data`:
+
+```json
+{
+  "countryCode": "KOR",
+  "anchor": "2026-04-30T16:00:00+09:00",
+  "days": 5,
+  "hourRadius": 4,
+  "dates": [
+    {
+      "date": "2026-04-30",
+      "coverage": "FULL",
+      "runs": [
+        {
+          "pipelineRunId": "run-id-1",
+          "runAt": "2026-04-30T00:00:00+09:00",
+          "issues": [
+            {
+              "id": "issue-id",
+              "title": "이슈 제목",
+              "summary": "이슈 요약",
+              "hotScore": 98.5,
+              "subIssues": [
+                {
+                  "id": "sub-issue-id",
+                  "title": "서브이슈 제목",
+                  "summary": "서브이슈 요약",
+                  "hotScore": 87.2
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "date": "2026-04-29",
+      "coverage": "SPARSE",
+      "runs": [
+        {
+          "pipelineRunId": "run-id-2",
+          "runAt": "2026-04-29T12:00:00+09:00",
+          "issues": []
+        }
+      ]
+    }
+  ]
+}
+```
+
+정렬:
+
+| 대상 | 정렬/제한 |
+| ---- | --------- |
+| dates | `date DESC` |
+| runs | `runAt ASC` 권장 |
+| issues | `hot_score DESC` 기준 최대 10개 |
+| subIssues | `hot_score DESC` 기준 조회 |
+
+예외/빈 데이터 정책:
+
+| 상황 | 응답 |
+| ---- | ---- |
+| 존재하지 않는 `countryCode` | `404 Not Found` |
+| 특정 날짜에 pipeline run이 없음 | 해당 date의 `runs: []` |
+| 전체 기간에 pipeline run이 없음 | `200 OK`, 각 date의 `runs: []` |
+
+프론트 요청 전략:
+
+| 상황 | 동작 |
+| ---- | ---- |
+| 첫 진입 | `includeAnchorFull=true`로 당일 `FULL` + 최근 5일 `SPARSE` 조회 |
+| 날짜 변경 | 캐시에 해당 날짜/run이 있으면 추가 요청 없이 사용 |
+| `SPARSE` 날짜에서 시간 조작 | 해당 날짜 전체 timeline 조회 후 `FULL`로 병합 |
+| 5일 전 경계 접근 | `includeAnchorFull=false`로 해당 날짜의 이전 5일 `SPARSE` prefetch |
+| 특정 run 선택 | 상세 피드 API로 기사 포함 데이터 조회 |
+
+프론트 요청 분기:
+
+| 분기 | 상황 | API |
+| ---- | ---- | --- |
+| 시작 | 국가 상세 화면 첫 진입 | `GET /api/v1/countries/{countryCode}/issues`, `GET /api/v1/countries/{countryCode}/issue-timeline/snapshot?includeAnchorFull=true` |
+| 날짜 변경 | 달력/시계 조작으로 기준 날짜 또는 run 변경 | 캐시 우선 사용, 필요 시 `GET /api/v1/countries/{countryCode}/issue-timeline` 또는 `GET /api/v1/countries/{countryCode}/issue-timeline/snapshot?includeAnchorFull=false` |
+| 사용자 클릭 | 사용자가 나라, 메인 이슈, run을 클릭 | 선택된 기준에 맞춰 `GET /api/v1/countries/{countryCode}/issues?pipelineRunId={pipelineRunId}` |
+
+이슈 포커싱 정책:
+
+| 상황 | 동작 |
+| ---- | ---- |
+| 날짜 또는 시간이 변경되어 기준 pipeline run이 바뀜 | 기존 선택 이슈를 유지하지 않고 새 run의 첫 번째 이슈로 포커싱 |
+| 이전에 4번 이슈를 보고 있었음 | 날짜 변경 후 새 run의 1번 이슈로 포커싱 |
+| 새 run의 `issues`가 비어 있음 | 선택 이슈를 `null`로 초기화하고 빈 상태 표시 |
+| 사용자가 메인 이슈를 클릭함 | 클릭한 이슈로 포커싱 |
+| 사용자가 나라를 클릭함 | 해당 국가의 현재 기준 run을 조회하고 1번 이슈로 포커싱 |
+| 사용자가 서브이슈를 클릭함 | 서브이슈 상세/포커스 상태에서는 날짜/시간 조작을 비활성화 |
+
+프론트 상태 기준:
+
+```ts
+type TimelineInteractionState =
+  | "COUNTRY_SELECTED"
+  | "MAIN_ISSUE_SELECTED"
+  | "SUB_ISSUE_SELECTED";
+
+function onPipelineRunChanged(nextRun: TimelineRun) {
+  setSelectedPipelineRunId(nextRun.pipelineRunId);
+  setIssues(nextRun.issues);
+  setSelectedIssueId(nextRun.issues[0]?.id ?? null);
+}
+```
+
+첫 진입 요청 예시:
+
+```http
+GET /api/v1/countries/KOR/issue-timeline/snapshot?anchor=2026-04-30T16:00:00+09:00&days=5&hourRadius=4&includeAnchorFull=true
+```
+
+5일 전 경계 prefetch 요청 예시:
+
+```http
+GET /api/v1/countries/KOR/issue-timeline/snapshot?anchor=2026-04-25T16:00:00+09:00&days=5&hourRadius=4&includeAnchorFull=false
+```
+
+위 prefetch 요청의 조회 범위:
+
+| 날짜 | coverage | 조회 범위 |
+| ---- | -------- | --------- |
+| `2026-04-24` | `SPARSE` | 12:00 ~ 20:59 run |
+| `2026-04-23` | `SPARSE` | 12:00 ~ 20:59 run |
+| `2026-04-22` | `SPARSE` | 12:00 ~ 20:59 run |
+| `2026-04-21` | `SPARSE` | 12:00 ~ 20:59 run |
+| `2026-04-20` | `SPARSE` | 12:00 ~ 20:59 run |
+
+#### GET `/api/v1/countries/{countryCode}/issue-timeline`
+
+특정 날짜의 국가별 이슈 타임라인 전체 run을 반환한다.
+
+snapshot API에서 `SPARSE`로 받은 과거 날짜에서 사용자가 시간축을 직접 조작할 때 lazy load 용도로 호출한다.
+
+기사 목록은 포함하지 않는다.
+
+요청:
+
+```http
+GET /api/v1/countries/KOR/issue-timeline?date=2026-04-29
+```
+
+Path:
+
+| 이름          | 타입   | 필수 | 설명                               |
+| ------------- | ------ | ---- | ---------------------------------- |
+| `countryCode` | string | Y    | 국가 코드. 예: `KOR`, `USA`, `JPN` |
+
+Query:
+
+| 이름   | 타입 | 필수 | 설명                    |
+| ------ | ---- | ---- | ----------------------- |
+| `date` | date | Y    | 전체 run을 조회할 날짜  |
+
+응답 `data`:
+
+```json
+{
+  "countryCode": "KOR",
+  "date": "2026-04-29",
+  "coverage": "FULL",
+  "runs": [
+    {
+      "pipelineRunId": "run-id-1",
+      "runAt": "2026-04-29T00:00:00+09:00",
+      "issues": []
+    },
+    {
+      "pipelineRunId": "run-id-2",
+      "runAt": "2026-04-29T01:00:00+09:00",
+      "issues": []
+    }
+  ]
+}
+```
+
+프론트 캐시 정책:
+
+| 날짜 상태 | 동작 |
+| --------- | ---- |
+| `SPARSE` 날짜에서 날짜만 이동 | snapshot 캐시 사용 |
+| `SPARSE` 날짜에서 시간 조작 | 해당 날짜 전체 timeline 조회 후 `FULL`로 병합 |
+| `FULL` 날짜 재방문 | 추가 요청 없이 캐시 사용 |
+
 #### POST `/summaries`
 
 이슈 요약을 생성한다.

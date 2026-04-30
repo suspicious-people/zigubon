@@ -20,7 +20,7 @@ public class DatabaseInitConfig {
   private static final Logger log = LoggerFactory.getLogger(DatabaseInitConfig.class);
   private static final String SCHEMA = "public";
   private static final String SEED_SCRIPT =
-    "file:../../scripts/seed-news-202604301400.sql";
+    "classpath:db/seed/seed-news-202604301400.sql";
 
   @Bean
   @ConditionalOnProperty(
