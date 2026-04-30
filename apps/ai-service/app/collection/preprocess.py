@@ -10,6 +10,9 @@ logger = logging.getLogger("ai_service")
 
 
 def preprocess_articles(articles: list[Article]) -> list[Article]:
+    if articles:
+        logger.info(f"샘플 본문 확인: '{articles[0].content[:50]}...' (길이: {len(articles[0].content)})")
+
     # 1. URL 기준 중복 제거
     seen: set[str] = set()
     deduped = []
@@ -18,8 +21,8 @@ def preprocess_articles(articles: list[Article]) -> list[Article]:
             seen.add(a.url)
             deduped.append(a)
 
-    # 2. 본문 100자 이하 제거 (광고, 동영상, 사진 기사)
-    filtered = [a for a in deduped if a.content_len > 100]
+    # 2. 본문 40자 이하 제거 (광고, 동영상, 사진 기사)
+    filtered = [a for a in deduped if a.content and len(a.content) > 40]
 
     logger.info(
         "[preprocess] %d → 중복제거 %d → 단문제거 %d",

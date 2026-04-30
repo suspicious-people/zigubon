@@ -5,10 +5,12 @@
 asyncio.run() 사용 금지 — FastAPI event loop와 충돌.
 """
 import logging
-
+from playwright.async_api import async_playwright
 from app.collection.models import Article
 from app.collection.sources.japan import fetch_japan_articles
 from app.collection.sources.arab import fetch_arab_articles
+from app.collection.sources.korea import fetch_korea_articles
+from app.collection.sources.usa import fetch_usa_articles
 
 logger = logging.getLogger("ai_service")
 
@@ -23,15 +25,36 @@ async def collect_articles() -> list[Article]:
             logger.error("[collect] %s 실패: %s", name, e)
             return []
 
-    japan = await _safe(fetch_japan_articles(), "일본")
-    arab  = await _safe(fetch_arab_articles(),  "아랍")
+    # 변수 초기화 (에러 발생 시 빈 리스트로 합치기 위해)
+    japan, arab, korea, usa = [], [], [], []
 
-    # korea, usa는 한정희님 sources 파일 완성 후 아래 주석 해제
-    # from app.collection.sources.korea import fetch_korea_articles
-    # from app.collection.sources.usa import fetch_usa_articles
-    # korea = await _safe(fetch_korea_articles(), "한국")
-    # usa   = await _safe(fetch_usa_articles(),   "미국")
+    # 1. 아랍어 수집 (API 방식이라 브라우저 불필요)
+    arab = await _safe(fetch_arab_articles(), "아랍")
 
-    all_articles = japan + arab  # + korea + usa
+    # 2. 브라우저가 필요한 국가들 (일본, 한국) 순차 실행
+    try:
+        async with async_playwright() as p:
+            # 브라우저 실행 및 스텔스 설정
+            browser = await p.chromium.launch(headless=True, args=['--disable-blink-features=AutomationControlled'])
+            context = await browser.new_context(
+                user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+            )
+            page = await context.new_page()
+            await page.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
+
+            # 일본 수집 (구조에 따라 page 전달 여부 결정)
+            japan = await _safe(fetch_japan_articles(), "일본")
+
+            # 한국 수집기에 page 전달
+            korea = await _safe(fetch_korea_articles(page), "한국")
+
+            await browser.close()
+    except Exception as e:
+        logger.error(f"[collect] 브라우저 실행 단계 실패: {e}")
+
+    # 3. 미국 수집 (API 방식)
+    usa = await _safe(fetch_usa_articles(), "미국")
+
+    all_articles = japan + arab + korea + usa
     logger.info("[collect] 전체 %d건", len(all_articles))
     return all_articles
