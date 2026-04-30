@@ -141,7 +141,6 @@ CREATE TABLE issues ( -- 여러 기사/서브이슈를 묶는 상위 이슈 테�
     article_count INT NOT NULL DEFAULT 0, -- 연결된 기사 수 캐시
     embedding VECTOR(384), -- 이슈 임베딩 벡터, 사용하는 모델 차원에 맞춰 조정 필요
     pipeline_run_id BIGINT REFERENCES pipeline_runs(id) ON DELETE SET NULL,
-    country_rank INT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 이슈 생성 시각
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW() -- 이슈 마지막 수정 시각
 );
@@ -211,6 +210,24 @@ CREATE TABLE issue_topics ( -- 이슈와 토픽을 연결하는 매핑 테이블
     PRIMARY KEY (issue_id, topic_id) -- 이슈-토픽 중복 연결 방지
 );
 
+CREATE TABLE issue_summary_articles ( -- 이슈 요약 생성에 사용된 기사 연결 테이블
+    issue_id UUID NOT NULL REFERENCES issues(id) ON DELETE CASCADE, -- 요약 대상 이슈
+    article_id UUID NOT NULL REFERENCES articles(id) ON DELETE CASCADE, -- 요약에 사용된 기사
+    source_rank INT NOT NULL CHECK (source_rank > 0), -- 요약 근거 기사 노출 순서
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 연결 생성 시각
+    PRIMARY KEY (issue_id, article_id), -- 같은 이슈 요약에 동일 기사 중복 연결 방지
+    UNIQUE (issue_id, source_rank) -- 이슈별 근거 기사 순위 중복 방지
+);
+
+CREATE TABLE sub_issue_summary_articles ( -- 서브이슈 요약 생성에 사용된 기사 연결 테이블
+    sub_issue_id UUID NOT NULL REFERENCES sub_issues(id) ON DELETE CASCADE, -- 요약 대상 서브이슈
+    article_id UUID NOT NULL REFERENCES articles(id) ON DELETE CASCADE, -- 요약에 사용된 기사
+    source_rank INT NOT NULL CHECK (source_rank > 0), -- 요약 근거 기사 노출 순서
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 연결 생성 시각
+    PRIMARY KEY (sub_issue_id, article_id), -- 같은 서브이슈 요약에 동일 기사 중복 연결 방지
+    UNIQUE (sub_issue_id, source_rank) -- 서브이슈별 근거 기사 순위 중복 방지
+);
+
 /* =========================================================
    3. Runtime cache tables
    ========================================================= */
@@ -268,16 +285,16 @@ CREATE INDEX idx_news_sources_home_country_id
     ON news_sources (home_country_id); -- 국가 기준 뉴스 출처 조회 최적화
 
 CREATE INDEX idx_issues_representative_country_id
-    ON issues (representative_country_id, country_rank); -- 대표 국가별 이슈 순위 조회 최적화
+    ON issues (representative_country_id, hot_score DESC); -- 대표 국가별 이슈 화제성 순위 조회 최적화
 
 CREATE INDEX idx_issues_pipeline_run_id
-    ON issues (pipeline_run_id, representative_country_id, country_rank);
+    ON issues (pipeline_run_id, representative_country_id, hot_score DESC);
 
 CREATE INDEX idx_sub_issues_pipeline_run_id
     ON sub_issues (pipeline_run_id);
 
 CREATE INDEX idx_sub_issues_issue_id
-    ON sub_issues (issue_id); -- 상위 이슈 기준 서브이슈 조회 최적화
+    ON sub_issues (issue_id, hot_score DESC); -- 상위 이슈 기준 서브이슈 화제성 순위 조회 최적화
 
 CREATE INDEX idx_articles_source_id
     ON articles (source_id); -- 출처 기준 기사 조회 최적화
@@ -302,6 +319,12 @@ CREATE INDEX idx_article_topics_topic_id
 
 CREATE INDEX idx_issue_topics_topic_id
     ON issue_topics (topic_id, issue_id); -- 토픽 기준 이슈 조회 최적화
+
+CREATE INDEX idx_issue_summary_articles_article_id
+    ON issue_summary_articles (article_id); -- 기사 기준 이슈 요약 근거 조회 최적화
+
+CREATE INDEX idx_sub_issue_summary_articles_article_id
+    ON sub_issue_summary_articles (article_id); -- 기사 기준 서브이슈 요약 근거 조회 최적화
 
 CREATE INDEX idx_pipeline_runs_run_at
     ON pipeline_runs (run_at DESC);

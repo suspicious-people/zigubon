@@ -57,6 +57,9 @@ spring:
             user-name-attribute: response
 
 app:
+  database:
+    init:
+      enabled: ${APP_DATABASE_INIT_ENABLED:true}
   cors:
     allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:}
   ai:
