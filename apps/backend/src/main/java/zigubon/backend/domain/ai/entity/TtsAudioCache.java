@@ -7,12 +7,16 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import zigubon.backend.global.entity.BaseTimeEntity;
 
 @Getter
 @Entity
+@Builder
+@AllArgsConstructor(access = AccessLevel.PRIVATE)
 @Table(name = "tts_audio_caches")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class TtsAudioCache extends BaseTimeEntity {
@@ -54,63 +58,9 @@ public class TtsAudioCache extends BaseTimeEntity {
   @Column(name = "byte_size", nullable = false)
   private long byteSize;
 
+  @Builder.Default
   @Column(name = "hit_count", nullable = false)
-  private int hitCount;
-
-  private TtsAudioCache(
-    String cacheKey,
-    String inputText,
-    String normalizedInput,
-    String model,
-    String voice,
-    String responseFormat,
-    String instructions,
-    String contentType,
-    String objectKey,
-    String fileUrl,
-    long byteSize
-  ) {
-    this.cacheKey = cacheKey;
-    this.inputText = inputText;
-    this.normalizedInput = normalizedInput;
-    this.model = model;
-    this.voice = voice;
-    this.responseFormat = responseFormat;
-    this.instructions = instructions;
-    this.contentType = contentType;
-    this.objectKey = objectKey;
-    this.fileUrl = fileUrl;
-    this.byteSize = byteSize;
-    this.hitCount = 0;
-  }
-
-  public static TtsAudioCache create(
-    String cacheKey,
-    String inputText,
-    String normalizedInput,
-    String model,
-    String voice,
-    String responseFormat,
-    String instructions,
-    String contentType,
-    String objectKey,
-    String fileUrl,
-    long byteSize
-  ) {
-    return new TtsAudioCache(
-      cacheKey,
-      inputText,
-      normalizedInput,
-      model,
-      voice,
-      responseFormat,
-      instructions,
-      contentType,
-      objectKey,
-      fileUrl,
-      byteSize
-    );
-  }
+  private int hitCount = 0;
 
   public void increaseHitCount() {
     this.hitCount += 1;

@@ -115,7 +115,10 @@ public class SecurityConfig {
       return;
     }
 
-    String normalized = origin.trim().replaceAll("/+$", "");
+    String normalized = origin.trim();
+    while (normalized.endsWith("/")) {
+      normalized = normalized.substring(0, normalized.length() - 1);
+    }
     if (!normalized.isBlank() && !"*".equals(normalized)) {
       origins.add(normalized);
     }

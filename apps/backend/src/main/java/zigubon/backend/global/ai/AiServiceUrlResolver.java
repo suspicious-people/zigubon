@@ -11,7 +11,11 @@ public class AiServiceUrlResolver {
   public AiServiceUrlResolver(
     @Value("${AI_SERVICE_BASE_URL:http://localhost:8000}") String aiServiceBaseUrl
   ) {
-    this.normalizedBaseUrl = aiServiceBaseUrl.replaceAll("/+$", "");
+    String temp = aiServiceBaseUrl != null ? aiServiceBaseUrl : "";
+    while (temp.endsWith("/")) {
+      temp = temp.substring(0, temp.length() - 1);
+    }
+    this.normalizedBaseUrl = temp;
   }
 
   public String baseUrl() {

@@ -10,14 +10,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
+import java.util.*;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
@@ -97,9 +91,9 @@ public class WeatherService {
     }
 
     String cacheKey = buildGeocodingCacheKey(normalizedQuery);
-    List<WeatherLocationResponse> cached = getCachedLocations(cacheKey);
-    if (cached != null) {
-      return cached;
+    Optional<List<WeatherLocationResponse>> cached = getCachedLocations(cacheKey);
+    if (cached.isPresent()) {
+      return cached.get();
     }
 
     OpenMeteoGeocodingResponse response;
@@ -367,18 +361,19 @@ public class WeatherService {
     );
   }
 
-  private List<WeatherLocationResponse> getCachedLocations(String key) {
+  private Optional<List<WeatherLocationResponse>> getCachedLocations(String key) {
     try {
       String payload = redisTemplate.opsForValue().get(key);
       if (payload == null || payload.isBlank()) {
-        return null;
+        return Optional.empty();
       }
-      return objectMapper.readValue(
+      List<WeatherLocationResponse> result = objectMapper.readValue(
         payload,
         new TypeReference<ArrayList<WeatherLocationResponse>>() {}
       );
+      return Optional.ofNullable(result);
     } catch (Exception ignored) {
-      return null;
+      return Optional.empty();
     }
   }
 
@@ -503,7 +498,11 @@ public class WeatherService {
     if (value == null || value.isBlank()) {
       return "";
     }
-    return value.replaceAll("/+$", "");
+    String result = value;
+    while (result.endsWith("/")) {
+      result = result.substring(0, result.length() - 1);
+    }
+    return result;
   }
 
   private String normalizeQuery(String query) {
@@ -594,26 +593,30 @@ public class WeatherService {
 
       if (queryAlias != null) {
         upsertAlias(
-          queryAlias,
-          cityName,
-          country,
-          normalizedLatitude,
-          normalizedLongitude,
-          timezone,
-          ALIAS_SOURCE_SELECTION,
+          new UpsertAliasCommand(
+            queryAlias,
+            cityName,
+            country,
+            normalizedLatitude,
+            normalizedLongitude,
+            timezone,
+            ALIAS_SOURCE_SELECTION
+          ),
           processedAliases
         );
       }
 
       if (cityName != null && hasKoreanCharacters(cityName)) {
         upsertAlias(
-          cityName,
-          cityName,
-          country,
-          normalizedLatitude,
-          normalizedLongitude,
-          timezone,
-          ALIAS_SOURCE_SELECTION,
+          new UpsertAliasCommand(
+            cityName,
+            cityName,
+            country,
+            normalizedLatitude,
+            normalizedLongitude,
+            timezone,
+            ALIAS_SOURCE_SELECTION
+          ),
           processedAliases
         );
       }
@@ -622,22 +625,26 @@ public class WeatherService {
     }
   }
 
-  private void upsertAlias(
+  private record UpsertAliasCommand(
     String alias,
     String cityName,
     String country,
     double latitude,
     double longitude,
     String timezone,
-    String source,
+    String source
+  ) {}
+
+  private void upsertAlias(
+    UpsertAliasCommand cmd,
     Set<String> processedAliases
   ) {
-    String normalizedAlias = normalizeAlias(alias);
+    String normalizedAlias = normalizeAlias(cmd.alias());
     if (normalizedAlias.isBlank()) {
       return;
     }
 
-    String dedupeAliasKey = normalizedAlias + "|" + toCoordinateKey(latitude) + "|" + toCoordinateKey(longitude);
+    String dedupeAliasKey = normalizedAlias + "|" + toCoordinateKey(cmd.latitude()) + "|" + toCoordinateKey(cmd.longitude());
     if (processedAliases.contains(dedupeAliasKey)) {
       return;
     }
@@ -646,28 +653,28 @@ public class WeatherService {
     var existingAlias = weatherLocationAliasRepository
       .findByNormalizedAliasAndLatitudeAndLongitude(
         normalizedAlias,
-        latitude,
-        longitude
+        cmd.latitude(),
+        cmd.longitude()
       );
 
     WeatherLocationAlias weatherAlias = existingAlias.orElseGet(() ->
-        WeatherLocationAlias.create(
-          alias,
-          normalizedAlias,
-          Objects.requireNonNullElse(trimToNull(cityName), alias),
-          trimToNull(country),
-          latitude,
-          longitude,
-          trimToNull(timezone),
-          source
-        )
+        WeatherLocationAlias.builder()
+          .alias(cmd.alias())
+          .normalizedAlias(normalizedAlias)
+          .cityName(Objects.requireNonNullElse(trimToNull(cmd.cityName()), cmd.alias()))
+          .countryName(trimToNull(cmd.country()))
+          .latitude(cmd.latitude())
+          .longitude(cmd.longitude())
+          .timezone(trimToNull(cmd.timezone()))
+          .source(cmd.source())
+          .build()
       );
 
     weatherAlias.updateLocationMeta(
-      Objects.requireNonNullElse(trimToNull(cityName), alias),
-      trimToNull(country),
-      trimToNull(timezone),
-      source
+      Objects.requireNonNullElse(trimToNull(cmd.cityName()), cmd.alias()),
+      trimToNull(cmd.country()),
+      trimToNull(cmd.timezone()),
+      cmd.source()
     );
     if (existingAlias.isPresent()) {
       weatherAlias.increaseHitCount();
@@ -681,15 +688,15 @@ public class WeatherService {
       weatherLocationAliasRepository
         .findByNormalizedAliasAndLatitudeAndLongitude(
           normalizedAlias,
-          latitude,
-          longitude
+          cmd.latitude(),
+          cmd.longitude()
         )
         .ifPresent(existing -> {
           existing.updateLocationMeta(
-            Objects.requireNonNullElse(trimToNull(cityName), alias),
-            trimToNull(country),
-            trimToNull(timezone),
-            source
+            Objects.requireNonNullElse(trimToNull(cmd.cityName()), cmd.alias()),
+            trimToNull(cmd.country()),
+            trimToNull(cmd.timezone()),
+            cmd.source()
           );
           existing.increaseHitCount();
           try {
@@ -709,7 +716,16 @@ public class WeatherService {
   }
 
   private boolean hasKoreanCharacters(String value) {
-    return value != null && value.matches(".*[ㄱ-ㅎㅏ-ㅣ가-힣].*");
+    if (value == null) {
+      return false;
+    }
+    for (int i = 0; i < value.length(); i++) {
+      char c = value.charAt(i);
+      if ((c >= 'ㄱ' && c <= 'ㅣ') || (c >= '가' && c <= '힣')) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private String buildLocationDedupeKey(

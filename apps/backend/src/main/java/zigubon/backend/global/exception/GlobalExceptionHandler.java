@@ -18,7 +18,7 @@ import zigubon.backend.global.dto.ApiResponse;
 public class GlobalExceptionHandler {
 
   @ExceptionHandler(BusinessException.class)
-  public ResponseEntity<?> handleBusinessException(
+  public ResponseEntity<Object> handleBusinessException(
     BusinessException e,
     HttpServletRequest request
   ) {
@@ -63,7 +63,7 @@ public class GlobalExceptionHandler {
   }
 
   @ExceptionHandler(MethodArgumentNotValidException.class)
-  public ResponseEntity<?> handleValidationException(
+  public ResponseEntity<Object> handleValidationException(
     MethodArgumentNotValidException e,
     HttpServletRequest request
   ) {
@@ -88,7 +88,7 @@ public class GlobalExceptionHandler {
   }
 
   @ExceptionHandler(ResponseStatusException.class)
-  public ResponseEntity<?> handleResponseStatusException(
+  public ResponseEntity<Object> handleResponseStatusException(
     ResponseStatusException e,
     HttpServletRequest request
   ) {
@@ -119,7 +119,7 @@ public class GlobalExceptionHandler {
   }
 
   @ExceptionHandler(NoResourceFoundException.class)
-  public ResponseEntity<?> handleNoResourceFoundException(
+  public ResponseEntity<Object> handleNoResourceFoundException(
     NoResourceFoundException e,
     HttpServletRequest request
   ) {
@@ -133,10 +133,16 @@ public class GlobalExceptionHandler {
   }
 
   @ExceptionHandler(Exception.class)
-  public ResponseEntity<?> handleException(
+  public ResponseEntity<Object> handleException(
     Exception e,
     HttpServletRequest request
   ) {
+    if (e == null) {
+      return ResponseEntity.internalServerError().body(
+        ApiResponse.error("SYS-001", "An internal server error occurred.")
+      );
+    }
+
     if (isClientAbortException(e)) {
       log.debug(
         "Client disconnected. uri={} message={}",

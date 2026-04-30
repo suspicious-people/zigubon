@@ -45,6 +45,19 @@ public class AiGatewayService {
   private static final String TTS_CACHE_MODEL_SCOPE = "ai-service";
   private static final String TTS_CACHE_VOICE_SCOPE = "ai-service";
   private static final String TTS_CACHE_RESPONSE_FORMAT_SCOPE = "ai-service";
+  private static final String DEFAULT_USER_ID = "anonymous";
+
+  private static final String HEADER_REQUEST_ID = "x-request-id";
+  private static final String HEADER_TRACE_ID = "x-chatbot-trace-id";
+  private static final String HEADER_USER_ID = "x-user-id";
+  private static final String HEADER_AI_REQUEST_TYPE = "x-ai-request-type";
+
+  private static final String LOG_UPSTREAM_ERROR = "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result=upstream_error status={} elapsedMs={} error={}";
+  private static final String ERR_UPSTREAM_STATUS = "AI service returned status %s.";
+  private static final String LOG_CONNECTION_ERROR = "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result={} elapsedMs={} error={}";
+  private static final String RESULT_TIMEOUT = "timeout";
+  private static final String RESULT_CONNECTION_ERROR = "connection_error";
+  private static final String LOG_REST_CLIENT_ERROR = "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result=rest_client_error elapsedMs={} error={}";
 
   private final RestClient restClient;
   private final ObjectMapper objectMapper;
@@ -98,7 +111,7 @@ public class AiGatewayService {
       "ai-" + UUID.randomUUID()
     );
     String normalizedTraceId = normalizeOrDefault(traceId, normalizedRequestId);
-    String normalizedUserId = normalizeOrDefault(userId, "anonymous");
+    String normalizedUserId = normalizeOrDefault(userId, DEFAULT_USER_ID);
     long startedAt = System.currentTimeMillis();
 
     log.info(
@@ -116,10 +129,10 @@ public class AiGatewayService {
         .uri(aiServiceUrlResolver.buildUrl("/chat/intent-parse"))
         .contentType(MediaType.APPLICATION_JSON)
         .accept(MediaType.APPLICATION_JSON)
-        .header("x-request-id", normalizedRequestId)
-        .header("x-chatbot-trace-id", normalizedTraceId)
-        .header("x-user-id", normalizedUserId)
-        .header("x-ai-request-type", REQUEST_TYPE_CHAT_INTENT)
+        .header(HEADER_REQUEST_ID, normalizedRequestId)
+        .header(HEADER_TRACE_ID, normalizedTraceId)
+        .header(HEADER_USER_ID, normalizedUserId)
+        .header(HEADER_AI_REQUEST_TYPE, REQUEST_TYPE_CHAT_INTENT)
         .body(new AiChatIntentRequest(payload.message(), payload.normalizedContext()))
         .retrieve()
         .body(String.class);
@@ -158,7 +171,7 @@ public class AiGatewayService {
       throw new BusinessException(AiErrorCode.AI_UPSTREAM_INVALID_RESPONSE);
     } catch (RestClientResponseException exception) {
       log.warn(
-        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result=upstream_error status={} elapsedMs={} error={}",
+        LOG_UPSTREAM_ERROR,
         normalizedRequestId,
         normalizedUserId,
         REQUEST_TYPE_CHAT_INTENT,
@@ -169,19 +182,19 @@ public class AiGatewayService {
       );
       throw new BusinessException(
         AiErrorCode.AI_UPSTREAM_ERROR,
-        "AI service returned status %s.".formatted(
+        ERR_UPSTREAM_STATUS.formatted(
             exception.getStatusCode().value()
           )
       );
     } catch (ResourceAccessException exception) {
       boolean timeout = isTimeout(exception);
       log.warn(
-        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result={} elapsedMs={} error={}",
+        LOG_CONNECTION_ERROR,
         normalizedRequestId,
         normalizedUserId,
         REQUEST_TYPE_CHAT_INTENT,
         normalizedTraceId,
-        timeout ? "timeout" : "connection_error",
+        timeout ? RESULT_TIMEOUT : RESULT_CONNECTION_ERROR,
         System.currentTimeMillis() - startedAt,
         exception.getMessage()
       );
@@ -192,7 +205,7 @@ public class AiGatewayService {
       );
     } catch (RestClientException exception) {
       log.warn(
-        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result=rest_client_error elapsedMs={} error={}",
+        LOG_REST_CLIENT_ERROR,
         normalizedRequestId,
         normalizedUserId,
         REQUEST_TYPE_CHAT_INTENT,
@@ -222,7 +235,7 @@ public class AiGatewayService {
       "ai-" + UUID.randomUUID()
     );
     String normalizedTraceId = normalizeOrDefault(traceId, normalizedRequestId);
-    String normalizedUserId = normalizeOrDefault(userId, "anonymous");
+    String normalizedUserId = normalizeOrDefault(userId, DEFAULT_USER_ID);
     long startedAt = System.currentTimeMillis();
 
     log.info(
@@ -252,10 +265,10 @@ public class AiGatewayService {
         .uri(aiServiceUrlResolver.buildUrl("/chat/speech"))
         .contentType(MediaType.APPLICATION_JSON)
         .accept(MediaType.valueOf(cacheRequest.contentType()), MediaType.APPLICATION_JSON)
-        .header("x-request-id", normalizedRequestId)
-        .header("x-chatbot-trace-id", normalizedTraceId)
-        .header("x-user-id", normalizedUserId)
-        .header("x-ai-request-type", REQUEST_TYPE_CHAT_TTS)
+        .header(HEADER_REQUEST_ID, normalizedRequestId)
+        .header(HEADER_TRACE_ID, normalizedTraceId)
+        .header(HEADER_USER_ID, normalizedUserId)
+        .header(HEADER_AI_REQUEST_TYPE, REQUEST_TYPE_CHAT_TTS)
         .body(cacheRequest.toSpeechRequest())
         .retrieve()
         .toEntity(byte[].class);
@@ -292,7 +305,7 @@ public class AiGatewayService {
       return buildAudioResponse(responseBody, responseContentType);
     } catch (RestClientResponseException exception) {
       log.warn(
-        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result=upstream_error status={} elapsedMs={} error={}",
+        LOG_UPSTREAM_ERROR,
         normalizedRequestId,
         normalizedUserId,
         REQUEST_TYPE_CHAT_TTS,
@@ -303,19 +316,19 @@ public class AiGatewayService {
       );
       throw new BusinessException(
         AiErrorCode.AI_UPSTREAM_ERROR,
-        "AI service returned status %s.".formatted(
+        ERR_UPSTREAM_STATUS.formatted(
             exception.getStatusCode().value()
           )
       );
     } catch (ResourceAccessException exception) {
       boolean timeout = isTimeout(exception);
       log.warn(
-        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result={} elapsedMs={} error={}",
+        LOG_CONNECTION_ERROR,
         normalizedRequestId,
         normalizedUserId,
         REQUEST_TYPE_CHAT_TTS,
         normalizedTraceId,
-        timeout ? "timeout" : "connection_error",
+        timeout ? RESULT_TIMEOUT : RESULT_CONNECTION_ERROR,
         System.currentTimeMillis() - startedAt,
         exception.getMessage()
       );
@@ -326,7 +339,7 @@ public class AiGatewayService {
       );
     } catch (RestClientException exception) {
       log.warn(
-        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result=rest_client_error elapsedMs={} error={}",
+        LOG_REST_CLIENT_ERROR,
         normalizedRequestId,
         normalizedUserId,
         REQUEST_TYPE_CHAT_TTS,
@@ -356,7 +369,7 @@ public class AiGatewayService {
       "ai-" + UUID.randomUUID()
     );
     String normalizedTraceId = normalizeOrDefault(traceId, normalizedRequestId);
-    String normalizedUserId = normalizeOrDefault(userId, "anonymous");
+    String normalizedUserId = normalizeOrDefault(userId, DEFAULT_USER_ID);
     long startedAt = System.currentTimeMillis();
     String locationName = weather.location() == null
       ? "-"
@@ -377,10 +390,10 @@ public class AiGatewayService {
         .uri(aiServiceUrlResolver.buildUrl("/chat/weather-speech-summary"))
         .contentType(MediaType.APPLICATION_JSON)
         .accept(MediaType.APPLICATION_JSON)
-        .header("x-request-id", normalizedRequestId)
-        .header("x-chatbot-trace-id", normalizedTraceId)
-        .header("x-user-id", normalizedUserId)
-        .header("x-ai-request-type", REQUEST_TYPE_WEATHER_SPEECH_SUMMARY)
+        .header(HEADER_REQUEST_ID, normalizedRequestId)
+        .header(HEADER_TRACE_ID, normalizedTraceId)
+        .header(HEADER_USER_ID, normalizedUserId)
+        .header(HEADER_AI_REQUEST_TYPE, REQUEST_TYPE_WEATHER_SPEECH_SUMMARY)
         .body(new AiWeatherSpeechSummaryRequest(weather))
         .retrieve()
         .body(AiWeatherSpeechSummaryResponse.class);
@@ -406,7 +419,7 @@ public class AiGatewayService {
       return response;
     } catch (RestClientResponseException exception) {
       log.warn(
-        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result=upstream_error status={} elapsedMs={} error={}",
+        LOG_UPSTREAM_ERROR,
         normalizedRequestId,
         normalizedUserId,
         REQUEST_TYPE_WEATHER_SPEECH_SUMMARY,
@@ -417,19 +430,19 @@ public class AiGatewayService {
       );
       throw new BusinessException(
         AiErrorCode.AI_UPSTREAM_ERROR,
-        "AI service returned status %s.".formatted(
+        ERR_UPSTREAM_STATUS.formatted(
             exception.getStatusCode().value()
           )
       );
     } catch (ResourceAccessException exception) {
       boolean timeout = isTimeout(exception);
       log.warn(
-        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result={} elapsedMs={} error={}",
+        LOG_CONNECTION_ERROR,
         normalizedRequestId,
         normalizedUserId,
         REQUEST_TYPE_WEATHER_SPEECH_SUMMARY,
         normalizedTraceId,
-        timeout ? "timeout" : "connection_error",
+        timeout ? RESULT_TIMEOUT : RESULT_CONNECTION_ERROR,
         System.currentTimeMillis() - startedAt,
         exception.getMessage()
       );
@@ -440,7 +453,7 @@ public class AiGatewayService {
       );
     } catch (RestClientException exception) {
       log.warn(
-        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result=rest_client_error elapsedMs={} error={}",
+        LOG_REST_CLIENT_ERROR,
         normalizedRequestId,
         normalizedUserId,
         REQUEST_TYPE_WEATHER_SPEECH_SUMMARY,
@@ -525,19 +538,19 @@ public class AiGatewayService {
     try {
       r2StorageService.putObject(cacheRequest.objectKey(), audio, contentType);
       String fileUrl = r2StorageService.getPublicUrl(cacheRequest.objectKey());
-      TtsAudioCache cache = TtsAudioCache.create(
-        cacheRequest.cacheKey(),
-        cacheRequest.inputText(),
-        cacheRequest.normalizedInput(),
-        cacheRequest.model(),
-        cacheRequest.voice(),
-        cacheRequest.responseFormat(),
-        cacheRequest.instructions(),
-        contentType,
-        cacheRequest.objectKey(),
-        fileUrl,
-        audio.length
-      );
+      TtsAudioCache cache = TtsAudioCache.builder()
+        .cacheKey(cacheRequest.cacheKey())
+        .inputText(cacheRequest.inputText())
+        .normalizedInput(cacheRequest.normalizedInput())
+        .model(cacheRequest.model())
+        .voice(cacheRequest.voice())
+        .responseFormat(cacheRequest.responseFormat())
+        .instructions(cacheRequest.instructions())
+        .contentType(contentType)
+        .objectKey(cacheRequest.objectKey())
+        .fileUrl(fileUrl)
+        .byteSize(audio.length)
+        .build();
       ttsAudioCacheRepository.save(cache);
       log.info(
         "[ai-gateway] tts_cache_write_done traceId={} cacheKey={} objectKey={} bytes={}",

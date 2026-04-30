@@ -24,6 +24,8 @@ import zigubon.backend.domain.auth.service.SocialAuthService;
 @Component
 public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
 
+  private static final String DEFAULT_PROVIDER = "google";
+
   private final SocialAuthService socialAuthService;
   private final JwtTokenProvider jwtTokenProvider;
   private final AuthCookieService authCookieService;
@@ -56,7 +58,7 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
     if (!(authentication instanceof OAuth2AuthenticationToken oauth2Token)) {
       redirectWithError(
         response,
-        "google",
+        DEFAULT_PROVIDER,
         "failed",
         "소셜 로그인 인증 정보가 올바르지 않습니다."
       );
@@ -172,11 +174,11 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
   }
 
   private String normalizeProvider(String provider) {
-    if (provider == null) return "google";
+    if (provider == null) return DEFAULT_PROVIDER;
     String value = provider.toLowerCase(Locale.ROOT);
-    return "google".equals(value) || "kakao".equals(value) || "naver".equals(value)
+    return DEFAULT_PROVIDER.equals(value) || "kakao".equals(value) || "naver".equals(value)
       ? value
-      : "google";
+      : DEFAULT_PROVIDER;
   }
 
   private String providerDisplayName(String provider) {

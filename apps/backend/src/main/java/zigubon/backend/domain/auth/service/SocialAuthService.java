@@ -21,6 +21,9 @@ import zigubon.backend.domain.auth.repository.UserSocialAccountRepository;
 @Service
 public class SocialAuthService {
 
+  private static final String ATTR_NICKNAME = "nickname";
+  private static final String ATTR_RESPONSE = "response";
+
   private final UserRepository userRepository;
   private final UserSocialAccountRepository userSocialAccountRepository;
   private final JwtTokenProvider jwtTokenProvider;
@@ -122,20 +125,20 @@ public class SocialAuthService {
             oauth2User,
             "kakao_account",
             "profile",
-            "nickname"
+            ATTR_NICKNAME
           ),
           resolveNestedOptionalAttribute(
             oauth2User,
             "kakao_account",
             "profile_nickname"
           ),
-          resolveNestedOptionalAttribute(oauth2User, "properties", "nickname")
+          resolveNestedOptionalAttribute(oauth2User, "properties", ATTR_NICKNAME)
         )
       );
       case NAVER -> new SocialUserAttributes(
-        resolveNestedRequiredAttribute(oauth2User, "response", "id"),
-        resolveNestedOptionalAttribute(oauth2User, "response", "email"),
-        resolveNestedFirstOptionalAttribute(oauth2User, "response", "nickname", "name")
+        resolveNestedRequiredAttribute(oauth2User, ATTR_RESPONSE, "id"),
+        resolveNestedOptionalAttribute(oauth2User, ATTR_RESPONSE, "email"),
+        resolveNestedFirstOptionalAttribute(oauth2User, ATTR_RESPONSE, ATTR_NICKNAME, "name")
       );
       default -> throw new IllegalArgumentException(
         "Unsupported social provider: " + provider

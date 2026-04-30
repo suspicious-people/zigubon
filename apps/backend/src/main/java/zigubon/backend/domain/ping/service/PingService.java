@@ -2,6 +2,7 @@ package zigubon.backend.domain.ping.service;
 
 import java.time.Instant;
 import java.util.Map;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
@@ -32,13 +33,13 @@ public class PingService {
 
     try {
       String healthUrl = aiServiceUrlResolver.buildUrl("/health");
-      ResponseEntity<Map> response = restClient
+      ResponseEntity<Map<String, Object>> response = restClient
         .get()
         .uri(healthUrl)
         .retrieve()
-        .toEntity(Map.class);
+        .toEntity(new ParameterizedTypeReference<Map<String, Object>>() {});
 
-      Map<?, ?> body = response.getBody();
+      Map<String, Object> body = response.getBody();
       String aiStatus =
         body != null && body.get("status") != null
           ? String.valueOf(body.get("status"))

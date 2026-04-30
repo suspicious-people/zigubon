@@ -7,12 +7,16 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import zigubon.backend.global.entity.BaseTimeEntity;
 
 @Getter
 @Entity
+@Builder
+@AllArgsConstructor(access = AccessLevel.PRIVATE)
 @Table(name = "weather_location_aliases")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class WeatherLocationAlias extends BaseTimeEntity {
@@ -45,51 +49,9 @@ public class WeatherLocationAlias extends BaseTimeEntity {
   @Column(name = "source", nullable = false, length = 30)
   private String source;
 
+  @Builder.Default
   @Column(name = "hit_count", nullable = false)
-  private int hitCount;
-
-  private WeatherLocationAlias(
-    String alias,
-    String normalizedAlias,
-    String cityName,
-    String countryName,
-    double latitude,
-    double longitude,
-    String timezone,
-    String source
-  ) {
-    this.alias = alias;
-    this.normalizedAlias = normalizedAlias;
-    this.cityName = cityName;
-    this.countryName = countryName;
-    this.latitude = latitude;
-    this.longitude = longitude;
-    this.timezone = timezone;
-    this.source = source;
-    this.hitCount = 1;
-  }
-
-  public static WeatherLocationAlias create(
-    String alias,
-    String normalizedAlias,
-    String cityName,
-    String countryName,
-    double latitude,
-    double longitude,
-    String timezone,
-    String source
-  ) {
-    return new WeatherLocationAlias(
-      alias,
-      normalizedAlias,
-      cityName,
-      countryName,
-      latitude,
-      longitude,
-      timezone,
-      source
-    );
-  }
+  private int hitCount = 1;
 
   public void updateLocationMeta(
     String cityName,
