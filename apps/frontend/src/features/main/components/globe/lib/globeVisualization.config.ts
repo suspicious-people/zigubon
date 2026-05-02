@@ -1,6 +1,6 @@
 export const ENABLE_KOREA_SEGMENTATION = false;
 export const AUTO_ROTATE_BASE_ALTITUDE = 2.0;
-export const MAIN_ISSUE_HIDE_ALTITUDE = 2.0;
+export const MAIN_ISSUE_HIDE_ALTITUDE = 7.0;
 export const COUNTRY_OUTLINE_MODE_ALTITUDE = 0.6;
 export const LABEL_SCALE_MIN_ALTITUDE = 0.16;
 export const LABEL_SCALE_MAX_ALTITUDE = 2.0;

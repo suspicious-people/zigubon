@@ -100,6 +100,14 @@ export const getPolygonCenter = (
   };
 };
 
+const stripTopRankPrefix = (value: string) =>
+  value
+    .replace(
+      /^\s*(?:top\s*1|top1|no\.?\s*1|#\s*1|1위)\s*[:：.\-–—|]?\s*/i,
+      "",
+    )
+    .trim();
+
 export const createCountryLabelElement = (label: LabelData) => {
   const el = document.createElement("div") as GlobeInteractiveLabelElement;
   const isCountryTopIssue = label.kind === "countryTopIssue";
@@ -119,7 +127,7 @@ export const createCountryLabelElement = (label: LabelData) => {
   el.style.borderRadius = "9999px";
   el.style.willChange = "transform, box-shadow, border-color, background-color";
   el.style.transition =
-    "transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease, border-color 180ms ease, background-color 180ms ease, color 180ms ease, opacity 180ms ease";
+    "box-shadow 180ms ease, border-color 180ms ease, background-color 180ms ease, color 180ms ease, opacity 180ms ease";
   el.style.backdropFilter = "blur(7px)";
   (
     el.style as CSSStyleDeclaration & { WebkitBackdropFilter?: string }
@@ -131,14 +139,12 @@ export const createCountryLabelElement = (label: LabelData) => {
 
     if (isCountryTopIssue) {
       el.style.background = activeOrHovered
-        ? "linear-gradient(180deg, rgba(27,64,98,0.85) 0%, rgba(12,30,53,0.9) 100%)"
-        : "rgba(7, 23, 43, 0.62)";
-      el.style.border = activeOrHovered
-        ? "1px solid rgba(147, 220, 255, 0.95)"
-        : "1px solid rgba(126, 184, 232, 0.4)";
+        ? "linear-gradient(90deg, rgba(18, 32, 42, 0.74) 0%, rgba(31, 45, 52, 0.54) 46%, rgba(10, 20, 32, 0.18) 100%)"
+        : "linear-gradient(90deg, rgba(19, 34, 43, 0.62) 0%, rgba(35, 48, 51, 0.38) 48%, rgba(9, 18, 29, 0.08) 100%)";
+      el.style.border = "none";
       el.style.boxShadow = activeOrHovered
-        ? "0 10px 26px rgba(14, 68, 118, 0.58), 0 0 18px rgba(126, 207, 255, 0.42)"
-        : "0 3px 10px rgba(0,0,0,0.34)";
+        ? "0 16px 34px rgba(0, 0, 0, 0.42), 0 0 16px rgba(92, 220, 255, 0.2)"
+        : "0 12px 26px rgba(0, 0, 0, 0.28), 0 0 12px rgba(92, 220, 255, 0.08)";
     } else if (isSubIssue) {
       const fillAlpha = activeOrHovered ? 0.92 : 0.56 + rankWeight * 0.18;
       const borderAlpha = activeOrHovered ? 0.98 : 0.34 + rankWeight * 0.36;
@@ -165,11 +171,13 @@ export const createCountryLabelElement = (label: LabelData) => {
         : `0 4px 12px rgba(0,0,0,0.34), 0 0 ${scalePx(6 + rankWeight * 7)} rgba(255, 199, 92, ${0.12 + rankWeight * 0.18})`;
     }
 
-    el.style.transform = activeOrHovered
+    const stateTransform = activeOrHovered
       ? "translateY(-2px) scale(1.08)"
       : isActive
         ? "translateY(-1px) scale(1.03)"
         : "translateY(0) scale(1)";
+
+    el.style.transform = stateTransform;
     el.style.opacity = activeOrHovered
       ? "1"
       : (0.82 + rankWeight * 0.16).toFixed(2);
@@ -178,33 +186,57 @@ export const createCountryLabelElement = (label: LabelData) => {
 
   if (isCountryTopIssue) {
     const countryText = label.countryName ?? label.iso;
-    const topIssueText = label.topIssueTitle ?? label.issueTitle;
+    const topIssueText = stripTopRankPrefix(
+      label.topIssueTitle ?? label.issueTitle,
+    );
     const issueLine = document.createElement("div");
     const countryLine = document.createElement("div");
+    const ruleLine = document.createElement("div");
 
     issueLine.textContent = topIssueText;
-    issueLine.style.maxWidth = scalePx(156);
+    issueLine.style.maxWidth = scalePx(216);
     issueLine.style.overflow = "hidden";
     issueLine.style.textOverflow = "ellipsis";
-    issueLine.style.fontSize = scalePx(11);
-    issueLine.style.fontWeight = "700";
-    issueLine.style.color = "rgba(228, 245, 255, 0.97)";
+    issueLine.style.fontSize = scalePx(13);
+    issueLine.style.fontWeight = "800";
+    issueLine.style.color = "rgba(238, 248, 255, 0.98)";
     issueLine.style.letterSpacing = "0";
-    issueLine.style.lineHeight = "1.15";
+    issueLine.style.lineHeight = "1.02";
+    issueLine.style.marginTop = scalePx(1);
 
     countryLine.textContent = countryText;
-    countryLine.style.maxWidth = scalePx(156);
+    countryLine.style.display = "inline-block";
+    countryLine.style.maxWidth = scalePx(132);
     countryLine.style.overflow = "hidden";
     countryLine.style.textOverflow = "ellipsis";
-    countryLine.style.marginTop = scalePx(2);
-    countryLine.style.fontSize = scalePx(9);
-    countryLine.style.fontWeight = "600";
-    countryLine.style.color = "rgba(171, 207, 238, 0.88)";
+    countryLine.style.marginTop = "0";
+    countryLine.style.padding = `${scalePx(1)} ${scalePx(6)}`;
+    countryLine.style.borderRadius = scalePx(999);
+    countryLine.style.background = "transparent";
+    countryLine.style.border = "1px solid rgba(146, 226, 255, 0.46)";
+    countryLine.style.boxShadow = "none";
+    countryLine.style.boxSizing = "border-box";
+    countryLine.style.fontSize = scalePx(9.5);
+    countryLine.style.fontWeight = "700";
+    countryLine.style.color = "rgba(178, 229, 255, 0.98)";
     countryLine.style.letterSpacing = "0";
-    countryLine.style.lineHeight = "1.1";
+    countryLine.style.lineHeight = "1.05";
 
-    el.append(issueLine, countryLine);
-    el.style.padding = `${scalePx(4)} ${scalePx(7)}`;
+    ruleLine.style.height = scalePx(1);
+    ruleLine.style.marginTop = scalePx(5);
+    ruleLine.style.width = "100%";
+    ruleLine.style.background =
+      "linear-gradient(90deg, rgba(122, 232, 255, 0.92) 0%, rgba(99, 213, 255, 0.74) 58%, rgba(139, 132, 255, 0.46) 86%, rgba(176, 126, 255, 0) 100%)";
+    ruleLine.style.boxShadow = `0 0 ${scalePx(8)} rgba(112, 214, 255, 0.26), ${scalePx(18)} 0 ${scalePx(14)} rgba(158, 121, 255, 0.16)`;
+
+    el.append(countryLine, issueLine, ruleLine);
+    el.style.display = "inline-block";
+    el.style.width = "max-content";
+    el.style.minWidth = scalePx(104);
+    el.style.maxWidth = scalePx(248);
+    el.style.padding = `${scalePx(4)} ${scalePx(8)} ${scalePx(3)}`;
+    el.style.borderRadius = scalePx(3);
+    el.style.whiteSpace = "normal";
   } else {
     el.textContent = label.issueTitle;
     el.style.maxWidth = scalePx(isSubIssue ? 118 : 144);

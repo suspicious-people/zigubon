@@ -9,7 +9,7 @@ type GlobeStageLayoutProps = {
 
 export default function GlobeStageLayout({ children }: GlobeStageLayoutProps) {
   const pathname = usePathname();
-  const isLanding = pathname === "/";
+  const isLanding = pathname === "/" || pathname === "/onboarding-preview";
 
   return (
     <div className="relative h-screen w-full overflow-hidden bg-[#0a0f18] text-foreground">

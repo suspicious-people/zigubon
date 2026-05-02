@@ -101,8 +101,29 @@ export function useGlobeLabelPresentation({
       }));
   }, [displayLabels, isSubIssueZoomLevel, selectedIssue?.id, selectedIssueId]);
 
+  const countryTopIssueCalloutPaths = useMemo<CountryOutlinePath[]>(
+    () =>
+      displayLabels
+        .filter(
+          (label) =>
+            label.kind === "countryTopIssue" &&
+            label.connectorPoints &&
+            label.connectorPoints.length > 0,
+        )
+        .map((label) => ({
+          id: `country-top-callout-${label.id}`,
+          kind: "countryTopIssueCallout" as const,
+          points: [
+            ...(label.connectorPoints ?? []),
+            [label.lat, label.lng, label.altitude ?? 0.115],
+          ],
+        })),
+    [displayLabels],
+  );
+
   return {
     scaledDisplayLabels,
     subIssueConnectionPaths,
+    countryTopIssueCalloutPaths,
   };
 }

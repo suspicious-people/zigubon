@@ -27,9 +27,10 @@ export interface LabelData {
   subIssueId?: string;
   countryName?: string;
   topIssueTitle?: string;
+  altitude?: number;
   visualScale?: number;
   rankWeight?: number;
-  connectorPoints?: [number, number][];
+  connectorPoints?: GlobePathPoint[];
   isActive?: boolean;
   isHovered?: boolean;
   onClick?: () => void;
@@ -37,10 +38,12 @@ export interface LabelData {
   onHoverEnd?: () => void;
 }
 
+export type GlobePathPoint = [number, number] | [number, number, number];
+
 export interface CountryOutlinePath {
   id: string;
-  kind: "selected" | "hovered" | "subIssueLink";
-  points: [number, number][];
+  kind: "selected" | "hovered" | "subIssueLink" | "countryTopIssueCallout";
+  points: GlobePathPoint[];
 }
 
 export interface PlaceSearchResult {

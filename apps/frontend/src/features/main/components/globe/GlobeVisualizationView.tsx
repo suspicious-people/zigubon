@@ -59,6 +59,7 @@ import type {
   CountryFeature,
   CountryIssueData,
   CountryOutlinePath,
+  GlobePathPoint,
   IssueData,
   LabelData,
   PlaceSearchResult,
@@ -883,7 +884,12 @@ export function GlobeVisualizationView({
                 pathPoints={(path) => (path as CountryOutlinePath).points}
                 pathColor={getCountryOutlinePathColor}
                 pathStroke={getCountryOutlinePathStroke}
-                pathPointAlt={0.009}
+                pathPointAlt={(point) => {
+                  const pathPoint = point as GlobePathPoint;
+                  return typeof pathPoint[2] === "number"
+                    ? pathPoint[2]
+                    : 0.009;
+                }}
                 pathResolution={1}
                 pathDashLength={1}
                 pathDashGap={0}
@@ -891,7 +897,7 @@ export function GlobeVisualizationView({
                 htmlElementsData={displayLabels}
                 htmlLat={(d) => (d as LabelData).lat}
                 htmlLng={(d) => (d as LabelData).lng}
-                htmlAltitude={() => 0.02}
+                htmlAltitude={(d) => (d as LabelData).altitude ?? 0.02}
                 htmlElement={renderCountryLabelElement}
                 pointsData={selectedPlace ? [selectedPlace] : []}
                 pointLat={(d) => (d as PlaceSearchResult).lat}

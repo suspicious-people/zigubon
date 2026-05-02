@@ -717,7 +717,11 @@ export default function GlobeVisualization({
     hideLabelsDuringTransition:
       Boolean(selectedSubIssueId) && isFocusTransitioning,
   });
-  const { scaledDisplayLabels, subIssueConnectionPaths } =
+  const {
+    scaledDisplayLabels,
+    subIssueConnectionPaths,
+    countryTopIssueCalloutPaths,
+  } =
     useGlobeLabelPresentation({
       displayLabels,
       isSubIssueZoomLevel,
@@ -726,8 +730,12 @@ export default function GlobeVisualization({
       zoomAltitude,
     });
   const globePaths = useMemo(
-    () => [...countryOutlinePaths, ...subIssueConnectionPaths],
-    [countryOutlinePaths, subIssueConnectionPaths],
+    () => [
+      ...countryOutlinePaths,
+      ...countryTopIssueCalloutPaths,
+      ...subIssueConnectionPaths,
+    ],
+    [countryOutlinePaths, countryTopIssueCalloutPaths, subIssueConnectionPaths],
   );
   const renderCountryLabelElement = useCallback(
     (d: object) => buildCountryLabelElement(d as LabelData),

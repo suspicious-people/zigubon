@@ -11,6 +11,11 @@ export type SignupProfile = {
   ageGroup: string;
   job: string;
   interests: string[];
+  careerStatus: string;
+  roleCategoryCodes: string[];
+  industryCategoryCodes: string[];
+  interestTopicCodes: string[];
+  assetTopicCodes: string[];
 };
 
 export type AuthState = {
@@ -25,14 +30,8 @@ export type AuthState = {
   hasSignupLinkDecision: boolean;
   onboardingMode: OnboardingMode | null;
   signupProfile: SignupProfile;
-  login: (payload: {
-    userId: string;
-    userRole: UserRole;
-  }) => void;
-  startSignup: (payload: {
-    userId: string;
-    provider: SocialProvider;
-  }) => void;
+  login: (payload: { userId: string; userRole: UserRole }) => void;
+  startSignup: (payload: { userId: string; provider: SocialProvider }) => void;
   chooseSignupLink: (provider: SocialProvider | null) => void;
   setOnboardingMode: (mode: OnboardingMode | null) => void;
   nextSignupStep: () => void;
@@ -52,6 +51,11 @@ const initialSignupProfile: SignupProfile = {
   ageGroup: "",
   job: "",
   interests: [],
+  careerStatus: "",
+  roleCategoryCodes: [],
+  industryCategoryCodes: [],
+  interestTopicCodes: [],
+  assetTopicCodes: [],
 };
 
 export const initialAuthState = {
