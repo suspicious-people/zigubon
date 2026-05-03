@@ -36,6 +36,7 @@ type UseGlobeFocusHandlersParams = {
   getLocalizedCountryName: (country: CountryFeature) => string;
   getCountryFocusAltitude: (country: CountryFeature) => number;
   countryClickFocusAltitude: number;
+  countryTop10FocusAltitude: number;
   subIssueZoomThreshold: number;
   subIssueListFocusAltitude: number;
   getIssueFocusAltitude: (country: CountryFeature | null) => number;
@@ -72,6 +73,7 @@ export function useGlobeFocusHandlers({
   getLocalizedCountryName,
   getCountryFocusAltitude,
   countryClickFocusAltitude,
+  countryTop10FocusAltitude,
   subIssueZoomThreshold,
   subIssueListFocusAltitude,
   getIssueFocusAltitude,
@@ -90,12 +92,13 @@ export function useGlobeFocusHandlers({
 }: UseGlobeFocusHandlersParams) {
   const focusOnCountry = useCallback(
     (country: CountryFeature) => {
-      const defaultIssueId =
-        countryIssueByIso.get(country.properties.ISO_A3)?.issues[0]?.id ?? null;
+      const countryIssue = countryIssueByIso.get(country.properties.ISO_A3);
+      const defaultIssueId = countryIssue?.issues[0]?.id ?? null;
+
       setSelectedIssueId(defaultIssueId);
       setSelectedSubIssueId(null);
       setSelectedCountry(country);
-      setHoverD(null);
+      setHoverD(country);
       const targetLabel = labelData.find(
         (label) => label.iso === country.properties.ISO_A3,
       );
@@ -103,13 +106,17 @@ export function useGlobeFocusHandlers({
         country.properties.ISO_A3 === "KOR"
           ? getInteriorPointFromRing(getPrimaryRing(country))
           : (targetLabel ?? getPolygonCenter(country));
-      const targetAltitude = countryClickFocusAltitude;
+      const targetAltitude = defaultIssueId
+        ? countryTop10FocusAltitude
+        : countryClickFocusAltitude;
       const targetLng = getUiBiasedLng(targetCenter.lng, targetAltitude);
       focusOnCoordinates(targetCenter.lat, targetLng, targetAltitude, 900);
     },
     [
       focusOnCoordinates,
       countryClickFocusAltitude,
+      countryIssueByIso,
+      countryTop10FocusAltitude,
       getInteriorPointFromRing,
       getPrimaryRing,
       getUiBiasedLng,
@@ -118,7 +125,6 @@ export function useGlobeFocusHandlers({
       setSelectedCountry,
       setSelectedIssueId,
       setSelectedSubIssueId,
-      countryIssueByIso,
     ],
   );
 

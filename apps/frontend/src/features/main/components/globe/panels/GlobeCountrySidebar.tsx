@@ -52,7 +52,6 @@ export function GlobeCountrySidebar({
 }: GlobeCountrySidebarProps) {
   const [searchMode, setSearchMode] = useState<"country" | "place">("country");
   const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [listViewportHeight, setListViewportHeight] = useState(0);
   const listContainerRef = useRef<HTMLDivElement | null>(null);
   const countryButtonRefs = useRef(new Map<string, HTMLButtonElement>());
   const isCountryMode = searchMode === "country";
@@ -69,38 +68,6 @@ export function GlobeCountrySidebar({
   const hasSearchValue =
     countryQuery.trim().length > 0 || placeQuery.trim().length > 0;
   const showSearchControls = isSearchOpen || hasSearchValue;
-  const shouldShowCenterBuffer = selectedCountryIso !== null;
-  const focusAnchorRatio = showSearchControls ? 0.2 : 0.12;
-  const focusItemHalfHeightPx = 20;
-  const topBufferHeight = Math.max(
-    0,
-    listViewportHeight * focusAnchorRatio - focusItemHalfHeightPx,
-  );
-  const bottomBufferHeight = Math.max(
-    0,
-    listViewportHeight * (1 - focusAnchorRatio) - focusItemHalfHeightPx,
-  );
-
-  useEffect(() => {
-    const container = listContainerRef.current;
-    if (!container) return;
-
-    const updateHeight = () => {
-      setListViewportHeight(container.clientHeight);
-    };
-
-    updateHeight();
-
-    const resizeObserver = new ResizeObserver(() => {
-      updateHeight();
-    });
-
-    resizeObserver.observe(container);
-
-    return () => {
-      resizeObserver.disconnect();
-    };
-  }, [showSearchControls, visible]);
 
   const scrollCountryIntoCenter = (iso: string) => {
     const container = listContainerRef.current;
@@ -109,11 +76,10 @@ export function GlobeCountrySidebar({
 
     const containerRect = container.getBoundingClientRect();
     const targetRect = target.getBoundingClientRect();
-    const targetAnchorOffset = containerRect.height * focusAnchorRatio;
     const nextScrollTop =
       container.scrollTop +
       (targetRect.top - containerRect.top) -
-      (targetAnchorOffset - targetRect.height / 2);
+      (containerRect.height - targetRect.height) / 2;
 
     container.scrollTo({
       top: Math.max(0, nextScrollTop),
@@ -122,18 +88,13 @@ export function GlobeCountrySidebar({
   };
 
   useEffect(() => {
-    if (!selectedCountryIso || listViewportHeight === 0) return;
+    if (!selectedCountryIso) return;
     const frameId = window.requestAnimationFrame(() => {
       scrollCountryIntoCenter(selectedCountryIso);
     });
 
     return () => window.cancelAnimationFrame(frameId);
-  }, [
-    filteredCountries,
-    listViewportHeight,
-    selectedCountryIso,
-    showSearchControls,
-  ]);
+  }, [filteredCountries, selectedCountryIso, showSearchControls]);
 
   if (!visible) return null;
 
@@ -152,7 +113,7 @@ export function GlobeCountrySidebar({
           }`}
         >
           <div className="mb-2 flex items-center gap-1.5">
-            <h2 className="text-sm font-semibold text-cyan-50">Countries</h2>
+            <h2 className="text-sm font-semibold text-cyan-50">국가검색</h2>
             <Button
               type="button"
               variant="ghost"
@@ -289,11 +250,6 @@ export function GlobeCountrySidebar({
               maskImage: panelChannelMask,
             }}
           >
-            <div
-              className="pointer-events-none absolute left-1 right-1 z-10 h-10 -translate-y-1/2 rounded-[1rem] border border-cyan-200/12 bg-[linear-gradient(to_left,rgba(125,211,252,0.03)_0%,rgba(125,211,252,0.08)_28%,rgba(125,211,252,0.18)_72%,rgba(125,211,252,0.07)_100%)] shadow-[0_0_24px_rgba(56,189,248,0.08)]"
-              style={{ top: `${focusAnchorRatio * 100}%` }}
-            />
-
             {filteredCountries.length === 0 ? (
               <div className="px-4 py-6 text-xs text-cyan-100/45">
                 검색 결과가 없습니다.
@@ -310,9 +266,6 @@ export function GlobeCountrySidebar({
                   maskImage: listFadeMask,
                 }}
               >
-                {shouldShowCenterBuffer && (
-                  <div aria-hidden style={{ height: topBufferHeight }} />
-                )}
                 {filteredCountries.map((country) => {
                   const iso = country.properties.ISO_A3;
                   const isSelected = selectedCountryIso === iso;
@@ -365,9 +318,6 @@ export function GlobeCountrySidebar({
                     </Button>
                   );
                 })}
-                {shouldShowCenterBuffer && (
-                  <div aria-hidden style={{ height: bottomBufferHeight }} />
-                )}
               </div>
             )}
           </div>

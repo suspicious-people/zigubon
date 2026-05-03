@@ -3,12 +3,24 @@
 import {
   BriefcaseBusiness,
   Check,
+  ArrowLeft,
   ChevronLeft,
   ChevronRight,
   Radar,
   Sparkles,
   WalletCards,
 } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/overlay/alert-dialog";
 import type { SignupProfile, SignupStep } from "@/store/auth-store";
 import { cn } from "@/lib/utils";
 import {
@@ -33,6 +45,7 @@ type OnboardingSurveyProps = {
   onPrev: () => void;
   onNext: () => void;
   onComplete: () => void;
+  onExit?: () => void;
 };
 
 const SURVEY_STEPS = [
@@ -136,6 +149,7 @@ export function OnboardingSurvey({
   onPrev,
   onNext,
   onComplete,
+  onExit,
 }: OnboardingSurveyProps) {
   const setCareerStatus = (code: string) => {
     onUpdateProfile({
@@ -174,12 +188,58 @@ export function OnboardingSurvey({
   return (
     <div
       className={cn(
-        "relative overflow-hidden border text-white",
-        isHud
-          ? "w-full max-w-[520px] rounded-[18px] border-cyan-100/58 bg-cyan-50/[0.095] shadow-[inset_0_0_32px_rgba(224,242,254,0.18),0_0_42px_rgba(186,230,253,0.36)] backdrop-blur-[12px]"
-          : "rounded-[28px] border-cyan-100/28 bg-[#020711]/96 shadow-[0_30px_100px_rgba(2,12,27,0.85)]",
+        "flex w-full flex-col items-start",
+        isHud ? "max-w-[520px] gap-3" : "max-w-5xl gap-4",
       )}
     >
+      {onExit ? (
+        <AlertDialog>
+          <AlertDialogTrigger asChild>
+            <button
+              type="button"
+              aria-label="온보딩 뒤로가기"
+              className={cn(
+                "ml-1 inline-flex min-h-10 items-center gap-2 rounded-full border border-cyan-100/24 bg-slate-950/46 px-4 text-xs font-semibold text-white/78 shadow-[0_12px_32px_rgba(2,8,23,0.28)] backdrop-blur-md transition-colors hover:border-cyan-100/48 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200/40 sm:text-sm",
+                isHud ? "self-start" : "sm:ml-2",
+              )}
+            >
+              <ArrowLeft className="size-4 shrink-0" />
+              뒤로가기
+            </button>
+          </AlertDialogTrigger>
+          <AlertDialogContent className="border border-cyan-100/24 bg-[#071221]/96 text-white shadow-[0_28px_90px_rgba(2,8,23,0.72)] backdrop-blur-xl">
+            <AlertDialogHeader>
+              <AlertDialogTitle className="text-white">
+                온보딩을 나갈까요?
+              </AlertDialogTitle>
+              <AlertDialogDescription className="text-white/66">
+                뒤로 가기를 누를 시에 지금까지 저장된 내용이 모두 사라질 수도
+                있습니다.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel className="border-white/16 bg-white/6 text-white hover:bg-white/12 hover:text-white">
+                계속 작성
+              </AlertDialogCancel>
+              <AlertDialogAction
+                onClick={onExit}
+                className="border-cyan-100/32 bg-cyan-300/18 text-cyan-50 hover:bg-cyan-300/26"
+              >
+                뒤로가기
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      ) : null}
+
+      <div
+        className={cn(
+          "relative w-full overflow-hidden border text-white",
+          isHud
+            ? "rounded-[18px] border-cyan-100/58 bg-cyan-50/[0.095] shadow-[inset_0_0_32px_rgba(224,242,254,0.18),0_0_42px_rgba(186,230,253,0.36)] backdrop-blur-[12px]"
+            : "rounded-[28px] border-cyan-100/28 bg-[#020711]/96 shadow-[0_30px_100px_rgba(2,12,27,0.85)]",
+        )}
+      >
       <div
         aria-hidden="true"
         className="absolute inset-0 opacity-90"
@@ -219,7 +279,7 @@ export function OnboardingSurvey({
           "relative z-10 grid grid-rows-[auto_auto_1fr_auto] px-6 pb-6 pt-7 sm:px-8 lg:px-10",
           isHud
             ? "h-[54vh] min-h-[330px] max-h-[520px] px-5 pb-5 pt-4 sm:px-6"
-            : "h-[86vh] min-h-[520px] sm:min-h-[620px]",
+          : "h-[86vh] min-h-[520px] sm:min-h-[620px]",
         )}
       >
         <header className="mx-auto flex w-full max-w-4xl flex-col items-center gap-3 text-center">
@@ -492,6 +552,7 @@ export function OnboardingSurvey({
           )}
         </footer>
       </div>
+    </div>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { MessageCircleMore, Sparkles, X } from "lucide-react";
+import { Sparkles, X } from "lucide-react";
 import { parseChatIntentWithAi } from "@/features/main/components/chatbot/chatbot.ai.api";
 import type { LlmIntentAction } from "@/features/main/components/chatbot/chatbot.ai.types";
 import { ChatbotComposer } from "@/features/main/components/chatbot/ChatbotComposer";
@@ -312,6 +312,10 @@ export function MainChatbotPanel() {
   const speechAnswerPreviewRequestId = useUiStore(
     (state) => state.speechAnswerPreviewRequestId,
   );
+  const isOpen = useUiStore((state) => state.chatbotPanelOpen);
+  const setChatbotPanelOpen = useUiStore(
+    (state) => state.setChatbotPanelOpen,
+  );
   const closeInfoModal = useUiStore((state) => state.closeInfoModal);
   const rightPanel = useUiStore((state) => state.rightPanel);
   const closeRightPanel = useUiStore((state) => state.closeRightPanel);
@@ -319,7 +323,6 @@ export function MainChatbotPanel() {
   const requestCountryFocus = useUiStore((state) => state.requestCountryFocus);
   const requestIssueFocus = useUiStore((state) => state.requestIssueFocus);
   const mapViewContext = useUiStore((state) => state.mapViewContext);
-  const [isOpen, setIsOpen] = useState(false);
   const [input, setInput] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [activeCountryId, setActiveCountryId] = useState<string | null>(null);
@@ -1086,7 +1089,7 @@ export function MainChatbotPanel() {
 
       if (isStandbyMode) {
         if (isWakeCommand) {
-          setIsOpen(true);
+          setChatbotPanelOpen(true);
           resumeActiveMode();
           playVoiceModeSound("/sounds/voice-on.mp3", 0.75);
           console.info("[voice][wake-check] wake command matched from standby");
@@ -1106,7 +1109,7 @@ export function MainChatbotPanel() {
       }
 
       if (isWakeCommand) {
-        setIsOpen(true);
+        setChatbotPanelOpen(true);
         completeVoiceTurn();
         console.info(
           "[voice][wake-check] wake command ignored while already active",
@@ -1242,12 +1245,12 @@ export function MainChatbotPanel() {
 
   const handleEnterVoiceMode = async () => {
     stopChatbotSpeech();
-    setIsOpen(true);
+    setChatbotPanelOpen(true);
     setVoiceModeEnabled(true);
   };
 
   const handleClosePanel = () => {
-    setIsOpen(false);
+    setChatbotPanelOpen(false);
   };
 
   const handleActionClick = (action: ChatAction) => {
@@ -1298,24 +1301,10 @@ export function MainChatbotPanel() {
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setIsOpen((current) => !current)}
-        className={cn(
-          "pointer-events-auto fixed bottom-4 left-4 z-50 inline-flex items-center gap-3 rounded-full border border-sky-300/25 bg-slate-950/80 px-4 py-3 text-sm font-semibold text-white shadow-[0_18px_45px_rgba(8,15,35,0.45)] backdrop-blur-xl transition-all hover:-translate-y-0.5 hover:bg-slate-900/90 sm:bottom-6 sm:left-6",
-          isOpen && "bg-sky-500/20",
-        )}
-        aria-expanded={isOpen}
-        aria-controls="main-chatbot-panel"
-      >
-        <MessageCircleMore className="h-4 w-4 text-sky-200" />
-        <span>{isOpen ? "도우미 닫기" : "도우미 열기"}</span>
-      </button>
-
       <section
         id="main-chatbot-panel"
         className={cn(
-          "pointer-events-auto fixed left-4 top-[9.75rem] bottom-24 z-40 flex w-[calc(100%-2rem)] max-w-sm flex-col overflow-hidden rounded-[1.75rem] border border-white/15 bg-slate-950/78 text-white shadow-[0_24px_70px_rgba(3,8,20,0.52)] backdrop-blur-xl transition-all duration-200 sm:left-6 sm:top-[13rem] sm:bottom-8 sm:w-[24rem]",
+          "pointer-events-auto fixed left-[4.75rem] top-4 bottom-4 z-40 flex w-[calc(100%-5.5rem)] max-w-sm flex-col overflow-hidden rounded-[1.5rem] border border-white/15 bg-slate-950/78 text-white shadow-[0_24px_70px_rgba(3,8,20,0.52)] backdrop-blur-xl transition-all duration-200 sm:left-24 sm:top-6 sm:bottom-6 sm:w-[24rem]",
           isOpen
             ? "translate-y-0 opacity-100"
             : "pointer-events-none translate-y-4 opacity-0",

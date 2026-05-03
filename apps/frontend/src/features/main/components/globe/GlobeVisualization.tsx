@@ -5,7 +5,6 @@ import type { GlobeMethods } from "react-globe.gl";
 import {
   COUNTRY_FOCUS_ALTITUDE,
   COUNTRY_NAME_KO,
-  MAJOR_COUNTRIES,
 } from "@/features/main/components/globe/lib/globe.constants";
 import {
   createCountryLabelElement as buildCountryLabelElement,
@@ -30,6 +29,7 @@ import {
   AUTO_ROTATE_STOP_ALTITUDE,
   COUNTRY_CLICK_FOCUS_ALTITUDE,
   COUNTRY_OUTLINE_MODE_ALTITUDE,
+  COUNTRY_TOP10_FOCUS_ALTITUDE,
   ENABLE_KOREA_SEGMENTATION,
   GLOBE_ISSUE_COLORS,
   HOVER_RELEASE_HOLD_MS,
@@ -61,6 +61,11 @@ import { searchPlacesByText } from "@/features/main/place-search.api";
 import { useUiStore } from "@/store/ui-store";
 
 type SubIssueViewMode = "zoom" | "drilldown" | null;
+
+const koreanRegionNames =
+  typeof Intl !== "undefined" && "DisplayNames" in Intl
+    ? new Intl.DisplayNames(["ko"], { type: "region" })
+    : null;
 
 export default function GlobeVisualization({
   isLanding = false,
@@ -137,9 +142,20 @@ export default function GlobeVisualization({
   const closeRightPanel = useUiStore((state) => state.closeRightPanel);
   const isDesktopViewport = viewportSize.width >= 1024;
   const getLocalizedCountryName = useCallback((country: CountryFeature) => {
-    return (
-      COUNTRY_NAME_KO[country.properties.ISO_A3] ?? country.properties.NAME
-    );
+    const manualName = COUNTRY_NAME_KO[country.properties.ISO_A3];
+    if (manualName) return manualName;
+
+    const isoA2 = country.properties.ISO_A2;
+    if (isoA2 && /^[A-Z]{2}$/.test(isoA2)) {
+      try {
+        const localizedName = koreanRegionNames?.of(isoA2);
+        if (localizedName && localizedName !== isoA2) return localizedName;
+      } catch {
+        // 일부 특수 지역 코드는 Intl.DisplayNames가 지원하지 않을 수 있습니다.
+      }
+    }
+
+    return `${country.properties.ISO_A3} 국가`;
   }, []);
   const getFeatureKey = useCallback((feature: RenderPolygonFeature | null) => {
     if (!feature) return null;
@@ -218,13 +234,14 @@ export default function GlobeVisualization({
     )
       .then((res) => res.json())
       .then((data: GeoJsonData) => {
-        const filtered = data.features.filter((f) =>
-          MAJOR_COUNTRIES.has(f.properties.ISO_A3),
+        const validCountries = data.features.filter(
+          (feature) =>
+            feature.properties.ISO_A3 && feature.properties.ISO_A3 !== "-99",
         );
-        setCountries(filtered);
+        setCountries(validCountries);
 
         // 라벨 데이터 생성
-        const labels = filtered.map((country) => {
+        const labels = validCountries.map((country) => {
           const center = getPolygonCenter(country);
           return {
             id: country.properties.ISO_A3,
@@ -505,7 +522,7 @@ export default function GlobeVisualization({
         country.properties.ISO_A3 === "KOR"
           ? getInteriorPointFromRing(getPrimaryRing(country))
           : (targetLabel ?? getPolygonCenter(country));
-      const targetAltitude = COUNTRY_CLICK_FOCUS_ALTITUDE;
+      const targetAltitude = COUNTRY_TOP10_FOCUS_ALTITUDE;
       const targetLng = getUiBiasedLng(targetCenter.lng, targetAltitude);
       focusOnCoordinates(targetCenter.lat, targetLng, targetAltitude, duration);
     },
@@ -698,8 +715,8 @@ export default function GlobeVisualization({
     selectedIssueId,
     selectedSubIssueId,
     zoomAnchorIssueId,
+    countryIssueByIso,
     countryNameByIso,
-    countryTopIssueByIso,
     koreaIssueRegions,
     koreaAllSubIssueRegions,
     koreaInteriorCenter,
@@ -721,14 +738,13 @@ export default function GlobeVisualization({
     scaledDisplayLabels,
     subIssueConnectionPaths,
     countryTopIssueCalloutPaths,
-  } =
-    useGlobeLabelPresentation({
-      displayLabels,
-      isSubIssueZoomLevel,
-      selectedIssue,
-      selectedIssueId,
-      zoomAltitude,
-    });
+  } = useGlobeLabelPresentation({
+    displayLabels,
+    isSubIssueZoomLevel,
+    selectedIssue,
+    selectedIssueId,
+    zoomAltitude,
+  });
   const globePaths = useMemo(
     () => [
       ...countryOutlinePaths,
@@ -764,6 +780,7 @@ export default function GlobeVisualization({
     getLocalizedCountryName,
     getCountryFocusAltitude,
     countryClickFocusAltitude: COUNTRY_CLICK_FOCUS_ALTITUDE,
+    countryTop10FocusAltitude: COUNTRY_TOP10_FOCUS_ALTITUDE,
     subIssueZoomThreshold: SUB_ISSUE_ZOOM_THRESHOLD,
     subIssueListFocusAltitude: SUB_ISSUE_LIST_FOCUS_ALTITUDE,
     getIssueFocusAltitude,
@@ -787,6 +804,34 @@ export default function GlobeVisualization({
       focusOnCountryBase(country);
     },
     [focusOnCountryBase],
+  );
+  const focusOnCountrySearchPreview = useCallback(
+    (country: CountryFeature) => {
+      setSubIssueViewMode(null);
+      setZoomAnchorIssueId(null);
+      setSelectedIssueId(null);
+      setSelectedSubIssueId(null);
+      setSelectedCountry(country);
+      setHoverD(country);
+
+      const targetLabel = labelData.find(
+        (label) => label.iso === country.properties.ISO_A3,
+      );
+      const targetCenter =
+        country.properties.ISO_A3 === "KOR"
+          ? getInteriorPointFromRing(getPrimaryRing(country))
+          : (targetLabel ?? getPolygonCenter(country));
+      const targetAltitude = COUNTRY_CLICK_FOCUS_ALTITUDE;
+      const targetLng = getUiBiasedLng(targetCenter.lng, targetAltitude);
+      focusOnCoordinates(targetCenter.lat, targetLng, targetAltitude, 900);
+    },
+    [
+      focusOnCoordinates,
+      getInteriorPointFromRing,
+      getPrimaryRing,
+      getUiBiasedLng,
+      labelData,
+    ],
   );
   const handleIssueSelect = useCallback(
     (issueId: string) => {
@@ -1012,7 +1057,7 @@ export default function GlobeVisualization({
         if (isCountryInteractionDisabled) return;
         setHoverD(null);
       }}
-      onCountryFocus={focusOnCountry}
+      onCountryFocus={focusOnCountrySearchPreview}
       onMapZoomOutToGlobe={handleMapZoomOutToGlobe}
       zoomAltitude={zoomAltitude}
       mapCenter={viewCenter}

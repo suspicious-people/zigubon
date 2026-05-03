@@ -1,15 +1,230 @@
 "use client";
 
-import { LogOut, User } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import {
+  Bell,
+  ChevronRight,
+  CloudSun,
+  Compass,
+  Globe2,
+  LogIn,
+  LogOut,
+  Menu,
+  MessageCircleMore,
+  Mic,
+  Newspaper,
+  Settings,
+  SlidersHorizontal,
+  Sparkles,
+  User,
+  Volume2,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { Switch } from "@/components/ui/form/switch";
 import { LoginModal } from "@/features/auth/components/LoginModal";
 import { SignupModal } from "@/features/auth/components/SignupModal";
 import { MyPageModal } from "@/features/profile/components/MyPageModal";
 import { API_BASE_URL } from "@/lib/constants";
+import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth-store";
 import { isSignupModalActive, useUiStore } from "@/store/ui-store";
 
+type MenuGroupKey = "summary" | "account" | "voice" | "settings";
+type SettingStatus =
+  | "idle"
+  | "requesting"
+  | "granted"
+  | "denied"
+  | "unsupported";
+
+type MenuGroup = {
+  key: MenuGroupKey;
+  label: string;
+  description: string;
+  icon: LucideIcon;
+  accentClassName: string;
+};
+
+type DetailPanelProps = {
+  children: ReactNode;
+  group: MenuGroup;
+};
+
+type DetailActionProps = {
+  description?: string;
+  icon: LucideIcon;
+  label: string;
+  onClick: () => void | Promise<void>;
+  status?: string;
+};
+
+type DetailToggleProps = {
+  checked: boolean;
+  description: string;
+  icon: LucideIcon;
+  id: string;
+  label: string;
+  onCheckedChange: (checked: boolean) => void;
+};
+
+const MENU_GROUPS: MenuGroup[] = [
+  {
+    key: "summary",
+    label: "요약",
+    description: "정보 브리핑",
+    icon: Sparkles,
+    accentClassName:
+      "border-cyan-200/35 bg-cyan-300/14 text-cyan-100 shadow-[0_0_30px_rgba(103,232,249,0.16)]",
+  },
+  {
+    key: "account",
+    label: "계정",
+    description: "로그인과 개인화",
+    icon: User,
+    accentClassName:
+      "border-violet-200/35 bg-violet-300/14 text-violet-100 shadow-[0_0_30px_rgba(196,181,253,0.16)]",
+  },
+  {
+    key: "voice",
+    label: "음성",
+    description: "말하기와 답변",
+    icon: Mic,
+    accentClassName:
+      "border-emerald-200/35 bg-emerald-300/14 text-emerald-100 shadow-[0_0_30px_rgba(110,231,183,0.16)]",
+  },
+  {
+    key: "settings",
+    label: "설정",
+    description: "권한과 알림",
+    icon: Settings,
+    accentClassName:
+      "border-amber-200/35 bg-amber-300/14 text-amber-100 shadow-[0_0_30px_rgba(252,211,77,0.16)]",
+  },
+];
+
+const SETTING_STATUS_LABELS: Record<SettingStatus, string> = {
+  idle: "",
+  requesting: "확인 중",
+  granted: "허용됨",
+  denied: "차단됨",
+  unsupported: "미지원",
+};
+
+function statusLabel(status: SettingStatus) {
+  return SETTING_STATUS_LABELS[status] || undefined;
+}
+
+function DetailPanel({ children, group }: DetailPanelProps) {
+  const Icon = group.icon;
+
+  return (
+    <div className="absolute left-[5.65rem] top-1/2 w-[min(17.5rem,calc(100vw-6.5rem))] -translate-y-1/2 rounded-2xl border border-white/14 bg-[#071221]/88 p-3 text-white shadow-[0_24px_70px_rgba(2,8,23,0.46)] ring-1 ring-white/5 backdrop-blur-2xl">
+      <div className="mb-3 flex items-center gap-3 px-1">
+        <span
+          className={cn(
+            "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border",
+            group.accentClassName,
+          )}
+        >
+          <Icon className="h-4.5 w-4.5" />
+        </span>
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold text-white">
+            {group.label}
+          </p>
+          <p className="truncate text-xs text-white/50">{group.description}</p>
+        </div>
+      </div>
+      <div className="space-y-2">{children}</div>
+    </div>
+  );
+}
+
+function DetailAction({
+  description,
+  icon: Icon,
+  label,
+  onClick,
+  status,
+}: DetailActionProps) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="group flex w-full items-center gap-3 rounded-xl border border-white/9 bg-white/[0.045] px-3 py-2.5 text-left text-white transition-colors hover:border-cyan-200/28 hover:bg-white/[0.09] focus-visible:border-cyan-200/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200/25"
+    >
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/12 bg-white/8 text-white/76">
+        <Icon className="h-4 w-4" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-semibold text-white/92">
+          {label}
+        </span>
+        {description ? (
+          <span className="mt-0.5 block truncate text-xs text-white/48">
+            {description}
+          </span>
+        ) : null}
+      </span>
+      {status ? (
+        <span className="shrink-0 rounded-lg border border-white/10 bg-white/7 px-2 py-1 text-[0.6875rem] font-semibold text-white/58">
+          {status}
+        </span>
+      ) : (
+        <ChevronRight className="h-4 w-4 shrink-0 text-white/28 transition-colors group-hover:text-white/62" />
+      )}
+    </button>
+  );
+}
+
+function DetailToggle({
+  checked,
+  description,
+  icon: Icon,
+  id,
+  label,
+  onCheckedChange,
+}: DetailToggleProps) {
+  return (
+    <div className="flex items-center gap-3 rounded-xl border border-white/9 bg-white/[0.045] px-3 py-2.5 transition-colors hover:border-cyan-200/28 hover:bg-white/[0.09]">
+      <span
+        className={cn(
+          "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border",
+          checked
+            ? "border-emerald-200/25 bg-emerald-300/14 text-emerald-100"
+            : "border-white/12 bg-white/8 text-white/74",
+        )}
+      >
+        <Icon className="h-4 w-4" />
+      </span>
+      <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer">
+        <span className="block truncate text-sm font-semibold text-white/92">
+          {label}
+        </span>
+        <span className="mt-0.5 block truncate text-xs text-white/48">
+          {description}
+        </span>
+      </label>
+      <Switch
+        id={id}
+        checked={checked}
+        onCheckedChange={onCheckedChange}
+        aria-label={`${label} 토글`}
+      />
+    </div>
+  );
+}
+
 export default function FloatingAuthControls() {
+  const router = useRouter();
+  const [isMenuVisible, setIsMenuVisible] = useState(false);
+  const [activeGroup, setActiveGroup] = useState<MenuGroupKey | null>(null);
+  const [microphoneStatus, setMicrophoneStatus] =
+    useState<SettingStatus>("idle");
+  const [notificationStatus, setNotificationStatus] =
+    useState<SettingStatus>("idle");
+
   const isLoggedIn = useAuthStore((state) => state.isLoggedIn);
   const signupStep = useAuthStore((state) => state.signupStep);
   const userId = useAuthStore((state) => state.userId);
@@ -27,6 +242,9 @@ export default function FloatingAuthControls() {
   const requestSpeechAnswerPreview = useUiStore(
     (state) => state.requestSpeechAnswerPreview,
   );
+  const chatbotPanelOpen = useUiStore((state) => state.chatbotPanelOpen);
+  const toggleChatbotPanel = useUiStore((state) => state.toggleChatbotPanel);
+  const openInfoModal = useUiStore((state) => state.openInfoModal);
   const openLoginModal = useUiStore((state) => state.openLoginModal);
   const openMyPageModal = useUiStore((state) => state.openMyPageModal);
   const openSignupStepModal = useUiStore((state) => state.openSignupStepModal);
@@ -35,6 +253,19 @@ export default function FloatingAuthControls() {
   const isLoginModalOpen = activeModal === "login";
   const isMyPageModalOpen = activeModal === "mypage";
   const isSignupModalOpen = isSignupModalActive(activeModal);
+  const activeGroupMeta =
+    MENU_GROUPS.find((group) => group.key === activeGroup) ?? null;
+
+  const closeFloatingMenu = () => {
+    setIsMenuVisible(false);
+    setActiveGroup(null);
+  };
+
+  const runDetailAction =
+    (action: () => void | Promise<void>) => () => {
+      void action();
+      closeFloatingMenu();
+    };
 
   const handleMemberLogin = (payload: {
     userId: string;
@@ -72,90 +303,296 @@ export default function FloatingAuthControls() {
     }
   };
 
-  return (
-    <div className="pointer-events-auto fixed right-4 top-4 z-[80] flex items-center gap-2 text-white">
-      <div className="flex items-center gap-2">
-        <label
-          htmlFor="floating-voice-mode-toggle"
-          className="flex h-10 items-center gap-2 rounded-full border border-white/12 bg-black/20 px-3 text-xs font-medium text-white/80 shadow-[0_10px_28px_rgba(0,0,0,0.18)] backdrop-blur-md"
-        >
-          <span className="hidden sm:inline">음성 모드</span>
-          <span className="sm:hidden">음성</span>
-          <Switch
-            id="floating-voice-mode-toggle"
+  const handleMyPage = () => {
+    if (isLoggedIn) {
+      openMyPageModal();
+      return;
+    }
+
+    openLoginModal();
+  };
+
+  const handleMicrophoneSettings = async () => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setMicrophoneStatus("unsupported");
+      return;
+    }
+
+    setMicrophoneStatus("requesting");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach((track) => track.stop());
+      setMicrophoneStatus("granted");
+    } catch {
+      setMicrophoneStatus("denied");
+    }
+  };
+
+  const handleNotificationSettings = async () => {
+    if (!("Notification" in window)) {
+      setNotificationStatus("unsupported");
+      return;
+    }
+
+    if (Notification.permission === "granted") {
+      setNotificationStatus("granted");
+      return;
+    }
+
+    if (Notification.permission === "denied") {
+      setNotificationStatus("denied");
+      return;
+    }
+
+    setNotificationStatus("requesting");
+    const permission = await Notification.requestPermission();
+    setNotificationStatus(permission === "granted" ? "granted" : "denied");
+  };
+
+  const renderDetailPanel = () => {
+    if (!activeGroupMeta) {
+      return null;
+    }
+
+    if (activeGroup === "summary") {
+      return (
+        <DetailPanel group={activeGroupMeta}>
+          <DetailAction
+            icon={CloudSun}
+            label="날씨"
+            description="지역별 오늘 날씨"
+            onClick={runDetailAction(() => openInfoModal("weather"))}
+          />
+          <DetailAction
+            icon={Globe2}
+            label="세계 Top 이슈"
+            description="글로벌 주요 이슈"
+            onClick={runDetailAction(() => openInfoModal("world_top_issues"))}
+          />
+          <DetailAction
+            icon={Newspaper}
+            label="사용자 맞춤/요약"
+            description="관심사 기반 이슈"
+            onClick={runDetailAction(() =>
+              openInfoModal("personalized_issues"),
+            )}
+          />
+        </DetailPanel>
+      );
+    }
+
+    if (activeGroup === "account") {
+      return (
+        <DetailPanel group={activeGroupMeta}>
+          {isLoggedIn ? (
+            <DetailAction
+              icon={LogOut}
+              label="로그아웃"
+              description={userRole ?? "USER"}
+              onClick={runDetailAction(handleLogout)}
+            />
+          ) : (
+            <DetailAction
+              icon={LogIn}
+              label="로그인"
+              description="소셜 계정으로 시작"
+              onClick={runDetailAction(openLoginModal)}
+            />
+          )}
+          <DetailAction
+            icon={User}
+            label="마이페이지"
+            description={isLoggedIn ? "개인화 상태" : "로그인 필요"}
+            onClick={runDetailAction(handleMyPage)}
+          />
+          <DetailAction
+            icon={Compass}
+            label="온보딩"
+            description="관심사 설정"
+            onClick={runDetailAction(() => router.push("/onboarding-preview"))}
+          />
+        </DetailPanel>
+      );
+    }
+
+    if (activeGroup === "voice") {
+      return (
+        <DetailPanel group={activeGroupMeta}>
+          <DetailAction
+            icon={MessageCircleMore}
+            label={chatbotPanelOpen ? "도우미 닫기" : "도우미 열기"}
+            description="대화 패널"
+            onClick={runDetailAction(toggleChatbotPanel)}
+          />
+          <DetailToggle
+            id="hover-voice-mode-toggle"
+            icon={Mic}
+            label="음성모드"
+            description="말하기"
             checked={voiceModeEnabled}
             onCheckedChange={setVoiceModeEnabled}
-            aria-label="음성 모드 토글"
           />
-        </label>
-        <label
-          htmlFor="floating-speech-answer-toggle"
-          className="flex h-10 items-center gap-2 rounded-full border border-white/12 bg-black/20 px-3 text-xs font-medium text-white/80 shadow-[0_10px_28px_rgba(0,0,0,0.18)] backdrop-blur-md"
-          title="챗봇 답변을 음성으로 들려줍니다."
-        >
-          <span className="hidden sm:inline">음성 답변</span>
-          <span className="sm:hidden">답변</span>
-          <Switch
-            id="floating-speech-answer-toggle"
+          <DetailToggle
+            id="hover-speech-answer-toggle"
+            icon={Volume2}
+            label="음성답변"
+            description="답변 읽기"
             checked={speechAnswerEnabled}
             onCheckedChange={handleSpeechAnswerToggle}
-            aria-label="음성 답변 토글"
           />
-        </label>
-      </div>
-      {isLoggedIn ? (
-        <>
-          <button
-            type="button"
-            onClick={openMyPageModal}
-            className="flex h-10 items-center gap-2 rounded-full border border-white/12 bg-black/24 px-3 text-xs font-medium text-white/88 shadow-[0_10px_28px_rgba(0,0,0,0.22)] backdrop-blur-md transition-colors hover:bg-white/12 hover:text-white"
-          >
-            <User className="h-4 w-4" />
-            <span className="hidden sm:inline">My Page</span>
-            <span className="hidden text-white/52 lg:inline">
-              {userRole ?? "USER"}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={handleLogout}
-            aria-label="로그아웃"
-            title="로그아웃"
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-white/12 bg-black/18 text-white/72 shadow-[0_10px_28px_rgba(0,0,0,0.18)] backdrop-blur-md transition-colors hover:bg-white/12 hover:text-white"
-          >
-            <LogOut className="h-4 w-4" />
-          </button>
-          <MyPageModal
-            open={isMyPageModalOpen}
-            onOpenChange={(open) => (open ? openMyPageModal() : closeModal())}
-            userId={userId}
-            userRole={userRole}
-          />
-        </>
-      ) : (
-        <>
-          <button
-            type="button"
-            onClick={openLoginModal}
-            className="flex h-10 items-center gap-2 rounded-full border border-white/12 bg-black/24 px-3 text-xs font-medium text-white/88 shadow-[0_10px_28px_rgba(0,0,0,0.22)] backdrop-blur-md transition-colors hover:bg-white/12 hover:text-white"
-          >
-            <User className="h-4 w-4" />
-            로그인
-          </button>
-          <LoginModal
-            open={isLoginModalOpen}
-            onOpenChange={(open) => (open ? openLoginModal() : closeModal())}
-            onMemberLogin={handleMemberLogin}
-            onNewSignupStart={handleNewSignupStart}
-          />
-          <SignupModal
-            open={isSignupModalOpen}
-            onOpenChange={(open) =>
-              open ? openSignupStepModal(signupStep) : closeModal()
+        </DetailPanel>
+      );
+    }
+
+    return (
+      <DetailPanel group={activeGroupMeta}>
+        <DetailAction
+          icon={SlidersHorizontal}
+          label="마이크 설정"
+          description="브라우저 권한 확인"
+          status={statusLabel(microphoneStatus)}
+          onClick={handleMicrophoneSettings}
+        />
+        <DetailAction
+          icon={Bell}
+          label="알림설정"
+          description="브라우저 알림 권한"
+          status={statusLabel(notificationStatus)}
+          onClick={handleNotificationSettings}
+        />
+      </DetailPanel>
+    );
+  };
+
+  return (
+    <>
+      <aside
+        className="pointer-events-none fixed inset-y-0 left-0 z-[45] w-[min(25rem,100vw)] text-white"
+        aria-label="왼쪽 호버 메뉴"
+      >
+        <div
+          className={cn(
+            "pointer-events-auto absolute left-0 top-1/2 h-[min(35rem,calc(100vh-2rem))] -translate-y-1/2 transition-[width] duration-200 ease-out",
+            isMenuVisible
+              ? "w-[min(24.5rem,100vw)]"
+              : "w-10 sm:w-11",
+          )}
+          onMouseEnter={() => setIsMenuVisible(true)}
+          onMouseLeave={closeFloatingMenu}
+          onFocusCapture={() => setIsMenuVisible(true)}
+          onBlurCapture={(event) => {
+            const nextTarget = event.relatedTarget;
+            if (
+              !(nextTarget instanceof Node) ||
+              !event.currentTarget.contains(nextTarget)
+            ) {
+              closeFloatingMenu();
             }
+          }}
+        >
+          <div
+            aria-hidden="true"
+            className={cn(
+              "pointer-events-none absolute left-0 top-1/2 h-[min(36rem,calc(100vh-3rem))] w-28 -translate-y-1/2 bg-gradient-to-r from-cyan-200/24 via-emerald-200/10 to-transparent opacity-0 blur-2xl transition-opacity duration-300",
+              isMenuVisible && "opacity-100",
+            )}
           />
-        </>
-      )}
-    </div>
+          <div
+            aria-hidden="true"
+            className={cn(
+              "pointer-events-none absolute left-2.5 top-1/2 flex -translate-y-1/2 items-center gap-1.5 transition-all duration-300 sm:left-3",
+              isMenuVisible
+                ? "-translate-x-3 opacity-0 blur-sm"
+                : "translate-x-0 opacity-[0.55] blur-0",
+            )}
+          >
+            <span
+              className={cn(
+                "h-[21rem] w-1 rounded-full bg-cyan-100/62 shadow-[0_0_22px_rgba(125,211,252,0.34)] transition-all duration-300",
+                isMenuVisible ? "scale-y-90" : "scale-y-100",
+              )}
+            />
+            <span
+              className={cn(
+                "flex h-8 w-8 items-center justify-center rounded-full border border-cyan-100/18 bg-[#071221]/48 text-cyan-50/46 shadow-[0_12px_30px_rgba(2,8,23,0.22)] backdrop-blur-xl transition-all duration-300",
+                isMenuVisible &&
+                  "translate-x-0.5 border-cyan-100/0 bg-[#0a1b31]/0 text-cyan-50/0 shadow-none",
+              )}
+            >
+              <Menu className="h-4 w-4" />
+            </span>
+          </div>
+
+          <nav
+            className={cn(
+              "absolute left-3 top-1/2 flex -translate-y-1/2 flex-col gap-3 transition-all duration-300 ease-out sm:left-4",
+              isMenuVisible
+                ? "pointer-events-auto translate-x-0 opacity-100 blur-0"
+                : "pointer-events-none -translate-x-8 opacity-0 blur-sm",
+            )}
+            aria-label="대표 메뉴"
+          >
+            {MENU_GROUPS.map((group, index) => {
+              const Icon = group.icon;
+              const isActive = activeGroup === group.key;
+
+              return (
+                <button
+                  key={group.key}
+                  type="button"
+                  onClick={() =>
+                    setActiveGroup((current) =>
+                      current === group.key ? null : group.key,
+                    )
+                  }
+                  className={cn(
+                    "group flex w-[4.25rem] flex-col items-center gap-1.5 rounded-2xl border bg-[#071221]/76 px-2 py-3 text-center shadow-[0_16px_46px_rgba(2,8,23,0.34)] backdrop-blur-2xl transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#0a1b31]/88 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200/35 sm:w-[4.75rem]",
+                    isActive
+                      ? "border-cyan-100/38 ring-1 ring-cyan-100/18"
+                      : "border-white/13",
+                  )}
+                  style={{
+                    transitionDelay: isMenuVisible ? `${index * 35}ms` : "0ms",
+                  }}
+                  aria-expanded={isActive}
+                >
+                  <span
+                    className={cn(
+                      "flex h-10 w-10 items-center justify-center rounded-xl border transition-transform duration-200 group-hover:scale-105",
+                      group.accentClassName,
+                    )}
+                  >
+                    <Icon className="h-4.5 w-4.5" />
+                  </span>
+                  <span className="text-xs font-semibold text-white/88">
+                    {group.label}
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+          {renderDetailPanel()}
+        </div>
+      </aside>
+
+      <LoginModal
+        open={isLoginModalOpen}
+        onOpenChange={(open) => (open ? openLoginModal() : closeModal())}
+        onMemberLogin={handleMemberLogin}
+        onNewSignupStart={handleNewSignupStart}
+      />
+      <SignupModal
+        open={isSignupModalOpen}
+        onOpenChange={(open) =>
+          open ? openSignupStepModal(signupStep) : closeModal()
+        }
+      />
+      <MyPageModal
+        open={isMyPageModalOpen}
+        onOpenChange={(open) => (open ? openMyPageModal() : closeModal())}
+        userId={userId}
+        userRole={userRole}
+      />
+    </>
   );
 }

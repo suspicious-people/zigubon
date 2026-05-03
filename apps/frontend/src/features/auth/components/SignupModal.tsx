@@ -76,6 +76,7 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
   const chooseSignupLink = useAuthStore((state) => state.chooseSignupLink);
   const nextSignupStep = useAuthStore((state) => state.nextSignupStep);
   const prevSignupStep = useAuthStore((state) => state.prevSignupStep);
+  const resetSignup = useAuthStore((state) => state.resetSignup);
   const openSignupStepModal = useUiStore((state) => state.openSignupStepModal);
   const closeModal = useUiStore((state) => state.closeModal);
   const [isCompleting, setIsCompleting] = useState(false);
@@ -183,6 +184,11 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
     openSignupStepModal(Math.max(1, signupStep - 1) as 1 | 2 | 3);
   };
 
+  const handleExitOnboarding = () => {
+    resetSignup();
+    closeModal();
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -252,6 +258,7 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
               onPrev={handlePrev}
               onNext={handleNext}
               onComplete={handleComplete}
+              onExit={handleExitOnboarding}
             />
           </OnboardingCockpitFrame>
         )}

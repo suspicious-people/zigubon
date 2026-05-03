@@ -58,6 +58,7 @@ type UiState = {
   voiceModeEnabled: boolean;
   speechAnswerEnabled: boolean;
   speechAnswerPreviewRequestId: number;
+  chatbotPanelOpen: boolean;
   pendingIssueFocus: PendingIssueFocus | null;
   pendingCountryFocus: PendingCountryFocus | null;
   rightPanel: RightPanelState;
@@ -66,6 +67,8 @@ type UiState = {
   setVoiceModeEnabled: (enabled: boolean) => void;
   setSpeechAnswerEnabled: (enabled: boolean) => void;
   requestSpeechAnswerPreview: () => void;
+  setChatbotPanelOpen: (open: boolean) => void;
+  toggleChatbotPanel: () => void;
   closeModal: () => void;
   openInfoModal: (type: InfoModalType, payload?: InfoModalPayload) => void;
   closeInfoModal: () => void;
@@ -155,6 +158,7 @@ export const useUiStore = create<UiState>((set) => ({
   voiceModeEnabled: false,
   speechAnswerEnabled: false,
   speechAnswerPreviewRequestId: 0,
+  chatbotPanelOpen: false,
   pendingIssueFocus: null,
   pendingCountryFocus: null,
   rightPanel: initialRightPanel,
@@ -165,6 +169,11 @@ export const useUiStore = create<UiState>((set) => ({
   requestSpeechAnswerPreview: () =>
     set((state) => ({
       speechAnswerPreviewRequestId: state.speechAnswerPreviewRequestId + 1,
+    })),
+  setChatbotPanelOpen: (open) => set({ chatbotPanelOpen: open }),
+  toggleChatbotPanel: () =>
+    set((state) => ({
+      chatbotPanelOpen: !state.chatbotPanelOpen,
     })),
   closeModal: () => set({ activeModal: "none" }),
   openInfoModal: (type, payload) =>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import type { SignupProfile, SignupStep } from "@/store/auth-store";
 import { OnboardingCockpitFrame } from "@/features/onboarding/components/OnboardingCockpitFrame";
 import { OnboardingSurvey } from "@/features/onboarding/components/OnboardingSurvey";
@@ -18,6 +19,7 @@ const initialPreviewProfile: SignupProfile = {
 };
 
 export default function OnboardingPreviewPage() {
+  const router = useRouter();
   const [step, setStep] = useState<SignupStep>(1);
   const [profile, setProfile] = useState<SignupProfile>(initialPreviewProfile);
   const [isCompleting, setIsCompleting] = useState(false);
@@ -40,6 +42,12 @@ export default function OnboardingPreviewPage() {
       setIsCompleting(false);
       window.alert("온보딩 UI 미리보기 완료");
     }, 450);
+  };
+
+  const handleExit = () => {
+    setProfile(initialPreviewProfile);
+    setStep(1);
+    router.back();
   };
 
   return (
@@ -69,6 +77,7 @@ export default function OnboardingPreviewPage() {
             );
           }}
           onComplete={handleComplete}
+          onExit={handleExit}
         />
       </OnboardingCockpitFrame>
     </main>

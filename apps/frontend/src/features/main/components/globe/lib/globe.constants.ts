@@ -3,12 +3,21 @@ import type {
   IssueData,
 } from "@/features/main/components/globe/lib/globe.types";
 
-export const MOCK_COUNTRY_CODES = ["KOR", "JPN", "ARE", "USA"] as const;
+export const ISSUE_ENABLED_COUNTRY_CODES = [
+  "KOR",
+  "JPN",
+  "ARE",
+  "USA",
+] as const;
 
-export const MOCK_COUNTRY_CODE_SET = new Set<string>(MOCK_COUNTRY_CODES);
+export const ISSUE_ENABLED_COUNTRY_CODE_SET = new Set<string>(
+  ISSUE_ENABLED_COUNTRY_CODES,
+);
 
-// 현재 지구본 목업 대상 국가만 로드합니다.
-export const MAJOR_COUNTRIES = MOCK_COUNTRY_CODE_SET;
+// 현재 메인/Top10/서브이슈 목업 데이터가 준비된 국가만 이슈 기능을 노출합니다.
+export const MOCK_COUNTRY_CODES = ISSUE_ENABLED_COUNTRY_CODES;
+
+export const MOCK_COUNTRY_CODE_SET = ISSUE_ENABLED_COUNTRY_CODE_SET;
 
 export const COUNTRY_DETAIL_ZOOM_THRESHOLD = 1.15;
 export const COUNTRY_ISSUE_LABEL_ZOOM_THRESHOLD = 0.4;

@@ -97,7 +97,9 @@ export function useGlobePolygons({
   getFeatureKey,
   relatedCountryCodesRef,
 }: UseGlobePolygonsParams) {
-  const isCountryOutlineMode = zoomAltitude < countryOutlineModeAltitude;
+  const isCountryOutlineMode =
+    Boolean(selectedIssueId || selectedSubIssueId) &&
+    zoomAltitude < countryOutlineModeAltitude;
   const countryVisuals = useMemo(
     () => ({
       defaultFill: "rgba(0, 0, 0, 0)",

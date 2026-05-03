@@ -24,6 +24,7 @@ import {
   getAngularDistanceDeg,
   type RenderPolygonFeature,
 } from "@/features/main/components/globe/lib/globeVisualization.shared";
+import { COUNTRY_TOP10_FOCUS_ALTITUDE } from "@/features/main/components/globe/lib/globeVisualization.config";
 
 type UseGlobeLabelsParams = {
   isLanding: boolean;
@@ -43,8 +44,8 @@ type UseGlobeLabelsParams = {
   selectedIssueId: string | null;
   selectedSubIssueId: string | null;
   zoomAnchorIssueId: string | null;
+  countryIssueByIso: Map<string, CountryIssueData>;
   countryNameByIso: Map<string, string>;
-  countryTopIssueByIso: Map<string, string>;
   koreaIssueRegions: RenderPolygonFeature[];
   koreaAllSubIssueRegions: RenderPolygonFeature[];
   koreaInteriorCenter: { lat: number; lng: number } | null;
@@ -109,7 +110,7 @@ const getCountryTopIssueCalloutPosition = (
     horizontalDirectionOverride ?? (lngDeltaFromView >= 0 ? 1 : -1);
   const lngOffset =
     horizontalDirection * (8.5 + (seed % 3) * 1.25) * distanceMultiplier;
-  const latOffset = (seed % 5 - 2) * 1.05 + (lat - viewCenter.lat) * 0.08;
+  const latOffset = ((seed % 5) - 2) * 1.05 + (lat - viewCenter.lat) * 0.08;
   const calloutLat = clampGlobeLat(lat + latOffset);
   const calloutLng = normalizeGlobeLng(lng + lngOffset);
 
@@ -148,8 +149,8 @@ export function useGlobeLabels({
   selectedIssueId,
   selectedSubIssueId,
   zoomAnchorIssueId,
+  countryIssueByIso,
   countryNameByIso,
-  countryTopIssueByIso,
   koreaIssueRegions,
   koreaAllSubIssueRegions,
   koreaInteriorCenter,
@@ -602,61 +603,71 @@ export function useGlobeLabels({
     ],
   );
 
-  const defaultCountryTopIssueLabels = useMemo(
-    () => {
-      const labelCalloutItems = labelData.map((label) => {
-        const countryName = countryNameByIso.get(label.iso) ?? label.iso;
-        const topIssue =
-          countryTopIssueByIso.get(label.iso) ?? "이슈 정보 없음";
-        const preferredCallout = getCountryTopIssueCalloutPosition(
-          label.lat,
-          label.lng,
-          label.iso,
-          viewCenter,
-        );
-        return { countryName, label, preferredCallout, topIssue };
-      });
+  const defaultCountryTopIssueLabels = useMemo(() => {
+    const labelCalloutItems = labelData.flatMap((label) => {
+      const countryIssue = countryIssueByIso.get(label.iso);
+      if (!countryIssue) return [];
 
-      const directionByIso = new Map<string, -1 | 1>(
-        labelCalloutItems.map((item) => [
-          item.label.iso,
-          item.preferredCallout.horizontalDirection,
-        ]),
+      const topIssue = countryIssue.issues[0] ?? null;
+      if (!topIssue) return [];
+
+      const countryName = countryNameByIso.get(label.iso) ?? label.iso;
+      const preferredCallout = getCountryTopIssueCalloutPosition(
+        label.lat,
+        label.lng,
+        label.iso,
+        viewCenter,
       );
-      const distanceMultiplierByIso = new Map<string, number>();
+      return {
+        countryIssue,
+        countryName,
+        label,
+        preferredCallout,
+        topIssue,
+      };
+    });
 
-      for (let i = 0; i < labelCalloutItems.length; i += 1) {
-        for (let j = i + 1; j < labelCalloutItems.length; j += 1) {
-          const current = labelCalloutItems[i];
-          const next = labelCalloutItems[j];
-          if (
-            !doCountryTopIssueCalloutsOverlap(
-              current.preferredCallout,
-              next.preferredCallout,
-            )
-          ) {
-            continue;
-          }
+    const directionByIso = new Map<string, -1 | 1>(
+      labelCalloutItems.map((item) => [
+        item.label.iso,
+        item.preferredCallout.horizontalDirection,
+      ]),
+    );
+    const distanceMultiplierByIso = new Map<string, number>();
 
-          const nextIsEast =
-            normalizeGlobeLng(next.label.lng - current.label.lng) >= 0;
-          const westIso = nextIsEast ? current.label.iso : next.label.iso;
-          const eastIso = nextIsEast ? next.label.iso : current.label.iso;
-
-          directionByIso.set(westIso, -1);
-          directionByIso.set(eastIso, 1);
-          distanceMultiplierByIso.set(
-            westIso,
-            Math.max(distanceMultiplierByIso.get(westIso) ?? 1, 1.85),
-          );
-          distanceMultiplierByIso.set(
-            eastIso,
-            Math.max(distanceMultiplierByIso.get(eastIso) ?? 1, 1.85),
-          );
+    for (let i = 0; i < labelCalloutItems.length; i += 1) {
+      for (let j = i + 1; j < labelCalloutItems.length; j += 1) {
+        const current = labelCalloutItems[i];
+        const next = labelCalloutItems[j];
+        if (
+          !doCountryTopIssueCalloutsOverlap(
+            current.preferredCallout,
+            next.preferredCallout,
+          )
+        ) {
+          continue;
         }
-      }
 
-      return labelCalloutItems.map(({ countryName, label, topIssue }) => {
+        const nextIsEast =
+          normalizeGlobeLng(next.label.lng - current.label.lng) >= 0;
+        const westIso = nextIsEast ? current.label.iso : next.label.iso;
+        const eastIso = nextIsEast ? next.label.iso : current.label.iso;
+
+        directionByIso.set(westIso, -1);
+        directionByIso.set(eastIso, 1);
+        distanceMultiplierByIso.set(
+          westIso,
+          Math.max(distanceMultiplierByIso.get(westIso) ?? 1, 1.85),
+        );
+        distanceMultiplierByIso.set(
+          eastIso,
+          Math.max(distanceMultiplierByIso.get(eastIso) ?? 1, 1.85),
+        );
+      }
+    }
+
+    return labelCalloutItems.map(
+      ({ countryIssue, countryName, label, topIssue }) => {
         const callout = getCountryTopIssueCalloutPosition(
           label.lat,
           label.lng,
@@ -665,22 +676,56 @@ export function useGlobeLabels({
           directionByIso.get(label.iso),
           distanceMultiplierByIso.get(label.iso) ?? 1,
         );
+        const focusCountry =
+          countries.find(
+            (country) => country.properties.ISO_A3 === label.iso,
+          ) ?? null;
+        const targetIssueId = countryIssue.issues[0]?.id ?? null;
 
         return {
           ...label,
           lat: callout.lat,
           lng: callout.lng,
-          issueTitle: topIssue,
+          issueTitle: topIssue.title,
           countryName,
-          topIssueTitle: topIssue,
+          topIssueTitle: topIssue.title,
           altitude: COUNTRY_TOP_ISSUE_LABEL_ALTITUDE,
           connectorPoints: callout.connectorPoints,
           kind: "countryTopIssue" as const,
+          onClick: () => {
+            if (!focusCountry || !targetIssueId) return;
+            const countryCenter =
+              labelCenterByIso.get(focusCountry.properties.ISO_A3) ??
+              getPolygonCenter(focusCountry);
+
+            setSelectedCountry(focusCountry);
+            setSelectedIssueId(targetIssueId);
+            setSelectedSubIssueId(null);
+            setZoomAnchorIssueId(targetIssueId);
+            focusOnCoordinates(
+              countryCenter.lat,
+              getUiBiasedLng(countryCenter.lng, COUNTRY_TOP10_FOCUS_ALTITUDE),
+              COUNTRY_TOP10_FOCUS_ALTITUDE,
+              820,
+            );
+          },
         } satisfies LabelData;
-      });
-    },
-    [countryNameByIso, countryTopIssueByIso, labelData, viewCenter],
-  );
+      },
+    );
+  }, [
+    countries,
+    countryIssueByIso,
+    countryNameByIso,
+    focusOnCoordinates,
+    getUiBiasedLng,
+    labelCenterByIso,
+    labelData,
+    setSelectedCountry,
+    setSelectedIssueId,
+    setSelectedSubIssueId,
+    setZoomAnchorIssueId,
+    viewCenter,
+  ]);
 
   const baseDisplayLabels = useMemo(() => {
     if (isLanding) return [];
