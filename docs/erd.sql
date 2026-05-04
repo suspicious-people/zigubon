@@ -129,9 +129,8 @@ CREATE TABLE pipeline_runs (
 
 CREATE TABLE issues ( -- 상위 이슈와 서브이슈를 함께 저장하는 계층형 이슈 테이블
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(), -- 이슈 PK
-    parent_id UUID REFERENCES issues(id) ON DELETE CASCADE, -- 상위 이슈 PK, ROOT 이슈는 NULL
-    issue_type VARCHAR(20) NOT NULL DEFAULT 'ROOT'
-        CHECK (issue_type IN ('ROOT', 'SUB')), -- 이슈 유형: ROOT=국가별 상위 이슈, SUB=세부 이슈
+    parent_id UUID, -- 상위 이슈 PK, ROOT 이슈는 NULL
+    issue_type VARCHAR(20) NOT NULL DEFAULT 'ROOT', -- 이슈 유형: ROOT=국가별 상위 이슈, SUB=세부 이슈
     title_ko VARCHAR(300) NOT NULL, -- 이슈 대표 제목
     first_detected_at TIMESTAMPTZ, -- 이슈 최초 감지 시각
     last_detected_at TIMESTAMPTZ, -- 이슈 마지막 감지 시각
@@ -139,10 +138,16 @@ CREATE TABLE issues ( -- 상위 이슈와 서브이슈를 함께 저장하는 �
     hot_score NUMERIC(10, 4) NOT NULL DEFAULT 0, -- 이슈 화제성 점수
     article_count INT NOT NULL DEFAULT 0, -- 연결된 기사 수 캐시
     embedding VECTOR(384), -- 이슈 임베딩 벡터, 사용하는 모델 차원에 맞춰 조정 필요
-    pipeline_run_id BIGINT REFERENCES pipeline_runs(id) ON DELETE SET NULL,
+    pipeline_run_id BIGINT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 이슈 생성 시각
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 이슈 마지막 수정 시각
-    CHECK (
+    CONSTRAINT fk_issues_parent_id
+        FOREIGN KEY (parent_id) REFERENCES issues(id) ON DELETE CASCADE,
+    CONSTRAINT fk_issues_pipeline_run_id
+        FOREIGN KEY (pipeline_run_id) REFERENCES pipeline_runs(id) ON DELETE SET NULL,
+    CONSTRAINT chk_issues_issue_type
+        CHECK (issue_type IN ('ROOT', 'SUB')),
+    CONSTRAINT chk_issues_parent_matches_type CHECK (
         (issue_type = 'ROOT' AND parent_id IS NULL)
         OR
         (issue_type = 'SUB' AND parent_id IS NOT NULL)
@@ -159,7 +164,7 @@ CREATE TABLE issue_summaries ( -- 이슈 요약 생성 결과와 생성 상태�
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW() -- 요약 마지막 수정 시각
 );
 
-CREATE TABLE articles ( -- 수집된 기사 원문/번역/요약 정보를 저장하는 테이블
+CREATE TABLE articles ( -- 수집된 기사 원문과 처리 상태를 저장하는 테이블
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(), -- 기사 PK
     source_id BIGINT NOT NULL REFERENCES news_sources(id) ON DELETE RESTRICT, -- 기사 출처, 출처 삭제 제한
     external_id VARCHAR(255), -- 외부 API/RSS/크롤러에서 제공한 기사 식별자
@@ -169,17 +174,18 @@ CREATE TABLE articles ( -- 수집된 기사 원문/번역/요약 정보를 저�
     original_title TEXT NOT NULL, -- 원문 제목
     original_content TEXT, -- 원문 본문, 정책/용량상 필요 시 excerpt만 저장 가능
     translated_title_ko TEXT, -- 한국어 번역 제목
-    translated_content_ko TEXT, -- 한국어 번역 본문
     thumbnail_url TEXT, -- 기사 대표 이미지 URL
     published_at TIMESTAMPTZ, -- 기사 발행 시각
     collected_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 우리 시스템이 기사를 수집한 시각
-    issue_id UUID REFERENCES issues(id) ON DELETE SET NULL, -- 현재 연결된 이슈, 미분류 또는 삭제 시 NULL
+    issue_id UUID, -- 현재 연결된 이슈, 미분류 또는 삭제 시 NULL
     cluster_score NUMERIC(10, 4) NOT NULL DEFAULT 0, -- 클러스터링 신뢰도/유사도 점수
     processing_status VARCHAR(20) NOT NULL DEFAULT 'RAW'
         CHECK (processing_status IN ('RAW', 'TRANSLATED', 'SUMMARIZED', 'CLUSTERED', 'FAILED')), -- 기사 처리 파이프라인 상태
     embedding VECTOR(384), -- 기사 임베딩 벡터, 사용하는 임베딩 모델 차원에 맞춰 조정 필요
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 기사 레코드 생성 시각
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 기사 레코드 마지막 수정 시각
+    CONSTRAINT fk_articles_issue_id
+        FOREIGN KEY (issue_id) REFERENCES issues(id) ON DELETE SET NULL,
     UNIQUE (url), -- 동일 URL 기사 중복 저장 방지
     UNIQUE (source_id, external_id) -- 같은 출처의 동일 외부 기사 ID 중복 저장 방지
 );
@@ -214,6 +220,18 @@ CREATE TABLE issue_summary_articles ( -- 이슈 요약 생성에 사용된 기�
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 연결 생성 시각
     PRIMARY KEY (issue_id, article_id), -- 같은 이슈 요약에 동일 기사 중복 연결 방지
     UNIQUE (issue_id, source_rank) -- 이슈별 근거 기사 순위 중복 방지
+);
+
+CREATE TABLE personalized_issue_summaries ( -- 사용자 온보딩 정보 기반 개인화 이슈 요약 캐시 테이블
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(), -- 개인화 요약 PK
+    issue_id UUID NOT NULL REFERENCES issues(id) ON DELETE CASCADE, -- 개인화 요약 대상 이슈
+    onboarding_hash CHAR(64) NOT NULL, -- 온보딩 응답/프로필 조합 해시
+    content TEXT NOT NULL, -- 개인화된 이슈 요약 내용
+    prompt_version VARCHAR(50) NOT NULL DEFAULT 'v1', -- 요약 생성에 사용한 프롬프트 버전
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 개인화 요약 생성 시각
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 개인화 요약 마지막 수정 시각
+    CONSTRAINT ux_personalized_issue_summaries_issue_onboarding_prompt
+        UNIQUE (issue_id, onboarding_hash, prompt_version) -- 같은 이슈/온보딩/프롬프트 버전 중복 방지
 );
 
 /* =========================================================
