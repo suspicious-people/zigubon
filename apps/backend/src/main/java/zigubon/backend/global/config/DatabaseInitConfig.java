@@ -22,7 +22,7 @@ public class DatabaseInitConfig {
   private static final String SEED_SCRIPT =
     "classpath:db/seed/seed-news-202604301400.sql";
   private static final String SEED_ARTICLE_EXTERNAL_ID_PREFIX =
-    "seed-202604301400-%";
+    "seed-202605041100-%";
   private static final int EXPECTED_SEED_ARTICLE_COUNT = 20;
 
   @Bean
