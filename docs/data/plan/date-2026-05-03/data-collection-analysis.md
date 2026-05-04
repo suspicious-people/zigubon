@@ -12,10 +12,10 @@
 | 컬럼 | 값 예시 | 수집 위치 |
 |------|--------|----------|
 | `title` | `岩手県山林火災　大槌町が鎮圧宣言` | 카테고리 페이지 링크 텍스트 |
-| `content` | `本文 전체 (평균 893자)` | 기사 페이지 `<article>` 태그, 다중 페이지 자동 수집 |
+| `content` | `本文 전체 (평균 1290자)` | 기사 페이지 `<article>` 태그, 다중 페이지 자동 수집 (최대 8229자) |
 | `url` | `https://news.yahoo.co.jp/articles/xxx` | 카테고리 페이지 href |
 | `category` | `국내`, `경제`, `IT`, `스포츠` ... (8개) | 야후재팬 카테고리 (한국어로 하드코딩) |
-| `published_at` | `2026-05-02 04:47:39+00:00` | 기사 페이지 `<time datetime>` 태그 |
+| `published_at` | `2026-05-02 04:47:39+00:00` | 기사 페이지 `<time>` 태그 텍스트 파싱 (`5/3(日) 8:10` 형식) — `datetime` 속성은 `"datetime"` 리터럴이라 사용 불가 |
 | `collected_at` | `2026-05-02 13:47:40+00:00` | 배치 시작 시각 |
 | `source_name` | `日テレNEWS NNN`, `共同通信` | 카테고리 페이지 언론사 span |
 | `country` | `일본` | 하드코딩 |
@@ -91,6 +91,19 @@
 
 ## 2. 수집 품질 피드백
 
+### ✅ 수정 완료
+
+**[일본] `published_at`이 항상 `collected_at`과 동일** → 수정됨
+- 원인: Yahoo Japan `<time datetime="datetime">` 리터럴 속성값을 그대로 반환 → `_parse_date("datetime")` 실패 → fallback
+- 추가 함정: `"datetime"` 문자열이 truthy라 카테고리 페이지 날짜(`row["published_at"]`)도 덮어쓰임
+- 수정: `datetime` 속성값 유효성 검증 후 `<time>` 태그 텍스트에서 `5/3(日) 8:10` 패턴 직접 파싱
+
+**[전체] `content_len`이 항상 0** → 수정됨
+- 원인: Pydantic v2 `@field_validator`는 기본값 필드에 실행되지 않음
+- 수정: `@model_validator(mode="after")`로 교체 — 4개국 전체 적용
+
+---
+
 ### 🔴 반드시 고쳐야 할 문제
 
 **[한국] `published_at`이 항상 `collected_at`과 동일**
@@ -110,10 +123,9 @@
 - `news_sources` 테이블에 매핑할 때 의미 없는 값이 들어감
 - 수정 방법: 상세 페이지에서 언론사명 추출 추가
 
-**[아랍] `content`가 ~260자로 잘림**
-- GNews API는 무료/기본 플랜에서 본문을 약 260자로 자름
-- 엔터프라이즈 플랜이면 더 길게 나올 수 있음 — 실제 응답 길이 확인 필요
-- 짧으면 BERTopic 임베딩 품질에 영향
+**[아랍] `content` 길이 기업용 플랜 확인 필요**
+- 무료 플랜 기준 ~260자로 잘림
+- 기업용 플랜 사용 예정 — 실제 응답 content 길이 확인 후 충분하면 현행 유지, 짧으면 GNews URL 기반 Playwright 크롤링 전환 검토 (S6-8)
 
 **[미국] `content`가 abstract(1~2문장)만**
 - NYT API는 전체 본문을 제공하지 않음 (유료 구독 필요)

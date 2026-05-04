@@ -331,6 +331,125 @@
 
 ---
 
+### ✅ S6-7. 일본 수집기 품질 개선 (15점)
+
+**작업 목적**
+- S6-2에서 구현한 일본 수집기의 버그를 수정하고 본문 수집 품질을 고도화한다.
+
+**배경 / 문제**
+- 기사 본문이 JS 렌더링 방식임에도 `requests`로 수집하여 전 기사 본문 0자 발생.
+- 여러 페이지로 나뉜 기사에서 첫 페이지 본문만 수집되는 문제.
+- Yahoo Japan HTML에 `datetime="datetime"` 리터럴이 들어있어 `published_at`이 항상 수집 시각으로 fallback.
+- Pydantic v2 `@field_validator`가 기본값 필드에 실행되지 않아 `content_len`이 항상 0 (4개국 공통 버그).
+- `collector.py`와 `japan.py` 각각 Playwright 인스턴스를 생성하여 메모리 이중 사용.
+
+**작업 내용**
+
+- T6-7-1. ✅ **기사 본문 Playwright 전환 + 다중 페이지 수집** (3점)
+  - `_get_article()`을 `requests` → `async Playwright` 방식으로 전환
+  - `while True` 루프 + `次へ` 버튼 자동 클릭으로 모든 페이지 본문 합산 수집
+  - 카테고리 탭(`category_page`)과 본문 탭(`article_page`) 분리하여 상태 충돌 방지
+
+- T6-7-2. ✅ **`_clean_content` 노이즈 제거 패턴 강화** (3점)
+  - 기존 4개 패턴에서 9개로 확장
+  - 추가 패턴: 사진 설명(`写真＝`, `画像`), 페이지네이션(`前へ...次へ`), 리액션 버튼(`記事に関する報告`), 최종 업데이트 푸터(`最終更新`)
+
+- T6-7-3. ✅ **`published_at` datetime 리터럴 속성값 파싱 오류 수정** (3점)
+  - Yahoo Japan `<time datetime="datetime">` 리터럴 감지 후 무시
+  - `<time>` 태그 텍스트에서 `5/3(日) 8:10` 패턴 직접 파싱하는 단계 추가
+  - `pub_str`이 `"datetime"` 문자열일 때 truthy로 판정되어 카테고리 날짜도 덮어쓰는 이중 함정 수정
+
+- T6-7-4. ✅ **`fetch_japan_articles` browser 파라미터 방식으로 분리** (3점)
+  - `collector.py`에서 Playwright 인스턴스를 생성 후 `browser` 파라미터로 전달
+  - `japan.py` 내부에서 Playwright를 이중 생성하던 구조 제거
+  - `__main__` 단독 실행 시에도 동작하도록 `async_playwright` 블록 추가
+
+- T6-7-5. ✅ **`content_len` Pydantic @model_validator 버그 수정** (3점)
+  - `@field_validator`는 기본값 필드에 실행되지 않는 Pydantic v2 특성으로 항상 0 반환
+  - `@model_validator(mode="after")`로 교체 — 4개국 전체에 적용됨
+
+**완료 조건 (Acceptance Criteria)**
+- [x] 388건 수집, 본문 없음 0건, 평균 1290자
+- [x] 다중 페이지 기사 전체 내용 수집됨 (최대 8229자 확인)
+- [x] `published_at`이 실제 기사 발행일로 저장됨
+- [x] `content_len`이 모든 기사에서 올바른 값으로 계산됨
+
+---
+
+### ⬜ S6-8. 아랍 수집기 본문 품질 개선 (3점)
+
+**작업 목적**
+- GNews 기업용 플랜 응답의 본문 길이를 확인하고, 부족하면 Playwright 크롤링으로 전환한다.
+
+**배경 / 문제**
+- GNews 무료 플랜 기준 content가 ~260자로 잘림.
+- 기업용 플랜 사용 예정이나 실제 응답 content 길이 확인 필요.
+- 짧을 경우 BERTopic 임베딩 품질 저하 → 클러스터링 신뢰도 하락.
+
+**작업 내용**
+
+- T6-8-1. ⬜ **GNews 기업용 플랜 응답 길이 확인 및 필요 시 Playwright 전환** (3점)
+  - 기업용 플랜 API 응답 content 길이 실측
+  - 충분하면 현행 유지, 짧으면 GNews URL로 Playwright 접속해 본문 전문 추출
+  - 크롤링 실패 시 GNews 제공 content로 fallback 처리
+
+**완료 조건 (Acceptance Criteria)**
+- [ ] 아랍 기사 content 길이 실측 완료
+- [ ] 부족할 경우 Playwright 크롤링 전환 후 260자 이상 수집 확인
+
+---
+
+### ⬜ S6-9. 한국 수집기 메타데이터 품질 개선 (6점)
+
+**작업 목적**
+- 한국 수집기의 `published_at`, `source_name` 두 가지 메타데이터 수집 오류를 수정한다.
+
+**배경 / 문제**
+- 현재 `published_at`이 항상 `collected_at`(수집 시각)과 동일하게 저장됨 → 시간순 정렬 불가.
+- 현재 `source_name`이 항상 `"네이버뉴스"` 고정값 → `news_sources` 테이블에 의미없는 데이터.
+- 네이버 뉴스 기사 상세 페이지에 실제 발행일과 언론사명이 HTML에 존재함.
+
+**작업 내용**
+
+- T6-9-1. ⬜ **`published_at` 실제 기사 발행일 파싱** (3점)
+  - 네이버 뉴스 기사 상세 페이지의 `<span class="media_end_head_info_datestamp_time">` 태그에서 발행일 추출
+  - 파싱 실패 시 `collected_at`으로 fallback 처리
+
+- T6-9-2. ⬜ **`source_name` 실제 언론사명 추출** (3점)
+  - 네이버 뉴스 기사 상세 페이지의 언론사 로고 `alt` 속성(`.media_end_head_top_logo_img[alt]`) 등에서 실제 언론사명 추출
+  - 추출 실패 시 `"네이버뉴스"` 유지
+
+**완료 조건 (Acceptance Criteria)**
+- [ ] `published_at`이 실제 기사 발행일로 저장됨
+- [ ] `source_name`에 실제 언론사명(`조선일보`, `한겨레` 등)이 저장됨
+
+---
+
+### ⬜ S6-10. 미국 수집기 데이터 품질 개선 (6점)
+
+**작업 목적**
+- 미국 수집기의 `published_at` 파싱 오류를 수정하고 본문 길이를 개선한다.
+
+**배경 / 문제**
+- NYT API가 `published_at`을 `"2026-05-03T10:00:00+0000"` 형식으로 반환하는데 `+0000`은 ISO 8601 비표준 → Pydantic 파싱 실패 가능.
+- NYT API는 본문 전문을 제공하지 않아 `abstract`(1~2문장)만 저장됨 → 클러스터링 품질 저하.
+
+**작업 내용**
+
+- T6-10-1. ⬜ **`published_at` "+0000" 문자열 포맷 변환** (3점)
+  - `pub_date.replace("+0000", "+00:00")` 변환 후 `datetime.fromisoformat()` 파싱
+  - 변환 실패 시 `collected_at`으로 fallback 처리
+
+- T6-10-2. ⬜ **content 개선 — abstract + lead_paragraph 합산** (3점)
+  - NYT API 응답의 `abstract`와 `lead_paragraph` 두 필드를 합산하여 `content`에 저장
+  - 중복 문장 제거 후 합산 (abstract가 lead_paragraph의 첫 문장인 경우 많음)
+
+**완료 조건 (Acceptance Criteria)**
+- [ ] `published_at`이 Pydantic 파싱 오류 없이 저장됨
+- [ ] `content`가 abstract 단독 대비 길이 증가됨
+
+---
+
 ## 전체 진행 현황
 
 | 에픽 | 스토리 | 상태 | 담당 |
@@ -341,6 +460,10 @@
 | E6 | S6-4. 한국 네이버 뉴스 크롤러 | ⬜ 미완료 | 한정희 |
 | E6 | S6-5. 미국 NYT 수집기 | ⬜ 미완료 | 한정희 |
 | E6 | S6-6. 전처리 모듈 | ✅ 완료 | 서미영 |
+| E6 | S6-7. 일본 수집기 품질 개선 | ✅ 완료 | 서미영 |
+| E6 | S6-8. 아랍 수집기 본문 품질 개선 | ⬜ 미완료 | 서미영 |
+| E6 | S6-9. 한국 수집기 메타데이터 개선 | ⬜ 미완료 | 서미영 |
+| E6 | S6-10. 미국 수집기 데이터 품질 개선 | ⬜ 미완료 | 서미영 |
 | E7 | S7-1. DB 스키마 수정 & 문서화 | ✅ 완료 | 서미영 |
 | E7 | S7-2. 임베딩 모듈 | ✅ 완료 | 서미영 |
 | E7 | S7-3. BERTopic 1차 클러스터링 | ✅ 완료 | 서미영 |
