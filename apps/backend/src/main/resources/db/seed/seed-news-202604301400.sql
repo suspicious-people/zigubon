@@ -42,7 +42,21 @@ SET
     ingest_type = EXCLUDED.ingest_type,
     is_active = EXCLUDED.is_active;
 
-INSERT INTO issues (
+CREATE TEMP TABLE seed_root_issues (
+    id UUID PRIMARY KEY,
+    title_ko VARCHAR(300) NOT NULL,
+    summary_ko TEXT,
+    background_ko TEXT,
+    status VARCHAR(20) NOT NULL,
+    first_detected_at TIMESTAMPTZ,
+    last_detected_at TIMESTAMPTZ,
+    representative_country_id BIGINT,
+    hot_score NUMERIC(10, 4) NOT NULL,
+    article_count INT NOT NULL,
+    pipeline_run_id BIGINT
+) ON COMMIT DROP;
+
+INSERT INTO seed_root_issues (
     id,
     title_ko,
     summary_ko,
@@ -95,13 +109,37 @@ VALUES
     ('20260430-1400-4001-8000-000000000010', '외국인 자금 유입과 AI 주식 쏠림',
      '외국인 투자자가 삼성전자와 SK하이닉스 등 반도체 대형주를 집중 매수하면서 한국 시장의 상승 동력이 강화됐다. 동시에 AI 테마 쏠림과 실적 기대의 지속 가능성은 점검 대상이다.',
      '자금 유입은 환율과 주가를 안정시킬 수 있지만 특정 업종 집중은 조정 시 충격을 키운다. AI 반도체 실적이 기대를 유지하는지가 핵심이다.',
-     'ACTIVE', '2026-04-16 09:00:00+09', '2026-04-30 14:00:00+09', (SELECT id FROM countries WHERE iso3 = 'KOR'), 85.5000, 2, (SELECT id FROM pipeline_runs WHERE run_at = '2026-04-30 14:00:00+09'::timestamptz))
+     'ACTIVE', '2026-04-16 09:00:00+09', '2026-04-30 14:00:00+09', (SELECT id FROM countries WHERE iso3 = 'KOR'), 85.5000, 2, (SELECT id FROM pipeline_runs WHERE run_at = '2026-04-30 14:00:00+09'::timestamptz));
+
+INSERT INTO issues (
+    id,
+    parent_id,
+    issue_type,
+    title_ko,
+    first_detected_at,
+    last_detected_at,
+    representative_country_id,
+    hot_score,
+    article_count,
+    pipeline_run_id
+)
+SELECT
+    id,
+    NULL,
+    'ROOT',
+    title_ko,
+    first_detected_at,
+    last_detected_at,
+    representative_country_id,
+    hot_score,
+    article_count,
+    pipeline_run_id
+FROM seed_root_issues
 ON CONFLICT (id) DO UPDATE
 SET
+    parent_id = EXCLUDED.parent_id,
+    issue_type = EXCLUDED.issue_type,
     title_ko = EXCLUDED.title_ko,
-    summary_ko = EXCLUDED.summary_ko,
-    background_ko = EXCLUDED.background_ko,
-    status = EXCLUDED.status,
     first_detected_at = EXCLUDED.first_detected_at,
     last_detected_at = EXCLUDED.last_detected_at,
     representative_country_id = EXCLUDED.representative_country_id,
@@ -110,7 +148,41 @@ SET
     pipeline_run_id = EXCLUDED.pipeline_run_id,
     updated_at = NOW();
 
-INSERT INTO sub_issues (
+INSERT INTO issue_summaries (
+    issue_id,
+    summary_ko,
+    background_ko,
+    status
+)
+SELECT
+    id,
+    summary_ko,
+    background_ko,
+    'READY'
+FROM seed_root_issues
+WHERE summary_ko IS NOT NULL
+   OR background_ko IS NOT NULL
+ON CONFLICT (issue_id) DO UPDATE
+SET
+    summary_ko = EXCLUDED.summary_ko,
+    background_ko = EXCLUDED.background_ko,
+    status = EXCLUDED.status,
+    updated_at = NOW();
+
+CREATE TEMP TABLE seed_sub_issues (
+    id UUID PRIMARY KEY,
+    issue_id UUID NOT NULL,
+    title_ko VARCHAR(300) NOT NULL,
+    summary_ko TEXT,
+    background_ko TEXT,
+    first_detected_at TIMESTAMPTZ,
+    last_detected_at TIMESTAMPTZ,
+    hot_score NUMERIC(10, 4) NOT NULL,
+    article_count INT NOT NULL,
+    pipeline_run_id BIGINT
+) ON COMMIT DROP;
+
+INSERT INTO seed_sub_issues (
     id,
     issue_id,
     title_ko,
@@ -182,21 +254,86 @@ VALUES
      '외국인 수급은 단기 시장 방향을 좌우할 만큼 영향력이 크다.', '2026-04-16 09:00:00+09', '2026-04-30 14:00:00+09', 87.7000, 1, (SELECT id FROM pipeline_runs WHERE run_at = '2026-04-30 14:00:00+09'::timestamptz)),
     ('20260430-1400-5001-8000-000000000020', '20260430-1400-4001-8000-000000000010', 'AI 칩 호황과 시장 재평가',
      'AI 칩 수요는 삼성전자와 SK하이닉스의 이익 전망뿐 아니라 한국 시장 전체의 밸류에이션 재평가를 이끌고 있다. 다만 랠리 지속에는 실적 확인이 필요하다.',
-     '테마 장세가 실적 장세로 이어지는지가 다음 관찰 포인트다.', '2026-04-23 17:00:00+09', '2026-04-30 14:00:00+09', 83.6000, 1, (SELECT id FROM pipeline_runs WHERE run_at = '2026-04-30 14:00:00+09'::timestamptz))
+     '테마 장세가 실적 장세로 이어지는지가 다음 관찰 포인트다.', '2026-04-23 17:00:00+09', '2026-04-30 14:00:00+09', 83.6000, 1, (SELECT id FROM pipeline_runs WHERE run_at = '2026-04-30 14:00:00+09'::timestamptz));
+
+INSERT INTO issues (
+    id,
+    parent_id,
+    issue_type,
+    title_ko,
+    first_detected_at,
+    last_detected_at,
+    representative_country_id,
+    hot_score,
+    article_count,
+    pipeline_run_id
+)
+SELECT
+    seed_sub_issues.id,
+    seed_sub_issues.issue_id,
+    'SUB',
+    seed_sub_issues.title_ko,
+    seed_sub_issues.first_detected_at,
+    seed_sub_issues.last_detected_at,
+    parent_issues.representative_country_id,
+    seed_sub_issues.hot_score,
+    seed_sub_issues.article_count,
+    seed_sub_issues.pipeline_run_id
+FROM seed_sub_issues
+JOIN issues parent_issues ON parent_issues.id = seed_sub_issues.issue_id
 ON CONFLICT (id) DO UPDATE
 SET
-    issue_id = EXCLUDED.issue_id,
+    parent_id = EXCLUDED.parent_id,
+    issue_type = EXCLUDED.issue_type,
     title_ko = EXCLUDED.title_ko,
-    summary_ko = EXCLUDED.summary_ko,
-    background_ko = EXCLUDED.background_ko,
     first_detected_at = EXCLUDED.first_detected_at,
     last_detected_at = EXCLUDED.last_detected_at,
+    representative_country_id = EXCLUDED.representative_country_id,
     hot_score = EXCLUDED.hot_score,
     article_count = EXCLUDED.article_count,
     pipeline_run_id = EXCLUDED.pipeline_run_id,
     updated_at = NOW();
 
-INSERT INTO articles (
+INSERT INTO issue_summaries (
+    issue_id,
+    summary_ko,
+    background_ko,
+    status
+)
+SELECT
+    id,
+    summary_ko,
+    background_ko,
+    'READY'
+FROM seed_sub_issues
+WHERE summary_ko IS NOT NULL
+   OR background_ko IS NOT NULL
+ON CONFLICT (issue_id) DO UPDATE
+SET
+    summary_ko = EXCLUDED.summary_ko,
+    background_ko = EXCLUDED.background_ko,
+    status = EXCLUDED.status,
+    updated_at = NOW();
+
+CREATE TEMP TABLE seed_articles (
+    id UUID PRIMARY KEY,
+    source_id BIGINT NOT NULL,
+    external_id VARCHAR(255),
+    url TEXT NOT NULL,
+    category VARCHAR(100),
+    original_language VARCHAR(10),
+    original_title TEXT NOT NULL,
+    translated_title_ko TEXT,
+    thumbnail_url TEXT,
+    published_at TIMESTAMPTZ,
+    collected_at TIMESTAMPTZ NOT NULL,
+    root_issue_id UUID,
+    sub_issue_id UUID,
+    cluster_score NUMERIC(10, 4) NOT NULL,
+    processing_status VARCHAR(20) NOT NULL
+) ON COMMIT DROP;
+
+INSERT INTO seed_articles (
     id,
     source_id,
     external_id,
@@ -208,7 +345,7 @@ INSERT INTO articles (
     thumbnail_url,
     published_at,
     collected_at,
-    issue_id,
+    root_issue_id,
     sub_issue_id,
     cluster_score,
     processing_status
@@ -313,7 +450,40 @@ VALUES
      'https://www.ajupress.com/view/20260423172713863',
      'technology', 'en', 'Korea''s chip irony: record Samsung Elec shares and mass workers rally',
      '삼성전자 주가 기록과 대규모 노동자 집회가 동시에 부각', NULL, '2026-04-23 17:27:00+09', '2026-04-30 14:00:00+09',
-     '20260430-1400-4001-8000-000000000010', '20260430-1400-5001-8000-000000000020', 0.8600, 'CLUSTERED')
+     '20260430-1400-4001-8000-000000000010', '20260430-1400-5001-8000-000000000020', 0.8600, 'CLUSTERED');
+
+INSERT INTO articles (
+    id,
+    source_id,
+    external_id,
+    url,
+    category,
+    original_language,
+    original_title,
+    translated_title_ko,
+    thumbnail_url,
+    published_at,
+    collected_at,
+    issue_id,
+    cluster_score,
+    processing_status
+)
+SELECT
+    id,
+    source_id,
+    external_id,
+    url,
+    category,
+    original_language,
+    original_title,
+    translated_title_ko,
+    thumbnail_url,
+    published_at,
+    collected_at,
+    sub_issue_id,
+    cluster_score,
+    processing_status
+FROM seed_articles
 ON CONFLICT (url) DO UPDATE
 SET
     source_id = EXCLUDED.source_id,
@@ -326,7 +496,6 @@ SET
     published_at = EXCLUDED.published_at,
     collected_at = EXCLUDED.collected_at,
     issue_id = EXCLUDED.issue_id,
-    sub_issue_id = EXCLUDED.sub_issue_id,
     cluster_score = EXCLUDED.cluster_score,
     processing_status = EXCLUDED.processing_status,
     updated_at = NOW();
@@ -339,16 +508,22 @@ WHERE articles.external_id LIKE 'seed-202604301400-%'
 ON CONFLICT (article_id, country_id, role) DO UPDATE
 SET score = EXCLUDED.score;
 
-DELETE FROM sub_issue_summary_articles
-WHERE sub_issue_id IN (
+DELETE FROM issue_summary_articles
+WHERE issue_id IN (
     SELECT id
-    FROM sub_issues
-    WHERE id >= '20260430-1400-5001-8000-000000000001'::uuid
-      AND id <= '20260430-1400-5001-8000-000000000020'::uuid
+    FROM issues
+    WHERE (
+        id >= '20260430-1400-4001-8000-000000000001'::uuid
+        AND id <= '20260430-1400-4001-8000-000000000010'::uuid
+    )
+    OR (
+        id >= '20260430-1400-5001-8000-000000000001'::uuid
+        AND id <= '20260430-1400-5001-8000-000000000020'::uuid
+    )
 );
 
-INSERT INTO sub_issue_summary_articles (sub_issue_id, article_id, source_rank)
-SELECT seed_links.sub_issue_id::uuid, articles.id, seed_links.source_rank
+INSERT INTO issue_summary_articles (issue_id, article_id, source_rank)
+SELECT seed_links.issue_id::uuid, articles.id, seed_links.source_rank
 FROM (
     VALUES
         ('20260430-1400-5001-8000-000000000001', 'https://wsau.com/2026/04/29/south-korea-exports-seen-rising-sharply-again-in-april-on-chip-boom-reuters-poll/', 1),
@@ -372,16 +547,9 @@ FROM (
         ('20260430-1400-5001-8000-000000000018', 'https://koreajoongangdaily.joins.com/news/2026-04-10/business/finance/BOK-keeps-benchmark-interest-rate-unchanged-as-inflation-growth-pressures-persist-on-uncertain-Iran-war-developments/2566162', 1),
         ('20260430-1400-5001-8000-000000000019', 'https://www.korea.net/NewsFocus/Business/view?articleId=291497', 1),
         ('20260430-1400-5001-8000-000000000020', 'https://www.ajupress.com/view/20260423172713863', 1)
-) AS seed_links(sub_issue_id, url, source_rank)
-JOIN articles ON articles.url = seed_links.url;
-
-DELETE FROM issue_summary_articles
-WHERE issue_id IN (
-    SELECT id
-    FROM issues
-    WHERE id >= '20260430-1400-4001-8000-000000000001'::uuid
-      AND id <= '20260430-1400-4001-8000-000000000010'::uuid
-);
+) AS seed_links(issue_id, url, source_rank)
+JOIN articles ON articles.url = seed_links.url
+ON CONFLICT DO NOTHING;
 
 INSERT INTO issue_summary_articles (issue_id, article_id, source_rank)
 SELECT seed_links.issue_id::uuid, articles.id, seed_links.source_rank
