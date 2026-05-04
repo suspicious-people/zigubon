@@ -2,7 +2,7 @@
 네이버 뉴스 섹션별 Playwright 크롤러 (최종본)
 
 특징:
-  - Playwright Stealth 설정을 통해 봇 감지 우회[cite: 7].
+  - Playwright Stealth 설정을 통해 봇 감지 우회.
   - 섹션 메인에서 기사 리스트를 추출한 후, 상세 페이지에 접속하여 본문 전체 수집.
   - 기사 본문 내 기자 정보, 광고 등 노이즈 제거 로직 포함.
 """
@@ -34,7 +34,7 @@ async def fetch_korea_articles(page: Page, target_count: int = 30) -> list[Artic
         try:
             # 1. 섹션 페이지 접속 및 스크롤 로드
             await page.goto(url, wait_until="networkidle", timeout=60000)
-            for _ in range(2):
+            for _ in range(5):
                 await page.mouse.wheel(0, 2000)
                 await page.wait_for_timeout(1500)
 

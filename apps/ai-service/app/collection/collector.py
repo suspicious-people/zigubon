@@ -46,14 +46,14 @@ async def collect_articles() -> list[Article]:
             japan = await _safe(fetch_japan_articles(), "일본")
 
             # 한국 수집기에 page 전달
-            korea = await _safe(fetch_korea_articles(page), "한국")
+            korea = await _safe(fetch_korea_articles(page, target_count=60), "한국")
 
             await browser.close()
     except Exception as e:
         logger.error(f"[collect] 브라우저 실행 단계 실패: {e}")
 
     # 3. 미국 수집 (API 방식)
-    usa = await _safe(fetch_usa_articles(), "미국")
+    usa = await _safe(fetch_usa_articles(target_count=300), "미국")
 
     all_articles = japan + arab + korea + usa
     logger.info("[collect] 전체 %d건", len(all_articles))

@@ -3,8 +3,8 @@ New York Times (NYT) Article Search API 정밀 수집기
 
 특징:
   - 6개 핵심 섹션(Politics, Business 등) 별로 정밀 쿼리 실행.
-  - Playwright 대신 비동기 httpx를 사용하여 성능 최적화.
-  - API Rate Limit(분당 호출 제한)을 고려한 지연 로직 및 에러 핸들링 포함.
+  - target_count를 각 섹션에 균등 배분하여 효율적으로 수집.
+  - API Rate Limit을 고려한 지연 로직 및 안정적인 타입 처리 포함.
 """
 import logging
 import asyncio
@@ -15,17 +15,28 @@ from app.core.config import settings
 
 logger = logging.getLogger("ai_service")
 
+# 6개 핵심 데스크 정의
 _TARGET_DESKS = ['Politics', 'Business', 'Technology', 'Science', 'Health', 'National']
 
-async def fetch_usa_articles() -> list[Article]:
+async def fetch_usa_articles(target_count: int = 30) -> list[Article]:
     collected_at = datetime.now(timezone.utc)
+
+    try:
+        count = int(target_count)
+    except (ValueError, TypeError):
+        count = 30
+
     all_articles = []
+
+    # 2. 섹션당 가져올 페이지 계산 (NYT는 1페이지당 10건)
+    articles_per_desk = count // len(_TARGET_DESKS)
+    pages_per_desk = (articles_per_desk // 10) + 1
 
     async with httpx.AsyncClient(timeout=20.0) as client:
         for desk in _TARGET_DESKS:
             logger.info(f"[usa] '{desk}' 섹션 데이터 인출 중...")
 
-            for page in range(3):
+            for page in range(pages_per_desk):
                 url = "https://api.nytimes.com/svc/search/v2/articlesearch.json"
                 params = {
                     "fq": f'desk:("{desk}") AND typeOfMaterials:("News")',
@@ -43,8 +54,9 @@ async def fetch_usa_articles() -> list[Article]:
                         if not docs: break
 
                         for d in docs:
+                            # 3. 본문 퀄리티 체크 (abstract나 lead_paragraph 활용)
                             content = d.get('abstract', '') or d.get('lead_paragraph', '')
-                            if not content: continue # 본문 없는 데이터 제외
+                            if not content or len(content) < 20: continue
 
                             all_articles.append(Article(
                                 title=d.get('headline', {}).get('main', 'No Title'),
@@ -73,5 +85,10 @@ async def fetch_usa_articles() -> list[Article]:
                     logger.error(f"[usa] 에러 발생: {e}")
                     break
 
-    logger.info(f"✨ [usa] 수집 완료! 최종 {len(all_articles)}건 확보")
-    return all_articles
+            if len(all_articles) >= count:
+                break
+
+    # 4. 최종적으로 리더님이 요청한 개수만큼만 잘라서 반환
+    final_result = all_articles[:count]
+    logger.info(f"✨ [usa] 수집 완료! 최종 {len(final_result)}건 확보 (필터링 전: {len(all_articles)}건)")
+    return final_result
