@@ -31,9 +31,17 @@ export type PendingIssueFocus = {
   issueId: string;
 };
 
+export type PendingSubIssueFocus = {
+  countryId: string;
+  issueId: string;
+  subIssueId: string;
+};
+
 export type PendingCountryFocus = {
   countryId: string;
 };
+
+export type PendingMapLocationFocus = PlaceSearchResult;
 
 export type RightPanelState = {
   open: boolean;
@@ -59,8 +67,12 @@ type UiState = {
   speechAnswerEnabled: boolean;
   speechAnswerPreviewRequestId: number;
   chatbotPanelOpen: boolean;
+  selectedDateIso: string | null;
+  selectedDateTimeIso: string | null;
   pendingIssueFocus: PendingIssueFocus | null;
+  pendingSubIssueFocus: PendingSubIssueFocus | null;
   pendingCountryFocus: PendingCountryFocus | null;
+  pendingMapLocationFocus: PendingMapLocationFocus | null;
   rightPanel: RightPanelState;
   mapViewContext: MapViewContext;
   setActiveModal: (modal: ActiveModal) => void;
@@ -68,6 +80,8 @@ type UiState = {
   setSpeechAnswerEnabled: (enabled: boolean) => void;
   requestSpeechAnswerPreview: () => void;
   setChatbotPanelOpen: (open: boolean) => void;
+  setSelectedDateIso: (dateIso: string | null) => void;
+  setSelectedDateTimeIso: (dateTimeIso: string | null) => void;
   toggleChatbotPanel: () => void;
   closeModal: () => void;
   openInfoModal: (type: InfoModalType, payload?: InfoModalPayload) => void;
@@ -76,6 +90,10 @@ type UiState = {
   clearPendingCountryFocus: () => void;
   requestIssueFocus: (payload: PendingIssueFocus) => void;
   clearPendingIssueFocus: () => void;
+  requestSubIssueFocus: (payload: PendingSubIssueFocus) => void;
+  clearPendingSubIssueFocus: () => void;
+  requestMapLocationFocus: (payload: PendingMapLocationFocus) => void;
+  clearPendingMapLocationFocus: () => void;
   openLoginModal: () => void;
   openMyPageModal: () => void;
   openSignupStepModal: (step: SignupStep) => void;
@@ -159,8 +177,12 @@ export const useUiStore = create<UiState>((set) => ({
   speechAnswerEnabled: false,
   speechAnswerPreviewRequestId: 0,
   chatbotPanelOpen: false,
+  selectedDateIso: null,
+  selectedDateTimeIso: null,
   pendingIssueFocus: null,
+  pendingSubIssueFocus: null,
   pendingCountryFocus: null,
+  pendingMapLocationFocus: null,
   rightPanel: initialRightPanel,
   mapViewContext: initialMapViewContext,
   setActiveModal: (modal) => set({ activeModal: modal }),
@@ -171,6 +193,9 @@ export const useUiStore = create<UiState>((set) => ({
       speechAnswerPreviewRequestId: state.speechAnswerPreviewRequestId + 1,
     })),
   setChatbotPanelOpen: (open) => set({ chatbotPanelOpen: open }),
+  setSelectedDateIso: (dateIso) => set({ selectedDateIso: dateIso }),
+  setSelectedDateTimeIso: (dateTimeIso) =>
+    set({ selectedDateTimeIso: dateTimeIso }),
   toggleChatbotPanel: () =>
     set((state) => ({
       chatbotPanelOpen: !state.chatbotPanelOpen,
@@ -228,6 +253,32 @@ export const useUiStore = create<UiState>((set) => ({
       }
       return {
         pendingIssueFocus: null,
+      };
+    }),
+  requestSubIssueFocus: (payload) =>
+    set({
+      pendingSubIssueFocus: payload,
+    }),
+  clearPendingSubIssueFocus: () =>
+    set((state) => {
+      if (state.pendingSubIssueFocus === null) {
+        return state;
+      }
+      return {
+        pendingSubIssueFocus: null,
+      };
+    }),
+  requestMapLocationFocus: (payload) =>
+    set({
+      pendingMapLocationFocus: payload,
+    }),
+  clearPendingMapLocationFocus: () =>
+    set((state) => {
+      if (state.pendingMapLocationFocus === null) {
+        return state;
+      }
+      return {
+        pendingMapLocationFocus: null,
       };
     }),
   openLoginModal: () => set({ activeModal: "login" }),

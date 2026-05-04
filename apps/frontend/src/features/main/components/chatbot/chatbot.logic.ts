@@ -6,10 +6,12 @@ import type {
   ChatMessage,
 } from "@/features/main/components/chatbot/chatbot.types";
 import type { CountryCatalogItem } from "@/features/main/components/chatbot/chatbot.intent.types";
-import type { IssueData } from "@/features/main/components/globe.types";
+import type {
+  IssueData,
+  SubIssueData,
+} from "@/features/main/components/globe.types";
 import type { InfoModalPayload } from "@/store/ui-store";
 import {
-  buildCountryIssueListSpeechText,
   buildGreetingSpeechText,
   buildIssueOpenSpeechText,
   buildPersonalizedIssueSpeechText,
@@ -79,11 +81,7 @@ export function createMessage(
 }
 
 export function formatIssueList(countryName: string, issues: IssueData[]) {
-  const issueLines = issues
-    .map((issue, index) => `${index + 1}. ${issue.title}`)
-    .join("\n");
-
-  return `${countryName}에서 확인되는 주요 이슈입니다.\n${issueLines}\n\n자세히 보고 싶은 항목이 있으면 "2번 이슈 보여줘" 또는 "반도체 이슈 설명해줘"처럼 입력해 주세요.`;
+  return `${countryName}의 주요 이슈 ${issues.length}개를 화면에 열었습니다.\n\n자세히 보고 싶은 항목이 있으면 화면의 이슈 목록을 선택하거나 "2번 이슈 보여줘"처럼 입력해 주세요.`;
 }
 
 export function buildIssueActions(country: CountryCatalogItem): ChatAction[] {
@@ -95,6 +93,48 @@ export function buildIssueActions(country: CountryCatalogItem): ChatAction[] {
     issueId: issue.id,
     issueTitle: issue.title,
   }));
+}
+
+export function buildSubIssueActions(
+  country: CountryCatalogItem,
+  issue: IssueData,
+): ChatAction[] {
+  return issue.subIssues.map((subIssue, index) => ({
+    kind: "subissue-focus",
+    label: `${index + 1}번`,
+    countryId: country.countryId,
+    countryName: country.countryName,
+    issueId: issue.id,
+    issueTitle: issue.title,
+    subIssueId: subIssue.id,
+    subIssueTitle: subIssue.title,
+  }));
+}
+
+export function formatSubIssueList(issue: IssueData) {
+  return `"${issue.title}"의 하위 이슈 ${issue.subIssues.length}개를 화면에 열었습니다.\n\n자세히 보고 싶은 항목이 있으면 화면의 하위 이슈 목록을 선택하거나 "첫 번째 서브이슈 열어줘"처럼 입력해 주세요.`;
+}
+
+export function buildSubIssueListReply(
+  _country: CountryCatalogItem,
+  issue: IssueData,
+) {
+  return {
+    text: formatSubIssueList(issue),
+    speechText: `${issue.title}의 하위 이슈를 보여드릴게요.`,
+  };
+}
+
+export function buildSubIssueOpenReply(
+  country: CountryCatalogItem,
+  issue: IssueData,
+  subIssue: SubIssueData,
+  subIssueNumber: number,
+) {
+  return {
+    text: `${country.countryName}의 "${issue.title}" 이슈에서 ${subIssueNumber}번 하위 이슈 "${subIssue.title}"를 열었습니다.\n\n${subIssue.detail}\n\n오른쪽 패널에서 상세 내용을 이어서 확인할 수 있어요.`,
+    speechText: `${issue.title}의 ${subIssueNumber}번 하위 이슈 ${subIssue.title}를 열었습니다.`,
+  };
 }
 
 export function buildIssueOpenReply(
@@ -109,18 +149,35 @@ export function buildIssueOpenReply(
       issue,
       issueNumber,
     ),
-    actions: buildIssueActions(country),
   };
 }
 
 export function buildIssueNotFoundReply(country: CountryCatalogItem) {
   return {
-    text: `말씀하신 이슈를 ${country.countryName} 목록에서 정확히 찾지 못했습니다.\n\n대신 현재 확인 가능한 이슈를 보여드릴게요.\n\n${formatIssueList(country.countryName, country.issues)}`,
-    speechText: buildCountryIssueListSpeechText(
-      country.countryName,
-      country.issues,
-    ),
-    actions: buildIssueActions(country),
+    text: `말씀하신 이슈를 ${country.countryName} 목록에서 정확히 찾지 못했습니다.\n\n화면에 현재 확인 가능한 이슈 목록을 열어둘게요.`,
+    speechText: `${country.countryName} 목록에서 말씀하신 이슈를 정확히 찾지 못했습니다. 화면의 이슈 목록에서 다시 선택해 주세요.`,
+  };
+}
+
+export function buildIssueNumberOutOfRangeReply(
+  country: CountryCatalogItem,
+  requestedIssueNumber: number,
+) {
+  const issueCount = country.issues.length;
+  return {
+    text: `${country.countryName} 이슈는 현재 ${issueCount}번까지 확인할 수 있어요. ${requestedIssueNumber}번 이슈는 현재 표시된 목록에 없습니다.\n\n화면의 이슈 목록에서 가능한 항목을 선택해 주세요.`,
+    speechText: `${country.countryName} 이슈는 현재 ${issueCount}번까지 확인할 수 있습니다. ${requestedIssueNumber}번 이슈는 현재 목록에 없습니다.`,
+  };
+}
+
+export function buildSubIssueNumberOutOfRangeReply(
+  issue: IssueData,
+  requestedSubIssueNumber: number,
+) {
+  const subIssueCount = issue.subIssues.length;
+  return {
+    text: `"${issue.title}"의 하위 이슈는 현재 ${subIssueCount}번까지 확인할 수 있어요. ${requestedSubIssueNumber}번 하위 이슈는 현재 표시된 목록에 없습니다.\n\n화면의 하위 이슈 목록에서 가능한 항목을 선택해 주세요.`,
+    speechText: `${issue.title}의 하위 이슈는 현재 ${subIssueCount}번까지 확인할 수 있습니다. ${requestedSubIssueNumber}번 하위 이슈는 현재 목록에 없습니다.`,
   };
 }
 
@@ -152,6 +209,18 @@ export function summarizeIntent(intent: ChatIntent) {
 
   if (intent.type === "CLOSE_MODAL") {
     return "창 닫기";
+  }
+
+  if (intent.type === "LOGOUT") {
+    return "로그아웃";
+  }
+
+  if (intent.type === "DISABLE_VOICE_MODE") {
+    return "음성모드 끄기";
+  }
+
+  if (intent.type === "CLEAR_CHAT_MESSAGES") {
+    return "채팅 기록 삭제";
   }
 
   if (intent.type === "PERSONAL_ISSUE") {
@@ -188,6 +257,14 @@ export function summarizeIntent(intent: ChatIntent) {
     }
 
     return "이슈 상세";
+  }
+
+  if (intent.type === "SUB_ISSUE_LIST") {
+    return intent.issue ? `${intent.issue.title} 하위 이슈` : "하위 이슈";
+  }
+
+  if (intent.type === "SUB_ISSUE_DETAIL") {
+    return intent.subIssue ? `${intent.subIssue.title} 하위 이슈` : "하위 이슈";
   }
 
   return "요청";
@@ -235,6 +312,27 @@ export function buildModalReply(
     return {
       text: "열려 있던 창을 닫았습니다.",
       speechText: "열려 있던 창을 닫았습니다.",
+    };
+  }
+
+  if (intent.type === "LOGOUT") {
+    return {
+      text: "로그아웃 요청을 확인했습니다.",
+      speechText: "로그아웃 요청을 확인했습니다.",
+    };
+  }
+
+  if (intent.type === "DISABLE_VOICE_MODE") {
+    return {
+      text: "음성모드 끄기 요청을 확인했습니다.",
+      speechText: "음성모드 끄기 요청을 확인했습니다.",
+    };
+  }
+
+  if (intent.type === "CLEAR_CHAT_MESSAGES") {
+    return {
+      text: "채팅 기록 삭제 요청을 확인했습니다.",
+      speechText: "채팅 기록 삭제 요청을 확인했습니다.",
     };
   }
 

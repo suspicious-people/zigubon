@@ -13,6 +13,11 @@ public enum IssueFeedErrorCode implements ErrorCode {
     "PIPELINE_RUN_NOT_FOUND",
     HttpStatus.NOT_FOUND,
     "존재하지 않는 pipeline run입니다."
+  ),
+  ISSUE_NOT_FOUND(
+    "ISSUE_NOT_FOUND",
+    HttpStatus.NOT_FOUND,
+    "질문과 일치하는 이슈를 찾지 못했습니다."
   );
 
   private final String code;

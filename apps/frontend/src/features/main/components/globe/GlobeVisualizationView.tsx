@@ -67,8 +67,24 @@ import type {
   RelatedCountryInfo,
   RenderPolygonFeature,
 } from "@/features/main/components/globe/lib/globeVisualization.shared";
+import { useUiStore } from "@/store/ui-store";
 
 const Globe = dynamic(() => import("react-globe.gl"), { ssr: false });
+
+function formatLocalDateIso(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+}
+
+function formatLocalDateTimeIso(date: Date) {
+  const hours = String(date.getHours()).padStart(2, "0");
+
+  return `${formatLocalDateIso(date)}T${hours}:00:00`;
+}
+
 type GlobeVisualizationViewProps = {
   isLanding: boolean;
   hoverD: RenderPolygonFeature | null;
@@ -221,6 +237,10 @@ export function GlobeVisualizationView({
     now.setMinutes(0, 0, 0);
     return now;
   });
+  const setSelectedDateIso = useUiStore((state) => state.setSelectedDateIso);
+  const setSelectedDateTimeIso = useUiStore(
+    (state) => state.setSelectedDateTimeIso,
+  );
   const canShowMapView = !isLanding;
   const canUseMapView =
     canShowMapView && Boolean(selectedPlace) && !selectedCountry;
@@ -242,6 +262,11 @@ export function GlobeVisualizationView({
   const sunDirectionRef = useRef(new THREE.Vector3(1, 0, 0));
   const mapsApiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
   const solarTime = selectedDate;
+
+  useEffect(() => {
+    setSelectedDateIso(formatLocalDateIso(selectedDate));
+    setSelectedDateTimeIso(formatLocalDateTimeIso(selectedDate));
+  }, [selectedDate, setSelectedDateIso, setSelectedDateTimeIso]);
   const globeMaterial = useMemo(() => {
     const material = new THREE.MeshPhongMaterial({
       color: new THREE.Color("#ffffff"),

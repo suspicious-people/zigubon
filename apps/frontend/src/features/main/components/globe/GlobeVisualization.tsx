@@ -121,15 +121,28 @@ export default function GlobeVisualization({
   const [pendingModalIssueFocus, setPendingModalIssueFocus] = useState<{
     countryId: string;
     issueId: string;
+    subIssueId?: string;
   } | null>(null);
   const rightPanel = useUiStore((state) => state.rightPanel);
   const pendingCountryFocus = useUiStore((state) => state.pendingCountryFocus);
   const pendingIssueFocus = useUiStore((state) => state.pendingIssueFocus);
+  const pendingSubIssueFocus = useUiStore(
+    (state) => state.pendingSubIssueFocus,
+  );
+  const pendingMapLocationFocus = useUiStore(
+    (state) => state.pendingMapLocationFocus,
+  );
   const clearPendingCountryFocus = useUiStore(
     (state) => state.clearPendingCountryFocus,
   );
   const clearPendingIssueFocus = useUiStore(
     (state) => state.clearPendingIssueFocus,
+  );
+  const clearPendingSubIssueFocus = useUiStore(
+    (state) => state.clearPendingSubIssueFocus,
+  );
+  const clearPendingMapLocationFocus = useUiStore(
+    (state) => state.clearPendingMapLocationFocus,
   );
   const setRightPanelCountry = useUiStore(
     (state) => state.setRightPanelCountry,
@@ -493,6 +506,17 @@ export default function GlobeVisualization({
     },
     [focusOnCoordinates],
   );
+  useEffect(() => {
+    if (!pendingMapLocationFocus || !isLoaded) return;
+
+    focusOnPlace(pendingMapLocationFocus);
+    clearPendingMapLocationFocus();
+  }, [
+    clearPendingMapLocationFocus,
+    focusOnPlace,
+    isLoaded,
+    pendingMapLocationFocus,
+  ]);
   const handleMapZoomOutToGlobe = useCallback(
     (center?: { lat: number; lng: number }) => {
       const fallbackCenter = selectedPlace
@@ -871,6 +895,10 @@ export default function GlobeVisualization({
   useEffect(() => {
     handleIssueSelectRef.current = handleIssueSelect;
   }, [handleIssueSelect]);
+  const handleSubIssueSelectRef = useRef(handleSubIssueSelect);
+  useEffect(() => {
+    handleSubIssueSelectRef.current = handleSubIssueSelect;
+  }, [handleSubIssueSelect]);
 
   useEffect(() => {
     if (!pendingCountryFocus || countries.length === 0) return;
@@ -912,6 +940,31 @@ export default function GlobeVisualization({
   }, [clearPendingIssueFocus, countries, focusOnCountry, pendingIssueFocus]);
 
   useEffect(() => {
+    if (!pendingSubIssueFocus || countries.length === 0) return;
+
+    const targetCountry = countries.find(
+      (country) => country.properties.ISO_A3 === pendingSubIssueFocus.countryId,
+    );
+    if (!targetCountry) {
+      clearPendingSubIssueFocus();
+      return;
+    }
+
+    focusOnCountry(targetCountry);
+    setPendingModalIssueFocus({
+      countryId: pendingSubIssueFocus.countryId,
+      issueId: pendingSubIssueFocus.issueId,
+      subIssueId: pendingSubIssueFocus.subIssueId,
+    });
+    clearPendingSubIssueFocus();
+  }, [
+    clearPendingSubIssueFocus,
+    countries,
+    focusOnCountry,
+    pendingSubIssueFocus,
+  ]);
+
+  useEffect(() => {
     if (!pendingModalIssueFocus) return;
     if (
       selectedCountry?.properties.ISO_A3 !== pendingModalIssueFocus.countryId
@@ -924,7 +977,11 @@ export default function GlobeVisualization({
     }
 
     modalIssueFocusTimerRef.current = setTimeout(() => {
-      handleIssueSelectRef.current(pendingModalIssueFocus.issueId);
+      if (pendingModalIssueFocus.subIssueId) {
+        handleSubIssueSelectRef.current(pendingModalIssueFocus.subIssueId);
+      } else {
+        handleIssueSelectRef.current(pendingModalIssueFocus.issueId);
+      }
       setPendingModalIssueFocus(null);
       modalIssueFocusTimerRef.current = null;
     }, 760);

@@ -1,13 +1,21 @@
-import type { IssueData } from "@/features/main/components/globe.types";
+import type {
+  IssueData,
+  SubIssueData,
+} from "@/features/main/components/globe.types";
 
 export type IntentType =
   | "GREETING"
   | "CLOSE_MODAL"
+  | "LOGOUT"
+  | "DISABLE_VOICE_MODE"
+  | "CLEAR_CHAT_MESSAGES"
   | "PERSONAL_ISSUE"
   | "WORLD_TOP_ISSUE"
   | "WEATHER"
   | "COUNTRY_ISSUE_LIST"
   | "COUNTRY_ISSUE_DETAIL"
+  | "SUB_ISSUE_LIST"
+  | "SUB_ISSUE_DETAIL"
   | "UNKNOWN";
 
 export type CountryCatalogItem = {
@@ -43,6 +51,18 @@ export type CloseModalIntent = BaseIntent & {
   type: "CLOSE_MODAL";
 };
 
+export type LogoutIntent = BaseIntent & {
+  type: "LOGOUT";
+};
+
+export type DisableVoiceModeIntent = BaseIntent & {
+  type: "DISABLE_VOICE_MODE";
+};
+
+export type ClearChatMessagesIntent = BaseIntent & {
+  type: "CLEAR_CHAT_MESSAGES";
+};
+
 export type WorldTopIssueIntent = BaseIntent & {
   type: "WORLD_TOP_ISSUE";
 };
@@ -67,6 +87,23 @@ export type CountryIssueDetailIntent = BaseIntent & {
   requestedIssueName: string | null;
 };
 
+export type SubIssueListIntent = BaseIntent & {
+  type: "SUB_ISSUE_LIST";
+  country: CountryCatalogItem | null;
+  issue: IssueData | null;
+  issueNumber: number | null;
+};
+
+export type SubIssueDetailIntent = BaseIntent & {
+  type: "SUB_ISSUE_DETAIL";
+  country: CountryCatalogItem | null;
+  issue: IssueData | null;
+  subIssue: SubIssueData | null;
+  issueNumber: number | null;
+  subIssueNumber: number | null;
+  referenceType: IssueReferenceType;
+};
+
 export type UnknownIntent = BaseIntent & {
   type: "UNKNOWN";
 };
@@ -74,15 +111,28 @@ export type UnknownIntent = BaseIntent & {
 export type ChatIntent =
   | GreetingIntent
   | CloseModalIntent
+  | LogoutIntent
+  | DisableVoiceModeIntent
+  | ClearChatMessagesIntent
   | PersonalIssueIntent
   | WorldTopIssueIntent
   | WeatherIntent
   | CountryIssueListIntent
   | CountryIssueDetailIntent
+  | SubIssueListIntent
+  | SubIssueDetailIntent
   | UnknownIntent;
 
 export type DetectChatIntentOptions = {
   activeCountryId?: string | null;
+  context?: {
+    selectedCountry?: {
+      countryId: string;
+    };
+    selectedIssue?: {
+      issueId: string;
+    };
+  };
   previousIntentType?: IntentType | null;
   previousWeatherLocationName?: string | null;
   countryCatalog: CountryCatalogItem[];

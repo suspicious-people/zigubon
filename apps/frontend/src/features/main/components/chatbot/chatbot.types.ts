@@ -7,6 +7,8 @@ export type ChatbotRequest = {
   source: ChatInputSource;
 };
 
+export type ChatbotConfirmationDecision = "confirm" | "cancel";
+
 export type ChatAction =
   | {
       kind: "info-modal";
@@ -26,6 +28,22 @@ export type ChatAction =
       countryName: string;
       issueId: string;
       issueTitle: string;
+    }
+  | {
+      kind: "subissue-focus";
+      label: string;
+      countryId: string;
+      countryName: string;
+      issueId: string;
+      issueTitle: string;
+      subIssueId: string;
+      subIssueTitle: string;
+    }
+  | {
+      kind: "confirmation-response";
+      label: string;
+      confirmationId: string;
+      decision: ChatbotConfirmationDecision;
     };
 
 export type ChatMessage = {
@@ -36,4 +54,12 @@ export type ChatMessage = {
   speechText?: string;
   actions?: ChatAction[];
   source?: ChatInputSource;
+};
+
+export type ChatbotReply = Pick<ChatMessage, "text" | "actions" | "speechText">;
+
+export type ChatbotRunResult = {
+  botReply: ChatbotReply;
+  handled: boolean;
+  resetMessagesBeforeAppend?: boolean;
 };

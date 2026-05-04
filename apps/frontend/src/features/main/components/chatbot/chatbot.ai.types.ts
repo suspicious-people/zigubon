@@ -6,6 +6,10 @@ export type LlmIntentAction = {
     | "PERSONAL_ISSUE"
     | "WORLD_TOP_ISSUE"
     | "WEATHER"
+    | "COUNTRY_ISSUE_LIST"
+    | "COUNTRY_ISSUE_DETAIL"
+    | "SUB_ISSUE_LIST"
+    | "SUB_ISSUE_DETAIL"
     | "UNKNOWN";
   raw_segment: string;
   params: {
@@ -14,6 +18,11 @@ export type LlmIntentAction = {
     relevance_scope: string | null;
     ranking_scope: string | null;
     ranking_period: string | null;
+    country_id: string | null;
+    issue_id: string | null;
+    issue_number: number | null;
+    sub_issue_id: string | null;
+    sub_issue_number: number | null;
   };
 };
 
@@ -23,6 +32,25 @@ export type LlmIntentParseRequest = {
     previous_intent?: IntentType | null;
     previous_weather_location_name?: string | null;
     active_country_id?: string | null;
+    selected_country_id?: string | null;
+    selected_issue_id?: string | null;
+    selected_sub_issue_id?: string | null;
+    current_date?: string | null;
+    current_date_time?: string | null;
+    active_modal_type?: string | null;
+    active_panel_type?: string | null;
+    visible_issue_list?: Array<{
+      index: number;
+      issue_id: string;
+      title_ko: string;
+      country_id: string;
+    }>;
+    visible_sub_issue_list?: Array<{
+      index: number;
+      sub_issue_id: string;
+      title_ko: string;
+      parent_issue_id: string;
+    }>;
   };
 };
 

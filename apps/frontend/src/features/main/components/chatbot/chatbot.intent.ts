@@ -10,6 +10,11 @@ import type {
   DetectChatIntentOptions,
   IssueMatchResult,
 } from "@/features/main/components/chatbot/chatbot.intent.types";
+import {
+  hasCurrentIssueReference,
+  hasSubIssueIntent,
+  parseOrdinalIndex,
+} from "@/features/main/components/chatbot/chatbot.reference-resolver";
 
 const COUNTRY_ALIAS_OVERRIDES: Record<string, string[]> = {
   KOR: ["한국", "남한", "코리아"],
@@ -19,24 +24,32 @@ const COUNTRY_ALIAS_OVERRIDES: Record<string, string[]> = {
 };
 
 const COUNTRY_REFERENCE_REGEX = /(그\s*나라|해당\s*나라|이\s*나라|이\s*국가)/;
-const ISSUE_LIST_REGEX = /(이슈|목록|브리핑|현황|소식|뉴스|토픽|issue)/i;
-const ISSUE_INTENT_REGEX = /(이슈|목록|브리핑|현황|소식|뉴스|토픽|issue|정보)/i;
+const ISSUE_LIST_REGEX =
+  /(이슈|목록|브리핑|현황|소식|뉴스|토픽|정세|국제\s*정세|정치|외교|안보|경제\s*동향|issue)/i;
+const ISSUE_INTENT_REGEX =
+  /(이슈|목록|브리핑|현황|소식|뉴스|토픽|정세|국제\s*정세|정치|외교|안보|경제\s*동향|issue|정보)/i;
 const WEATHER_REGEX = /(날씨|기온|온도|비|눈|weather|forecast)/i;
 const GREETING_REGEX =
   /^(ㅎㅇ|하이|hai|hi|hello|hey|안녕|안녕하세요|반가워|반가워요|반갑습니다)[!?.,~ㅋㅎ\s]*$/i;
+const LOGOUT_REGEX = /(로그\s*아웃|logout|sign\s*out)/i;
+const DISABLE_VOICE_MODE_REGEX =
+  /(((음성|보이스|voice)\s*모드|마이크|음성\s*인식).*(꺼줘|꺼 줘|꺼|끄기|꺼라|중지|종료|멈춰|off)|(?:꺼줘|꺼 줘|꺼|끄기|중지|종료|멈춰).*((음성|보이스|voice)\s*모드|마이크|음성\s*인식))/i;
+const CLEAR_CHAT_MESSAGES_REGEX =
+  /((채팅|대화|메시지|챗)\s*(기록|내용|메시지)?\s*(지워줘|지워 줘|지워|삭제|초기화|비워줘|비워 줘|비워|clear))/i;
 const CLOSE_MODAL_REGEX =
   /(^|\s)(지금\s*)?(창|모달|화면|팝업)?\s*(닫아줘|닫아 줘|닫아|닫기|꺼줘|꺼 줘|꺼|끄기)(\s|$)/i;
 const PERSONAL_ISSUE_REGEX =
   /(개인\s*맞춤|맞춤\s*이슈|맞춤\s*뉴스|추천\s*이슈|personal)/i;
 const WORLD_TOP_ISSUE_REGEX =
   /((전\s*세계|세계\s*적(?:인)?|세계|글로벌)\s*(top|톱|탑|주요|큰|핫한)?\s*(적인|적)?\s*(이슈|뉴스|토픽)|world\s*top|global\s*top)/i;
-const DETAIL_NUMBER_REGEX = /(\d{1,2})\s*번/;
+const DETAIL_NUMBER_REGEX = /(\d{1,2})\s*(번|번째)/;
 const TRAILING_LOCATION_PARTICLE_REGEX =
   /(은|는|이|가|을|를|에|에서|의|쪽|지역)$/;
 const FOLLOW_UP_TRAILING_LOCATION_PARTICLE_REGEX =
   /(은|는|이|가|을|를|에|에서|의|쪽|지역|도)$/;
 const LEADING_FOLLOW_UP_PREFIX_REGEX =
   /^(그럼|그러면|그렇다면|그건|그거|이번엔|이번에는|그다음|다음은|다음으로)\s*/;
+const HANGUL_JAMO_REGEX = /[ㄱ-ㅎㅏ-ㅣ]/;
 const WEATHER_LOCATION_STOPWORDS = new Set([
   "날씨",
   "기온",
@@ -103,6 +116,14 @@ function cleanLocationCandidate(candidate: string | null) {
     .replace(TRAILING_LOCATION_PARTICLE_REGEX, "");
 
   if (!cleaned) {
+    return null;
+  }
+
+  if (HANGUL_JAMO_REGEX.test(cleaned)) {
+    return null;
+  }
+
+  if (normalizeText(cleaned).length < 2) {
     return null;
   }
 
@@ -189,10 +210,10 @@ function extractWeatherLocationFromFollowUp(input: string) {
 }
 
 function getExplicitIssueReference(input: string) {
-  const numberMatch = input.match(DETAIL_NUMBER_REGEX);
-  if (numberMatch) {
+  const issueNumber = parseOrdinalIndex(input);
+  if (issueNumber !== null) {
     return {
-      issueNumber: Number(numberMatch[1]),
+      issueNumber,
       requestedIssueName: null,
       referenceType: "number" as const,
     };
@@ -218,13 +239,12 @@ export function resolveIssueFromInput(
   input: string,
   issues: IssueData[],
 ): IssueMatchResult {
-  const issueNumberMatch = input.match(DETAIL_NUMBER_REGEX);
-  if (issueNumberMatch) {
-    const issueNumber = Number(issueNumberMatch[1]);
+  const issueNumber = parseOrdinalIndex(input);
+  if (issueNumber !== null) {
     const issue = issues[issueNumber - 1] ?? null;
     return {
       issue,
-      issueNumber: issue ? issueNumber : null,
+      issueNumber,
       referenceType: "number",
       matchedTitle: issue?.title ?? null,
     };
@@ -308,6 +328,18 @@ function isCloseModalIntent(input: string) {
   return CLOSE_MODAL_REGEX.test(input.trim());
 }
 
+function isLogoutIntent(input: string) {
+  return LOGOUT_REGEX.test(input.trim());
+}
+
+function isDisableVoiceModeIntent(input: string) {
+  return DISABLE_VOICE_MODE_REGEX.test(input.trim());
+}
+
+function isClearChatMessagesIntent(input: string) {
+  return CLEAR_CHAT_MESSAGES_REGEX.test(input.trim());
+}
+
 function isPersonalIssueIntent(input: string) {
   return PERSONAL_ISSUE_REGEX.test(input);
 }
@@ -317,7 +349,9 @@ function isWorldTopIssueIntent(input: string) {
 }
 
 function isIssueListIntent(input: string) {
-  return /(궁금|정보|이슈|목록|브리핑|현황|무슨|뭐가|보여|알려)/.test(input);
+  return /(궁금|정보|이슈|목록|브리핑|현황|정세|정치|외교|안보|동향|무슨|뭐가|보여|알려)/.test(
+    input,
+  );
 }
 
 function hasExplicitIssueIntent(input: string) {
@@ -334,8 +368,43 @@ function hasIssueContextIntent(
     hasContextualCountry ||
     COUNTRY_REFERENCE_REGEX.test(input) ||
     ISSUE_LIST_REGEX.test(input) ||
-    DETAIL_NUMBER_REGEX.test(input)
+    DETAIL_NUMBER_REGEX.test(input) ||
+    parseOrdinalIndex(input) !== null ||
+    hasCurrentIssueReference(input)
   );
+}
+
+function getSelectedIssueFromContext(
+  options: DetectChatIntentOptions,
+  country: CountryCatalogItem | null,
+) {
+  const selectedIssueId = options.context?.selectedIssue?.issueId ?? null;
+  if (!country || !selectedIssueId) {
+    return {
+      issue: null,
+      issueNumber: null,
+    };
+  }
+
+  const issueIndex = country.issues.findIndex(
+    (issue) => issue.id === selectedIssueId,
+  );
+
+  if (issueIndex < 0) {
+    return {
+      issue: null,
+      issueNumber: null,
+    };
+  }
+
+  return {
+    issue: country.issues[issueIndex],
+    issueNumber: issueIndex + 1,
+  };
+}
+
+function isSubIssueDetailReference(input: string) {
+  return hasSubIssueIntent(input) && parseOrdinalIndex(input) !== null;
 }
 
 export function detectChatIntent(
@@ -349,11 +418,35 @@ export function detectChatIntent(
   );
   const contextualCountry =
     resolvedCountry ??
-    getCountryFromContext(options.activeCountryId, options.countryCatalogById);
+    getCountryFromContext(
+      options.context?.selectedCountry?.countryId ?? options.activeCountryId,
+      options.countryCatalogById,
+    );
 
   if (isGreetingIntent(trimmedInput)) {
     return {
       type: "GREETING",
+      rawInput: trimmedInput,
+    };
+  }
+
+  if (isLogoutIntent(trimmedInput)) {
+    return {
+      type: "LOGOUT",
+      rawInput: trimmedInput,
+    };
+  }
+
+  if (isDisableVoiceModeIntent(trimmedInput)) {
+    return {
+      type: "DISABLE_VOICE_MODE",
+      rawInput: trimmedInput,
+    };
+  }
+
+  if (isClearChatMessagesIntent(trimmedInput)) {
+    return {
+      type: "CLEAR_CHAT_MESSAGES",
       rawInput: trimmedInput,
     };
   }
@@ -447,6 +540,61 @@ export function detectChatIntent(
         needsLocation: false,
       };
     }
+  }
+
+  if (hasSubIssueIntent(trimmedInput)) {
+    if (!contextualCountry) {
+      return {
+        type: "SUB_ISSUE_LIST",
+        rawInput: trimmedInput,
+        country: null,
+        issue: null,
+        issueNumber: null,
+      };
+    }
+
+    const matchedIssue = resolveIssueFromInput(
+      trimmedInput,
+      contextualCountry.issues,
+    );
+    const contextualIssue = getSelectedIssueFromContext(
+      options,
+      contextualCountry,
+    );
+    const isSubIssueDetail = isSubIssueDetailReference(trimmedInput);
+    const issue = isSubIssueDetail
+      ? (contextualIssue.issue ?? matchedIssue.issue)
+      : (matchedIssue.issue ?? contextualIssue.issue);
+    const issueNumber = isSubIssueDetail
+      ? (contextualIssue.issueNumber ?? matchedIssue.issueNumber)
+      : (matchedIssue.issueNumber ?? contextualIssue.issueNumber);
+
+    if (isSubIssueDetail) {
+      const subIssueNumber = parseOrdinalIndex(trimmedInput);
+      const subIssue =
+        subIssueNumber !== null
+          ? (issue?.subIssues[subIssueNumber - 1] ?? null)
+          : null;
+
+      return {
+        type: "SUB_ISSUE_DETAIL",
+        rawInput: trimmedInput,
+        country: contextualCountry,
+        issue,
+        issueNumber,
+        subIssue,
+        subIssueNumber,
+        referenceType: subIssueNumber !== null ? "number" : "none",
+      };
+    }
+
+    return {
+      type: "SUB_ISSUE_LIST",
+      rawInput: trimmedInput,
+      country: contextualCountry,
+      issue,
+      issueNumber,
+    };
   }
 
   if (

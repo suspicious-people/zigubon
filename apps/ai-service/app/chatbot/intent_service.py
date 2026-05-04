@@ -24,14 +24,41 @@ IntentType = Literal[
     "PERSONAL_ISSUE",
     "WORLD_TOP_ISSUE",
     "WEATHER",
+    "COUNTRY_ISSUE_LIST",
+    "COUNTRY_ISSUE_DETAIL",
+    "SUB_ISSUE_LIST",
+    "SUB_ISSUE_DETAIL",
     "UNKNOWN",
 ]
+
+
+class ContextIssueItem(BaseModel):
+    index: int
+    issue_id: str
+    title_ko: str
+    country_id: str
+
+
+class ContextSubIssueItem(BaseModel):
+    index: int
+    sub_issue_id: str
+    title_ko: str
+    parent_issue_id: str
 
 
 class IntentParseContext(BaseModel):
     previous_intent: IntentType | None = None
     previous_weather_location_name: str | None = None
     active_country_id: str | None = None
+    selected_country_id: str | None = None
+    selected_issue_id: str | None = None
+    selected_sub_issue_id: str | None = None
+    current_date: str | None = None
+    current_date_time: str | None = None
+    active_modal_type: str | None = None
+    active_panel_type: str | None = None
+    visible_issue_list: list[ContextIssueItem] = Field(default_factory=list)
+    visible_sub_issue_list: list[ContextSubIssueItem] = Field(default_factory=list)
 
 
 class IntentActionParams(BaseModel):
@@ -40,6 +67,11 @@ class IntentActionParams(BaseModel):
     relevance_scope: str | None = None
     ranking_scope: str | None = None
     ranking_period: str | None = None
+    country_id: str | None = None
+    issue_id: str | None = None
+    issue_number: int | None = None
+    sub_issue_id: str | None = None
+    sub_issue_number: int | None = None
 
     @field_validator("*", mode="before")
     @classmethod
@@ -128,6 +160,10 @@ INTENT_PARSE_RESPONSE_SCHEMA = {
                                 "PERSONAL_ISSUE",
                                 "WORLD_TOP_ISSUE",
                                 "WEATHER",
+                                "COUNTRY_ISSUE_LIST",
+                                "COUNTRY_ISSUE_DETAIL",
+                                "SUB_ISSUE_LIST",
+                                "SUB_ISSUE_DETAIL",
                                 "UNKNOWN",
                             ],
                         },
@@ -141,6 +177,11 @@ INTENT_PARSE_RESPONSE_SCHEMA = {
                                 "relevance_scope",
                                 "ranking_scope",
                                 "ranking_period",
+                                "country_id",
+                                "issue_id",
+                                "issue_number",
+                                "sub_issue_id",
+                                "sub_issue_number",
                             ],
                             "properties": {
                                 "location_name": {
@@ -157,6 +198,21 @@ INTENT_PARSE_RESPONSE_SCHEMA = {
                                 },
                                 "ranking_period": {
                                     "type": ["string", "null"],
+                                },
+                                "country_id": {
+                                    "type": ["string", "null"],
+                                },
+                                "issue_id": {
+                                    "type": ["string", "null"],
+                                },
+                                "issue_number": {
+                                    "type": ["integer", "null"],
+                                },
+                                "sub_issue_id": {
+                                    "type": ["string", "null"],
+                                },
+                                "sub_issue_number": {
+                                    "type": ["integer", "null"],
                                 },
                             },
                         },
@@ -324,6 +380,21 @@ def _build_intent_cache_key(request_payload: IntentParseRequest) -> str:
             context.previous_weather_location_name or ""
         ),
         "active_country_id": context.active_country_id,
+        "selected_country_id": context.selected_country_id,
+        "selected_issue_id": context.selected_issue_id,
+        "selected_sub_issue_id": context.selected_sub_issue_id,
+        "current_date": context.current_date,
+        "current_date_time": context.current_date_time,
+        "active_modal_type": context.active_modal_type,
+        "active_panel_type": context.active_panel_type,
+        "visible_issue_ids": [
+            [issue.index, issue.issue_id, issue.country_id]
+            for issue in context.visible_issue_list[:10]
+        ],
+        "visible_sub_issue_ids": [
+            [sub_issue.index, sub_issue.sub_issue_id, sub_issue.parent_issue_id]
+            for sub_issue in context.visible_sub_issue_list[:10]
+        ],
     }
     serialized = json.dumps(payload, ensure_ascii=False, sort_keys=True)
     digest = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
@@ -424,16 +495,26 @@ Supported intents:
 - PERSONAL_ISSUE
 - WORLD_TOP_ISSUE
 - WEATHER
+- COUNTRY_ISSUE_LIST
+- COUNTRY_ISSUE_DETAIL
+- SUB_ISSUE_LIST
+- SUB_ISSUE_DETAIL
 - UNKNOWN
 
 Important rules:
 - Return at most 2 actions.
 - Use GREETING for simple greetings like 'ㅎㅇ', '안녕', '하이', 'hello'.
-- If the message is about country issue detail/list, prefer UNKNOWN so downstream keyword fallback can handle it.
 - Use WEATHER when the user is asking about temperature, rain, snow, or weather conditions.
+- Do not use WEATHER for political/current-affairs words such as "정세", "국제정세", "정치", "외교", "안보", or "경제 동향"; those are issue/current-affairs requests.
 - If the latest message is a short follow-up and previous_intent is WEATHER, you may infer WEATHER even when the latest message omits the word 'weather'.
 - For PERSONAL_ISSUE, use relevance_scope when the user asks about "나한테 영향", "나랑 관련", "내게 중요한" style intent.
 - For WORLD_TOP_ISSUE, use ranking_scope and ranking_period when they are implied, such as current/global/today.
+- Use COUNTRY_ISSUE_LIST when the user asks to show issues/news/topics/current affairs for a country, including "미국 정세", "일본 정치", "이 나라 현황", or "국제정세". Put country_id when known.
+- Use COUNTRY_ISSUE_DETAIL when the user asks to open/show/explain one issue. Use visible_issue_list and selected_issue_id to resolve "2번", "두 번째", "이 이슈", "방금 본 이슈".
+- Use SUB_ISSUE_LIST when the user asks for child/sub issues of the current or named issue. Use selected_issue_id if the user says "이 이슈".
+- Use SUB_ISSUE_DETAIL when the user asks to open/show one child/sub issue. Use visible_sub_issue_list to resolve "첫 번째 서브이슈", "2번 하위 이슈".
+- For issue references by number, fill issue_number/sub_issue_number with the 1-based visible list index. Also fill issue_id/sub_issue_id if present in context.
+- Do not invent ids. If an id cannot be resolved from context, leave it null and set fallback_recommended to true when the action cannot safely run.
 - If you are unsure, return UNKNOWN and set fallback_recommended to true.
 """.strip()
 
@@ -445,6 +526,20 @@ Important rules:
                 "previous_intent": context.previous_intent,
                 "previous_weather_location_name": context.previous_weather_location_name,
                 "active_country_id": context.active_country_id,
+                "selected_country_id": context.selected_country_id,
+                "selected_issue_id": context.selected_issue_id,
+                "selected_sub_issue_id": context.selected_sub_issue_id,
+                "current_date": context.current_date,
+                "current_date_time": context.current_date_time,
+                "active_modal_type": context.active_modal_type,
+                "active_panel_type": context.active_panel_type,
+                "visible_issue_list": [
+                    issue.model_dump() for issue in context.visible_issue_list[:10]
+                ],
+                "visible_sub_issue_list": [
+                    sub_issue.model_dump()
+                    for sub_issue in context.visible_sub_issue_list[:10]
+                ],
             },
         },
         ensure_ascii=False,

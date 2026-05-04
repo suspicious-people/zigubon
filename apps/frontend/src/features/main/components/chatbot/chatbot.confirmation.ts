@@ -1,0 +1,136 @@
+import type { ChatIntent } from "@/features/main/components/chatbot/chatbot.intent.types";
+import {
+  getConfirmationPolicyForIntent,
+  type ChatbotActionId,
+  type ChatbotActionPolicyContext,
+} from "@/features/main/components/chatbot/chatbot.action-registry";
+import type {
+  ChatbotConfirmationDecision,
+  ChatMessage,
+} from "@/features/main/components/chatbot/chatbot.types";
+
+export type ConfirmationRequiredAction = Extract<
+  ChatbotActionId,
+  | "CLEAR_CHAT_MESSAGES"
+  | "CLOSE_MODAL_WITH_DIRTY_FORM"
+  | "DISABLE_VOICE_MODE"
+  | "LOGOUT"
+>;
+
+export type ChatbotConfirmationDraft = {
+  actionId: ConfirmationRequiredAction;
+  message: string;
+  confirmLabel: string;
+  cancelLabel?: string;
+  cancelText?: string;
+};
+
+export type PendingChatbotConfirmation = ChatbotConfirmationDraft & {
+  id: string;
+  intent: ChatIntent;
+  requestedAt: string;
+};
+
+const CONFIRMATION_ACCEPT_REGEX =
+  /^(응|ㅇㅇ|어|네|예|확인|좋아|그래|진행|실행|해줘|해|닫아|닫아줘|지워|지워줘|삭제|꺼|꺼줘|로그아웃)[\s.!?~]*$/i;
+const CONFIRMATION_CANCEL_REGEX =
+  /^(아니|ㄴㄴ|아니요|취소|그만|멈춰|하지마|안돼|보류|나중에)[\s.!?~]*$/i;
+
+export function createPendingConfirmation(
+  intent: ChatIntent,
+  draft: ChatbotConfirmationDraft,
+): PendingChatbotConfirmation {
+  return {
+    ...draft,
+    id: `confirm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    intent,
+    requestedAt: new Date().toISOString(),
+  };
+}
+
+export function getConfirmationDraftForIntent(
+  intent: ChatIntent,
+  context: ChatbotActionPolicyContext,
+): ChatbotConfirmationDraft | null {
+  const policy = getConfirmationPolicyForIntent(intent, context);
+  return policy?.confirmationRequired
+    ? {
+        actionId: policy.actionId as ConfirmationRequiredAction,
+        message: policy.message,
+        confirmLabel: policy.confirmLabel,
+        cancelLabel: policy.cancelLabel,
+        cancelText: policy.cancelText,
+      }
+    : null;
+}
+
+export function parseConfirmationDecision(
+  input: string,
+): ChatbotConfirmationDecision | null {
+  const normalizedInput = input.trim();
+  if (!normalizedInput) {
+    return null;
+  }
+
+  if (CONFIRMATION_ACCEPT_REGEX.test(normalizedInput)) {
+    return "confirm";
+  }
+
+  if (CONFIRMATION_CANCEL_REGEX.test(normalizedInput)) {
+    return "cancel";
+  }
+
+  return null;
+}
+
+export function buildConfirmationReply(
+  pending: PendingChatbotConfirmation,
+): Pick<ChatMessage, "text" | "actions" | "speechText"> {
+  return {
+    text: pending.message,
+    speechText: pending.message,
+    actions: [
+      {
+        kind: "confirmation-response",
+        label: pending.confirmLabel,
+        confirmationId: pending.id,
+        decision: "confirm",
+      },
+      {
+        kind: "confirmation-response",
+        label: pending.cancelLabel ?? "취소",
+        confirmationId: pending.id,
+        decision: "cancel",
+      },
+    ],
+  };
+}
+
+export function buildConfirmationReminderReply(
+  pending: PendingChatbotConfirmation,
+): Pick<ChatMessage, "text" | "actions" | "speechText"> {
+  return buildConfirmationReply({
+    ...pending,
+    message: `${pending.message}\n\n계속하려면 "${pending.confirmLabel}", 중단하려면 "${pending.cancelLabel ?? "취소"}"라고 답해 주세요.`,
+  });
+}
+
+export function buildConfirmationCancelledReply(
+  pending: PendingChatbotConfirmation,
+): Pick<ChatMessage, "text" | "speechText"> {
+  const text = pending.cancelText ?? "요청을 취소했습니다.";
+  return {
+    text,
+    speechText: text,
+  };
+}
+
+export function buildNoPendingConfirmationReply(): Pick<
+  ChatMessage,
+  "text" | "speechText"
+> {
+  return {
+    text: "지금은 확인을 기다리는 요청이 없습니다.",
+    speechText: "지금은 확인을 기다리는 요청이 없습니다.",
+  };
+}
