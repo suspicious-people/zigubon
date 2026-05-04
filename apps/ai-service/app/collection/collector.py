@@ -31,22 +31,25 @@ async def collect_articles() -> list[Article]:
     # 1. 아랍어 수집 (API 방식이라 브라우저 불필요)
     arab = await _safe(fetch_arab_articles(), "아랍")
 
-    # 2. 브라우저가 필요한 국가들 (일본, 한국) 순차 실행
+    # 2. 브라우저가 필요한 국가들 (일본, 한국) — 브라우저 1개 공유
     try:
         async with async_playwright() as p:
-            # 브라우저 실행 및 스텔스 설정
-            browser = await p.chromium.launch(headless=True, args=['--disable-blink-features=AutomationControlled'])
+            browser = await p.chromium.launch(
+                headless=True,
+                args=["--disable-blink-features=AutomationControlled"],
+            )
+            # 한국용 스텔스 컨텍스트 (네이버 봇 감지 우회)
             context = await browser.new_context(
                 user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
             )
-            page = await context.new_page()
-            await page.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
+            korea_page = await context.new_page()
+            await korea_page.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
 
-            # 일본 수집 (구조에 따라 page 전달 여부 결정)
-            japan = await _safe(fetch_japan_articles(), "일본")
+            # 일본 수집 — browser 전달 (내부에서 탭 2개 생성)
+            japan = await _safe(fetch_japan_articles(browser), "일본")
 
-            # 한국 수집기에 page 전달
-            korea = await _safe(fetch_korea_articles(page, target_count=60), "한국")
+            # 한국 수집 — 스텔스 설정된 page 전달
+            korea = await _safe(fetch_korea_articles(korea_page, target_count=60), "한국")
 
             await browser.close()
     except Exception as e:

@@ -1,6 +1,6 @@
 from __future__ import annotations
 from datetime import datetime
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, model_validator
 
 
 class Article(BaseModel):
@@ -17,12 +17,11 @@ class Article(BaseModel):
     content_len:  int = 0
     clean_text:   str = ""  # preprocess 단계에서 채워짐
 
-    @field_validator("content_len", mode="before")
-    @classmethod
-    def set_content_len(cls, v, info):
-        if v == 0 and "content" in info.data:
-            return len(info.data["content"])
-        return v
+    @model_validator(mode="after")
+    def compute_content_len(self) -> "Article":
+        if self.content_len == 0:
+            self.content_len = len(self.content)
+        return self
 
 
 class ClusterResult(BaseModel):

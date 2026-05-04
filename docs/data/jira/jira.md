@@ -43,13 +43,13 @@
 
 **작업 내용**
 - T6-1-1. ✅ `Article` / `ClusterResult` Pydantic 모델 정의 (`app/collection/models.py`)
-- T6-1-2. ✅ GNews / Naver / NYT API 키를 `Settings` dataclass에 선언 (`app/core/config.py`)
+- T6-1-2. ✅ GNews / NYT API 키를 `Settings` dataclass에 선언 (`app/core/config.py`) — 한국은 크롤링이라 Naver API 키 불필요
 - T6-1-3. ✅ 데이터 파이프라인 의존성 추가 (`requirements.txt`: bertopic, sentence-transformers, umap-learn, hdbscan, playwright, pandas, numpy, apscheduler)
 
 **완료 조건 (Acceptance Criteria)**
 - [x] `Article` 필드: title, content, url, category, published_at, collected_at, source_name, country, country_code, lang, content_len, clean_text
 - [x] `ClusterResult` 필드: topic_id, rank, article_count, keywords, issue_name, article_indices
-- [x] API 키 4종 (gnews_api_key, naver_client_id, naver_client_secret, nyt_api_key)이 `.env`에서 로드됨
+- [x] API 키 2종 (gnews_api_key, nyt_api_key)이 `.env`에서 로드됨 (한국 크롤링, 일본 크롤링은 API 키 불필요)
 
 ---
 

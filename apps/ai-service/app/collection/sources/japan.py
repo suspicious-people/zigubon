@@ -2,18 +2,17 @@
 야후재팬 뉴스 수집기
 
 카테고리 페이지: Playwright(async) — JS 동적 렌더링이 필요해서
-기사 본문 페이지: requests(sync)  — 서버사이드 렌더링이라 Playwright 불필요
+기사 본문 페이지: Playwright(async) — JS로 본문을 렌더링하므로 requests로는 0자
 
 국제(world) 카테고리 제외 이유:
   글로벌 이슈(이란 전쟁 등)가 일본 고유 이슈로 잡혀
   나라별 이슈 구분이 흐려지는 문제 방지
 """
+import asyncio
 import logging
 import re
-import time
 from datetime import datetime, timezone
 
-import requests
 from bs4 import BeautifulSoup
 from playwright.async_api import async_playwright
 
@@ -59,29 +58,53 @@ def _clean_content(text: str) -> str:
     """기사 본문 노이즈 제거"""
     if not text:
         return ""
-    # "4/28(火) 17:23 配信" 형태의 배신 날짜 줄 제거
+    # 제목+날짜+配信 헤더 제거
     text = re.sub(r'^.+?\d+/\d+\([月火水木金土日]\).+?配信\s*', "", text)
-    # 관련 기사/동영상/이미지 블록 제거
+    # 사진 설명 제거
+    text = re.sub(r'（画像[：:].+?）\s*', "", text)
+    text = re.sub(r'[-－]\s*写真＝\S+\s*', "", text)
+    text = re.sub(r'[※＊]写真[はをがのに].+?(?=\s)', "", text)
+    # 페이지네이션 제거
+    text = re.sub(r'前へ[\s\d]+次へ\s*\d+\s*/\s*\d+ページ\s*', "", text)
+    # 리액션/보고 버튼 제거
+    text = re.sub(r'記事に関する報告[\s\d]+ありがとうございます。\s*リアクションは媒体社の支援につながります。\s*', "", text)
+    # 관련기사/동영상 섹션 이후 전부 제거
     text = re.sub(r'【関連記事】.*$', "", text, flags=re.DOTALL)
     text = re.sub(r'【動画】.*$', "", text, flags=re.DOTALL)
-    text = re.sub(r'（画像[：:].+?）\s*', "", text)
+    # 최종 업데이트 푸터 제거
+    text = re.sub(r'最終更新:.+$', "", text, flags=re.DOTALL)
     return text.strip()
 
 
 def _get_published_at(soup: BeautifulSoup) -> str:
-    """
-    기사 페이지에서 발행시각 추출 — 3단계 시도
-    1. <time datetime> 태그  → 가장 정확, ISO 8601
-    2. <meta property="article:published_time">
-    3. 본문 내 날짜 패턴 정규식
-    """
+    """기사 페이지에서 발행시각 추출"""
     try:
+        # datetime 속성이 실제 날짜 문자열인 경우만 사용
+        # Yahoo Japan은 datetime="datetime" (리터럴 문자열)을 넣는 경우가 있음
         t = soup.select_one("time[datetime]")
         if t:
-            return t.get("datetime", "")
+            val = t.get("datetime", "")
+            if val and val != "datetime":
+                return val
+
         m = soup.select_one('meta[property="article:published_time"]')
         if m:
             return m.get("content", "")
+
+        # time 태그 텍스트에서 날짜 패턴 추출 (예: "5/3(日) 8:10")
+        for time_tag in soup.select("time"):
+            d = re.search(
+                r'(\d+)/(\d+)\([月火水木金土日]\)\s*(\d+):(\d+)',
+                time_tag.get_text(strip=True),
+            )
+            if d:
+                mo, day, h, mi = d.groups()
+                return datetime(
+                    datetime.now().year, int(mo), int(day), int(h), int(mi),
+                    tzinfo=timezone.utc
+                ).isoformat()
+
+        # 페이지 전체 텍스트에서 날짜 패턴 추출
         d = re.search(
             r'(\d+)/(\d+)\([月火水木金土日]\)\s*(\d+):(\d+)',
             soup.get_text()
@@ -97,26 +120,48 @@ def _get_published_at(soup: BeautifulSoup) -> str:
     return ""
 
 
-def _get_article(url: str) -> tuple[str, str]:
-    """기사 URL → (본문, 발행시각 문자열). 실패 시 ("", "") 반환"""
+async def _get_article(page, url: str) -> tuple[str, str]:
+    """Playwright로 기사 본문과 발행시각 추출. 페이지네이션 있으면 전체 수집. 실패 시 ("", "") 반환"""
     try:
-        res = requests.get(
-            url,
-            headers={"User-Agent": "Mozilla/5.0"},
-            timeout=5,
-        )
-        soup = BeautifulSoup(res.text, "html.parser")
-        article_tag = soup.select_one("article")
-        content = ""
-        if article_tag:
-            for tag in article_tag.select("script, style, button"):
-                tag.decompose()
-            content = _clean_content(
-                article_tag.get_text(separator=" ", strip=True)
+        await page.goto(url, wait_until="domcontentloaded")
+        await page.wait_for_timeout(1500)
+
+        chunks = []
+        pub_str = ""
+
+        while True:
+            soup = BeautifulSoup(await page.content(), "html.parser")
+
+            if not pub_str:
+                pub_str = _get_published_at(soup)
+
+            article_tag = (
+                soup.select_one("article")
+                or soup.select_one("div[class*='article']")
+                or soup.select_one("div[class*='body']")
             )
-        return content, _get_published_at(soup)
+            if article_tag:
+                for tag in article_tag.select("script, style, button"):
+                    tag.decompose()
+                chunk = _clean_content(article_tag.get_text(separator=" ", strip=True))
+                if chunk:
+                    chunks.append(chunk)
+
+            # 페이지네이션 확인: "현재 / 전체ページ" 패턴
+            page_match = re.search(r'(\d+)\s*/\s*(\d+)ページ', soup.get_text())
+            if not page_match or int(page_match.group(1)) >= int(page_match.group(2)):
+                break
+
+            # 次へ 버튼 클릭
+            next_btn = page.locator("a:has-text('次へ')").first
+            if not await next_btn.count():
+                break
+            await next_btn.click()
+            await page.wait_for_timeout(1500)
+
+        return " ".join(chunks), pub_str
     except Exception as e:
-        logger.debug("[japan] 본문 크롤링 실패 %s: %s", url, e)
+        logger.warning("[japan] 본문 크롤링 실패 %s: %s", url, e)
         return "", ""
 
 
@@ -175,43 +220,93 @@ async def _fetch_urls(page, url: str, category: str, max_pages: int = 3) -> list
     return articles
 
 
-async def fetch_japan_articles() -> list[Article]:
-    """야후재팬 전 카테고리 수집 후 Article 리스트 반환"""
+async def fetch_japan_articles(browser) -> list[Article]:
+    """야후재팬 전 카테고리 수집 후 Article 리스트 반환.
+    browser는 호출자(collector 또는 __main__)가 생성해서 전달한다.
+    """
     collected_at = datetime.now(timezone.utc)
     results: list[Article] = []
 
-    async with async_playwright() as p:
-        browser = await p.chromium.launch(headless=True)
-        page = await browser.new_page()
+    category_page = await browser.new_page()   # 카테고리 목록용
+    article_page  = await browser.new_page()   # 기사 본문용 (별도 탭)
 
-        for category, url in YAHOO_CATEGORY_URLS:
-            logger.info("[japan] %s 수집 시작", category)
-            url_rows = await _fetch_urls(page, url, category)
-            logger.info("[japan] %s URL %d건 → 본문 크롤링", category, len(url_rows))
+    for category, url in YAHOO_CATEGORY_URLS:
+        logger.info("[japan] %s 수집 시작", category)
+        url_rows = await _fetch_urls(category_page, url, category)
+        logger.info("[japan] %s URL %d건 → 본문 크롤링", category, len(url_rows))
 
-            for row in url_rows:
-                content, pub_str = _get_article(row["url"])
-                time.sleep(0.3)  # 서버 부하 방지 — 없으면 IP 차단 위험
+        for row in url_rows:
+            content, pub_str = await _get_article(article_page, row["url"])
+            await asyncio.sleep(0.3)  # 서버 부하 방지
 
-                published_at = _parse_date(
-                    pub_str or row["published_at"],
-                    fallback=collected_at,
-                )
+            published_at = _parse_date(
+                pub_str or row["published_at"],
+                fallback=collected_at,
+            )
 
-                results.append(Article(
-                    title=row["title"],
-                    content=content,
-                    url=row["url"],
-                    category=category,
-                    published_at=published_at,
-                    collected_at=collected_at,
-                    source_name=row["source_name"],
-                    country="일본",
-                    country_code="jp",
-                    lang="ja",
-                ))
+            results.append(Article(
+                title=row["title"],
+                content=content,
+                url=row["url"],
+                category=category,
+                published_at=published_at,
+                collected_at=collected_at,
+                source_name=row["source_name"],
+                country="일본",
+                country_code="jp",
+                lang="ja",
+            ))
 
-        await browser.close()
+    await category_page.close()
+    await article_page.close()
 
     logger.info("[japan] 완료: %d건", len(results))
     return results
+
+
+if __name__ == "__main__":
+    # 일본 크롤러 단독 테스트
+    # 실행: PYTHONPATH=. /c/Users/SSAFY/miniforge3/python.exe app/collection/sources/japan.py
+    import sys
+    import pandas as pd
+
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(message)s",
+        stream=sys.stdout,
+    )
+
+    async def _main():
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(headless=True)
+            return await fetch_japan_articles(browser)
+
+    articles = asyncio.run(_main())
+
+    df = pd.DataFrame([{
+        "category":    a.category,
+        "title":       a.title[:30],
+        "source_name": a.source_name,
+        "content_len": a.content_len,
+        "lang":        a.lang,
+        "country":     a.country,
+        "published_at": str(a.published_at)[:19],
+    } for a in articles])
+
+    print("\n" + "=" * 60)
+    print(f"일본 수집 결과: 총 {len(df)}건")
+    print("=" * 60)
+
+    print("\n[컬럼별 null 개수]")
+    print(df.isnull().sum().to_string())
+
+    print("\n[content_len 통계]")
+    print(df["content_len"].describe().to_string())
+
+    print("\n[카테고리별 수집 건수]")
+    print(df["category"].value_counts().to_string())
+
+    print("\n[샘플 10건]")
+    pd.set_option("display.max_colwidth", 30)
+    pd.set_option("display.width", 120)
+    print(df.head(10).to_string(index=False))

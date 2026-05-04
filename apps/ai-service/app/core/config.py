@@ -149,10 +149,9 @@ class Settings:
     redis_port: int = int(os.getenv("REDIS_PORT", "6379"))
     redis_password: str = os.getenv("REDIS_PASSWORD", "")
     # 뉴스 수집 API 키 — .env 파일에 넣고 .gitignore에 .env 추가 필수
-    naver_client_id:     str = os.getenv("NAVER_CLIENT_ID", "")
-    naver_client_secret: str = os.getenv("NAVER_CLIENT_SECRET", "")
-    nyt_api_key:         str = os.getenv("NYT_API_KEY", "")
-    gnews_api_key:       str = os.getenv("GNEWS_API_KEY", "")
+    # 한국은 네이버 크롤링 방식이라 API 키 불필요
+    nyt_api_key:   str = os.getenv("NYT_API_KEY", "")
+    gnews_api_key: str = os.getenv("GNEWS_API_KEY", "")
 
 
 settings = Settings()
