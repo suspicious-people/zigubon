@@ -34,6 +34,9 @@ spring:
             client-secret: test-naver-client-secret
 
 app:
+  database:
+    init:
+      enabled: false
   auth:
     jwt-secret: test-only-jwt-secret-must-be-at-least-32-bytes-long
     jwt-expiration-seconds: 3600

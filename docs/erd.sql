@@ -117,7 +117,7 @@ CREATE TABLE news_sources ( -- 뉴스 출처/언론사 마스터 테이블
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW() -- 출처 등록 시각
 );
 
--- issues랑 sub_issues 테이블이 pipeline_run_id의 FK로 이 테이블을 참조
+-- issues 테이블이 pipeline_run_id의 FK로 이 테이블을 참조
 CREATE TABLE pipeline_runs (
     id             BIGSERIAL PRIMARY KEY,
     run_at         TIMESTAMPTZ NOT NULL UNIQUE, -- 배치 시작 정시각 (예: 2026-04-30 03:00:00+00)
@@ -127,13 +127,12 @@ CREATE TABLE pipeline_runs (
     created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE TABLE issues ( -- 여러 기사/서브이슈를 묶는 상위 이슈 테이블
+CREATE TABLE issues ( -- 상위 이슈와 서브이슈를 함께 저장하는 계층형 이슈 테이블
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(), -- 이슈 PK
+    parent_id UUID REFERENCES issues(id) ON DELETE CASCADE, -- 상위 이슈 PK, ROOT 이슈는 NULL
+    issue_type VARCHAR(20) NOT NULL DEFAULT 'ROOT'
+        CHECK (issue_type IN ('ROOT', 'SUB')), -- 이슈 유형: ROOT=국가별 상위 이슈, SUB=세부 이슈
     title_ko VARCHAR(300) NOT NULL, -- 이슈 대표 제목
-    summary_ko TEXT, -- 이슈 요약 설명
-    background_ko TEXT, -- 이슈 배경/맥락 설명
-    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE'
-        CHECK (status IN ('ACTIVE', 'RESOLVED', 'ARCHIVED')), -- 이슈 상태: 진행 중/해결/보관
     first_detected_at TIMESTAMPTZ, -- 이슈 최초 감지 시각
     last_detected_at TIMESTAMPTZ, -- 이슈 마지막 감지 시각
     representative_country_id BIGINT REFERENCES countries(id) ON DELETE SET NULL, -- 대표 국가, 국가 필터/노출용
@@ -142,23 +141,22 @@ CREATE TABLE issues ( -- 여러 기사/서브이슈를 묶는 상위 이슈 테�
     embedding VECTOR(384), -- 이슈 임베딩 벡터, 사용하는 모델 차원에 맞춰 조정 필요
     pipeline_run_id BIGINT REFERENCES pipeline_runs(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 이슈 생성 시각
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW() -- 이슈 마지막 수정 시각
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 이슈 마지막 수정 시각
+    CHECK (
+        (issue_type = 'ROOT' AND parent_id IS NULL)
+        OR
+        (issue_type = 'SUB' AND parent_id IS NOT NULL)
+    ) -- 이슈 유형과 부모 이슈 관계 일관성 보장
 );
 
-CREATE TABLE sub_issues ( -- 상위 이슈를 세부 사건/쟁점 단위로 나눈 서브이슈 테이블
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(), -- 서브이슈 PK
-    issue_id UUID NOT NULL REFERENCES issues(id) ON DELETE CASCADE, -- 연결된 상위 이슈, 상위 이슈 삭제 시 함께 삭제
-    title_ko VARCHAR(300) NOT NULL, -- 서브이슈 제목
-    summary_ko TEXT, -- 서브이슈 요약 설명
-    background_ko TEXT, -- 서브이슈 배경/맥락 설명
-    first_detected_at TIMESTAMPTZ, -- 서브이슈 최초 감지 시각
-    last_detected_at TIMESTAMPTZ, -- 서브이슈 마지막 감지 시각
-    hot_score NUMERIC(10, 4) NOT NULL DEFAULT 0, -- 서브이슈 화제성 점수
-    article_count INT NOT NULL DEFAULT 0, -- 연결된 기사 수 캐시
-    embedding VECTOR(384), -- 서브이슈 임베딩 벡터
-    pipeline_run_id BIGINT REFERENCES pipeline_runs(id) ON DELETE SET NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 서브이슈 생성 시각
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW() -- 서브이슈 마지막 수정 시각
+CREATE TABLE issue_summaries ( -- 이슈 요약 생성 결과와 생성 상태를 저장하는 테이블
+    issue_id UUID PRIMARY KEY REFERENCES issues(id) ON DELETE CASCADE, -- 요약 대상 이슈
+    summary_ko TEXT, -- 이슈 요약 설명
+    background_ko TEXT, -- 이슈 배경/맥락 설명
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDING'
+        CHECK (status IN ('PENDING', 'READY', 'FAILED')), -- 요약 생성 상태
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 요약 레코드 생성 시각
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW() -- 요약 마지막 수정 시각
 );
 
 CREATE TABLE articles ( -- 수집된 기사 원문/번역/요약 정보를 저장하는 테이블
@@ -175,8 +173,7 @@ CREATE TABLE articles ( -- 수집된 기사 원문/번역/요약 정보를 저�
     thumbnail_url TEXT, -- 기사 대표 이미지 URL
     published_at TIMESTAMPTZ, -- 기사 발행 시각
     collected_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 우리 시스템이 기사를 수집한 시각
-    issue_id UUID REFERENCES issues(id) ON DELETE SET NULL, -- 뉴스 요약에서 뉴스 목록을 띄울 때 사용
-    sub_issue_id UUID REFERENCES sub_issues(id) ON DELETE SET NULL, -- 현재 연결된 서브이슈, 미분류 또는 삭제 시 NULL
+    issue_id UUID REFERENCES issues(id) ON DELETE SET NULL, -- 현재 연결된 이슈, 미분류 또는 삭제 시 NULL
     cluster_score NUMERIC(10, 4) NOT NULL DEFAULT 0, -- 클러스터링 신뢰도/유사도 점수
     processing_status VARCHAR(20) NOT NULL DEFAULT 'RAW'
         CHECK (processing_status IN ('RAW', 'TRANSLATED', 'SUMMARIZED', 'CLUSTERED', 'FAILED')), -- 기사 처리 파이프라인 상태
@@ -217,15 +214,6 @@ CREATE TABLE issue_summary_articles ( -- 이슈 요약 생성에 사용된 기�
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 연결 생성 시각
     PRIMARY KEY (issue_id, article_id), -- 같은 이슈 요약에 동일 기사 중복 연결 방지
     UNIQUE (issue_id, source_rank) -- 이슈별 근거 기사 순위 중복 방지
-);
-
-CREATE TABLE sub_issue_summary_articles ( -- 서브이슈 요약 생성에 사용된 기사 연결 테이블
-    sub_issue_id UUID NOT NULL REFERENCES sub_issues(id) ON DELETE CASCADE, -- 요약 대상 서브이슈
-    article_id UUID NOT NULL REFERENCES articles(id) ON DELETE CASCADE, -- 요약에 사용된 기사
-    source_rank INT NOT NULL CHECK (source_rank > 0), -- 요약 근거 기사 노출 순서
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 연결 생성 시각
-    PRIMARY KEY (sub_issue_id, article_id), -- 같은 서브이슈 요약에 동일 기사 중복 연결 방지
-    UNIQUE (sub_issue_id, source_rank) -- 서브이슈별 근거 기사 순위 중복 방지
 );
 
 /* =========================================================
@@ -290,20 +278,20 @@ CREATE INDEX idx_issues_representative_country_id
 CREATE INDEX idx_issues_pipeline_run_id
     ON issues (pipeline_run_id, representative_country_id, hot_score DESC);
 
-CREATE INDEX idx_sub_issues_pipeline_run_id
-    ON sub_issues (pipeline_run_id);
+CREATE INDEX idx_issues_parent_id
+    ON issues (parent_id, hot_score DESC); -- 상위 이슈 기준 세부 이슈 화제성 순위 조회 최적화
 
-CREATE INDEX idx_sub_issues_issue_id
-    ON sub_issues (issue_id, hot_score DESC); -- 상위 이슈 기준 서브이슈 화제성 순위 조회 최적화
+CREATE INDEX idx_issues_issue_type
+    ON issues (issue_type); -- ROOT/SUB 유형별 이슈 조회 최적화
+
+CREATE INDEX idx_issue_summaries_status
+    ON issue_summaries (status); -- 요약 생성 상태별 조회 최적화
 
 CREATE INDEX idx_articles_source_id
     ON articles (source_id); -- 출처 기준 기사 조회 최적화
 
 CREATE INDEX idx_articles_issue_id
     ON articles (issue_id);
-
-CREATE INDEX idx_articles_sub_issue_id
-    ON articles (sub_issue_id); -- 서브이슈 기준 기사 조회 최적화
 
 CREATE INDEX idx_articles_published_at
     ON articles (published_at DESC); -- 최신 기사 정렬/조회 최적화
@@ -322,9 +310,6 @@ CREATE INDEX idx_issue_topics_topic_id
 
 CREATE INDEX idx_issue_summary_articles_article_id
     ON issue_summary_articles (article_id); -- 기사 기준 이슈 요약 근거 조회 최적화
-
-CREATE INDEX idx_sub_issue_summary_articles_article_id
-    ON sub_issue_summary_articles (article_id); -- 기사 기준 서브이슈 요약 근거 조회 최적화
 
 CREATE INDEX idx_pipeline_runs_run_at
     ON pipeline_runs (run_at DESC);
@@ -347,9 +332,6 @@ CREATE INDEX ix_tts_audio_caches_created_at
 
 CREATE INDEX idx_articles_embedding_hnsw
     ON articles USING hnsw (embedding vector_cosine_ops); -- 기사 임베딩 기반 유사도 검색 최적화
-
-CREATE INDEX idx_sub_issues_embedding_hnsw
-    ON sub_issues USING hnsw (embedding vector_cosine_ops); -- 서브이슈 임베딩 기반 유사도 검색 최적화
 
 CREATE INDEX idx_issues_embedding_hnsw
     ON issues USING hnsw (embedding vector_cosine_ops); -- 이슈 임베딩 기반 유사도 검색 최적화
