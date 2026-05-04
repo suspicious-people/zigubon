@@ -125,58 +125,21 @@ async def fetch_korea_articles(page: Page, target_count: int = 30) -> list[Artic
 
     return all_korea_data
 
+def parse_korea_date(date_str: str, fallback: datetime) -> datetime:
+    """네이버 KST 시간을 UTC로 변환 (유닛 테스트용)"""
+    if not date_str:
+        return fallback
+    try:
+        dt_obj = datetime.strptime(date_str, "%Y-%m-%d %H:%M:%S")
+        return dt_obj.replace(tzinfo=timezone(timedelta(hours=9))).astimezone(timezone.utc)
+    except Exception:
+        return fallback
 
-if __name__ == "__main__":
-    import asyncio
-    from playwright.async_api import async_playwright
-    import sys
-    import json
-
-    # 로그 설정
-    logging.basicConfig(level=logging.INFO, stream=sys.stdout)
-
-
-    async def _final_check():
-        async with async_playwright() as p:
-            browser = await p.chromium.launch(headless=True)
-            page = await browser.new_page()
-
-            # 섹션별로 딱 1개씩만, 모든 컬럼을 긁어옵니다.
-            articles = await fetch_korea_articles(page, target_count=1)
-            await browser.close()
-            return articles
-
-
-    results = asyncio.run(_final_check())
-
-    if results:
-        for i, a in enumerate(results):
-            # Pydantic 모델을 딕셔너리로 변환하여 모든 필드 추출
-            article_dict = a.model_dump()
-
-            print(f"🔥 [검증 {i + 1}] {article_dict['category']} 섹션 데이터 모델 전체 값")
-
-            # 1. 메타데이터 영역
-            print(f"▶ 제목(title): {article_dict['title']}")
-            print(f"▶ URL(url): {article_dict['url']}")  # 마스킹 없는 풀 주소
-            print(f"▶ 언론사(source_name): {article_dict['source_name']}")
-            print(f"▶ 카테고리(category): {article_dict['category']}")
-            print(f"▶ 발행일(published_at): {article_dict['published_at']}")
-            print(f"▶ 수집일(collected_at): {article_dict['collected_at']}")
-
-            # 2. 국가 및 언어 정보
-            print(f"▶ 국가(country): {article_dict['country']}")
-            print(f"▶ 국가코드(country_code): {article_dict['country_code']}")
-            print(f"▶ 언어(lang): {article_dict['lang']}")
-
-            # 3. 본문 영역 (전문 출력)
-            print("-" * 20 + " [ 본문 전문 (Full Text) ] " + "-" * 20)
-            print(article_dict['content'])  # 중략 없음
-            print("-" * 60)
-
-            # 4. 자동 계산 필드
-            print(f"▶ 본문 글자수(content_len): {article_dict['content_len']}자")
-            print(f"▶ 전처리 텍스트(clean_text): '{article_dict['clean_text']}' (현재 빈값, 전처리 단계에서 채워짐)")
-            print("=" * 90)
-    else:
-        print("❌ 수집된 데이터가 없습니다.")
+def extract_korea_source(logo_el, press_txt_el) -> str:
+    """로고 alt 값이나 텍스트를 통해 언론사명 결정 (유닛 테스트용)"""
+    if logo_el and logo_el.has_attr('alt'):
+        return logo_el['alt'].strip()
+    if press_txt_el:
+        # press_txt_el이 BeautifulSoup 요소일 경우 텍스트 추출
+        return press_txt_el.get_text(strip=True) if hasattr(press_txt_el, 'get_text') else str(press_txt_el)
+    return "네이버뉴스"

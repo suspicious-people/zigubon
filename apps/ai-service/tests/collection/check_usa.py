@@ -1,94 +1,62 @@
-"""
-미국 수집기 실제 API 샘플 출력 스크립트
-
-실행: VS Code ▶ 버튼 또는
-      /c/Users/SSAFY/miniforge3/python.exe tests/collection/check_usa.py
-
-NYT Article Search API를 실제로 호출해서 Politics 데스크 최신 3건의 전체 컬럼을 출력한다.
-※ API 호출이라 수초 내 완료됩니다.
-"""
 import asyncio
+import logging
 import sys
-import os
+from playwright.async_api import async_playwright
+from app.collection.sources.usa import fetch_usa_articles
 
-_AI_SERVICE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, _AI_SERVICE_DIR)
-from dotenv import load_dotenv
-load_dotenv(os.path.join(_AI_SERVICE_DIR, ".env"))
+logger = logging.getLogger("ai_service")
 
-from datetime import datetime, timezone
-import httpx
-
-from app.collection.models import Article
-from app.core.config import settings
-
-SAMPLE_COUNT = 3
-SEP = "─" * 65
-
-
-def _print_article(i: int, a: Article):
-    pub_eq_col = a.published_at == a.collected_at
-    print(f"\n[{i}] {a.category} | {a.title}")
-    print(SEP)
-    print(f"  url          : {a.url}")
-    print(f"  source_name  : {a.source_name}")
-    print(f"  published_at : {a.published_at}{' ⚠️  collected_at과 동일!' if pub_eq_col else ' ✅'}")
-    print(f"  collected_at : {a.collected_at}")
-    print(f"  country_code : {a.country_code}  /  lang: {a.lang}")
-    print(f"  content_len  : {a.content_len}{' ⚠️  0!' if a.content_len == 0 else ' ✅'}")
-    print(f"\n  [본문 전체]")
-    print(f"  {a.content}")
-
-
-async def main():
-    if not settings.nyt_api_key:
-        print("❌ NYT_API_KEY가 .env에 없습니다.")
-        return
-
-    collected_at = datetime.now(timezone.utc)
-    print(f"\n🇺🇸 미국 수집기 실제 API 샘플 (Politics 데스크 {SAMPLE_COUNT}건)")
-    print("  NYT API 호출 중...\n")
-
-    async with httpx.AsyncClient(timeout=20) as client:
-        params = {
-            "fq":      'desk:("Politics") AND typeOfMaterials:("News")',
-            "sort":    "newest",
-            "page":    0,
-            "api-key": settings.nyt_api_key,
-        }
-        res = await client.get(
-            "https://api.nytimes.com/svc/search/v2/articlesearch.json",
-            params=params,
+async def _run_usa_visual_check():
+    async with async_playwright() as p:
+        browser = await p.chromium.launch(headless=True)
+        context = await browser.new_context(
+            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
         )
-        res.raise_for_status()
-        docs = res.json().get("response", {}).get("docs", [])
+        page = await context.new_page()
 
-    articles = []
-    for d in docs[:SAMPLE_COUNT]:
-        content = d.get("abstract", "") or d.get("lead_paragraph", "")
-        if not content:
-            continue
-        articles.append(Article(
-            title=d.get("headline", {}).get("main", "No Title"),
-            content=content,
-            url=d.get("web_url", ""),
-            category="Politics",
-            published_at=d.get("pub_date", collected_at),
-            collected_at=collected_at,
-            source_name="New York Times",
-            country="미국",
-            country_code="us",
-            lang="en",
-        ))
-
-    print(f"{'=' * 65}")
-    print(f"  결과 ({len(articles)}건)")
-    print(f"{'=' * 65}")
-    for i, a in enumerate(articles, 1):
-        _print_article(i, a)
-
-    print(f"\n완료 — ⚠️ 항목이 있으면 파싱 로직 확인 필요")
-
+        logger.info("🇺🇸 [미국 CNN 데이터 모델 검증] 시작...")
+        # 각 섹션별 샘플 수집
+        results = await fetch_usa_articles(page, target_count=6)
+        await browser.close()
+        return results
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    # 로깅 설정
+    logging.basicConfig(level=logging.INFO, stream=sys.stdout, format="%(asctime)s [%(levelname)s] %(message)s")
+    
+    # 체크 실행
+    results = asyncio.run(_run_usa_visual_check())
+
+    if results:
+        for i, a in enumerate(results):
+            # 모델을 딕셔너리로 변환하여 모든 필드 출력
+            article_dict = a.model_dump()
+
+            print("\n" + "🇺🇸" * 45)
+            print(f"🔥 [검증 {i + 1}] {article_dict['category']} 섹션 데이터 모델 전체 값")
+            print("🇺🇸" * 45)
+
+            # 1. 메타데이터 영역
+            print(f"▶ 제목(title): {article_dict['title']}")
+            print(f"▶ URL(url): {article_dict['url']}")
+            print(f"▶ 언론사(source_name): {article_dict['source_name']}")
+            print(f"▶ 카테고리(category): {article_dict['category']}")
+            print(f"▶ 발행일(published_at): {article_dict['published_at']} (UTC)")
+            print(f"▶ 수집일(collected_at): {article_dict['collected_at']} (UTC)")
+
+            # 2. 국가 정보
+            print(f"▶ 국가(country): {article_dict['country']}")
+            print(f"▶ 국가코드(country_code): {article_dict['country_code']}")
+            print(f"▶ 언어(lang): {article_dict['lang']}")
+
+            # 3. 본문 영역 (전체 출력)
+            print("-" * 20 + " [ 본문 전문 (Full Text) ] " + "-" * 20)
+            print(article_dict['content'])
+            print("-" * 60)
+
+            # 4. 자동 계산 및 전처리 필드
+            print(f"▶ 본문 글자수(content_len): {article_dict['content_len']}자")
+            print(f"▶ 전처리 텍스트(clean_text): '{article_dict['clean_text']}' (전처리 단계 대기 중)")
+            print("=" * 90)
+    else:
+        print("❌ 수집된 데이터가 없습니다. 섹션 URL이나 실시간 뉴스 여부를 확인하세요.")
