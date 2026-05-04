@@ -1,4 +1,4 @@
-import { addDays, format, isSameDay, startOfDay } from "date-fns";
+import { addHours, format, isSameHour, startOfHour } from "date-fns";
 import {
   useEffect,
   useMemo,
@@ -21,7 +21,7 @@ type GlobeDateNavigatorProps = {
   onDateChange: (date: Date) => void;
 };
 
-const DATE_LABEL_FORMAT = "MM.dd";
+const HOUR_ARC_HALF_RANGE = 6;
 
 export function GlobeDateNavigator({
   visible,
@@ -38,35 +38,38 @@ export function GlobeDateNavigator({
     appliedOffset: number;
   } | null>(null);
   const wheelAccumulatorRef = useRef(0);
-  const today = useMemo(() => startOfDay(new Date()), []);
-  const visibleDates = useMemo(
-    () => Array.from({ length: 9 }, (_, index) => addDays(date, index - 4)),
+  const currentHour = startOfHour(new Date());
+  const visibleHours = useMemo(
+    () =>
+      Array.from({ length: HOUR_ARC_HALF_RANGE * 2 + 1 }, (_, index) =>
+        addHours(date, index - HOUR_ARC_HALF_RANGE),
+      ),
     [date],
   );
   const arcPoints = useMemo(() => {
     const centerX = 290;
     const centerY = -22;
-    const radiusX = 260;
+    const radiusX = 282;
     const radiusY = 116;
 
-    return visibleDates.map((item, index) => {
-      const ratio = index / Math.max(visibleDates.length - 1, 1);
-      const angle = Math.PI * (0.14 + ratio * 0.72);
+    return visibleHours.map((item, index) => {
+      const hourOffset = index - HOUR_ARC_HALF_RANGE;
+      const angle =
+        Math.PI * (0.5 + (hourOffset / HOUR_ARC_HALF_RANGE) * 0.39);
       const x = centerX + radiusX * Math.cos(angle);
       const y = centerY + radiusY * Math.sin(angle);
-      const distanceFromCenter = Math.abs(
-        index - Math.floor(visibleDates.length / 2),
-      );
-      const emphasis = Math.max(0, 1 - distanceFromCenter / 4.5);
+      const distanceFromCenter = Math.abs(hourOffset);
+      const emphasis = Math.max(0, 1 - distanceFromCenter / 6);
 
       return {
         item,
+        hourOffset,
         x,
         y,
         emphasis,
       };
     });
-  }, [visibleDates]);
+  }, [visibleHours]);
 
   useEffect(() => {
     setIsMounted(true);
@@ -74,8 +77,8 @@ export function GlobeDateNavigator({
 
   if (!visible || !isMounted) return null;
 
-  const commitDateOffset = (baseDate: Date, offset: number) => {
-    onDateChange(startOfDay(addDays(baseDate, offset)));
+  const commitHourOffset = (baseDate: Date, offset: number) => {
+    onDateChange(startOfHour(addHours(baseDate, offset)));
   };
 
   const handlePointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
@@ -92,11 +95,11 @@ export function GlobeDateNavigator({
     const dragState = dragStateRef.current;
     if (!dragState || dragState.pointerId !== event.pointerId) return;
 
-    const offset = Math.round((dragState.startX - event.clientX) / 34);
+    const offset = Math.round((dragState.startX - event.clientX) / 24);
     if (offset === dragState.appliedOffset) return;
 
     dragState.appliedOffset = offset;
-    commitDateOffset(dragState.originDate, offset);
+    commitHourOffset(dragState.originDate, offset);
   };
 
   const handlePointerUp = (event: ReactPointerEvent<SVGSVGElement>) => {
@@ -111,7 +114,7 @@ export function GlobeDateNavigator({
     event.stopPropagation();
 
     wheelAccumulatorRef.current += event.deltaY + event.deltaX;
-    const step = 42;
+    const step = 30;
     const offset =
       wheelAccumulatorRef.current > 0
         ? Math.floor(wheelAccumulatorRef.current / step)
@@ -120,16 +123,18 @@ export function GlobeDateNavigator({
     if (offset === 0) return;
 
     wheelAccumulatorRef.current -= offset * step;
-    commitDateOffset(date, offset);
+    commitHourOffset(date, offset);
   };
-  const returnToToday = () => {
-    onDateChange(today);
+  const returnToCurrentHour = () => {
+    onDateChange(startOfHour(new Date()));
   };
   const selectCalendarDate = (nextDate: Date) => {
-    onDateChange(nextDate);
+    const mergedDate = new Date(nextDate);
+    mergedDate.setHours(date.getHours(), 0, 0, 0);
+    onDateChange(mergedDate);
     setIsCalendarOpen(false);
   };
-  const isTodaySelected = isSameDay(date, today);
+  const isCurrentHourSelected = isSameHour(date, currentHour);
   const restingClassName = isSubdued ? "-translate-y-12" : "-translate-y-7";
   const orbitClassName = isSubdued
     ? "opacity-45 group-hover:opacity-100 group-focus-within:opacity-100"
@@ -137,14 +142,14 @@ export function GlobeDateNavigator({
 
   return (
     <div className="pointer-events-none fixed inset-x-0 top-2 z-[120] flex justify-center px-4">
-      <div className="group pointer-events-auto relative w-full max-w-[420px]">
+      <div className="group pointer-events-auto relative w-full max-w-[500px]">
         <div
           className={`relative px-3 pb-2 pt-0 transition-transform duration-300 ease-out ${restingClassName} group-hover:translate-y-0 group-focus-within:translate-y-0`}
         >
           <svg
             viewBox="0 0 580 160"
             className={`h-[92px] w-full drop-shadow-[0_2px_9px_rgba(0,0,0,0.92)] transition-opacity duration-300 ${orbitClassName}`}
-            aria-label="날짜 선택 타임라인"
+            aria-label="시간 선택 타임라인"
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
@@ -173,15 +178,15 @@ export function GlobeDateNavigator({
             <ellipse
               cx="290"
               cy="-22"
-              rx="260"
+              rx="282"
               ry="116"
               fill="none"
               stroke="url(#date-arc-stroke)"
               strokeWidth={isSubdued ? "1" : "1.2"}
             />
 
-            {arcPoints.map(({ item, x, y, emphasis }) => {
-              const isSelected = isSameDay(item, date);
+            {arcPoints.map(({ hourOffset, item, x, y, emphasis }) => {
+              const isSelected = hourOffset === 0;
               return (
                 <g key={item.toISOString()}>
                   {!isSelected && (
@@ -190,10 +195,10 @@ export function GlobeDateNavigator({
                       y={y - 12}
                       textAnchor="middle"
                       fill={`rgba(240,249,255,${0.28 + emphasis * 0.44})`}
-                      fontSize={9 + emphasis * 4}
-                      fontWeight={isSameDay(item, today) ? 600 : 500}
+                      fontSize={7.5 + emphasis * 3.5}
+                      fontWeight={isSameHour(item, currentHour) ? 700 : 500}
                     >
-                      {format(item, "d")}
+                      {format(item, "h")}
                     </text>
                   )}
                 </g>
@@ -213,15 +218,15 @@ export function GlobeDateNavigator({
           </svg>
 
           <div className="pointer-events-none absolute left-1/2 top-[0.65rem] flex -translate-x-1/2 items-center gap-1.5 opacity-0 transition-opacity duration-200 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
-            {!isTodaySelected && (
+            {!isCurrentHourSelected && (
               <button
                 type="button"
-                onClick={returnToToday}
+                onClick={returnToCurrentHour}
                 onPointerDown={(event) => event.stopPropagation()}
-                aria-label="오늘 날짜로 이동"
+                aria-label="현재 시간으로 이동"
                 className="h-5 rounded-full border border-white/12 bg-black/8 px-2 text-[8px] font-medium tracking-[0.16em] text-white/54 backdrop-blur-[2px] transition-colors hover:border-white/24 hover:bg-white/[0.06] hover:text-white/84"
               >
-                TODAY
+                NOW
               </button>
             )}
           </div>
@@ -237,10 +242,15 @@ export function GlobeDateNavigator({
                     event.stopPropagation();
                     setIsCalendarOpen((open) => !open);
                   }}
-                  className="group/calendar relative inline-flex items-center rounded-sm px-1 pb-1 text-[18px] font-semibold uppercase tracking-[0.22em] text-slate-100 transition-colors hover:text-white focus-visible:outline-none sm:text-[20px]"
+                  className="group/calendar relative inline-flex items-center gap-1.5 rounded-sm px-1 pb-1 text-slate-100 transition-colors hover:text-white focus-visible:outline-none"
                   aria-label="달력 열기"
                 >
-                  <span>{format(date, DATE_LABEL_FORMAT)}</span>
+                  <span className="text-[18px] font-semibold tracking-[0.22em] sm:text-[20px]">
+                    {format(date, "h")}
+                  </span>
+                  <span className="rounded-sm border border-white/18 bg-white/[0.075] px-1.5 py-0.5 text-[8px] font-semibold leading-none tracking-[0.12em] text-slate-100/72 shadow-[0_0_10px_rgba(255,255,255,0.05)] sm:text-[9px]">
+                    {format(date, "a")}
+                  </span>
                   <span
                     className={`pointer-events-none absolute inset-x-1 bottom-1 h-px origin-center rounded-full bg-white/65 transition-transform duration-200 group-hover/calendar:scale-x-100 group-focus-visible/calendar:scale-x-100 ${
                       isCalendarOpen ? "scale-x-100" : "scale-x-0"
@@ -261,7 +271,7 @@ export function GlobeDateNavigator({
               </PopoverContent>
             </Popover>
             <p className="-mt-0.5 text-[10px] tracking-[0.3em] text-slate-300/50">
-              {format(date, "yyyy")}
+              {format(date, "yyyy.MM.dd")}
             </p>
           </div>
         </div>

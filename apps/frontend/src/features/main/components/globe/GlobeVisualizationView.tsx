@@ -35,7 +35,6 @@ import {
   SUN_DIRECTIONAL_LIGHT_INTENSITY,
   SUN_DISTANCE_ALTITUDE,
   SUN_LIGHT_DISTANCE_MULTIPLIER,
-  SUN_REFRESH_INTERVAL_MS,
   SUN_SPRITE_URL,
   TERMINATOR_SMOOTHNESS,
 } from "@/features/main/components/globe/lib/globe-view.constants";
@@ -219,9 +218,9 @@ export function GlobeVisualizationView({
   const [mapZoom, setMapZoom] = useState<number | null>(null);
   const [selectedDate, setSelectedDate] = useState(() => {
     const now = new Date();
-    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    now.setMinutes(0, 0, 0);
+    return now;
   });
-  const [liveClock, setLiveClock] = useState(() => new Date());
   const canShowMapView = !isLanding;
   const canUseMapView =
     canShowMapView && Boolean(selectedPlace) && !selectedCountry;
@@ -242,16 +241,7 @@ export function GlobeVisualizationView({
   const directionalLightRef = useRef<THREE.DirectionalLight | null>(null);
   const sunDirectionRef = useRef(new THREE.Vector3(1, 0, 0));
   const mapsApiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
-  const solarTime = useMemo(() => {
-    const next = new Date(selectedDate);
-    next.setHours(
-      liveClock.getHours(),
-      liveClock.getMinutes(),
-      liveClock.getSeconds(),
-      liveClock.getMilliseconds(),
-    );
-    return next;
-  }, [liveClock, selectedDate]);
+  const solarTime = selectedDate;
   const globeMaterial = useMemo(() => {
     const material = new THREE.MeshPhongMaterial({
       color: new THREE.Color("#ffffff"),
@@ -409,17 +399,6 @@ export function GlobeVisualizationView({
   useEffect(() => {
     solarTimeRef.current = solarTime;
   }, [solarTime]);
-
-  useEffect(() => {
-    const refreshClock = () => setLiveClock(new Date());
-    refreshClock();
-    const intervalId = window.setInterval(
-      refreshClock,
-      SUN_REFRESH_INTERVAL_MS,
-    );
-
-    return () => window.clearInterval(intervalId);
-  }, []);
 
   useEffect(() => {
     return () => {
