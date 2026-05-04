@@ -21,6 +21,9 @@ public class DatabaseInitConfig {
   private static final String SCHEMA = "public";
   private static final String SEED_SCRIPT =
     "classpath:db/seed/seed-news-202604301400.sql";
+  private static final String SEED_ARTICLE_EXTERNAL_ID_PREFIX =
+    "seed-202604301400-%";
+  private static final int EXPECTED_SEED_ARTICLE_COUNT = 20;
 
   @Bean
   @ConditionalOnProperty(
@@ -28,7 +31,7 @@ public class DatabaseInitConfig {
     name = "enabled",
     havingValue = "true"
   )
-  public FlywayMigrationStrategy tableCountAwareFlywayMigrationStrategy(
+  public FlywayMigrationStrategy seedAwareFlywayMigrationStrategy(
     DataSource dataSource,
     ResourceLoader resourceLoader
   ) {
@@ -44,8 +47,11 @@ public class DatabaseInitConfig {
 
       flyway.migrate();
 
-      if (tableCountBeforeMigration > 0) {
-        log.info("Database init seed skipped because schema already has tables.");
+      if (isSeedAlreadyApplied(jdbcTemplate)) {
+        log.info(
+          "Database init seed skipped because seed articles already exist: {}",
+          SEED_ARTICLE_EXTERNAL_ID_PREFIX
+        );
         return;
       }
 
@@ -64,6 +70,22 @@ public class DatabaseInitConfig {
       """,
       Integer.class,
       SCHEMA
+    );
+  }
+
+  private boolean isSeedAlreadyApplied(JdbcTemplate jdbcTemplate) {
+    Integer seedArticleCount = jdbcTemplate.queryForObject(
+      """
+      SELECT COUNT(*)
+      FROM articles
+      WHERE external_id LIKE ?
+      """,
+      Integer.class,
+      SEED_ARTICLE_EXTERNAL_ID_PREFIX
+    );
+
+    return (
+      seedArticleCount != null && seedArticleCount >= EXPECTED_SEED_ARTICLE_COUNT
     );
   }
 
