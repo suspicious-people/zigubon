@@ -1,9 +1,11 @@
 from __future__ import annotations
 from datetime import datetime
 from pydantic import BaseModel, model_validator
-
+from uuid import UUID
+from typing import Optional
 
 class Article(BaseModel):
+    id: Optional[UUID] = None
     title:        str
     content:      str
     url:          str

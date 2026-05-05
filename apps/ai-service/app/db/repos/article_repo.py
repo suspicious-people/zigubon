@@ -49,3 +49,47 @@ def bulk_insert_articles(
                 saved += cur.rowcount
 
     return saved
+
+
+def get_raw_articles_for_clustering(conn, limit=2000):
+    """
+    상태가 'RAW'인 모든 기사를 최신순으로 가져옵니다.
+    시간 제한을 두지 않아 데이터가 쌓일 때까지 유연하게 대기할 수 있습니다.
+    """
+
+    query = """
+            SELECT id, \
+                   original_title, \
+                   original_content, \
+                   url,
+                   category, \
+                   published_at, \
+                   collected_at,
+                   source_id, \
+                   original_language
+            FROM articles
+            WHERE processing_status = 'RAW'
+            ORDER BY published_at DESC
+                LIMIT %s \
+            """
+
+    articles_data = []
+    with conn.cursor() as cur:
+        cur.execute(query, (limit,))
+        rows = cur.fetchall()
+
+        for row in rows:
+            articles_data.append({
+                "id": row[0],
+                "title": row[1],
+                "content": row[2],
+                "url": row[3],
+                "category": row[4],
+                "published_at": row[5],
+                "collected_at": row[6],
+                "source_id": row[7],
+                "lang": row[8]
+            })
+
+    logger.info("[article_repo] RAW 기사 %d건 로드 완료", len(articles_data))
+    return articles_data
