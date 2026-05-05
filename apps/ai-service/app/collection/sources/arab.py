@@ -27,11 +27,16 @@ logger = logging.getLogger("ai_service")
 _GNEWS_URL = "https://gnews.io/api/v4/top-headlines"
 
 # 수집할 카테고리 목록 — 변경 시 여기만 수정
+# world(국제) 제외: 글로벌 이슈가 섞여 아랍 고유 이슈 구분이 흐려지는 문제 방지
 _TOPICS = [
     "general",
     "nation",
     "business",
-    "world",
+    "technology",
+    "entertainment",
+    "sports",
+    "science",
+    "health",
 ]
 
 

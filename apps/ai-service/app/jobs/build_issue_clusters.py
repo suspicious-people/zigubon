@@ -24,7 +24,10 @@ async def run(articles_by_country: dict[str, list[Article]]) -> dict[str, dict]:
     for country_code, output in cluster_output.items():
         results = output.get("results", [])
         country_name = articles_by_country[country_code][0].country
-        print(f"\n[{country_name} ({country_code})] Top {len(results)} 이슈")
+        total = len(articles_by_country[country_code])
+        clustered = sum(r.article_count for r in results)
+        noise = total - clustered
+        print(f"\n[{country_name} ({country_code})] 총 {total}건 수집 | 클러스터 배정 {clustered}건 / 노이즈 {noise}건 | Top {len(results)} 이슈")
         for r in results:
             print(f"  {r.rank}위 ({r.article_count}건): {r.keywords}")
 
@@ -33,10 +36,14 @@ async def run(articles_by_country: dict[str, list[Article]]) -> dict[str, dict]:
 
 if __name__ == "__main__":
     # 수동 실행으로 클러스터링 결과 확인
-    # 실행: python -m app.jobs.build_issue_clusters
+    # 실행:
+    #   python -m app.jobs.build_issue_clusters            ← 수집 + 클러스터링 (캐시 저장)
+    #   python -m app.jobs.build_issue_clusters --use-cache ← 캐시 재사용 (수집 생략)
     import asyncio
     import sys
     import logging
+    import pickle
+    import pathlib
     from app.jobs.collect_articles import run as collect_run
 
     logging.basicConfig(
@@ -45,8 +52,23 @@ if __name__ == "__main__":
         stream=sys.stdout,
     )
 
+    _CACHE_PATH = pathlib.Path(".cache/articles_cache.pkl")
+    USE_CACHE = "--use-cache" in sys.argv
+
     async def _main():
-        articles = await collect_run()
+        if USE_CACHE and _CACHE_PATH.exists():
+            logger.info("[main] 캐시에서 수집 데이터 로드: %s", _CACHE_PATH)
+            with open(_CACHE_PATH, "rb") as f:
+                articles = pickle.load(f)
+            for code, arts in articles.items():
+                logger.info("[main] %s: %d건 (캐시)", code, len(arts))
+        else:
+            articles = await collect_run()
+            _CACHE_PATH.parent.mkdir(exist_ok=True)
+            with open(_CACHE_PATH, "wb") as f:
+                pickle.dump(articles, f)
+            logger.info("[main] 수집 데이터 캐시 저장 완료: %s", _CACHE_PATH)
+
         await run(articles)
 
     asyncio.run(_main())

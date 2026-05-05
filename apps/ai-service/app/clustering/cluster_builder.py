@@ -18,10 +18,109 @@ logger = logging.getLogger("ai_service")
 
 # 언어별 통합 불용어
 STOPS_DICT = {
-    "ko": ["있다", "합니다", "기자", "서울", "뉴스", "따르면", "대해", "위해", "것으로", "라고", "이번", "지난"],
-    "en": "english", # sklearn 내장 영어 불용어 사용
-    "ja": ["です", "ます", "した", "から", "また", "写真", "次へ", "前へ", "記事", "配信", "日本"],
-    "ar": ["في", "من", "على", "إلى", "أن", "كان", "عن", "مع", "هذا", "التي", "بعد", "كل"]
+    "ko": [
+        # 동사·형용사 어미 (기본형 + 활용형)
+        "있다", "없다", "했다", "한다", "된다", "이다", "아니다",
+        "있는", "없는", "하는", "되는", "있어", "없어", "해서", "되어",
+        "했으며", "했고", "하며", "하고", "했는데", "한다고", "한다며",
+        "있다고", "있다며", "있다는", "없다고", "됐다", "됩니다",
+        "됐고", "됐으며", "됐는데", "한다는", "된다고", "된다며",
+        # 조사·어미 패턴
+        "라고", "이라고", "라며", "이라며", "이라는", "라는",
+        "것으로", "것이", "것을", "것은", "것도", "것과", "것이다",
+        "이날", "이에", "이를", "이와", "이후", "이전",
+        "대한", "위한", "통해", "에서", "에게", "으로", "부터", "까지",
+        # 명사+조사 패턴
+        "후보가", "후보는", "후보를", "후보의", "후보에",
+        "대표가", "대표는", "대표를", "대표의", "대표에",
+        "씨가", "씨는", "씨를", "씨의", "씨에",
+        "측은", "측이", "측을", "측의",
+        # 뉴스 상투어
+        "기자", "뉴스", "서울", "따르면", "대해", "위해",
+        "밝혔다", "말했다", "전했다", "설명했다", "강조했다",
+        "나타났다", "알려졌다", "예정이다", "계획이다",
+        "했다고", "했다며", "있다고", "있다며",
+        "이번", "지난", "오는", "현재", "최근", "이미", "아직",
+        "관련", "내용", "결과", "사실", "경우", "문제", "통해",
+        "전날", "당일", "오후", "오전", "해당", "당시",
+        # 지시·접속사
+        "또한", "그리고", "하지만", "그러나", "따라서", "그래서",
+        "한편", "다만", "또", "및", "등", "등의", "등을", "등이",
+        "특히", "반면", "이에", "이어", "그중",
+    ],
+    "en": [
+        # 기본 불용어
+        "the", "to", "of", "and", "in", "is", "it", "that", "for",
+        "on", "are", "as", "with", "his", "they", "at", "be",
+        "this", "have", "from", "or", "had", "by", "not", "but",
+        "what", "all", "were", "we", "when", "your", "can",
+        "there", "an", "if", "will", "up", "about", "which", "who",
+        "has", "more", "been", "its", "would", "was", "she", "he",
+        "you", "may", "their", "than", "do", "into", "our", "after",
+        "how", "so", "could", "over", "other", "also", "just",
+        "then", "now", "any", "out", "only", "still", "even",
+        "while", "where", "although", "because", "since",
+        "these", "those", "some", "many", "most", "much", "such",
+        "every", "each", "both", "few", "own", "same",
+        # 수사·부사
+        "one", "two", "three", "four", "five", "six",
+        "day", "days", "week", "weeks", "month", "months",
+        "around", "between", "through", "during", "within",
+        "high", "low", "large", "small", "long", "short",
+        "make", "take", "get", "use", "used", "using",
+        # 뉴스 상투어
+        "said", "says", "say", "told", "reported", "announced",
+        "according", "year", "years", "first", "last", "new",
+        "officials", "government", "time", "percent", "people",
+        "study", "studies", "latest", "recent", "major", "key",
+        "like", "well", "come", "came", "going", "make", "made",
+    ],
+    "ja": [
+        # 조동사·어미
+        "です", "ます", "した", "から", "また", "そして", "しかし",
+        "という", "として", "について", "における", "に対して",
+        "によると", "によれば", "ている", "された", "される",
+        "って", "だが", "では", "には", "ため", "など", "より",
+        "これ", "それ", "あれ", "この", "その", "あの",
+        "つまり", "ちなみに", "なるほど", "ただし", "一方で",
+        "本記事では", "に出演", "その結果", "と話す", "と言う",
+        # 노이즈 단어 (UI, 이미지, 링크)
+        "写真", "画像", "記事", "配信", "次へ", "前へ",
+        "次ページは", "ページ", "関連記事", "動画",
+        "コメント", "シェア", "ニュース",
+        "images", "com", "the", "00", "http",
+        # 날짜·숫자 패턴
+        "4日", "5日", "6日", "1日", "2日", "3日",
+        "5月", "4月", "5月6日", "今週", "来週",
+        # 부사·접속사
+        "さらに", "一方", "ただ", "なお", "すでに",
+        "今年", "昨年", "今月", "今回", "今後",
+        "日本", "東京", "国内", "海外",
+        # 뉴스사 이름 (출처 표기가 본문에 포함됨)
+        "朝日新聞社", "報知新聞社", "読売新聞", "毎日新聞",
+        "産経新聞", "共同通信", "時事通信", "NHK",
+        "岩手めんこいテレビ", "テレビ朝日", "フジテレビ",
+        # 뉴스 상투어
+        "と語った", "と話した", "と述べた", "と明らかにした",
+        "と語る", "と話す", "と述べる",
+        "速報", "前編", "後編", "独占",
+        "との", "おり", "られた", "れた", "いる",
+    ],
+    "ar": [
+        # 전치사
+        "في", "من", "على", "إلى", "أن", "عن", "مع", "بعد", "قبل",
+        "عند", "خلال", "حول", "بين", "تحت", "فوق",
+        # 접속사·조동사
+        "كان", "هذا", "التي", "كل", "لا", "هو", "هي",
+        "وقد", "وأن", "وهو", "وهي", "وكان",
+        "أو", "إذ", "حيث", "بينما", "عندما", "كما",
+        "هذه", "ذلك", "تلك", "أنه", "أنها",
+        "لهم", "لها", "منه", "منها", "عنه", "عنها",
+        # 뉴스 상투어
+        "قال", "أكد", "أشار", "وأوضح", "وأضاف",
+        "ما", "لم", "لن", "ليس", "غير", "حتى",
+        "وفق", "وفقا", "وفقًا", "قد",
+    ],
 }
 
 def _run_bertopic(
@@ -34,7 +133,11 @@ def _run_bertopic(
 ) -> tuple[BERTopic, list[int], list[ClusterResult]]:
 
     stop_words = STOPS_DICT.get(lang_code, None)
-    vectorizer_model = CountVectorizer(stop_words=stop_words)
+    vectorizer_model = CountVectorizer(
+        stop_words=stop_words,
+        min_df=2,       # 2개 이상 문서에 등장한 단어만 (1회성 노이즈 제거)
+        max_df=0.90,    # 90% 이상 문서에 등장하는 단어 제거 (상투어)
+    )
 
     umap_model = UMAP(n_components=5, n_neighbors=15, min_dist=0.0, metric="cosine", random_state=42)
     hdbscan_model = HDBSCAN(min_cluster_size=min_cluster_size, metric="euclidean", cluster_selection_method="eom",
@@ -84,16 +187,17 @@ def build_issue_clusters(articles_by_country: dict[str, list[Article]]) -> dict[
         if not articles: continue
 
         country_name = articles[0].country
+        lang_code = articles[0].lang  # country_code(kr/us/jp/sa) ≠ lang_code(ko/en/ja/ar)
         texts = [a.clean_text for a in articles]
 
         # 기사 수에 따른 유연한 min_size 결정
         min_size = 5 if len(texts) >= 300 else (3 if len(texts) >= 150 else 2)
 
-        logger.info(f"[cluster] {country_name}({country_code}) 분석 시작: {len(texts)}건")
+        logger.info(f"[cluster] {country_name}({country_code}/{lang_code}) 분석 시작: {len(texts)}건")
         embeddings = embed_documents(texts)
 
         # 분석 실행 (언어 코드 전달)
-        model, topics, results = _run_bertopic(texts, embeddings, country_name, country_code, min_size)
+        model, topics, results = _run_bertopic(texts, embeddings, country_name, lang_code, min_size)
         output[country_code] = {"model": model, "topics": topics, "results": results}
 
         # 출력 확인용 데이터 정리

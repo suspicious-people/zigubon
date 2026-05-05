@@ -16,10 +16,11 @@ class TestParseDate:
         assert result == datetime(2026, 5, 3, 8, 10, tzinfo=timezone.utc)
 
     def test_yahoo_card_format(self):
+        # "5/3(日) 8:10" JST → UTC 변환: 5/2 23:10 UTC
         result = _parse_date("5/3(日) 8:10", _FALLBACK)
         assert result.month == 5
-        assert result.day == 3
-        assert result.hour == 8
+        assert result.day == 2
+        assert result.hour == 23
         assert result.minute == 10
 
     def test_literal_datetime_string_returns_fallback(self):

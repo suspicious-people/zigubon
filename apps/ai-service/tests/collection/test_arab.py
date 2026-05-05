@@ -74,7 +74,8 @@ class TestArabArticleColumns:
             assert a.source_name
 
     def test_category_stored(self):
-        for topic in ("general", "nation", "business", "world"):
+        from app.collection.sources.arab import _TOPICS
+        for topic in _TOPICS:
             a = _item_to_article(_SAMPLE_ITEMS[0], topic)
             assert a.category == topic
 

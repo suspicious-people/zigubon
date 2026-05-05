@@ -12,6 +12,9 @@ next.user-config.*
 .env.*
 .env*.local
 
+# 클러스터링 테스트용 수집 데이터 캐시
+apps/ai-service/.cache/
+
 # Node / Next.js
 **/node_modules/
 **/.next/

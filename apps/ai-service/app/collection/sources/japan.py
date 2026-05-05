@@ -11,7 +11,7 @@
 import asyncio
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 from bs4 import BeautifulSoup
 from playwright.async_api import async_playwright
@@ -47,8 +47,9 @@ def _parse_date(date_str: str, fallback: datetime) -> datetime:
         month, day, hour, minute = (int(x) for x in m.groups())
         try:
             return datetime(
-                datetime.now().year, month, day, hour, minute, tzinfo=timezone.utc
-            )
+                datetime.now().year, month, day, hour, minute,
+                tzinfo=timezone(timedelta(hours=9))
+            ).astimezone(timezone.utc)
         except ValueError:
             pass
     return fallback
@@ -101,8 +102,8 @@ def _get_published_at(soup: BeautifulSoup) -> str:
                 mo, day, h, mi = d.groups()
                 return datetime(
                     datetime.now().year, int(mo), int(day), int(h), int(mi),
-                    tzinfo=timezone.utc
-                ).isoformat()
+                    tzinfo=timezone(timedelta(hours=9))
+                ).astimezone(timezone.utc).isoformat()
 
         # 페이지 전체 텍스트에서 날짜 패턴 추출
         d = re.search(
@@ -113,8 +114,8 @@ def _get_published_at(soup: BeautifulSoup) -> str:
             mo, day, h, mi = d.groups()
             return datetime(
                 datetime.now().year, int(mo), int(day), int(h), int(mi),
-                tzinfo=timezone.utc
-            ).isoformat()
+                tzinfo=timezone(timedelta(hours=9))
+            ).astimezone(timezone.utc).isoformat()
     except Exception:
         pass
     return ""
