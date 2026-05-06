@@ -132,6 +132,7 @@ public class CountryIssueFeedService {
         subIssue.id().toString(),
         subIssue.title(),
         subIssue.summary(),
+        subIssue.background(),
         subIssue.hotScore(),
         subIssueArticlesBySubIssueId.getOrDefault(subIssue.id(), List.of())
       );
@@ -143,6 +144,7 @@ public class CountryIssueFeedService {
           issue.id().toString(),
           issue.title(),
           issue.summary(),
+          issue.background(),
           issue.hotScore(),
           issueArticlesByIssueId.getOrDefault(issue.id(), List.of()),
           subIssuesByIssueId

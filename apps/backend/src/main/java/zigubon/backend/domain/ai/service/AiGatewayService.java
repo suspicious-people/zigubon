@@ -23,8 +23,10 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import zigubon.backend.domain.ai.dto.request.AiChatIntentRequest;
 import zigubon.backend.domain.ai.dto.request.AiChatSpeechRequest;
+import zigubon.backend.domain.ai.dto.request.AiNewsSummaryRequest;
 import zigubon.backend.domain.ai.dto.request.AiWeatherSpeechSummaryRequest;
 import zigubon.backend.domain.ai.dto.response.AiChatIntentResponse;
+import zigubon.backend.domain.ai.dto.response.AiNewsSummaryResponse;
 import zigubon.backend.domain.ai.dto.response.AiWeatherSpeechSummaryResponse;
 import zigubon.backend.domain.ai.entity.TtsAudioCache;
 import zigubon.backend.domain.ai.exception.AiErrorCode;
@@ -42,6 +44,7 @@ public class AiGatewayService {
   private static final String REQUEST_TYPE_CHAT_TTS = "CHAT_TTS";
   private static final String REQUEST_TYPE_WEATHER_SPEECH_SUMMARY =
     "WEATHER_SPEECH_SUMMARY";
+  private static final String REQUEST_TYPE_NEWS_SUMMARY = "NEWS_SUMMARY";
   private static final String TTS_CACHE_MODEL_SCOPE = "ai-service";
   private static final String TTS_CACHE_VOICE_SCOPE = "ai-service";
   private static final String TTS_CACHE_RESPONSE_FORMAT_SCOPE = "ai-service";
@@ -457,6 +460,131 @@ public class AiGatewayService {
         normalizedRequestId,
         normalizedUserId,
         REQUEST_TYPE_WEATHER_SPEECH_SUMMARY,
+        normalizedTraceId,
+        System.currentTimeMillis() - startedAt,
+        exception.getMessage()
+      );
+      throw new BusinessException(AiErrorCode.AI_UPSTREAM_ERROR);
+    }
+  }
+
+  public AiNewsSummaryResponse summarizeNewsIssue(
+    AiNewsSummaryRequest payload,
+    String requestId,
+    String traceId,
+    String userId
+  ) {
+    if (
+      payload == null ||
+      payload.issue_id() == null ||
+      payload.issue_id().isBlank() ||
+      payload.title() == null ||
+      payload.title().isBlank() ||
+      payload.articles() == null ||
+      payload.articles().isEmpty()
+    ) {
+      throw new BusinessException(
+        AiErrorCode.AI_BAD_REQUEST,
+        "issue_id, title, and articles are required."
+      );
+    }
+
+    String normalizedRequestId = normalizeOrDefault(
+      requestId,
+      "ai-" + UUID.randomUUID()
+    );
+    String normalizedTraceId = normalizeOrDefault(traceId, normalizedRequestId);
+    String normalizedUserId = normalizeOrDefault(userId, DEFAULT_USER_ID);
+    long startedAt = System.currentTimeMillis();
+
+    log.info(
+      "[ai-gateway] request_received requestId={} userId={} requestType={} traceId={} issueId={} issueType={} articles={}",
+      normalizedRequestId,
+      normalizedUserId,
+      REQUEST_TYPE_NEWS_SUMMARY,
+      normalizedTraceId,
+      payload.issue_id(),
+      payload.issue_type(),
+      payload.articles().size()
+    );
+
+    try {
+      AiNewsSummaryResponse response = restClient
+        .post()
+        .uri(aiServiceUrlResolver.buildUrl("/summaries/news"))
+        .contentType(MediaType.APPLICATION_JSON)
+        .accept(MediaType.APPLICATION_JSON)
+        .header(HEADER_REQUEST_ID, normalizedRequestId)
+        .header(HEADER_TRACE_ID, normalizedTraceId)
+        .header(HEADER_USER_ID, normalizedUserId)
+        .header(HEADER_AI_REQUEST_TYPE, REQUEST_TYPE_NEWS_SUMMARY)
+        .body(payload)
+        .retrieve()
+        .body(AiNewsSummaryResponse.class);
+
+      if (
+        response == null ||
+        response.summary_ko() == null ||
+        response.summary_ko().isBlank() ||
+        response.background_ko() == null ||
+        response.background_ko().isBlank()
+      ) {
+        throw new BusinessException(AiErrorCode.AI_UPSTREAM_INVALID_RESPONSE);
+      }
+
+      log.info(
+        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result=success issueId={} elapsedMs={} summaryLength={} warnings={}",
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_NEWS_SUMMARY,
+        normalizedTraceId,
+        payload.issue_id(),
+        System.currentTimeMillis() - startedAt,
+        response.summary_ko().length(),
+        response.warnings() == null ? "-" : String.join(",", response.warnings())
+      );
+
+      return response;
+    } catch (RestClientResponseException exception) {
+      log.warn(
+        LOG_UPSTREAM_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_NEWS_SUMMARY,
+        normalizedTraceId,
+        exception.getStatusCode().value(),
+        System.currentTimeMillis() - startedAt,
+        summarizeErrorMessage(exception.getResponseBodyAsString())
+      );
+      throw new BusinessException(
+        AiErrorCode.AI_UPSTREAM_ERROR,
+        ERR_UPSTREAM_STATUS.formatted(
+            exception.getStatusCode().value()
+          )
+      );
+    } catch (ResourceAccessException exception) {
+      boolean timeout = isTimeout(exception);
+      log.warn(
+        LOG_CONNECTION_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_NEWS_SUMMARY,
+        normalizedTraceId,
+        timeout ? RESULT_TIMEOUT : RESULT_CONNECTION_ERROR,
+        System.currentTimeMillis() - startedAt,
+        exception.getMessage()
+      );
+      throw new BusinessException(
+        timeout
+          ? AiErrorCode.AI_UPSTREAM_TIMEOUT
+          : AiErrorCode.AI_UPSTREAM_UNAVAILABLE
+      );
+    } catch (RestClientException exception) {
+      log.warn(
+        LOG_REST_CLIENT_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_NEWS_SUMMARY,
         normalizedTraceId,
         System.currentTimeMillis() - startedAt,
         exception.getMessage()

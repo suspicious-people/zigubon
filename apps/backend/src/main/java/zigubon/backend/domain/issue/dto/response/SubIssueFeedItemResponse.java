@@ -7,6 +7,7 @@ public record SubIssueFeedItemResponse(
   String id,
   String title,
   String summary,
+  String background,
   BigDecimal hotScore,
   List<ArticleSummaryResponse> summaryArticles
 ) {}

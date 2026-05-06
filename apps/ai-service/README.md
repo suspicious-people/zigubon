@@ -8,6 +8,9 @@
 - `GMS_CHAT_COMPLETIONS_URL`
 - `GMS_KEY`
 - `OPENAI_MODEL`
+- `OPENAI_NEWS_SUMMARY_MODEL`
+- `OPENAI_NEWS_SUMMARY_MAX_COMPLETION_TOKENS`
+- `OPENAI_NEWS_SUMMARY_REASONING_EFFORT`
 - `OPENAI_TIMEOUT_SECONDS`
 - `CHAT_INTENT_MIN_CONFIDENCE`
 - `AI_SERVICE_CORS_ORIGINS`
@@ -39,6 +42,7 @@ curl http://localhost:8000/health
 - `GET /health/dependencies`
 - `GET /issues`
 - `POST /summaries`
+- `POST /summaries/news`
 - `POST /personalization`
 - `POST /chat/intent-parse`
 - `POST /generate`
@@ -49,4 +53,12 @@ Example:
 curl -X POST http://localhost:8000/generate ^
   -H "Content-Type: application/json" ^
   -d "{\"prompt\":\"hello\"}"
+```
+
+News summary example:
+
+```cmd
+curl -X POST http://localhost:8000/summaries/news ^
+  -H "Content-Type: application/json" ^
+  -d "{\"issue_id\":\"issue-1\",\"issue_type\":\"ROOT\",\"title\":\"반도체 수출 호조\",\"keywords\":[\"반도체\",\"수출\"],\"articles\":[{\"id\":\"article-1\",\"title\":\"반도체 수출 증가\",\"content\":\"AI 메모리 수요로 반도체 수출이 늘었다.\"}]}"
 ```

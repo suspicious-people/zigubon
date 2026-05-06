@@ -82,12 +82,20 @@ public class CountryIssueFeedRepository {
 
   public List<IssueRow> findTopIssues(long countryId, long pipelineRunId) {
     String sql = """
-      SELECT id, title_ko, summary_ko, hot_score
+      SELECT
+        issues.id,
+        issues.title_ko,
+        issue_summaries.summary_ko,
+        issue_summaries.background_ko,
+        issues.hot_score
       FROM issues
-      WHERE representative_country_id = :countryId
-        AND pipeline_run_id = :pipelineRunId
-        AND status = 'ACTIVE'
-      ORDER BY hot_score DESC
+      LEFT JOIN issue_summaries
+        ON issue_summaries.issue_id = issues.id
+       AND issue_summaries.status = 'READY'
+      WHERE issues.representative_country_id = :countryId
+        AND issues.pipeline_run_id = :pipelineRunId
+        AND issues.issue_type = 'ROOT'
+      ORDER BY issues.hot_score DESC
       LIMIT 10
       """;
 
@@ -98,6 +106,7 @@ public class CountryIssueFeedRepository {
         rs.getObject("id", UUID.class),
         rs.getString("title_ko"),
         rs.getString("summary_ko"),
+        rs.getString("background_ko"),
         rs.getBigDecimal("hot_score")
       )
     );
@@ -109,10 +118,20 @@ public class CountryIssueFeedRepository {
     }
 
     String sql = """
-      SELECT id, issue_id, title_ko, summary_ko, hot_score
-      FROM sub_issues
-      WHERE issue_id IN (:issueIds)
-      ORDER BY issue_id, hot_score DESC
+      SELECT
+        child_issues.id,
+        child_issues.parent_id AS issue_id,
+        child_issues.title_ko,
+        issue_summaries.summary_ko,
+        issue_summaries.background_ko,
+        child_issues.hot_score
+      FROM issues child_issues
+      LEFT JOIN issue_summaries
+        ON issue_summaries.issue_id = child_issues.id
+       AND issue_summaries.status = 'READY'
+      WHERE child_issues.parent_id IN (:issueIds)
+        AND child_issues.issue_type = 'SUB'
+      ORDER BY child_issues.parent_id, child_issues.hot_score DESC
       """;
 
     return jdbcTemplate.query(
@@ -123,6 +142,7 @@ public class CountryIssueFeedRepository {
         rs.getObject("issue_id", UUID.class),
         rs.getString("title_ko"),
         rs.getString("summary_ko"),
+        rs.getString("background_ko"),
         rs.getBigDecimal("hot_score")
       )
     );
@@ -167,25 +187,25 @@ public class CountryIssueFeedRepository {
 
     String sql = """
       SELECT
-        sub_issue_summary_articles.sub_issue_id,
+        issue_summary_articles.issue_id AS child_issue_id,
         articles.id,
         COALESCE(articles.translated_title_ko, articles.original_title) AS title,
         articles.url,
         news_sources.name AS source_name,
         articles.published_at
-      FROM sub_issue_summary_articles
-      JOIN articles ON articles.id = sub_issue_summary_articles.article_id
+      FROM issue_summary_articles
+      JOIN articles ON articles.id = issue_summary_articles.article_id
       JOIN news_sources ON news_sources.id = articles.source_id
-      WHERE sub_issue_summary_articles.sub_issue_id IN (:subIssueIds)
-      ORDER BY sub_issue_summary_articles.sub_issue_id,
-        sub_issue_summary_articles.source_rank
+      WHERE issue_summary_articles.issue_id IN (:subIssueIds)
+      ORDER BY issue_summary_articles.issue_id,
+        issue_summary_articles.source_rank
       """;
 
     return jdbcTemplate.query(
       sql,
       new MapSqlParameterSource("subIssueIds", subIssueIds),
       (rs, rowNum) -> new SubIssueArticleRow(
-        rs.getObject("sub_issue_id", UUID.class),
+        rs.getObject("child_issue_id", UUID.class),
         toArticleRow(rs)
       )
     );
@@ -206,6 +226,200 @@ public class CountryIssueFeedRepository {
       )
       .stream()
       .findFirst();
+  }
+
+  public Optional<IssueSummaryTargetRow> findIssueSummaryTarget(UUID issueId) {
+    String sql = """
+      SELECT
+        issues.id,
+        issues.issue_type,
+        issues.title_ko,
+        issues.article_count,
+        issues.hot_score,
+        countries.iso3 AS country_code,
+        countries.name_ko AS country_name
+      FROM issues
+      LEFT JOIN countries ON countries.id = issues.representative_country_id
+      WHERE issues.id = :issueId
+      """;
+
+    return jdbcTemplate
+      .query(
+        sql,
+        Map.of("issueId", issueId),
+        (rs, rowNum) -> new IssueSummaryTargetRow(
+          rs.getObject("id", UUID.class),
+          rs.getString("issue_type"),
+          rs.getString("title_ko"),
+          rs.getInt("article_count"),
+          rs.getBigDecimal("hot_score"),
+          rs.getString("country_code"),
+          rs.getString("country_name")
+        )
+      )
+      .stream()
+      .findFirst();
+  }
+
+  public List<String> findIssueKeywords(UUID issueId) {
+    String sql = """
+      SELECT COALESCE(topics.name_ko, topics.name_en) AS keyword
+      FROM issue_topics
+      JOIN topics ON topics.id = issue_topics.topic_id
+      WHERE issue_topics.issue_id = :issueId
+      ORDER BY issue_topics.score DESC, topics.sort_order, topics.name_ko
+      LIMIT 12
+      """;
+
+    return jdbcTemplate.query(
+      sql,
+      Map.of("issueId", issueId),
+      (rs, rowNum) -> rs.getString("keyword")
+    );
+  }
+
+  public List<IssueSummarySourceArticleRow> findIssueSummarySourceArticles(
+    UUID issueId,
+    int limit
+  ) {
+    String sql = """
+      SELECT
+        articles.id,
+        COALESCE(articles.translated_title_ko, articles.original_title) AS title,
+        COALESCE(
+          NULLIF(articles.translated_content_ko, ''),
+          NULLIF(articles.original_content, ''),
+          articles.translated_title_ko,
+          articles.original_title
+        ) AS content,
+        articles.url,
+        news_sources.name AS source_name,
+        articles.published_at,
+        articles.original_language,
+        articles.category
+      FROM issue_summary_articles
+      JOIN articles ON articles.id = issue_summary_articles.article_id
+      JOIN news_sources ON news_sources.id = articles.source_id
+      WHERE issue_summary_articles.issue_id = :issueId
+      ORDER BY issue_summary_articles.source_rank
+      LIMIT :limit
+      """;
+
+    return findSummarySourceArticles(sql, issueId, limit);
+  }
+
+  public List<IssueSummarySourceArticleRow> findIssueClusterArticles(
+    UUID issueId,
+    int limit
+  ) {
+    String sql = """
+      SELECT
+        articles.id,
+        COALESCE(articles.translated_title_ko, articles.original_title) AS title,
+        COALESCE(
+          NULLIF(articles.translated_content_ko, ''),
+          NULLIF(articles.original_content, ''),
+          articles.translated_title_ko,
+          articles.original_title
+        ) AS content,
+        articles.url,
+        news_sources.name AS source_name,
+        articles.published_at,
+        articles.original_language,
+        articles.category
+      FROM articles
+      JOIN news_sources ON news_sources.id = articles.source_id
+      WHERE articles.issue_id = :issueId
+      ORDER BY articles.cluster_score DESC, articles.published_at DESC NULLS LAST
+      LIMIT :limit
+      """;
+
+    return findSummarySourceArticles(sql, issueId, limit);
+  }
+
+  public void upsertIssueSummary(
+    UUID issueId,
+    String summary,
+    String background
+  ) {
+    String sql = """
+      INSERT INTO issue_summaries (
+        issue_id,
+        summary_ko,
+        background_ko,
+        status,
+        created_at,
+        updated_at
+      )
+      VALUES (
+        :issueId,
+        :summary,
+        :background,
+        'READY',
+        NOW(),
+        NOW()
+      )
+      ON CONFLICT (issue_id) DO UPDATE
+      SET
+        summary_ko = EXCLUDED.summary_ko,
+        background_ko = EXCLUDED.background_ko,
+        status = EXCLUDED.status,
+        updated_at = NOW()
+      """;
+
+    jdbcTemplate.update(
+      sql,
+      new MapSqlParameterSource()
+        .addValue("issueId", issueId)
+        .addValue("summary", summary)
+        .addValue("background", background)
+    );
+  }
+
+  public void markIssueSummaryFailed(UUID issueId) {
+    String sql = """
+      INSERT INTO issue_summaries (
+        issue_id,
+        status,
+        created_at,
+        updated_at
+      )
+      VALUES (
+        :issueId,
+        'FAILED',
+        NOW(),
+        NOW()
+      )
+      ON CONFLICT (issue_id) DO UPDATE
+      SET
+        status = 'FAILED',
+        updated_at = NOW()
+      """;
+
+    jdbcTemplate.update(sql, Map.of("issueId", issueId));
+  }
+
+  private List<IssueSummarySourceArticleRow> findSummarySourceArticles(
+    String sql,
+    UUID issueId,
+    int limit
+  ) {
+    return jdbcTemplate.query(
+      sql,
+      new MapSqlParameterSource()
+        .addValue("issueId", issueId)
+        .addValue("limit", limit),
+      (rs, rowNum) -> new IssueSummarySourceArticleRow(
+        rs.getObject("id", UUID.class),
+        rs.getString("title"),
+        rs.getString("content"),
+        rs.getString("url"),
+        rs.getString("source_name"),
+        getOffsetDateTime(rs, "published_at"),
+        rs.getString("original_language"),
+        rs.getString("category")
+      )
+    );
   }
 
   private ArticleRow toArticleRow(ResultSet rs) throws SQLException {
@@ -244,6 +458,7 @@ public class CountryIssueFeedRepository {
     UUID id,
     String title,
     String summary,
+    String background,
     BigDecimal hotScore
   ) {}
 
@@ -252,6 +467,7 @@ public class CountryIssueFeedRepository {
     UUID issueId,
     String title,
     String summary,
+    String background,
     BigDecimal hotScore
   ) {}
 
@@ -266,4 +482,25 @@ public class CountryIssueFeedRepository {
   public record IssueArticleRow(UUID issueId, ArticleRow article) {}
 
   public record SubIssueArticleRow(UUID subIssueId, ArticleRow article) {}
+
+  public record IssueSummaryTargetRow(
+    UUID id,
+    String issueType,
+    String title,
+    int articleCount,
+    BigDecimal hotScore,
+    String countryCode,
+    String countryName
+  ) {}
+
+  public record IssueSummarySourceArticleRow(
+    UUID id,
+    String title,
+    String content,
+    String url,
+    String sourceName,
+    OffsetDateTime publishedAt,
+    String language,
+    String category
+  ) {}
 }

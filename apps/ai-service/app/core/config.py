@@ -110,6 +110,17 @@ class Settings:
         "OPENAI_WEATHER_SPEECH_REASONING_EFFORT",
         "minimal",
     )
+    openai_news_summary_model: str = os.getenv(
+        "OPENAI_NEWS_SUMMARY_MODEL",
+        os.getenv("OPENAI_EXPLANATION_MODEL", os.getenv("OPENAI_MODEL", "gpt-5-mini")),
+    )
+    openai_news_summary_max_completion_tokens: int = int(
+        os.getenv("OPENAI_NEWS_SUMMARY_MAX_COMPLETION_TOKENS", "700")
+    )
+    openai_news_summary_reasoning_effort: str = os.getenv(
+        "OPENAI_NEWS_SUMMARY_REASONING_EFFORT",
+        "minimal",
+    )
     weather_speech_cache_enabled: bool = (
         os.getenv("WEATHER_SPEECH_CACHE_ENABLED", "true").lower() == "true"
     )

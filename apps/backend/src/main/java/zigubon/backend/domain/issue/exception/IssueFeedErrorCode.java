@@ -9,15 +9,20 @@ public enum IssueFeedErrorCode implements ErrorCode {
     HttpStatus.NOT_FOUND,
     "존재하지 않는 국가 코드입니다."
   ),
+  ISSUE_NOT_FOUND(
+    "ISSUE_NOT_FOUND",
+    HttpStatus.NOT_FOUND,
+    "존재하지 않는 이슈입니다."
+  ),
+  ISSUE_SUMMARY_SOURCE_NOT_FOUND(
+    "ISSUE_SUMMARY_SOURCE_NOT_FOUND",
+    HttpStatus.BAD_REQUEST,
+    "요약에 사용할 근거 기사가 없습니다."
+  ),
   PIPELINE_RUN_NOT_FOUND(
     "PIPELINE_RUN_NOT_FOUND",
     HttpStatus.NOT_FOUND,
     "존재하지 않는 pipeline run입니다."
-  ),
-  ISSUE_NOT_FOUND(
-    "ISSUE_NOT_FOUND",
-    HttpStatus.NOT_FOUND,
-    "질문과 일치하는 이슈를 찾지 못했습니다."
   );
 
   private final String code;

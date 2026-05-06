@@ -621,7 +621,9 @@ Query:
 | issues | `hot_score DESC` 기준 최대 10개 |
 | subIssues | `hot_score DESC` 기준 조회 |
 | issue summary articles | `issue_summary_articles` 관계 기준 조회 |
-| subIssue summary articles | `sub_issue_summary_articles` 관계 기준 조회 |
+| subIssue summary articles | `issue_summary_articles.issue_id`에 SUB 이슈 id를 넣어 같은 테이블로 조회 |
+
+최신 DDL에서는 메인 이슈와 서브 이슈가 모두 `issues` 테이블에 저장되고, `issue_type`과 `parent_id`로 구분된다. 이슈 요약과 배경지식은 `issues.summary_ko`, `issues.background_ko`에서 분리되어 `issue_summaries.summary_ko`, `issue_summaries.background_ko`에 저장되므로, 이슈 피드는 `issue_summaries.status = 'READY'`인 요약을 조인해서 `summary`, `background`로 내려준다.
 
 응답 `data`:
 
@@ -637,6 +639,7 @@ Query:
       "id": "issue-id",
       "title": "이슈 제목",
       "summary": "이슈 요약",
+      "background": "이슈 배경지식",
       "hotScore": 98.5,
       "summaryArticles": [
         {
@@ -652,6 +655,7 @@ Query:
           "id": "sub-issue-id",
           "title": "서브이슈 제목",
           "summary": "서브이슈 요약",
+          "background": "서브이슈 배경지식",
           "hotScore": 87.2,
           "summaryArticles": [
             {
@@ -698,6 +702,42 @@ pipeline run이 없는 경우 응답 `data`:
   "issues": []
 }
 ```
+
+#### POST `/api/v1/issues/{issueId}/summary/generate`
+
+특정 이슈의 근거 기사와 키워드를 모아 AI Service에 뉴스 요약을 요청하고, 결과를 `issue_summaries`에 저장한다.
+
+백엔드는 `issues`, `issue_summaries`, `issue_summary_articles`, `articles`, `news_sources`, `issue_topics`를 최신 DDL 기준으로 조회한다. 요약 근거 기사는 `issue_summary_articles`를 우선 사용하고, 없으면 `articles.issue_id` 기준 기사로 fallback한다. 최신 DDL에서 `summary_ko`, `background_ko`는 `issues` 테이블이 아니라 `issue_summaries` 테이블의 컬럼이다.
+
+Path:
+
+| 이름      | 타입         | 필수 | 설명                |
+| --------- | ------------ | ---- | ------------------- |
+| `issueId` | string(UUID) | Y    | 요약을 생성할 이슈  |
+
+응답 `data`:
+
+```json
+{
+  "issueId": "issue-id",
+  "issueType": "ROOT",
+  "summary": "이슈 현재 상황 요약",
+  "background": "기본 배경: 이슈가 생긴 큰 환경을 설명합니다.\n발단: 현재 흐름이 시작된 계기를 설명합니다.\n최근 전개: 최근 기사에서 확인된 변화를 설명합니다.",
+  "status": "READY",
+  "promptVersion": "news-summary-v4",
+  "model": "gpt-5-mini",
+  "sourceArticleCount": 3,
+  "warnings": []
+}
+```
+
+에러:
+
+| 상황 | 응답 |
+| ---- | ---- |
+| 존재하지 않는 `issueId` | `404 Not Found`, `ISSUE_NOT_FOUND` |
+| 요약 근거 기사가 없음 | `400 Bad Request`, `ISSUE_SUMMARY_SOURCE_NOT_FOUND` |
+| AI Service 호출 실패 | `502/503/504`, `AI-*` |
 
 #### GET `/api/v1/countries/{countryCode}/issue-timeline/snapshot`
 
@@ -932,7 +972,7 @@ Query:
 
 #### POST `/summaries`
 
-이슈 요약을 생성한다.
+개발용 단순 이슈 요약 stub이다.
 
 요청:
 
@@ -949,6 +989,52 @@ Query:
 {
   "issue_id": "issue-id",
   "summary": "요약 내용"
+}
+```
+
+#### POST `/summaries/news`
+
+뉴스 기사와 이슈 메타데이터를 기반으로 한국어 이슈 요약을 생성한다. Backend `POST /api/v1/issues/{issueId}/summary/generate`가 내부 호출한다.
+
+요청:
+
+```json
+{
+  "issue_id": "issue-id",
+  "issue_type": "ROOT",
+  "title": "반도체 수출 호조와 성장 전망",
+  "keywords": ["반도체", "수출", "AI 메모리"],
+  "country_code": "KOR",
+  "country_name": "대한민국",
+  "article_count": 2,
+  "hot_score": 98.7,
+  "articles": [
+    {
+      "id": "article-id",
+      "title": "반도체 호황에 4월 한국 수출 급증 전망",
+      "content": "기사 원문 또는 한국어 번역 본문",
+      "url": "https://example.com/news/1",
+      "source_name": "뉴스 소스",
+      "published_at": "2026-04-30T12:00:00+09:00",
+      "language": "en",
+      "category": "economy"
+    }
+  ]
+}
+```
+
+응답:
+
+```json
+{
+  "issue_id": "issue-id",
+  "issue_type": "ROOT",
+  "summary_ko": "이슈 현재 상황 요약",
+  "background_ko": "기본 배경: 이슈가 생긴 큰 환경을 설명합니다.\n발단: 현재 흐름이 시작된 계기를 설명합니다.\n최근 전개: 최근 기사에서 확인된 변화를 설명합니다.",
+  "prompt_version": "news-summary-v4",
+  "model": "gpt-5-mini",
+  "used_article_ids": ["article-id"],
+  "warnings": []
 }
 ```
 
