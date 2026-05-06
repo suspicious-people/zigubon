@@ -53,12 +53,11 @@ frontend-validate:
     - pnpm run build
   cache:
     key:
-      prefix: frontend-pnpm-store-v1
+      prefix: frontend-pnpm-store-only-v1
       files:
         - apps/frontend/pnpm-lock.yaml
     paths:
       - apps/frontend/.pnpm-store/
-      - apps/frontend/.next/cache/
     policy: $FRONTEND_CACHE_POLICY
 
 frontend-sonarqube:
