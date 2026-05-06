@@ -39,6 +39,7 @@ frontend-validate:
   before_script:
     - cd apps/frontend
     - npm install -g pnpm@10.28.1
+    - pnpm config set store-dir .pnpm-store
   script:
     - pnpm install
     - pnpm run build
@@ -48,6 +49,8 @@ frontend-validate:
         - apps/frontend/pnpm-lock.yaml
     paths:
       - apps/frontend/node_modules/
+      - apps/frontend/.pnpm-store/
+      - apps/frontend/.next/cache/
     policy: pull-push
 
 frontend-sonarqube:
@@ -84,6 +87,7 @@ frontend-sonarqube:
     POSTGRES_PASSWORD: zigubon1234
     SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/zigubon
     SPRING_DATA_REDIS_HOST: redis
+    GRADLE_USER_HOME: "$CI_PROJECT_DIR/apps/backend/.gradle"
   before_script:
     - cd apps/backend
     - chmod +x gradlew
