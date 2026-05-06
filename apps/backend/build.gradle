@@ -67,8 +67,8 @@ tasks.named('jacocoTestReport') {
 
 sonar {
     properties {
-        property "sonar.projectKey", "zigubon"
-        property "sonar.projectName", "zigubon"
+        property "sonar.projectKey", "zigubon-backend"
+        property "sonar.projectName", "zigubon-backend"
         property "sonar.java.coveragePlugin", "jacoco"
         property "sonar.coverage.jacoco.xmlReportPaths", "build/reports/jacoco/test/jacocoTestReport.xml"
     }
