@@ -24,6 +24,9 @@ IntentType = Literal[
     "PERSONAL_ISSUE",
     "WORLD_TOP_ISSUE",
     "WEATHER",
+    "ISSUE_QA",
+    "WEATHER_QA",
+    "GENERAL_QA",
     "COUNTRY_ISSUE_LIST",
     "COUNTRY_ISSUE_DETAIL",
     "SUB_ISSUE_LIST",
@@ -160,6 +163,9 @@ INTENT_PARSE_RESPONSE_SCHEMA = {
                                 "PERSONAL_ISSUE",
                                 "WORLD_TOP_ISSUE",
                                 "WEATHER",
+                                "ISSUE_QA",
+                                "WEATHER_QA",
+                                "GENERAL_QA",
                                 "COUNTRY_ISSUE_LIST",
                                 "COUNTRY_ISSUE_DETAIL",
                                 "SUB_ISSUE_LIST",
@@ -495,6 +501,9 @@ Supported intents:
 - PERSONAL_ISSUE
 - WORLD_TOP_ISSUE
 - WEATHER
+- ISSUE_QA
+- WEATHER_QA
+- GENERAL_QA
 - COUNTRY_ISSUE_LIST
 - COUNTRY_ISSUE_DETAIL
 - SUB_ISSUE_LIST
@@ -505,8 +514,11 @@ Important rules:
 - Return at most 2 actions.
 - Use GREETING for simple greetings like 'ㅎㅇ', '안녕', '하이', 'hello'.
 - Use WEATHER when the user is asking about temperature, rain, snow, or weather conditions.
+- Use WEATHER_QA when the user asks why/reason/background/difference/comparison/explanation questions about weather, temperature, climate, rain, snow, wind, heat, cold, or a previously viewed weather result. Korean colloquial forms like "왤캐 추워", "왤케 더워", and "여기 왜 추워" are WEATHER_QA. Do not put those questions into WEATHER location search.
 - Do not use WEATHER for political/current-affairs words such as "정세", "국제정세", "정치", "외교", "안보", or "경제 동향"; those are issue/current-affairs requests.
 - If the latest message is a short follow-up and previous_intent is WEATHER, you may infer WEATHER even when the latest message omits the word 'weather'.
+- Use ISSUE_QA when the user asks why/reason/background/impact/prospect/difference/comparison/explanation questions about the currently selected issue, selected sub-issue, or a named issue. Use selected_issue_id/selected_sub_issue_id and visible lists to fill ids when possible.
+- Use GENERAL_QA for stable educational explanation questions that are not weather, issue, country issue, screen context, or action requests, such as "지구는 왜 동그란걸까?", "지구는 why 둥글까", or "위도와 경도 차이가 뭐야?". Mixed Korean/English trigger words like why/how/what are allowed. Do not use GENERAL_QA for live/current news, stock prices, investment advice, medical, legal, or personal safety questions; return UNKNOWN for those.
 - For PERSONAL_ISSUE, use relevance_scope when the user asks about "나한테 영향", "나랑 관련", "내게 중요한" style intent.
 - For WORLD_TOP_ISSUE, use ranking_scope and ranking_period when they are implied, such as current/global/today.
 - Use COUNTRY_ISSUE_LIST when the user asks to show issues/news/topics/current affairs for a country, including "미국 정세", "일본 정치", "이 나라 현황", or "국제정세". Put country_id when known.

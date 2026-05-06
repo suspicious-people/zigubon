@@ -10,7 +10,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import zigubon.backend.domain.ai.dto.request.AiChatIntentRequest;
 import zigubon.backend.domain.ai.dto.request.AiChatSpeechRequest;
+import zigubon.backend.domain.ai.dto.request.AiGeneralQaRequest;
+import zigubon.backend.domain.ai.dto.request.AiWeatherQaRequest;
 import zigubon.backend.domain.ai.dto.response.AiChatIntentResponse;
+import zigubon.backend.domain.ai.dto.response.AiGeneralQaResponse;
+import zigubon.backend.domain.ai.dto.response.AiWeatherQaResponse;
 import zigubon.backend.domain.ai.service.AiGatewayService;
 import zigubon.backend.domain.ai.service.AiRequestPrincipalResolver;
 import zigubon.backend.domain.auth.security.JwtTokenProvider;
@@ -72,6 +76,52 @@ public class AiController {
       requestId,
       traceId,
       principal.map(JwtTokenProvider.JwtPrincipal::userId).orElse(null)
+    );
+  }
+
+  @PostMapping("/chat/weather-qa")
+  public ApiResponse<AiWeatherQaResponse> answerWeatherQuestion(
+    @RequestBody AiWeatherQaRequest payload,
+    @RequestHeader(value = "Authorization", required = false) String authorization,
+    @RequestHeader(value = "x-request-id", required = false) String requestId,
+    @RequestHeader(value = "x-chatbot-trace-id", required = false) String traceId,
+    HttpServletRequest request
+  ) {
+    Optional<JwtTokenProvider.JwtPrincipal> principal = aiRequestPrincipalResolver.resolveOptionalPrincipal(
+      authorization,
+      request
+    );
+
+    return ApiResponse.success(
+      aiGatewayService.answerWeatherQuestion(
+        payload,
+        requestId,
+        traceId,
+        principal.map(JwtTokenProvider.JwtPrincipal::userId).orElse(null)
+      )
+    );
+  }
+
+  @PostMapping("/chat/general-qa")
+  public ApiResponse<AiGeneralQaResponse> answerGeneralQuestion(
+    @RequestBody AiGeneralQaRequest payload,
+    @RequestHeader(value = "Authorization", required = false) String authorization,
+    @RequestHeader(value = "x-request-id", required = false) String requestId,
+    @RequestHeader(value = "x-chatbot-trace-id", required = false) String traceId,
+    HttpServletRequest request
+  ) {
+    Optional<JwtTokenProvider.JwtPrincipal> principal = aiRequestPrincipalResolver.resolveOptionalPrincipal(
+      authorization,
+      request
+    );
+
+    return ApiResponse.success(
+      aiGatewayService.answerGeneralQuestion(
+        payload,
+        requestId,
+        traceId,
+        principal.map(JwtTokenProvider.JwtPrincipal::userId).orElse(null)
+      )
     );
   }
 }

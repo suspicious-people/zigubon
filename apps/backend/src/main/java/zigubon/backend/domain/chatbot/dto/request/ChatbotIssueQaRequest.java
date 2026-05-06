@@ -5,7 +5,9 @@ import java.time.OffsetDateTime;
 public record ChatbotIssueQaRequest(
   String countryCode,
   String issueId,
+  String issueTitle,
   String subIssueId,
+  String subIssueTitle,
   String question,
   Long pipelineRunId,
   OffsetDateTime asOf
@@ -13,7 +15,9 @@ public record ChatbotIssueQaRequest(
   public ChatbotIssueQaRequest {
     countryCode = normalize(countryCode);
     issueId = normalize(issueId);
+    issueTitle = normalize(issueTitle);
     subIssueId = normalize(subIssueId);
+    subIssueTitle = normalize(subIssueTitle);
     question = normalize(question);
   }
 

@@ -9,9 +9,15 @@ export type IntentType =
   | "LOGOUT"
   | "DISABLE_VOICE_MODE"
   | "CLEAR_CHAT_MESSAGES"
+  | "MAP_VIEW"
+  | "GLOBE_VIEW"
+  | "SCREEN_CONTEXT"
   | "PERSONAL_ISSUE"
   | "WORLD_TOP_ISSUE"
   | "WEATHER"
+  | "ISSUE_QA"
+  | "WEATHER_QA"
+  | "GENERAL_QA"
   | "COUNTRY_ISSUE_LIST"
   | "COUNTRY_ISSUE_DETAIL"
   | "SUB_ISSUE_LIST"
@@ -63,6 +69,18 @@ export type ClearChatMessagesIntent = BaseIntent & {
   type: "CLEAR_CHAT_MESSAGES";
 };
 
+export type MapViewIntent = BaseIntent & {
+  type: "MAP_VIEW";
+};
+
+export type GlobeViewIntent = BaseIntent & {
+  type: "GLOBE_VIEW";
+};
+
+export type ScreenContextIntent = BaseIntent & {
+  type: "SCREEN_CONTEXT";
+};
+
 export type WorldTopIssueIntent = BaseIntent & {
   type: "WORLD_TOP_ISSUE";
 };
@@ -73,14 +91,36 @@ export type WeatherIntent = BaseIntent & {
   needsLocation: boolean;
 };
 
+export type IssueQaIntent = BaseIntent & {
+  type: "ISSUE_QA";
+  country: CountryCatalogItem | null;
+  issue: IssueData | null;
+  subIssue: SubIssueData | null;
+};
+
+export type WeatherQaIntent = BaseIntent & {
+  type: "WEATHER_QA";
+  comparisonLocationName: string | null;
+};
+
+export type GeneralQaIntent = BaseIntent & {
+  type: "GENERAL_QA";
+};
+
 export type CountryIssueListIntent = BaseIntent & {
   type: "COUNTRY_ISSUE_LIST";
   country: CountryCatalogItem | null;
+  candidateCountries: CountryCatalogItem[];
+  unsupportedCountryNames: string[];
+  dateText: string | null;
 };
 
 export type CountryIssueDetailIntent = BaseIntent & {
   type: "COUNTRY_ISSUE_DETAIL";
   country: CountryCatalogItem | null;
+  candidateCountries: CountryCatalogItem[];
+  unsupportedCountryNames: string[];
+  dateText: string | null;
   issue: IssueData | null;
   issueNumber: number | null;
   referenceType: IssueReferenceType;
@@ -114,9 +154,15 @@ export type ChatIntent =
   | LogoutIntent
   | DisableVoiceModeIntent
   | ClearChatMessagesIntent
+  | MapViewIntent
+  | GlobeViewIntent
+  | ScreenContextIntent
   | PersonalIssueIntent
   | WorldTopIssueIntent
   | WeatherIntent
+  | IssueQaIntent
+  | WeatherQaIntent
+  | GeneralQaIntent
   | CountryIssueListIntent
   | CountryIssueDetailIntent
   | SubIssueListIntent
@@ -131,6 +177,9 @@ export type DetectChatIntentOptions = {
     };
     selectedIssue?: {
       issueId: string;
+    };
+    selectedSubIssue?: {
+      subIssueId: string;
     };
   };
   previousIntentType?: IntentType | null;

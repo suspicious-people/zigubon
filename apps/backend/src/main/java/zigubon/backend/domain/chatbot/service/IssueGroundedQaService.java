@@ -54,26 +54,59 @@ public class IssueGroundedQaService {
     ChatbotIssueQaRequest request
   ) {
     if (request.subIssueId() != null) {
-      return issues
+      MatchedIssue matchedBySubIssueId = issues
         .stream()
         .flatMap(issue ->
-          issue
-            .subIssues()
+          safeSubIssues(issue)
             .stream()
             .filter(subIssue -> subIssue.id().equals(request.subIssueId()))
             .map(subIssue -> new MatchedIssue(issue, subIssue, 1000))
         )
         .findFirst()
-        .orElseThrow(() -> new BusinessException(IssueFeedErrorCode.ISSUE_NOT_FOUND));
+        .orElse(null);
+      if (matchedBySubIssueId != null) {
+        return matchedBySubIssueId;
+      }
+    }
+
+    if (request.subIssueTitle() != null) {
+      MatchedIssue matchedBySubIssueTitle = issues
+        .stream()
+        .flatMap(issue ->
+          safeSubIssues(issue)
+            .stream()
+            .filter(subIssue -> sameNormalized(subIssue.title(), request.subIssueTitle()))
+            .map(subIssue -> new MatchedIssue(issue, subIssue, 900))
+        )
+        .findFirst()
+        .orElse(null);
+      if (matchedBySubIssueTitle != null) {
+        return matchedBySubIssueTitle;
+      }
     }
 
     if (request.issueId() != null) {
-      return issues
+      MatchedIssue matchedByIssueId = issues
         .stream()
         .filter(issue -> issue.id().equals(request.issueId()))
         .map(issue -> new MatchedIssue(issue, null, 1000))
         .findFirst()
-        .orElseThrow(() -> new BusinessException(IssueFeedErrorCode.ISSUE_NOT_FOUND));
+        .orElse(null);
+      if (matchedByIssueId != null) {
+        return matchedByIssueId;
+      }
+    }
+
+    if (request.issueTitle() != null) {
+      MatchedIssue matchedByIssueTitle = issues
+        .stream()
+        .filter(issue -> sameNormalized(issue.title(), request.issueTitle()))
+        .map(issue -> new MatchedIssue(issue, null, 900))
+        .findFirst()
+        .orElse(null);
+      if (matchedByIssueTitle != null) {
+        return matchedByIssueTitle;
+      }
     }
 
     String normalizedQuestion = normalizeForMatch(request.question());
@@ -92,8 +125,7 @@ public class IssueGroundedQaService {
               score(normalizedQuestion, issue.title(), issue.summary())
             )
           ),
-          issue
-            .subIssues()
+          safeSubIssues(issue)
             .stream()
             .map(subIssue ->
               new MatchedIssue(
@@ -112,15 +144,12 @@ public class IssueGroundedQaService {
   private List<ArticleSummaryResponse> resolveSources(MatchedIssue matched) {
     if (
       matched.subIssue() != null &&
-      matched.subIssue().summaryArticles() != null &&
-      !matched.subIssue().summaryArticles().isEmpty()
+      !safeSources(matched.subIssue().summaryArticles()).isEmpty()
     ) {
-      return matched.subIssue().summaryArticles();
+      return safeSources(matched.subIssue().summaryArticles());
     }
 
-    return matched.issue().summaryArticles() == null
-      ? List.of()
-      : matched.issue().summaryArticles();
+    return safeSources(matched.issue().summaryArticles());
   }
 
   private String buildAnswer(
@@ -135,15 +164,22 @@ public class IssueGroundedQaService {
     String summary = matched.subIssue() == null
       ? matched.issue().summary()
       : matched.subIssue().summary();
+    String focus = resolveQuestionFocus(question);
     String sourceSummary = sources
       .stream()
       .limit(3)
-      .map(source -> "- %s (%s)".formatted(source.title(), source.sourceName()))
+      .map(source ->
+        "- %s (%s)%s".formatted(
+            source.title(),
+            source.sourceName() == null ? "출처 미상" : source.sourceName(),
+            source.url() == null ? "" : "\n  " + source.url()
+          )
+      )
       .reduce((left, right) -> left + "\n" + right)
       .orElse("- 연결된 근거 기사가 없습니다.");
 
     return """
-      %s 기준 "%s" 이슈에 대해 확인한 내용입니다.
+      %s 기준 "%s" 이슈에 대해 %s 중심으로 답변드릴게요.
 
       %s
 
@@ -154,6 +190,7 @@ public class IssueGroundedQaService {
       """.formatted(
         countryCode,
         subjectTitle,
+        focus,
         summary == null ? "요약 정보가 아직 준비되지 않았습니다." : summary,
         question == null ? "상세 설명" : question,
         sourceSummary
@@ -190,6 +227,57 @@ public class IssueGroundedQaService {
     }
 
     return value.toLowerCase().replaceAll("[^0-9a-z가-힣]+", " ").trim();
+  }
+
+  private boolean sameNormalized(String left, String right) {
+    String normalizedLeft = normalizeForMatch(left);
+    String normalizedRight = normalizeForMatch(right);
+
+    return (
+      !normalizedLeft.isBlank() &&
+      !normalizedRight.isBlank() &&
+      normalizedLeft.equals(normalizedRight)
+    );
+  }
+
+  private String resolveQuestionFocus(String question) {
+    String normalizedQuestion = normalizeForMatch(question);
+    if (normalizedQuestion.contains("영향")) {
+      return "영향";
+    }
+    if (
+      normalizedQuestion.contains("전망") ||
+      normalizedQuestion.contains("앞으로")
+    ) {
+      return "전망";
+    }
+    if (
+      normalizedQuestion.contains("왜") ||
+      normalizedQuestion.contains("원인") ||
+      normalizedQuestion.contains("이유")
+    ) {
+      return "원인과 배경";
+    }
+    if (
+      normalizedQuestion.contains("차이") ||
+      normalizedQuestion.contains("비교")
+    ) {
+      return "비교 포인트";
+    }
+
+    return "배경";
+  }
+
+  private List<SubIssueFeedItemResponse> safeSubIssues(
+    IssueFeedItemResponse issue
+  ) {
+    return issue.subIssues() == null ? List.of() : issue.subIssues();
+  }
+
+  private List<ArticleSummaryResponse> safeSources(
+    List<ArticleSummaryResponse> sources
+  ) {
+    return sources == null ? List.of() : sources;
   }
 
   private record MatchedIssue(

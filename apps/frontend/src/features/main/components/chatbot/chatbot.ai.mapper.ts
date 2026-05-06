@@ -111,11 +111,56 @@ export function toChatIntentFromLlmAction(
     };
   }
 
+  if (action.intent === "ISSUE_QA") {
+    const country = resolveCountry();
+    const { issue } = resolveIssue(country);
+    const subIssueId = action.params.sub_issue_id;
+    const subIssueIndex =
+      subIssueId !== undefined && subIssueId !== null
+        ? (issue?.subIssues.findIndex(
+            (subIssue) => subIssue.id === subIssueId,
+          ) ?? -1)
+        : params.context.selectedSubIssue?.subIssueId
+          ? (issue?.subIssues.findIndex(
+              (subIssue) =>
+                subIssue.id === params.context.selectedSubIssue?.subIssueId,
+            ) ?? -1)
+          : -1;
+    const subIssue =
+      subIssueIndex >= 0 ? (issue?.subIssues[subIssueIndex] ?? null) : null;
+
+    return {
+      type: "ISSUE_QA",
+      rawInput,
+      country,
+      issue,
+      subIssue,
+    };
+  }
+
+  if (action.intent === "WEATHER_QA") {
+    return {
+      type: "WEATHER_QA",
+      rawInput,
+      comparisonLocationName: action.params.location_name?.trim() || null,
+    };
+  }
+
+  if (action.intent === "GENERAL_QA") {
+    return {
+      type: "GENERAL_QA",
+      rawInput,
+    };
+  }
+
   if (action.intent === "COUNTRY_ISSUE_LIST") {
     return {
       type: "COUNTRY_ISSUE_LIST",
       rawInput,
       country: resolveCountry(),
+      candidateCountries: [],
+      unsupportedCountryNames: [],
+      dateText: action.params.date_text?.trim() || null,
     };
   }
 
@@ -126,6 +171,9 @@ export function toChatIntentFromLlmAction(
       type: "COUNTRY_ISSUE_DETAIL",
       rawInput,
       country,
+      candidateCountries: [],
+      unsupportedCountryNames: [],
+      dateText: action.params.date_text?.trim() || null,
       issue,
       issueNumber,
       referenceType:
@@ -192,7 +240,7 @@ export function toChatIntentFromLlmAction(
 export function isIssueOverrideNeeded(rawInput: string, intent: ChatIntent) {
   return (
     intent.type === "WEATHER" &&
-    /(이슈|목록|브리핑|현황|소식|뉴스|토픽|정세|국제\s*정세|정치|외교|안보|경제\s*동향|issue|정보)/i.test(
+    /(이슈|목록|브리핑|현황|소식|뉴스|토픽|정세|국제\s*정세|정치|외교|안보|경제\s*동향|국채|수급|영향|전망|배경|원인|issue|정보)/i.test(
       rawInput,
     )
   );

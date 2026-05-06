@@ -50,6 +50,9 @@ public class ChatbotActionPolicyRegistry {
       case "COUNTRY_ISSUE_DETAIL" -> "OPEN_ISSUE_DETAIL";
       case "SUB_ISSUE_LIST" -> "OPEN_SUB_ISSUE_LIST";
       case "SUB_ISSUE_DETAIL" -> "OPEN_SUB_ISSUE_DETAIL";
+      case "ISSUE_QA" -> "ANSWER_ISSUE_QA";
+      case "WEATHER_QA" -> "ANSWER_WEATHER_QA";
+      case "GENERAL_QA" -> "ANSWER_GENERAL_QA";
       case "LOGOUT" -> "LOGOUT";
       case "CLEAR_CHAT_MESSAGES" -> "CLEAR_CHAT_MESSAGES";
       case "DISABLE_VOICE_MODE" -> "DISABLE_VOICE_MODE";

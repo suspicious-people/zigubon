@@ -65,9 +65,9 @@ export function ChatbotMessageList({
             )}
             {message.actions?.length ? (
               <div className="mt-3 flex flex-wrap gap-2">
-                {message.actions.map((action) => (
+                {message.actions.map((action, index) => (
                   <Button
-                    key={`${message.id}-${action.label}`}
+                    key={`${message.id}-${action.kind}-${action.label}-${index}`}
                     type="button"
                     variant="outline"
                     size="sm"

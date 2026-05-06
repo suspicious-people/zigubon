@@ -36,7 +36,10 @@ export function canHandleIntentDeterministically(intent: ChatIntent) {
     intent.type === "CLOSE_MODAL" ||
     intent.type === "LOGOUT" ||
     intent.type === "DISABLE_VOICE_MODE" ||
-    intent.type === "CLEAR_CHAT_MESSAGES"
+    intent.type === "CLEAR_CHAT_MESSAGES" ||
+    intent.type === "MAP_VIEW" ||
+    intent.type === "GLOBE_VIEW" ||
+    intent.type === "SCREEN_CONTEXT"
   ) {
     return true;
   }
@@ -46,6 +49,14 @@ export function canHandleIntentDeterministically(intent: ChatIntent) {
   }
 
   if (intent.type === "WEATHER") {
+    return true;
+  }
+
+  if (intent.type === "ISSUE_QA" || intent.type === "WEATHER_QA") {
+    return true;
+  }
+
+  if (intent.type === "GENERAL_QA") {
     return true;
   }
 

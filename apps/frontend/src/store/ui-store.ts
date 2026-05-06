@@ -42,6 +42,7 @@ export type PendingCountryFocus = {
 };
 
 export type PendingMapLocationFocus = PlaceSearchResult;
+export type MapDisplayMode = "map" | "globe";
 
 export type RightPanelState = {
   open: boolean;
@@ -73,6 +74,7 @@ type UiState = {
   pendingSubIssueFocus: PendingSubIssueFocus | null;
   pendingCountryFocus: PendingCountryFocus | null;
   pendingMapLocationFocus: PendingMapLocationFocus | null;
+  pendingMapDisplayMode: MapDisplayMode | null;
   rightPanel: RightPanelState;
   mapViewContext: MapViewContext;
   setActiveModal: (modal: ActiveModal) => void;
@@ -94,6 +96,8 @@ type UiState = {
   clearPendingSubIssueFocus: () => void;
   requestMapLocationFocus: (payload: PendingMapLocationFocus) => void;
   clearPendingMapLocationFocus: () => void;
+  requestMapDisplayMode: (mode: MapDisplayMode) => void;
+  clearPendingMapDisplayMode: () => void;
   openLoginModal: () => void;
   openMyPageModal: () => void;
   openSignupStepModal: (step: SignupStep) => void;
@@ -183,6 +187,7 @@ export const useUiStore = create<UiState>((set) => ({
   pendingSubIssueFocus: null,
   pendingCountryFocus: null,
   pendingMapLocationFocus: null,
+  pendingMapDisplayMode: null,
   rightPanel: initialRightPanel,
   mapViewContext: initialMapViewContext,
   setActiveModal: (modal) => set({ activeModal: modal }),
@@ -279,6 +284,19 @@ export const useUiStore = create<UiState>((set) => ({
       }
       return {
         pendingMapLocationFocus: null,
+      };
+    }),
+  requestMapDisplayMode: (mode) =>
+    set({
+      pendingMapDisplayMode: mode,
+    }),
+  clearPendingMapDisplayMode: () =>
+    set((state) => {
+      if (state.pendingMapDisplayMode === null) {
+        return state;
+      }
+      return {
+        pendingMapDisplayMode: null,
       };
     }),
   openLoginModal: () => set({ activeModal: "login" }),

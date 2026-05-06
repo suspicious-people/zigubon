@@ -1,4 +1,5 @@
 import type { CountryCatalogItem } from "@/features/main/components/chatbot/chatbot.intent.types";
+import type { WeatherLocation } from "@/features/weather/types";
 import type {
   ActiveModal,
   InfoModalState,
@@ -63,10 +64,19 @@ export type ChatbotExecutedActionContext = {
   executedAt: string;
 };
 
+export type ChatbotRecentWeatherContext = {
+  locationName: string;
+  query?: string | null;
+  location: WeatherLocation;
+  summaryText?: string | null;
+  viewedAt: string;
+};
+
 export type ChatbotContext = {
   selectedCountry?: ChatbotSelectedCountryContext;
   selectedIssue?: ChatbotSelectedIssueContext;
   selectedSubIssue?: ChatbotSelectedSubIssueContext;
+  lastWeather?: ChatbotRecentWeatherContext;
   currentDate?: string;
   currentDateTime?: string;
   activeModal?: ChatbotActiveModalContext;
@@ -83,6 +93,7 @@ type BuildChatbotContextOptions = {
   countryCatalog: CountryCatalogItem[];
   infoModal: InfoModalState;
   lastExecutedAction?: ChatbotExecutedActionContext | null;
+  lastWeather?: ChatbotRecentWeatherContext | null;
   rightPanel: RightPanelState;
   selectedDateIso?: string | null;
   selectedDateTimeIso?: string | null;
@@ -225,6 +236,7 @@ export function buildChatbotContext(
           parentIssueId: selectedIssue?.id ?? "",
         }
       : undefined,
+    lastWeather: options.lastWeather ?? undefined,
     currentDate: options.selectedDateIso ?? undefined,
     currentDateTime: options.selectedDateTimeIso ?? undefined,
     activeModal: buildActiveModalContext(

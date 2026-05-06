@@ -34,13 +34,28 @@ export function searchWeatherLocations(query: string) {
     : searchWeatherLocationsFromApi(query);
 
   return request.then(async (response) => {
-    if (response.success && (response.data?.length ?? 0) > 0) {
-      return response;
+    const relevantLocations =
+      response.success && response.data
+        ? filterWeatherLocationsForQuery(query, response.data)
+        : [];
+
+    if (response.success && response.data) {
+      if (relevantLocations.length > 0) {
+        return {
+          ...response,
+          data: relevantLocations,
+        };
+      }
     }
 
     const fallbackLocations = await searchWeatherLocationsFromPlaces(query);
     if (fallbackLocations.length === 0) {
-      return response;
+      return response.success
+        ? {
+            ...response,
+            data: relevantLocations,
+          }
+        : response;
     }
 
     const fallbackResponse: WeatherLocationSearchApiResponse = {
@@ -58,7 +73,14 @@ export function resolveWeatherLocation(query: string) {
     : resolveWeatherLocationFromApi(query);
 
   return request.then(async (response) => {
-    if (response.success && response.data) {
+    const relevantResolvedLocation =
+      response.success &&
+      response.data &&
+      isWeatherLocationRelevantToQuery(query, response.data)
+        ? response.data
+        : null;
+
+    if (relevantResolvedLocation) {
       return response;
     }
 
@@ -72,7 +94,12 @@ export function resolveWeatherLocation(query: string) {
       return fallbackResponse;
     }
 
-    return response;
+    return response.success
+      ? {
+          ...response,
+          data: relevantResolvedLocation,
+        }
+      : response;
   });
 }
 
@@ -108,10 +135,71 @@ async function searchWeatherLocationsFromPlaces(query: string) {
           result.lng,
         ),
       )
-      .filter((location): location is WeatherLocation => Boolean(location));
+      .filter((location): location is WeatherLocation => Boolean(location))
+      .filter((location) =>
+        isWeatherLocationRelevantToQuery(trimmed, location),
+      );
   } catch {
     return [] as WeatherLocation[];
   }
+}
+
+function filterWeatherLocationsForQuery(
+  query: string,
+  locations: WeatherLocation[],
+) {
+  return locations.filter((location) =>
+    isWeatherLocationRelevantToQuery(query, location),
+  );
+}
+
+function isWeatherLocationRelevantToQuery(
+  query: string,
+  location: WeatherLocation,
+) {
+  const normalizedQuery = normalizeLookupText(query);
+  if (normalizedQuery.length < 2) {
+    return false;
+  }
+
+  const searchableLabels = [location.name, location.country]
+    .map((value) => normalizeLookupText(value))
+    .filter(Boolean);
+  if (searchableLabels.length === 0) {
+    return false;
+  }
+
+  if (
+    searchableLabels.some(
+      (label) =>
+        label.includes(normalizedQuery) || normalizedQuery.includes(label),
+    )
+  ) {
+    return true;
+  }
+
+  const queryTokens = extractLookupTokens(query);
+  return (
+    queryTokens.length >= 2 &&
+    queryTokens.every((token) =>
+      searchableLabels.some((label) => label.includes(token)),
+    )
+  );
+}
+
+function extractLookupTokens(value: string) {
+  return value
+    .split(/[\s()[\]{}·,._/\\-]+/g)
+    .map((token) => normalizeLookupText(token))
+    .filter((token) => token.length >= 2);
+}
+
+function normalizeLookupText(value: string | null | undefined) {
+  return (value ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, "")
+    .replace(/[()[\]{}·,._/\\-]/g, "");
 }
 
 function mapPlaceToWeatherLocation(

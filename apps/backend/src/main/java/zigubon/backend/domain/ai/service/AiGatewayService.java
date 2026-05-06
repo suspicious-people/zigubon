@@ -24,9 +24,13 @@ import org.springframework.web.client.RestClientResponseException;
 import zigubon.backend.domain.ai.dto.request.AiChatIntentRequest;
 import zigubon.backend.domain.ai.dto.request.AiChatSpeechRequest;
 import zigubon.backend.domain.ai.dto.request.AiNewsSummaryRequest;
+import zigubon.backend.domain.ai.dto.request.AiGeneralQaRequest;
+import zigubon.backend.domain.ai.dto.request.AiWeatherQaRequest;
 import zigubon.backend.domain.ai.dto.request.AiWeatherSpeechSummaryRequest;
 import zigubon.backend.domain.ai.dto.response.AiChatIntentResponse;
 import zigubon.backend.domain.ai.dto.response.AiNewsSummaryResponse;
+import zigubon.backend.domain.ai.dto.response.AiGeneralQaResponse;
+import zigubon.backend.domain.ai.dto.response.AiWeatherQaResponse;
 import zigubon.backend.domain.ai.dto.response.AiWeatherSpeechSummaryResponse;
 import zigubon.backend.domain.ai.entity.TtsAudioCache;
 import zigubon.backend.domain.ai.exception.AiErrorCode;
@@ -45,6 +49,8 @@ public class AiGatewayService {
   private static final String REQUEST_TYPE_WEATHER_SPEECH_SUMMARY =
     "WEATHER_SPEECH_SUMMARY";
   private static final String REQUEST_TYPE_NEWS_SUMMARY = "NEWS_SUMMARY";
+  private static final String REQUEST_TYPE_WEATHER_QA = "WEATHER_QA";
+  private static final String REQUEST_TYPE_GENERAL_QA = "GENERAL_QA";
   private static final String TTS_CACHE_MODEL_SCOPE = "ai-service";
   private static final String TTS_CACHE_VOICE_SCOPE = "ai-service";
   private static final String TTS_CACHE_RESPONSE_FORMAT_SCOPE = "ai-service";
@@ -460,6 +466,230 @@ public class AiGatewayService {
         normalizedRequestId,
         normalizedUserId,
         REQUEST_TYPE_WEATHER_SPEECH_SUMMARY,
+        normalizedTraceId,
+        System.currentTimeMillis() - startedAt,
+        exception.getMessage()
+      );
+      throw new BusinessException(AiErrorCode.AI_UPSTREAM_ERROR);
+    }
+  }
+
+  public AiWeatherQaResponse answerWeatherQuestion(
+    AiWeatherQaRequest payload,
+    String requestId,
+    String traceId,
+    String userId
+  ) {
+    if (payload.question() == null || payload.question().isBlank()) {
+      throw new BusinessException(
+        AiErrorCode.AI_BAD_REQUEST,
+        "question is required."
+      );
+    }
+
+    String normalizedRequestId = normalizeOrDefault(
+      requestId,
+      "ai-" + UUID.randomUUID()
+    );
+    String normalizedTraceId = normalizeOrDefault(traceId, normalizedRequestId);
+    String normalizedUserId = normalizeOrDefault(userId, DEFAULT_USER_ID);
+    long startedAt = System.currentTimeMillis();
+
+    log.info(
+      "[ai-gateway] request_received requestId={} userId={} requestType={} traceId={} questionLength={} hasWeather={} hasComparison={}",
+      normalizedRequestId,
+      normalizedUserId,
+      REQUEST_TYPE_WEATHER_QA,
+      normalizedTraceId,
+      payload.question().length(),
+      payload.weather() != null,
+      payload.comparisonWeather() != null
+    );
+
+    try {
+      AiWeatherQaResponse response = restClient
+        .post()
+        .uri(aiServiceUrlResolver.buildUrl("/chat/weather-qa"))
+        .contentType(MediaType.APPLICATION_JSON)
+        .accept(MediaType.APPLICATION_JSON)
+        .header(HEADER_REQUEST_ID, normalizedRequestId)
+        .header(HEADER_TRACE_ID, normalizedTraceId)
+        .header(HEADER_USER_ID, normalizedUserId)
+        .header(HEADER_AI_REQUEST_TYPE, REQUEST_TYPE_WEATHER_QA)
+        .body(payload)
+        .retrieve()
+        .body(AiWeatherQaResponse.class);
+
+      if (
+        response == null ||
+        response.answerText() == null ||
+        response.answerText().isBlank()
+      ) {
+        throw new BusinessException(AiErrorCode.AI_UPSTREAM_INVALID_RESPONSE);
+      }
+
+      log.info(
+        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result=success elapsedMs={} answerLength={}",
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_WEATHER_QA,
+        normalizedTraceId,
+        System.currentTimeMillis() - startedAt,
+        response.answerText().length()
+      );
+
+      return response;
+    } catch (RestClientResponseException exception) {
+      log.warn(
+        LOG_UPSTREAM_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_WEATHER_QA,
+        normalizedTraceId,
+        exception.getStatusCode().value(),
+        System.currentTimeMillis() - startedAt,
+        summarizeErrorMessage(exception.getResponseBodyAsString())
+      );
+      throw new BusinessException(
+        AiErrorCode.AI_UPSTREAM_ERROR,
+        ERR_UPSTREAM_STATUS.formatted(
+            exception.getStatusCode().value()
+          )
+      );
+    } catch (ResourceAccessException exception) {
+      boolean timeout = isTimeout(exception);
+      log.warn(
+        LOG_CONNECTION_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_WEATHER_QA,
+        normalizedTraceId,
+        timeout ? RESULT_TIMEOUT : RESULT_CONNECTION_ERROR,
+        System.currentTimeMillis() - startedAt,
+        exception.getMessage()
+      );
+      throw new BusinessException(
+        timeout
+          ? AiErrorCode.AI_UPSTREAM_TIMEOUT
+          : AiErrorCode.AI_UPSTREAM_UNAVAILABLE
+      );
+    } catch (RestClientException exception) {
+      log.warn(
+        LOG_REST_CLIENT_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_WEATHER_QA,
+        normalizedTraceId,
+        System.currentTimeMillis() - startedAt,
+        exception.getMessage()
+      );
+      throw new BusinessException(AiErrorCode.AI_UPSTREAM_ERROR);
+    }
+  }
+
+  public AiGeneralQaResponse answerGeneralQuestion(
+    AiGeneralQaRequest payload,
+    String requestId,
+    String traceId,
+    String userId
+  ) {
+    if (payload.question() == null || payload.question().isBlank()) {
+      throw new BusinessException(
+        AiErrorCode.AI_BAD_REQUEST,
+        "question is required."
+      );
+    }
+
+    String normalizedRequestId = normalizeOrDefault(
+      requestId,
+      "ai-" + UUID.randomUUID()
+    );
+    String normalizedTraceId = normalizeOrDefault(traceId, normalizedRequestId);
+    String normalizedUserId = normalizeOrDefault(userId, DEFAULT_USER_ID);
+    long startedAt = System.currentTimeMillis();
+
+    log.info(
+      "[ai-gateway] request_received requestId={} userId={} requestType={} traceId={} questionLength={}",
+      normalizedRequestId,
+      normalizedUserId,
+      REQUEST_TYPE_GENERAL_QA,
+      normalizedTraceId,
+      payload.question().length()
+    );
+
+    try {
+      AiGeneralQaResponse response = restClient
+        .post()
+        .uri(aiServiceUrlResolver.buildUrl("/chat/general-qa"))
+        .contentType(MediaType.APPLICATION_JSON)
+        .accept(MediaType.APPLICATION_JSON)
+        .header(HEADER_REQUEST_ID, normalizedRequestId)
+        .header(HEADER_TRACE_ID, normalizedTraceId)
+        .header(HEADER_USER_ID, normalizedUserId)
+        .header(HEADER_AI_REQUEST_TYPE, REQUEST_TYPE_GENERAL_QA)
+        .body(payload)
+        .retrieve()
+        .body(AiGeneralQaResponse.class);
+
+      if (
+        response == null ||
+        response.answerText() == null ||
+        response.answerText().isBlank()
+      ) {
+        throw new BusinessException(AiErrorCode.AI_UPSTREAM_INVALID_RESPONSE);
+      }
+
+      log.info(
+        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result=success elapsedMs={} answerLength={}",
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_GENERAL_QA,
+        normalizedTraceId,
+        System.currentTimeMillis() - startedAt,
+        response.answerText().length()
+      );
+
+      return response;
+    } catch (RestClientResponseException exception) {
+      log.warn(
+        LOG_UPSTREAM_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_GENERAL_QA,
+        normalizedTraceId,
+        exception.getStatusCode().value(),
+        System.currentTimeMillis() - startedAt,
+        summarizeErrorMessage(exception.getResponseBodyAsString())
+      );
+      throw new BusinessException(
+        AiErrorCode.AI_UPSTREAM_ERROR,
+        ERR_UPSTREAM_STATUS.formatted(
+            exception.getStatusCode().value()
+          )
+      );
+    } catch (ResourceAccessException exception) {
+      boolean timeout = isTimeout(exception);
+      log.warn(
+        LOG_CONNECTION_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_GENERAL_QA,
+        normalizedTraceId,
+        timeout ? RESULT_TIMEOUT : RESULT_CONNECTION_ERROR,
+        System.currentTimeMillis() - startedAt,
+        exception.getMessage()
+      );
+      throw new BusinessException(
+        timeout
+          ? AiErrorCode.AI_UPSTREAM_TIMEOUT
+          : AiErrorCode.AI_UPSTREAM_UNAVAILABLE
+      );
+    } catch (RestClientException exception) {
+      log.warn(
+        LOG_REST_CLIENT_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_GENERAL_QA,
         normalizedTraceId,
         System.currentTimeMillis() - startedAt,
         exception.getMessage()

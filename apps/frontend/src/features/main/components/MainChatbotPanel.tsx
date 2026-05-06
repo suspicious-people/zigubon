@@ -25,6 +25,7 @@ import {
   buildChatbotContext,
   type ChatbotContext,
   type ChatbotExecutedActionContext,
+  type ChatbotRecentWeatherContext,
 } from "@/features/main/components/chatbot/chatbot.context";
 import {
   buildConfirmationCancelledReply,
@@ -44,6 +45,10 @@ import type {
   ChatbotRequest,
   ChatMessage,
 } from "@/features/main/components/chatbot/chatbot.types";
+import {
+  buildWeatherModalPayload,
+  formatWeatherLocationLabel,
+} from "@/features/main/components/chatbot/chatbot.weather-ui";
 import { useChatbotSpeech } from "@/features/main/components/chatbot/useChatbotSpeech";
 import { useChatbotIntentRunner } from "@/features/main/components/chatbot/useChatbotIntentRunner";
 import { useVoiceConversation } from "@/features/main/components/chatbot/useVoiceConversation";
@@ -59,6 +64,7 @@ import { useUiStore } from "@/store/ui-store";
 
 const AI_INTENT_CONFIDENCE_THRESHOLD = 0.6;
 const VOICE_TTS_START_DELAY_MS = 700;
+const WEATHER_HISTORY_LIMIT = 10;
 
 type ChatLlmContext = {
   previousIntent: IntentType | null;
@@ -116,6 +122,9 @@ export function MainChatbotPanel() {
   const requestMapLocationFocus = useUiStore(
     (state) => state.requestMapLocationFocus,
   );
+  const requestMapDisplayMode = useUiStore(
+    (state) => state.requestMapDisplayMode,
+  );
   const mapViewContext = useUiStore((state) => state.mapViewContext);
   const selectedDateIso = useUiStore((state) => state.selectedDateIso);
   const selectedDateTimeIso = useUiStore((state) => state.selectedDateTimeIso);
@@ -128,6 +137,11 @@ export function MainChatbotPanel() {
   });
   const [lastExecutedAction, setLastExecutedAction] =
     useState<ChatbotExecutedActionContext | null>(null);
+  const [lastWeather, setLastWeather] =
+    useState<ChatbotRecentWeatherContext | null>(null);
+  const [recentWeatherHistory, setRecentWeatherHistory] = useState<
+    ChatbotRecentWeatherContext[]
+  >([]);
   const [pendingConfirmation, setPendingConfirmation] =
     useState<PendingChatbotConfirmation | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
@@ -173,6 +187,7 @@ export function MainChatbotPanel() {
       countryCatalog,
       infoModal,
       lastExecutedAction,
+      lastWeather,
       rightPanel,
       selectedDateIso,
       selectedDateTimeIso,
@@ -187,6 +202,13 @@ export function MainChatbotPanel() {
       params,
       executedAt: new Date().toISOString(),
     });
+  };
+
+  const rememberWeatherContext = (context: ChatbotRecentWeatherContext) => {
+    setLastWeather(context);
+    setRecentWeatherHistory((current) =>
+      [...current, context].slice(-WEATHER_HISTORY_LIMIT),
+    );
   };
 
   useEffect(() => {
@@ -216,6 +238,9 @@ export function MainChatbotPanel() {
   const rememberIntentContext = (intent: ChatIntent) => {
     if (
       intent.type !== "WEATHER" &&
+      intent.type !== "WEATHER_QA" &&
+      intent.type !== "GENERAL_QA" &&
+      intent.type !== "ISSUE_QA" &&
       intent.type !== "PERSONAL_ISSUE" &&
       intent.type !== "WORLD_TOP_ISSUE"
     ) {
@@ -236,14 +261,19 @@ export function MainChatbotPanel() {
     closeInfoModal,
     closeModal,
     closeRightPanel,
+    countryCatalogById,
     infoModal,
     isLoggedIn,
+    lastWeather,
     logChatbotTiming,
     logout,
     mapViewContext,
     openInfoModal,
+    recentWeatherHistory,
     rememberExecutedAction,
+    rememberWeatherContext,
     rememberIntentContext,
+    requestMapDisplayMode,
     requestCountryFocus,
     requestIssueFocus,
     requestMapLocationFocus,
@@ -833,6 +863,21 @@ export function MainChatbotPanel() {
       });
       const weatherLocationName =
         action.infoModalPayload?.weatherLocationName?.trim() || null;
+      const weatherLocation =
+        action.infoModalPayload?.weatherResolvedLocation ?? null;
+      if (action.infoModalType === "weather" && weatherLocation) {
+        rememberWeatherContext({
+          locationName:
+            weatherLocationName ??
+            weatherLocation.name ??
+            weatherLocation.country ??
+            "날씨 위치",
+          query: weatherLocationName,
+          location: weatherLocation,
+          summaryText: null,
+          viewedAt: new Date().toISOString(),
+        });
+      }
       const text = weatherLocationName
         ? `${weatherLocationName} 기준 ${INFO_MODAL_LABELS[action.infoModalType]}를 다시 표시했습니다.`
         : `${INFO_MODAL_LABELS[action.infoModalType]}를 다시 표시했습니다.`;
@@ -853,6 +898,54 @@ export function MainChatbotPanel() {
         message: action.inputText,
         source: "TEXT",
       });
+      return;
+    }
+
+    if (action.kind === "weather-location-select") {
+      const resolvedLocationLabel = formatWeatherLocationLabel(action.location);
+      const selectedLocationLabel = action.label || resolvedLocationLabel;
+      const payload = buildWeatherModalPayload(action.location, action.query);
+      const address = [resolvedLocationLabel, action.location.country]
+        .filter((part): part is string =>
+          Boolean(part && part !== selectedLocationLabel),
+        )
+        .join(" · ");
+
+      requestMapLocationFocus({
+        id: [
+          "weather",
+          action.location.latitude.toFixed(5),
+          action.location.longitude.toFixed(5),
+          selectedLocationLabel,
+        ].join(":"),
+        name: selectedLocationLabel,
+        address: address || `${selectedLocationLabel} 날씨 위치`,
+        lat: action.location.latitude,
+        lng: action.location.longitude,
+        primaryType: "weather",
+      });
+      openInfoModal("weather", payload);
+      rememberExecutedAction("OPEN_WEATHER_MODAL", {
+        locationName: selectedLocationLabel,
+      });
+      rememberWeatherContext({
+        locationName: selectedLocationLabel,
+        query: action.query,
+        location: action.location,
+        summaryText: null,
+        viewedAt: new Date().toISOString(),
+      });
+
+      const text = `${selectedLocationLabel} 날씨를 표시했습니다.`;
+      const botMessage = createMessage("bot", text, undefined, {
+        speechText: text,
+      });
+      setMessages((current) => [...current, botMessage]);
+      console.info(
+        "TTS가 읽어야 하는 문장:",
+        botMessage.speechText ?? "(없음)",
+      );
+      speakChatbotReply(botMessage.speechText);
       return;
     }
 

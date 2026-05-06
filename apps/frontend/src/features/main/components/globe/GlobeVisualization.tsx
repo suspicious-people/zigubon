@@ -40,6 +40,7 @@ import {
   SUB_ISSUE_ZOOM_THRESHOLD,
   VISIBILITY_THRESHOLD_BUFFER,
 } from "@/features/main/components/globe/lib/globeVisualization.config";
+import { PLACE_FOCUS_GLOBE_ALTITUDE } from "@/features/main/components/globe/lib/globe-view.constants";
 import {
   calculateLngOffsetForRightPanel,
   normalizeLongitude,
@@ -502,7 +503,7 @@ export default function GlobeVisualization({
       setZoomAnchorIssueId(null);
       setSubIssueViewMode(null);
       setHoverD(null);
-      focusOnCoordinates(place.lat, place.lng, 0.34, 900);
+      focusOnCoordinates(place.lat, place.lng, PLACE_FOCUS_GLOBE_ALTITUDE, 900);
     },
     [focusOnCoordinates],
   );
@@ -592,6 +593,7 @@ export default function GlobeVisualization({
   }, [VISIBILITY_THRESHOLD_BUFFER, centerCountry, getCountryFocusAltitude]);
   useEffect(() => {
     if (!centerCountry) return;
+    if (selectedPlace) return;
     if (selectedIssueId || selectedSubIssueId) return;
     if (zoomAltitude > centerCountryIssueZoomThreshold) return;
 
@@ -604,6 +606,7 @@ export default function GlobeVisualization({
   }, [
     centerCountry,
     centerCountryIssueZoomThreshold,
+    selectedPlace,
     selectedIssueId,
     selectedSubIssueId,
     selectedCountry?.properties.ISO_A3,

@@ -123,6 +123,28 @@ class Settings:
         "OPENAI_NEWS_SUMMARY_REASONING_EFFORT",
         "minimal",
     )
+    openai_weather_qa_model: str = os.getenv(
+        "OPENAI_WEATHER_QA_MODEL",
+        os.getenv("OPENAI_EXPLANATION_MODEL", os.getenv("OPENAI_MODEL", "gpt-5-mini")),
+    )
+    openai_weather_qa_max_completion_tokens: int = int(
+        os.getenv("OPENAI_WEATHER_QA_MAX_COMPLETION_TOKENS", "512")
+    )
+    openai_weather_qa_reasoning_effort: str = os.getenv(
+        "OPENAI_WEATHER_QA_REASONING_EFFORT",
+        "low",
+    )
+    openai_general_qa_model: str = os.getenv(
+        "OPENAI_GENERAL_QA_MODEL",
+        os.getenv("OPENAI_EXPLANATION_MODEL", os.getenv("OPENAI_MODEL", "gpt-5-mini")),
+    )
+    openai_general_qa_max_completion_tokens: int = int(
+        os.getenv("OPENAI_GENERAL_QA_MAX_COMPLETION_TOKENS", "512")
+    )
+    openai_general_qa_reasoning_effort: str = os.getenv(
+        "OPENAI_GENERAL_QA_REASONING_EFFORT",
+        "low",
+    )
     weather_speech_cache_enabled: bool = (
         os.getenv("WEATHER_SPEECH_CACHE_ENABLED", "true").lower() == "true"
     )

@@ -1,14 +1,14 @@
 # API 명세서
 
-작성 기준: 2026-04-29 현재 코드
+작성 기준: 2026-05-06 현재 코드
 
 ## 1. 서비스 구성
 
-| 구분         | 기본 주소                       | 설명                                                    |
-| ------------ | ------------------------------- | ------------------------------------------------------- |
-| Frontend BFF | `http://localhost:3000/api/bff` | Next.js Route Handler. 브라우저가 호출하는 1차 API 계층 |
-| Backend API  | `http://localhost:8080/api`     | Spring Boot. 인증, 날씨, AI 게이트웨이, 헬스 체크       |
-| AI Service   | `http://localhost:8000`         | FastAPI. 챗봇 의도 분석, TTS, 요약/추천 내부 서비스     |
+| 구분         | 기본 주소                       | 설명                                                               |
+| ------------ | ------------------------------- | ------------------------------------------------------------------ |
+| Frontend BFF | `http://localhost:3000/api/bff` | Next.js Route Handler. 브라우저가 호출하는 1차 API 계층            |
+| Backend API  | `http://localhost:8080/api`     | Spring Boot. 인증, 날씨, 이슈 피드, 챗봇, AI 게이트웨이, 헬스 체크 |
+| AI Service   | `http://localhost:8000`         | FastAPI. 챗봇 의도 분석, TTS, 요약/추천 내부 서비스                |
 
 ## 2. 공통 규칙
 
@@ -364,19 +364,44 @@ Query:
   "context": {
     "previous_intent": "WEATHER",
     "previous_weather_location_name": "서울",
-    "active_country_id": "KR"
+    "active_country_id": "KOR",
+    "selected_country_id": "KOR",
+    "selected_issue_id": "issue-id",
+    "selected_sub_issue_id": null,
+    "current_date": "2026-05-06",
+    "current_date_time": "2026-05-06T12:00:00",
+    "active_modal_type": "weather",
+    "active_panel_type": "issueDetail",
+    "visible_issue_list": [
+      {
+        "index": 1,
+        "issue_id": "issue-id",
+        "title_ko": "국채 수급 불안",
+        "country_id": "KOR"
+      }
+    ],
+    "visible_sub_issue_list": []
   }
 }
 ```
 
 요청 필드:
 
-| 필드                                     | 타입        | 필수 | 설명                            |
-| ---------------------------------------- | ----------- | ---- | ------------------------------- |
-| `message`                                | string      | Y    | 사용자 메시지. blank면 `AI-400` |
-| `context.previous_intent`                | string/null | N    | 이전 intent                     |
-| `context.previous_weather_location_name` | string/null | N    | 이전 날씨 지역명                |
-| `context.active_country_id`              | string/null | N    | 현재 선택 국가 ID               |
+| 필드                                     | 타입        | 필수 | 설명                                      |
+| ---------------------------------------- | ----------- | ---- | ----------------------------------------- |
+| `message`                                | string      | Y    | 사용자 메시지. blank면 `AI-400`           |
+| `context.previous_intent`                | string/null | N    | 이전 intent                               |
+| `context.previous_weather_location_name` | string/null | N    | 이전 날씨 지역명                          |
+| `context.active_country_id`              | string/null | N    | 현재 활성 국가 ID                         |
+| `context.selected_country_id`            | string/null | N    | 현재 선택 국가 ID                         |
+| `context.selected_issue_id`              | string/null | N    | 현재 선택 이슈 ID                         |
+| `context.selected_sub_issue_id`          | string/null | N    | 현재 선택 하위 이슈 ID                    |
+| `context.current_date`                   | string/null | N    | 화면 기준 날짜. 예: `2026-05-06`          |
+| `context.current_date_time`              | string/null | N    | 화면 기준 일시. 예: `2026-05-06T12:00:00` |
+| `context.active_modal_type`              | string/null | N    | 현재 열린 정보 모달 타입                  |
+| `context.active_panel_type`              | string/null | N    | 현재 열린 패널 타입                       |
+| `context.visible_issue_list`             | array       | N    | 화면에 보이는 이슈 목록, 최대 10개        |
+| `context.visible_sub_issue_list`         | array       | N    | 화면에 보이는 하위 이슈 목록, 최대 10개   |
 
 응답 `data`:
 
@@ -391,7 +416,12 @@ Query:
         "date_text": "오늘",
         "relevance_scope": null,
         "ranking_scope": null,
-        "ranking_period": null
+        "ranking_period": null,
+        "country_id": null,
+        "issue_id": null,
+        "issue_number": null,
+        "sub_issue_id": null,
+        "sub_issue_number": null
       }
     }
   ],
@@ -403,13 +433,24 @@ Query:
 
 Intent 값:
 
-| 값                | 설명           |
-| ----------------- | -------------- |
-| `GREETING`        | 인사           |
-| `PERSONAL_ISSUE`  | 개인 관련 이슈 |
-| `WORLD_TOP_ISSUE` | 세계 주요 이슈 |
-| `WEATHER`         | 날씨           |
-| `UNKNOWN`         | 분류 불가      |
+| 값                     | 설명                                 |
+| ---------------------- | ------------------------------------ |
+| `GREETING`             | 인사                                 |
+| `PERSONAL_ISSUE`       | 개인 관련 이슈                       |
+| `WORLD_TOP_ISSUE`      | 세계 주요 이슈                       |
+| `WEATHER`              | 날씨 조회                            |
+| `ISSUE_QA`             | 현재/지정 이슈에 대한 설명형 Q&A     |
+| `WEATHER_QA`           | 날씨/기후에 대한 설명형 Q&A          |
+| `GENERAL_QA`           | 안정적인 일반 지식 설명형 Q&A        |
+| `COUNTRY_ISSUE_LIST`   | 국가별 이슈 목록 조회                |
+| `COUNTRY_ISSUE_DETAIL` | 국가별 특정 이슈 상세 조회           |
+| `SUB_ISSUE_LIST`       | 현재/지정 이슈의 하위 이슈 목록 조회 |
+| `SUB_ISSUE_DETAIL`     | 현재/지정 하위 이슈 상세 조회        |
+| `UNKNOWN`              | 분류 불가                            |
+
+비고:
+
+- `MAP_VIEW`, `GLOBE_VIEW`, `SCREEN_CONTEXT`, `CLOSE_MODAL`, `LOGOUT`, `DISABLE_VOICE_MODE`, `CLEAR_CHAT_MESSAGES` 등 일부 UI 조작 intent는 프론트 deterministic parser가 직접 처리한다.
 
 #### POST `/api/ai/chat/speech`
 
@@ -438,6 +479,163 @@ Intent 값:
 | Content-Type  | `audio/mpeg`       |
 | Body          | binary audio bytes |
 | Cache-Control | `no-store`         |
+
+#### POST `/api/ai/chat/weather-qa`
+
+날씨/기후 관련 설명형 질문에 답한다. Backend가 AI Service `/chat/weather-qa`로 전달한다.
+
+요청:
+
+```json
+{
+  "question": "왜 남극이 북극보다 더 추워?",
+  "weather": null,
+  "comparisonWeather": null
+}
+```
+
+요청 필드:
+
+| 필드                | 타입                      | 필수 | 설명                                    |
+| ------------------- | ------------------------- | ---- | --------------------------------------- |
+| `question`          | string                    | Y    | 사용자 질문. blank면 `AI-400`           |
+| `weather`           | WeatherTodayResponse/null | N    | 최근 조회 또는 현재 위치의 날씨 context |
+| `comparisonWeather` | WeatherTodayResponse/null | N    | 비교 대상 날씨 context                  |
+
+응답 `data`:
+
+```json
+{
+  "answerText": "남극은 대륙과 두꺼운 빙상 때문에 평균 고도가 높고...",
+  "speechText": "남극은 대륙과 두꺼운 빙상 때문에 북극보다 더 춥습니다.",
+  "source": "llm-weather-qa-v1"
+}
+```
+
+#### POST `/api/ai/chat/general-qa`
+
+서비스 화면 context, 이슈, 날씨와 직접 연결되지 않은 안정적인 일반 설명형 질문에 답한다. Backend가 AI Service `/chat/general-qa`로 전달한다. 실시간 뉴스, 주가/투자, 의료/법률 등 고위험 또는 최신성 질문은 추측하지 않도록 제한한다.
+
+요청:
+
+```json
+{
+  "question": "지구는 왜 동그란걸까?"
+}
+```
+
+요청 필드:
+
+| 필드       | 타입   | 필수 | 설명                          |
+| ---------- | ------ | ---- | ----------------------------- |
+| `question` | string | Y    | 사용자 질문. blank면 `AI-400` |
+
+응답 `data`:
+
+```json
+{
+  "answerText": "지구가 둥근 주된 이유는 중력 때문입니다...",
+  "speechText": "지구가 둥근 주된 이유는 중력 때문입니다.",
+  "source": "llm-general-qa-v1"
+}
+```
+
+### 3.5 Chatbot
+
+#### POST `/api/chatbot/orchestrate`
+
+챗봇 intent 분석 결과에 action 정책을 붙여 반환한다. Backend가 AI Service `/chat/intent-parse`로 전달한 뒤, 위험도/확인 필요 여부를 계산한다.
+
+요청/응답의 기본 구조는 `POST /api/ai/chat/intent`와 유사하며, 응답 `data.actions[].policy`가 추가된다.
+
+응답 `data` 예시:
+
+```json
+{
+  "actions": [
+    {
+      "intent": "ISSUE_QA",
+      "rawSegment": "이 이슈 배경이 뭐야?",
+      "params": {
+        "location_name": null,
+        "date_text": null,
+        "relevance_scope": null,
+        "ranking_scope": null,
+        "ranking_period": null,
+        "country_id": "KOR",
+        "issue_id": "issue-id",
+        "issue_number": null,
+        "sub_issue_id": null,
+        "sub_issue_number": null
+      },
+      "policy": {
+        "actionId": "ANSWER_ISSUE_QA",
+        "riskLevel": "low",
+        "confirmationRequired": false,
+        "confirmationMessage": null
+      }
+    }
+  ],
+  "confidence": 0.92,
+  "fallbackRecommended": false,
+  "source": "llm"
+}
+```
+
+#### POST `/api/chatbot/issues/qa`
+
+현재 선택된 이슈/하위 이슈 또는 요청에 포함된 이슈를 기준으로 grounded answer를 생성한다. 답변은 국가별 이슈 피드, 하위 이슈, 관련 기사 목록을 근거로 구성한다.
+
+요청:
+
+```json
+{
+  "countryCode": "KOR",
+  "issueId": "issue-id",
+  "issueTitle": "국채 수급 불안",
+  "subIssueId": null,
+  "subIssueTitle": null,
+  "question": "왜 국채 수급이 불안해?",
+  "pipelineRunId": null,
+  "asOf": "2026-05-05T23:59:59+09:00"
+}
+```
+
+요청 필드:
+
+| 필드            | 타입        | 필수 | 설명                                         |
+| --------------- | ----------- | ---- | -------------------------------------------- |
+| `countryCode`   | string      | Y    | 국가 코드. 예: `KOR`, `USA`, `JPN`           |
+| `issueId`       | string/null | N    | 이슈 ID. 있으면 우선 매칭                    |
+| `issueTitle`    | string/null | N    | 이슈 제목. ID가 없을 때 매칭에 사용          |
+| `subIssueId`    | string/null | N    | 하위 이슈 ID. 있으면 우선 매칭               |
+| `subIssueTitle` | string/null | N    | 하위 이슈 제목. ID가 없을 때 매칭에 사용     |
+| `question`      | string      | Y    | 사용자 질문                                  |
+| `pipelineRunId` | number/null | N    | 특정 pipeline run 기준 조회                  |
+| `asOf`          | datetime    | N    | 해당 시각 이하의 최신 pipeline run 기준 조회 |
+
+응답 `data`:
+
+```json
+{
+  "countryCode": "KOR",
+  "issueId": "issue-id",
+  "issueTitle": "국채 수급 불안",
+  "subIssueId": null,
+  "subIssueTitle": null,
+  "answer": "국채 수급 불안은 발행 물량 증가와 투자 수요 둔화가 겹친 결과로 볼 수 있습니다...",
+  "sources": [
+    {
+      "id": "article-id",
+      "title": "기사 제목",
+      "url": "https://example.com/news/1",
+      "sourceName": "뉴스 소스",
+      "publishedAt": "2026-05-05T12:00:00+09:00"
+    }
+  ],
+  "source": "issue-feed-grounded-v1"
+}
+```
 
 ## 4. AI Service API
 
@@ -567,7 +765,82 @@ TTS 음성 합성.
 }
 ```
 
+#### POST `/chat/weather-qa`
+
+날씨/기후 관련 설명형 질문에 답한다.
+
+요청:
+
+```json
+{
+  "question": "여기 왤캐 추워?",
+  "weather": {
+    "location": {
+      "name": "Seoul",
+      "country": "South Korea",
+      "latitude": 37.6,
+      "longitude": 127.0,
+      "timezone": "Asia/Seoul"
+    },
+    "current": {
+      "temperature": 3.1,
+      "apparentTemperature": -1.2,
+      "observedAt": "2026-05-06T12:00"
+    }
+  },
+  "comparisonWeather": null
+}
+```
+
+응답:
+
+```json
+{
+  "answerText": "현재 기온보다 체감온도가 낮아 춥게 느껴질 수 있습니다...",
+  "speechText": "현재 체감온도가 낮아 더 춥게 느껴질 수 있습니다.",
+  "source": "llm-weather-qa-v1"
+}
+```
+
+에러:
+
+| 상태  | 설명                           |
+| ----- | ------------------------------ |
+| `422` | `question` 누락 또는 빈 문자열 |
+| `503` | LLM 호출 실패, 설정 누락       |
+
+#### POST `/chat/general-qa`
+
+안정적인 일반 지식 설명형 질문에 답한다.
+
+요청:
+
+```json
+{
+  "question": "지구는 왜 동그란걸까?"
+}
+```
+
+응답:
+
+```json
+{
+  "answerText": "지구가 둥근 주된 이유는 중력 때문입니다...",
+  "speechText": "지구가 둥근 주된 이유는 중력 때문입니다.",
+  "source": "llm-general-qa-v1"
+}
+```
+
+에러:
+
+| 상태  | 설명                           |
+| ----- | ------------------------------ |
+| `422` | `question` 누락 또는 빈 문자열 |
+| `503` | LLM 호출 실패, 설정 누락       |
+
 ### 4.3 Issue / Summary / Personalization
+
+이 절의 `/issues`, `/summaries`, `/personalization`은 AI Service API이다. `/api/countries/{countryCode}/issues`는 Backend API이며, 챗봇의 날짜 지정 국가 이슈 조회와 이슈 Q&A grounding에 사용한다.
 
 #### GET `/issues`
 
@@ -585,42 +858,44 @@ TTS 음성 합성.
 ]
 ```
 
-#### GET `/api/v1/countries/{countryCode}/issues`
+#### GET `/api/countries/{countryCode}/issues`
 
 국가별 이슈 상세 피드를 반환한다.
 
-S11-1에서는 최신 pipeline run 기준 조회를 우선 구현한다. 이후 달력/시계 기반 과거 조회를 위해 `pipelineRunId`, `asOf` query parameter를 확장 포인트로 둔다.
+S11-1에서는 최신 pipeline run 기준 조회를 우선 구현한다. 달력/시계 기반 과거 조회를 위해 `pipelineRunId`, `asOf` query parameter를 지원한다.
+
+레거시 호환 alias로 `GET /api/v1/countries/{countryCode}/issues`도 동일하게 동작한다. 신규 프론트 호출은 `/api/countries/{countryCode}/issues`를 사용한다.
 
 이 API는 선택된 pipeline run 하나를 깊게 조회하는 상세 API이며, 이슈/서브이슈와 요약에 사용된 기사 목록을 함께 반환한다.
 
 Path:
 
-| 이름          | 타입   | 필수 | 설명                                  |
-| ------------- | ------ | ---- | ------------------------------------- |
-| `countryCode` | string | Y    | 국가 코드. 예: `KOR`, `USA`, `JPN`    |
+| 이름          | 타입   | 필수 | 설명                               |
+| ------------- | ------ | ---- | ---------------------------------- |
+| `countryCode` | string | Y    | 국가 코드. 예: `KOR`, `USA`, `JPN` |
 
 Query:
 
-| 이름            | 타입     | 필수 | 설명                                      |
-| --------------- | -------- | ---- | ----------------------------------------- |
-| `pipelineRunId` | string   | N    | 특정 pipeline run 기준 조회               |
-| `asOf`          | datetime | N    | 해당 시각 이하의 최신 pipeline run 조회   |
+| 이름            | 타입     | 필수 | 설명                                    |
+| --------------- | -------- | ---- | --------------------------------------- |
+| `pipelineRunId` | string   | N    | 특정 pipeline run 기준 조회             |
+| `asOf`          | datetime | N    | 해당 시각 이하의 최신 pipeline run 조회 |
 
 조회 기준:
 
-| 조건 | 동작 |
-| ---- | ---- |
-| `pipelineRunId` 있음 | 해당 pipeline run 기준 조회 |
+| 조건                              | 동작                                           |
+| --------------------------------- | ---------------------------------------------- |
+| `pipelineRunId` 있음              | 해당 pipeline run 기준 조회                    |
 | `pipelineRunId` 없음, `asOf` 있음 | `runAt <= asOf` 중 최신 pipeline run 기준 조회 |
-| 둘 다 없음 | 최신 pipeline run 기준 조회 |
+| 둘 다 없음                        | 최신 pipeline run 기준 조회                    |
 
 정렬:
 
-| 대상 | 정렬/제한 |
-| ---- | --------- |
-| issues | `hot_score DESC` 기준 최대 10개 |
-| subIssues | `hot_score DESC` 기준 조회 |
-| issue summary articles | `issue_summary_articles` 관계 기준 조회 |
+| 대상                      | 정렬/제한                                   |
+| ------------------------- | ------------------------------------------- |
+| issues                    | `hot_score DESC` 기준 최대 10개             |
+| subIssues                 | `hot_score DESC` 기준 조회                  |
+| issue summary articles    | `issue_summary_articles` 관계 기준 조회     |
 | subIssue summary articles | `issue_summary_articles.issue_id`에 SUB 이슈 id를 넣어 같은 테이블로 조회 |
 
 최신 DDL에서는 메인 이슈와 서브 이슈가 모두 `issues` 테이블에 저장되고, `issue_type`과 `parent_id`로 구분된다. 이슈 요약과 배경지식은 `issues.summary_ko`, `issues.background_ko`에서 분리되어 `issue_summaries.summary_ko`, `issue_summaries.background_ko`에 저장되므로, 이슈 피드는 `issue_summaries.status = 'READY'`인 요약을 조인해서 `summary`, `background`로 내려준다.
@@ -675,11 +950,11 @@ Query:
 
 예외/빈 데이터 정책:
 
-| 상황 | 응답 |
-| ---- | ---- |
-| 존재하지 않는 `countryCode` | `404 Not Found` |
-| pipeline run 자체가 없음 | `200 OK`, `pipelineRun: null`, `issues: []` |
-| pipeline run은 있으나 해당 국가 이슈가 없음 | `200 OK`, `issues: []` |
+| 상황                                        | 응답                                        |
+| ------------------------------------------- | ------------------------------------------- |
+| 존재하지 않는 `countryCode`                 | `404 Not Found`                             |
+| pipeline run 자체가 없음                    | `200 OK`, `pipelineRun: null`, `issues: []` |
+| pipeline run은 있으나 해당 국가 이슈가 없음 | `200 OK`, `issues: []`                      |
 
 존재하지 않는 국가 코드 에러:
 
@@ -740,6 +1015,7 @@ Path:
 | AI Service 호출 실패 | `502/503/504`, `AI-*` |
 
 #### GET `/api/v1/countries/{countryCode}/issue-timeline/snapshot`
+#### GET `/api/countries/{countryCode}/issue-timeline/snapshot`
 
 국가별 이슈 타임라인 스냅샷을 반환한다.
 
@@ -752,14 +1028,14 @@ Path:
 예시:
 
 ```http
-GET /api/v1/countries/KOR/issue-timeline/snapshot?anchor=2026-04-30T16:00:00+09:00&days=5&hourRadius=4
+GET /api/countries/KOR/issue-timeline/snapshot?anchor=2026-04-30T16:00:00+09:00&days=5&hourRadius=4
 ```
 
 조회 범위:
 
-| 날짜 | coverage | 조회 범위 |
-| ---- | -------- | --------- |
-| `2026-04-30` | `FULL` | 당일 전체 run |
+| 날짜         | coverage | 조회 범위         |
+| ------------ | -------- | ----------------- |
+| `2026-04-30` | `FULL`   | 당일 전체 run     |
 | `2026-04-29` | `SPARSE` | 12:00 ~ 20:59 run |
 | `2026-04-28` | `SPARSE` | 12:00 ~ 20:59 run |
 | `2026-04-27` | `SPARSE` | 12:00 ~ 20:59 run |
@@ -774,12 +1050,12 @@ Path:
 
 Query:
 
-| 이름         | 타입     | 필수 | 기본값 | 설명                                      |
-| ------------ | -------- | ---- | ------ | ----------------------------------------- |
-| `anchor`     | datetime | Y    | -      | 기준 시각                                 |
-| `days`       | number   | N    | 5      | anchor 날짜 이전으로 sparse 조회할 일수   |
-| `hourRadius` | number   | N    | 4      | 과거 날짜에서 anchor 시간 기준 앞뒤 범위  |
-| `includeAnchorFull` | boolean | N | true | anchor 날짜의 전체 run 포함 여부 |
+| 이름                | 타입     | 필수 | 기본값 | 설명                                     |
+| ------------------- | -------- | ---- | ------ | ---------------------------------------- |
+| `anchor`            | datetime | Y    | -      | 기준 시각                                |
+| `days`              | number   | N    | 5      | anchor 날짜 이전으로 sparse 조회할 일수  |
+| `hourRadius`        | number   | N    | 4      | 과거 날짜에서 anchor 시간 기준 앞뒤 범위 |
+| `includeAnchorFull` | boolean  | N    | true   | anchor 날짜의 전체 run 포함 여부         |
 
 응답 `data`:
 
@@ -833,49 +1109,49 @@ Query:
 
 정렬:
 
-| 대상 | 정렬/제한 |
-| ---- | --------- |
-| dates | `date DESC` |
-| runs | `runAt ASC` 권장 |
-| issues | `hot_score DESC` 기준 최대 10개 |
-| subIssues | `hot_score DESC` 기준 조회 |
+| 대상      | 정렬/제한                       |
+| --------- | ------------------------------- |
+| dates     | `date DESC`                     |
+| runs      | `runAt ASC` 권장                |
+| issues    | `hot_score DESC` 기준 최대 10개 |
+| subIssues | `hot_score DESC` 기준 조회      |
 
 예외/빈 데이터 정책:
 
-| 상황 | 응답 |
-| ---- | ---- |
-| 존재하지 않는 `countryCode` | `404 Not Found` |
-| 특정 날짜에 pipeline run이 없음 | 해당 date의 `runs: []` |
+| 상황                            | 응답                           |
+| ------------------------------- | ------------------------------ |
+| 존재하지 않는 `countryCode`     | `404 Not Found`                |
+| 특정 날짜에 pipeline run이 없음 | 해당 date의 `runs: []`         |
 | 전체 기간에 pipeline run이 없음 | `200 OK`, 각 date의 `runs: []` |
 
 프론트 요청 전략:
 
-| 상황 | 동작 |
-| ---- | ---- |
-| 첫 진입 | `includeAnchorFull=true`로 당일 `FULL` + 최근 5일 `SPARSE` 조회 |
-| 날짜 변경 | 캐시에 해당 날짜/run이 있으면 추가 요청 없이 사용 |
-| `SPARSE` 날짜에서 시간 조작 | 해당 날짜 전체 timeline 조회 후 `FULL`로 병합 |
-| 5일 전 경계 접근 | `includeAnchorFull=false`로 해당 날짜의 이전 5일 `SPARSE` prefetch |
-| 특정 run 선택 | 상세 피드 API로 기사 포함 데이터 조회 |
+| 상황                        | 동작                                                               |
+| --------------------------- | ------------------------------------------------------------------ |
+| 첫 진입                     | `includeAnchorFull=true`로 당일 `FULL` + 최근 5일 `SPARSE` 조회    |
+| 날짜 변경                   | 캐시에 해당 날짜/run이 있으면 추가 요청 없이 사용                  |
+| `SPARSE` 날짜에서 시간 조작 | 해당 날짜 전체 timeline 조회 후 `FULL`로 병합                      |
+| 5일 전 경계 접근            | `includeAnchorFull=false`로 해당 날짜의 이전 5일 `SPARSE` prefetch |
+| 특정 run 선택               | 상세 피드 API로 기사 포함 데이터 조회                              |
 
 프론트 요청 분기:
 
-| 분기 | 상황 | API |
-| ---- | ---- | --- |
-| 시작 | 국가 상세 화면 첫 진입 | `GET /api/v1/countries/{countryCode}/issues`, `GET /api/v1/countries/{countryCode}/issue-timeline/snapshot?includeAnchorFull=true` |
-| 날짜 변경 | 달력/시계 조작으로 기준 날짜 또는 run 변경 | 캐시 우선 사용, 필요 시 `GET /api/v1/countries/{countryCode}/issue-timeline` 또는 `GET /api/v1/countries/{countryCode}/issue-timeline/snapshot?includeAnchorFull=false` |
-| 사용자 클릭 | 사용자가 나라, 메인 이슈, run을 클릭 | 선택된 기준에 맞춰 `GET /api/v1/countries/{countryCode}/issues?pipelineRunId={pipelineRunId}` |
+| 분기        | 상황                                       | API                                                                                                                                                               |
+| ----------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 시작        | 국가 상세 화면 첫 진입                     | `GET /api/countries/{countryCode}/issues`, `GET /api/countries/{countryCode}/issue-timeline/snapshot?includeAnchorFull=true`                                      |
+| 날짜 변경   | 달력/시계 조작으로 기준 날짜 또는 run 변경 | 캐시 우선 사용, 필요 시 `GET /api/countries/{countryCode}/issue-timeline` 또는 `GET /api/countries/{countryCode}/issue-timeline/snapshot?includeAnchorFull=false` |
+| 사용자 클릭 | 사용자가 나라, 메인 이슈, run을 클릭       | 선택된 기준에 맞춰 `GET /api/countries/{countryCode}/issues?pipelineRunId={pipelineRunId}`                                                                        |
 
 이슈 포커싱 정책:
 
-| 상황 | 동작 |
-| ---- | ---- |
+| 상황                                               | 동작                                                          |
+| -------------------------------------------------- | ------------------------------------------------------------- |
 | 날짜 또는 시간이 변경되어 기준 pipeline run이 바뀜 | 기존 선택 이슈를 유지하지 않고 새 run의 첫 번째 이슈로 포커싱 |
-| 이전에 4번 이슈를 보고 있었음 | 날짜 변경 후 새 run의 1번 이슈로 포커싱 |
-| 새 run의 `issues`가 비어 있음 | 선택 이슈를 `null`로 초기화하고 빈 상태 표시 |
-| 사용자가 메인 이슈를 클릭함 | 클릭한 이슈로 포커싱 |
-| 사용자가 나라를 클릭함 | 해당 국가의 현재 기준 run을 조회하고 1번 이슈로 포커싱 |
-| 사용자가 서브이슈를 클릭함 | 서브이슈 상세/포커스 상태에서는 날짜/시간 조작을 비활성화 |
+| 이전에 4번 이슈를 보고 있었음                      | 날짜 변경 후 새 run의 1번 이슈로 포커싱                       |
+| 새 run의 `issues`가 비어 있음                      | 선택 이슈를 `null`로 초기화하고 빈 상태 표시                  |
+| 사용자가 메인 이슈를 클릭함                        | 클릭한 이슈로 포커싱                                          |
+| 사용자가 나라를 클릭함                             | 해당 국가의 현재 기준 run을 조회하고 1번 이슈로 포커싱        |
+| 사용자가 서브이슈를 클릭함                         | 서브이슈 상세/포커스 상태에서는 날짜/시간 조작을 비활성화     |
 
 프론트 상태 기준:
 
@@ -895,26 +1171,26 @@ function onPipelineRunChanged(nextRun: TimelineRun) {
 첫 진입 요청 예시:
 
 ```http
-GET /api/v1/countries/KOR/issue-timeline/snapshot?anchor=2026-04-30T16:00:00+09:00&days=5&hourRadius=4&includeAnchorFull=true
+GET /api/countries/KOR/issue-timeline/snapshot?anchor=2026-04-30T16:00:00+09:00&days=5&hourRadius=4&includeAnchorFull=true
 ```
 
 5일 전 경계 prefetch 요청 예시:
 
 ```http
-GET /api/v1/countries/KOR/issue-timeline/snapshot?anchor=2026-04-25T16:00:00+09:00&days=5&hourRadius=4&includeAnchorFull=false
+GET /api/countries/KOR/issue-timeline/snapshot?anchor=2026-04-25T16:00:00+09:00&days=5&hourRadius=4&includeAnchorFull=false
 ```
 
 위 prefetch 요청의 조회 범위:
 
-| 날짜 | coverage | 조회 범위 |
-| ---- | -------- | --------- |
+| 날짜         | coverage | 조회 범위         |
+| ------------ | -------- | ----------------- |
 | `2026-04-24` | `SPARSE` | 12:00 ~ 20:59 run |
 | `2026-04-23` | `SPARSE` | 12:00 ~ 20:59 run |
 | `2026-04-22` | `SPARSE` | 12:00 ~ 20:59 run |
 | `2026-04-21` | `SPARSE` | 12:00 ~ 20:59 run |
 | `2026-04-20` | `SPARSE` | 12:00 ~ 20:59 run |
 
-#### GET `/api/v1/countries/{countryCode}/issue-timeline`
+#### GET `/api/countries/{countryCode}/issue-timeline`
 
 특정 날짜의 국가별 이슈 타임라인 전체 run을 반환한다.
 
@@ -925,7 +1201,7 @@ snapshot API에서 `SPARSE`로 받은 과거 날짜에서 사용자가 시간축
 요청:
 
 ```http
-GET /api/v1/countries/KOR/issue-timeline?date=2026-04-29
+GET /api/countries/KOR/issue-timeline?date=2026-04-29
 ```
 
 Path:
@@ -936,9 +1212,9 @@ Path:
 
 Query:
 
-| 이름   | 타입 | 필수 | 설명                    |
-| ------ | ---- | ---- | ----------------------- |
-| `date` | date | Y    | 전체 run을 조회할 날짜  |
+| 이름   | 타입 | 필수 | 설명                   |
+| ------ | ---- | ---- | ---------------------- |
+| `date` | date | Y    | 전체 run을 조회할 날짜 |
 
 응답 `data`:
 
@@ -964,11 +1240,11 @@ Query:
 
 프론트 캐시 정책:
 
-| 날짜 상태 | 동작 |
-| --------- | ---- |
-| `SPARSE` 날짜에서 날짜만 이동 | snapshot 캐시 사용 |
-| `SPARSE` 날짜에서 시간 조작 | 해당 날짜 전체 timeline 조회 후 `FULL`로 병합 |
-| `FULL` 날짜 재방문 | 추가 요청 없이 캐시 사용 |
+| 날짜 상태                     | 동작                                          |
+| ----------------------------- | --------------------------------------------- |
+| `SPARSE` 날짜에서 날짜만 이동 | snapshot 캐시 사용                            |
+| `SPARSE` 날짜에서 시간 조작   | 해당 날짜 전체 timeline 조회 후 `FULL`로 병합 |
+| `FULL` 날짜 재방문            | 추가 요청 없이 캐시 사용                      |
 
 #### POST `/summaries`
 

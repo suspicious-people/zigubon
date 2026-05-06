@@ -11,7 +11,6 @@ import {
 import dynamic from "next/dynamic";
 import type { GlobeMethods } from "react-globe.gl";
 import * as THREE from "three";
-import { Button } from "@/components/ui/action/button";
 import {
   GlobeBottomGuide,
   GlobeCountrySidebar,
@@ -21,7 +20,6 @@ import {
   GlobeZoomBadge,
 } from "@/features/main/components/globe/panels";
 import {
-  AUTO_MAP_SWITCH_ALTITUDE,
   EARTH_SURFACE_SHININESS,
   EARTH_SURFACE_SPECULAR_COLOR,
   GLOBE_BACKGROUND_URL,
@@ -241,9 +239,14 @@ export function GlobeVisualizationView({
   const setSelectedDateTimeIso = useUiStore(
     (state) => state.setSelectedDateTimeIso,
   );
+  const pendingMapDisplayMode = useUiStore(
+    (state) => state.pendingMapDisplayMode,
+  );
+  const clearPendingMapDisplayMode = useUiStore(
+    (state) => state.clearPendingMapDisplayMode,
+  );
   const canShowMapView = !isLanding;
-  const canUseMapView =
-    canShowMapView && Boolean(selectedPlace) && !selectedCountry;
+  const canUseMapView = canShowMapView;
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const googleMapRef = useRef<GoogleMapInstance | null>(null);
   const googleMarkerRef = useRef<GoogleMapMarkerLike | null>(null);
@@ -394,16 +397,25 @@ export function GlobeVisualizationView({
       setMapZoom(null);
       return;
     }
-    if (!selectedPlace || selectedCountry) {
-      setIsMapView(false);
-      setMapError(null);
-      setMapZoom(null);
-      return;
-    }
-    if (zoomAltitude <= AUTO_MAP_SWITCH_ALTITUDE) {
+    if (selectedPlace) {
       setIsMapView(true);
     }
-  }, [canShowMapView, selectedCountry, selectedPlace, zoomAltitude]);
+  }, [canShowMapView, selectedPlace]);
+
+  useEffect(() => {
+    if (!pendingMapDisplayMode) return;
+
+    if (pendingMapDisplayMode === "globe") {
+      setIsMapView(false);
+      clearPendingMapDisplayMode();
+      return;
+    }
+
+    if (canUseMapView) {
+      setIsMapView(true);
+    }
+    clearPendingMapDisplayMode();
+  }, [canUseMapView, clearPendingMapDisplayMode, pendingMapDisplayMode]);
 
   useEffect(() => {
     isMapViewRef.current = isMapView;
@@ -816,25 +828,6 @@ export function GlobeVisualizationView({
         isSubdued={isIssuePanelOpen || zoomAltitude < 0.8}
         onDateChange={setSelectedDate}
       />
-      {canUseMapView && (
-        <div className="absolute top-24 lg:top-28 right-4 z-30 rounded-xl border border-border bg-card/80 px-3 py-2 backdrop-blur-md">
-          <div className="flex items-center gap-3">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setIsMapView((prev) => !prev)}
-              className="h-8 px-2.5 text-xs"
-            >
-              {isMapView ? "3D 지구본 보기" : "2D 지도 보기"}
-            </Button>
-            <span className="text-[11px] text-muted-foreground">
-              확대 시 자동 전환
-            </span>
-          </div>
-        </div>
-      )}
-
       <div className="absolute inset-0 z-0 overflow-hidden pointer-events-none">
         <div
           ref={globeStageRef}

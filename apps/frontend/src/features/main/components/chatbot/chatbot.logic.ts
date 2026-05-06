@@ -187,6 +187,61 @@ export function buildCountrySelectionReply() {
   };
 }
 
+export function buildCountryAmbiguityReply(
+  countries: CountryCatalogItem[],
+  dateText: string | null,
+) {
+  const candidateCountries = countries.slice(0, 4);
+  const countryNames = candidateCountries
+    .map((country) => country.countryName)
+    .join(", ");
+  const datePrefix = dateText ? `${dateText} ` : "";
+
+  return {
+    text: `${countryNames} 국가가 함께 언급됐어요. 현재는 한 번에 한 나라의 이슈 화면만 열 수 있어서, 먼저 볼 나라를 선택해 주세요.`,
+    speechText:
+      "여러 나라가 함께 언급되었습니다. 먼저 볼 나라를 선택해 주세요.",
+    actions: candidateCountries.map((country) =>
+      createFollowUpIntentAction(
+        `${country.countryName} 보기`,
+        `${datePrefix}${country.countryName} 이슈 알려줘`,
+      ),
+    ),
+  };
+}
+
+export function buildUnsupportedCountryReply(
+  unsupportedCountryNames: string[],
+  candidateCountries: CountryCatalogItem[],
+  supportedCountries: CountryCatalogItem[],
+  dateText: string | null,
+) {
+  const unsupportedText = unsupportedCountryNames
+    .map((countryName) => `"${countryName}"`)
+    .join(", ");
+  const availableCandidates =
+    candidateCountries.length > 0 ? candidateCountries : supportedCountries;
+  const availableCountryNames = availableCandidates
+    .map((country) => country.countryName)
+    .join(", ");
+  const datePrefix = dateText ? `${dateText} ` : "";
+  const guideText =
+    candidateCountries.length > 0
+      ? `요청에서 확인 가능한 국가는 ${availableCountryNames}입니다. 먼저 볼 나라를 선택해 주세요.`
+      : `현재 이슈를 확인할 수 있는 국가는 ${availableCountryNames}입니다. 지원 중인 나라 이름으로 다시 물어봐 주세요.`;
+
+  return {
+    text: `${unsupportedText}는 현재 지원하는 국가 목록에 없습니다.\n\n${guideText}`,
+    speechText: `${unsupportedText}는 현재 지원하는 국가 목록에 없습니다.`,
+    actions: availableCandidates.map((country) =>
+      createFollowUpIntentAction(
+        `${country.countryName} 보기`,
+        `${datePrefix}${country.countryName} 이슈 알려줘`,
+      ),
+    ),
+  };
+}
+
 function createFollowUpIntentAction(
   label: string,
   inputText: string,
@@ -223,6 +278,18 @@ export function summarizeIntent(intent: ChatIntent) {
     return "채팅 기록 삭제";
   }
 
+  if (intent.type === "MAP_VIEW") {
+    return "지도 보기";
+  }
+
+  if (intent.type === "GLOBE_VIEW") {
+    return "지구본 보기";
+  }
+
+  if (intent.type === "SCREEN_CONTEXT") {
+    return "현재 화면 설명";
+  }
+
   if (intent.type === "PERSONAL_ISSUE") {
     return "개인 맞춤 이슈";
   }
@@ -233,6 +300,18 @@ export function summarizeIntent(intent: ChatIntent) {
 
   if (intent.type === "WEATHER") {
     return intent.locationName ? `${intent.locationName} 날씨` : "날씨";
+  }
+
+  if (intent.type === "ISSUE_QA") {
+    return intent.issue ? `${intent.issue.title} 설명` : "이슈 설명";
+  }
+
+  if (intent.type === "WEATHER_QA") {
+    return "날씨 설명";
+  }
+
+  if (intent.type === "GENERAL_QA") {
+    return "일반 설명";
   }
 
   if (intent.type === "COUNTRY_ISSUE_LIST") {
@@ -333,6 +412,27 @@ export function buildModalReply(
     return {
       text: "채팅 기록 삭제 요청을 확인했습니다.",
       speechText: "채팅 기록 삭제 요청을 확인했습니다.",
+    };
+  }
+
+  if (intent.type === "MAP_VIEW") {
+    return {
+      text: "Google 지도 화면으로 전환했습니다.",
+      speechText: "Google 지도 화면으로 전환했습니다.",
+    };
+  }
+
+  if (intent.type === "GLOBE_VIEW") {
+    return {
+      text: "3D 지구본 화면으로 전환했습니다.",
+      speechText: "3D 지구본 화면으로 전환했습니다.",
+    };
+  }
+
+  if (intent.type === "SCREEN_CONTEXT") {
+    return {
+      text: "현재 보고 있는 화면을 설명해드릴게요.",
+      speechText: "현재 보고 있는 화면을 설명해드릴게요.",
     };
   }
 

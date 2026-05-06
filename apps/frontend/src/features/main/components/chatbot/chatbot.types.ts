@@ -1,4 +1,5 @@
 import type { InfoModalPayload, InfoModalType } from "@/store/ui-store";
+import type { WeatherLocation } from "@/features/weather/types";
 
 export type ChatInputSource = "TEXT" | "VOICE";
 
@@ -20,6 +21,12 @@ export type ChatAction =
       kind: "follow-up-intent";
       label: string;
       inputText: string;
+    }
+  | {
+      kind: "weather-location-select";
+      label: string;
+      query: string;
+      location: WeatherLocation;
     }
   | {
       kind: "issue-focus";
