@@ -1007,8 +1007,18 @@ export default function GlobeVisualization({
       rightPanel.open &&
       !hideMainIssuesByZoom,
   );
-  const panelSelectedIssueId = rightPanel.issueId ?? selectedIssueId;
-  const panelSelectedSubIssueId = rightPanel.subIssueId ?? selectedSubIssueId;
+  const requestedPanelIssueId = rightPanel.issueId ?? selectedIssueId;
+  const panelSelectedIssueId = selectedCountryIssue?.issues.some(
+    (issue) => issue.id === requestedPanelIssueId,
+  )
+    ? requestedPanelIssueId
+    : (selectedIssue?.id ?? null);
+  const requestedPanelSubIssueId = rightPanel.subIssueId ?? selectedSubIssueId;
+  const panelSelectedSubIssueId = selectedIssue?.subIssues.some(
+    (subIssue) => subIssue.id === requestedPanelSubIssueId,
+  )
+    ? requestedPanelSubIssueId
+    : null;
   const isDetailMode = Boolean(panelSelectedSubIssueId);
   const handleReturnToTop10 = useCallback(() => {
     setSubIssueViewMode(null);

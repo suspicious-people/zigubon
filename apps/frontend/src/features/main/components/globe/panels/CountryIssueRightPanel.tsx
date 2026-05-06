@@ -24,6 +24,92 @@ type CountryIssueRightPanelProps = {
   onSubIssueSelect?: (subIssueId: string) => void;
 };
 
+type BackgroundKnowledgeBlock = {
+  title: string | null;
+  stage: string | null;
+  body: string;
+};
+
+const BACKGROUND_STAGE_PATTERN =
+  /\s[-–—]\s*(기본 배경|발단|갈등\/문제 발생|상황 확대|최근 전개)$/;
+const LEGACY_BACKGROUND_STAGE_PATTERN =
+  /\s*\((기본 배경|발단|갈등\/문제 발생|상황 확대|최근 전개)\)\s*$/;
+
+function splitBackgroundKnowledgeBlocks(value: string): string[][] {
+  const lines = value
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  if (lines.length === 0) return [];
+
+  const blocks: string[][] = [];
+  let currentBlock: string[] = [];
+
+  for (const line of lines) {
+    if (BACKGROUND_STAGE_PATTERN.test(line) && currentBlock.length > 0) {
+      blocks.push(currentBlock);
+      currentBlock = [line];
+      continue;
+    }
+
+    currentBlock.push(line);
+  }
+
+  if (currentBlock.length > 0) {
+    blocks.push(currentBlock);
+  }
+
+  if (blocks.length === 1 && !BACKGROUND_STAGE_PATTERN.test(blocks[0][0])) {
+    return lines.length > 2
+      ? Array.from({ length: Math.ceil(lines.length / 2) }, (_, index) =>
+          lines.slice(index * 2, index * 2 + 2),
+        )
+      : blocks;
+  }
+
+  return blocks;
+}
+
+function normalizeBackgroundKnowledgeBlock(
+  lines: string[],
+): BackgroundKnowledgeBlock | null {
+  if (lines.length === 0) return null;
+
+  const titleMatch = lines[0].match(BACKGROUND_STAGE_PATTERN);
+  const title = titleMatch
+    ? lines[0].replace(BACKGROUND_STAGE_PATTERN, "")
+    : lines[0];
+  const legacyBody = lines.slice(1).join(" ");
+  const legacyStageMatch = legacyBody.match(LEGACY_BACKGROUND_STAGE_PATTERN);
+  const body = legacyStageMatch
+    ? legacyBody.replace(LEGACY_BACKGROUND_STAGE_PATTERN, "").trim()
+    : legacyBody;
+
+  if (lines.length === 1) {
+    return {
+      title: titleMatch ? title : null,
+      stage: titleMatch?.[1] ?? null,
+      body: titleMatch ? "" : lines[0],
+    };
+  }
+
+  return {
+    title,
+    stage: titleMatch?.[1] ?? legacyStageMatch?.[1] ?? null,
+    body,
+  };
+}
+
+function parseBackgroundKnowledge(value: string): BackgroundKnowledgeBlock[] {
+  const normalized = value.trim();
+  if (!normalized) return [];
+
+  return splitBackgroundKnowledgeBlocks(normalized)
+    .map(normalizeBackgroundKnowledgeBlock)
+    .filter((block): block is BackgroundKnowledgeBlock => block !== null);
+}
+
 export default function CountryIssueRightPanel({
   countryName,
   countryCode,
@@ -50,6 +136,19 @@ export default function CountryIssueRightPanel({
       ) ?? null
     );
   }, [selectedIssue, selectedSubIssueId]);
+
+  const selectedSummaryArticles = useMemo(
+    () =>
+      selectedSubIssue?.summaryArticles?.length
+        ? selectedSubIssue.summaryArticles
+        : (selectedIssue?.summaryArticles ?? []),
+    [selectedIssue?.summaryArticles, selectedSubIssue?.summaryArticles],
+  );
+
+  const backgroundKnowledgeBlocks = useMemo(
+    () => parseBackgroundKnowledge(backgroundKnowledge),
+    [backgroundKnowledge],
+  );
 
   const issueModeSectionTitle = selectedSubIssue
     ? "서브이슈 분석 모드"
@@ -150,9 +249,38 @@ export default function CountryIssueRightPanel({
             <p className={sectionLabelClassName}>
               {selectedSubIssue ? "2. 배경지식" : "3. 배경지식"}
             </p>
-            <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
-              {backgroundKnowledge}
-            </p>
+            {backgroundKnowledgeBlocks.length === 0 ? (
+              <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
+                배경지식을 준비 중입니다.
+              </p>
+            ) : (
+              <div className="mt-3 space-y-3">
+                {backgroundKnowledgeBlocks.map((block, index) => (
+                  <section
+                    key={`${block.title ?? block.body}:${index}`}
+                    className="space-y-1"
+                  >
+                    {block.title ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-semibold text-foreground">
+                          {block.title}
+                        </p>
+                        {block.stage ? (
+                          <span className="rounded-full border border-border/70 bg-background/25 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                            {block.stage}
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
+                    {block.body ? (
+                      <p className="text-muted-foreground text-sm leading-relaxed">
+                        {block.body}
+                      </p>
+                    ) : null}
+                  </section>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className={panelSectionClassName}>
@@ -171,6 +299,7 @@ export default function CountryIssueRightPanel({
         open={isArticleModalOpen}
         onOpenChange={setIsArticleModalOpen}
         issueId={selectedSubIssueId || selectedIssueId}
+        articles={selectedSummaryArticles}
         title={
           selectedSubIssue ? selectedSubIssue.title : selectedIssue?.title || ""
         }

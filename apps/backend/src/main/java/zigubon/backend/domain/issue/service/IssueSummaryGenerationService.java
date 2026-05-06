@@ -88,6 +88,10 @@ public class IssueSummaryGenerationService {
       aiResponse.summary_ko(),
       aiResponse.background_ko()
     );
+    countryIssueFeedRepository.replaceIssueSummaryArticles(
+      issueId,
+      sourceArticles.stream().map(IssueSummarySourceArticleRow::id).toList()
+    );
 
     return new IssueSummaryGenerationResponse(
       issue.id().toString(),

@@ -1,7 +1,36 @@
-import { getIssueDetailFromApi } from "@/features/issue/api.client";
-import { getIssueDetailFromServer } from "@/features/issue/api.server";
+import {
+  getCountryIssueFeedFromApi,
+  getIssueDetailFromApi,
+} from "@/features/issue/api.client";
+import {
+  getCountryIssueFeedFromServer,
+  getIssueDetailFromServer,
+} from "@/features/issue/api.server";
+import type {
+  CountryIssueFeed,
+  CountryIssueFeedQuery,
+} from "@/features/issue/types";
 import { USE_BFF_PROXY } from "@/lib/constants";
 
 export function getIssueDetail(issueId: string) {
-  return USE_BFF_PROXY ? getIssueDetailFromServer(issueId) : getIssueDetailFromApi(issueId);
+  return USE_BFF_PROXY
+    ? getIssueDetailFromServer(issueId)
+    : getIssueDetailFromApi(issueId);
+}
+
+export async function getCountryIssueFeed(
+  countryCode: string,
+  query?: CountryIssueFeedQuery,
+): Promise<CountryIssueFeed> {
+  const response = USE_BFF_PROXY
+    ? await getCountryIssueFeedFromServer(countryCode, query)
+    : await getCountryIssueFeedFromApi(countryCode, query);
+
+  if (!response.success || !response.data) {
+    throw new Error(
+      response.error?.message ?? "국가별 이슈 피드를 불러오지 못했습니다.",
+    );
+  }
+
+  return response.data;
 }

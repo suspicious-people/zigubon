@@ -374,6 +374,47 @@ public class CountryIssueFeedRepository {
     );
   }
 
+  public void replaceIssueSummaryArticles(
+    UUID issueId,
+    List<UUID> articleIds
+  ) {
+    String deleteSql = """
+      DELETE FROM issue_summary_articles
+      WHERE issue_id = :issueId
+      """;
+
+    jdbcTemplate.update(deleteSql, Map.of("issueId", issueId));
+
+    if (articleIds.isEmpty()) {
+      return;
+    }
+
+    String insertSql = """
+      INSERT INTO issue_summary_articles (
+        issue_id,
+        article_id,
+        source_rank,
+        created_at
+      )
+      VALUES (
+        :issueId,
+        :articleId,
+        :sourceRank,
+        NOW()
+      )
+      """;
+
+    for (int index = 0; index < articleIds.size(); index++) {
+      jdbcTemplate.update(
+        insertSql,
+        new MapSqlParameterSource()
+          .addValue("issueId", issueId)
+          .addValue("articleId", articleIds.get(index))
+          .addValue("sourceRank", index + 1)
+      );
+    }
+  }
+
   public void markIssueSummaryFailed(UUID issueId) {
     String sql = """
       INSERT INTO issue_summaries (

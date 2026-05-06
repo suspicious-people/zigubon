@@ -1,47 +1,47 @@
 "use client";
 
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/overlay/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/overlay/dialog";
 import ArticleCard from "@/features/article/components/ArticleCard";
+import type { ArticleItem } from "@/features/article/types";
 
 type ArticleListModalProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   issueId: string | null;
+  articles?: ArticleItem[];
   title: string;
 };
 
-export default function ArticleListModal({ open, onOpenChange, title }: ArticleListModalProps) {
-  // 백엔드 API 대신 사용할 임의의 목 데이터
-  const mockArticles = [
-    {
-      id: "1",
-      title: `${title}에 대한 새로운 정책 발표, 향후 전망은?`,
-      source: "글로벌뉴스",
-      url: "#",
-      publishedAt: "2026.04.23",
-    },
-    {
-      id: "2",
-      title: `전문가들, "${title} 해결을 위한 국제적 협력 촉구"`,
-      source: "지구환경신문",
-      url: "#",
-      publishedAt: "2026.04.22",
-    },
-    {
-      id: "3",
-      title: `시민단체, ${title} 관련 대규모 캠페인 시작`,
-      source: "세계일보",
-      url: "#",
-      publishedAt: "2026.04.20",
-    },
-    {
-      id: "4",
-      title: `${title} 위기 속에서 발견한 새로운 기회들`,
-      source: "테크미래",
-      url: "#",
-      publishedAt: "2026.04.18",
-    },
-  ];
+function formatArticleDate(value: string | null | undefined) {
+  if (!value) {
+    return "발행일 미상";
+  }
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+
+  return new Intl.DateTimeFormat("ko-KR", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
+export default function ArticleListModal({
+  open,
+  onOpenChange,
+  articles = [],
+  title,
+}: ArticleListModalProps) {
+  const hasArticles = articles.length > 0;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -56,23 +56,34 @@ export default function ArticleListModal({ open, onOpenChange, title }: ArticleL
         </DialogHeader>
 
         <div className="max-h-[60vh] overflow-y-auto px-8 pb-8 pt-2">
-          <div className="grid gap-3">
-            {mockArticles.map((article) => (
-              <a
-                key={article.id}
-                href={article.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="block rounded-[1.15rem] transition-transform hover:-translate-y-0.5"
-              >
-                <ArticleCard
-                  title={article.title}
-                  source={article.source}
-                  publishedAt={article.publishedAt}
-                />
-              </a>
-            ))}
-          </div>
+          {hasArticles ? (
+            <div className="grid gap-3">
+              {articles.map((article) => (
+                <a
+                  key={article.id}
+                  href={article.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="block rounded-[1.15rem] transition-transform hover:-translate-y-0.5"
+                >
+                  <ArticleCard
+                    title={article.title}
+                    source={article.sourceName ?? article.source ?? "출처 미상"}
+                    publishedAt={formatArticleDate(article.publishedAt)}
+                  />
+                </a>
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-[1.15rem] border border-dashed border-border/70 px-4 py-8 text-center">
+              <p className="text-sm font-medium text-foreground">
+                연결된 근거 기사가 없습니다.
+              </p>
+              <p className="text-muted-foreground mt-1 text-xs">
+                요약 생성이 완료되면 사용된 기사 목록이 표시됩니다.
+              </p>
+            </div>
+          )}
         </div>
       </DialogContent>
     </Dialog>

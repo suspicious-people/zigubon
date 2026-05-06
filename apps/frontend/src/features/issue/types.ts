@@ -1,6 +1,46 @@
+import type { ArticleItem } from "@/features/article/types";
+import type { ApiResponse } from "@/types/api";
+
 export type IssueDetail = {
   id: string;
   title: string;
   summary: string;
   impactScore: number;
 };
+
+export type CountryIssueFeedQuery = {
+  pipelineRunId?: string | number | null;
+  asOf?: string | null;
+};
+
+export type PipelineRun = {
+  id: string;
+  runAt: string;
+};
+
+export type SubIssueFeedItem = {
+  id: string;
+  title: string;
+  summary: string | null;
+  background: string | null;
+  hotScore: number;
+  summaryArticles: ArticleItem[];
+};
+
+export type IssueFeedItem = {
+  id: string;
+  title: string;
+  summary: string | null;
+  background: string | null;
+  hotScore: number;
+  summaryArticles: ArticleItem[];
+  subIssues: SubIssueFeedItem[];
+};
+
+export type CountryIssueFeed = {
+  countryCode: string;
+  pipelineRun: PipelineRun | null;
+  issues: IssueFeedItem[];
+};
+
+export type CountryIssueFeedApiResponse = ApiResponse<CountryIssueFeed>;

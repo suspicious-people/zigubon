@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { COUNTRY_ISSUES } from "@/features/main/components/globe/lib/globe.constants";
 import { getPolygonCenter } from "@/features/main/components/globe/lib/globe.helpers";
 import type {
@@ -8,12 +8,16 @@ import type {
   LabelData,
   SubIssueData,
 } from "@/features/main/components/globe/lib/globe.types";
-import { normalizeCountryIssueData } from "@/features/main/components/globe/lib/globeVisualization.issues";
+import {
+  mapCountryIssueFeedToCountryIssueData,
+  normalizeCountryIssueData,
+} from "@/features/main/components/globe/lib/globeVisualization.issues";
 import {
   getIssueRelationContext,
   getRelatedCountryCandidates,
   type RelatedCountryInfo,
 } from "@/features/main/components/globe/lib/globeVisualization.shared";
+import { getCountryIssueFeed } from "@/features/issue/service";
 
 type UseGlobeIssueModelParams = {
   countries: CountryFeature[];
@@ -34,6 +38,14 @@ export function useGlobeIssueModel({
   selectedSubIssueId,
   getLocalizedCountryName,
 }: UseGlobeIssueModelParams) {
+  const [apiCountryIssueByIso, setApiCountryIssueByIso] = useState<
+    Record<string, CountryIssueData>
+  >({});
+  const [apiFailedCountryByIso, setApiFailedCountryByIso] = useState<
+    Record<string, boolean>
+  >({});
+  const selectedCountryIso = selectedCountry?.properties.ISO_A3 ?? null;
+
   const labelCenterByIso = useMemo(() => {
     const centerMap = new Map<string, { lat: number; lng: number }>();
     for (const label of labelData) {
@@ -69,6 +81,34 @@ export function useGlobeIssueModel({
     return bestCountry;
   }, [countries, labelCenterByIso, viewCenter]);
 
+  useEffect(() => {
+    if (!selectedCountryIso) return;
+    if (apiCountryIssueByIso[selectedCountryIso]) return;
+    if (apiFailedCountryByIso[selectedCountryIso]) return;
+
+    let cancelled = false;
+
+    getCountryIssueFeed(selectedCountryIso)
+      .then((feed) => {
+        if (cancelled) return;
+        setApiCountryIssueByIso((current) => ({
+          ...current,
+          [selectedCountryIso]: mapCountryIssueFeedToCountryIssueData(feed),
+        }));
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setApiFailedCountryByIso((current) => ({
+          ...current,
+          [selectedCountryIso]: true,
+        }));
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [apiCountryIssueByIso, apiFailedCountryByIso, selectedCountryIso]);
+
   const countryNameByIso = useMemo(() => {
     const nameMap = new Map<string, string>();
     for (const country of countries) {
@@ -85,8 +125,15 @@ export function useGlobeIssueModel({
       if (!baseCountryIssueData) continue;
       issueMap.set(iso, normalizeCountryIssueData(baseCountryIssueData, iso));
     }
+
+    for (const [iso, apiCountryIssueData] of Object.entries(
+      apiCountryIssueByIso,
+    )) {
+      issueMap.set(iso, apiCountryIssueData);
+    }
+
     return issueMap;
-  }, [countries]);
+  }, [apiCountryIssueByIso, countries]);
 
   const countryTopIssueByIso = useMemo(() => {
     const topIssueMap = new Map<string, string>();
@@ -172,7 +219,11 @@ export function useGlobeIssueModel({
   const panelIssueSummary = useMemo(() => {
     if (!selectedIssue) return "";
     if (selectedSubIssue) {
-      return `"${selectedIssue.title}" 이슈에서 "${selectedSubIssue.title}"의 핵심은 ${selectedSubIssue.detail}`;
+      return (
+        selectedSubIssue.summary ||
+        selectedSubIssue.detail ||
+        `"${selectedIssue.title}" 이슈에서 "${selectedSubIssue.title}"의 핵심 흐름을 확인하고 있습니다.`
+      );
     }
     return selectedIssue.summary;
   }, [selectedIssue, selectedSubIssue]);
@@ -181,9 +232,16 @@ export function useGlobeIssueModel({
     if (!selectedIssue) return "";
     const context = getIssueRelationContext(selectedIssue.title);
     if (selectedSubIssue) {
-      return `"${selectedSubIssue.title}"을 이해하려면 상위 이슈인 "${selectedIssue.title}"의 ${context} 구조를 먼저 봐야 합니다. 정책 변화 속도, 주요국 반응, 공급·수요 지표를 함께 확인하면 맥락을 빠르게 읽을 수 있습니다.`;
+      return (
+        selectedSubIssue.background ||
+        selectedIssue.background ||
+        `"${selectedSubIssue.title}"을 이해하려면 상위 이슈인 "${selectedIssue.title}"의 ${context} 구조를 먼저 봐야 합니다. 정책 변화 속도, 주요국 반응, 공급·수요 지표를 함께 확인하면 맥락을 빠르게 읽을 수 있습니다.`
+      );
     }
-    return `"${selectedIssue.title}"은(는) ${context} 축에서 움직이는 이슈입니다. 글로벌 정책, 주요국 현장 신호, 산업 체인 변화를 함께 봐야 변화의 원인을 더 정확히 해석할 수 있습니다.`;
+    return (
+      selectedIssue.background ||
+      `"${selectedIssue.title}"은(는) ${context} 축에서 움직이는 이슈입니다. 글로벌 정책, 주요국 현장 신호, 산업 체인 변화를 함께 봐야 변화의 원인을 더 정확히 해석할 수 있습니다.`
+    );
   }, [selectedIssue, selectedSubIssue]);
 
   const panelPersonalizedImpact = useMemo(() => {

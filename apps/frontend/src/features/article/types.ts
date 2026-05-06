@@ -1,6 +1,8 @@
 export type ArticleItem = {
   id: string;
   title: string;
-  source: string;
   url: string;
+  source?: string;
+  sourceName?: string;
+  publishedAt?: string | null;
 };

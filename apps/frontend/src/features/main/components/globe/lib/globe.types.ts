@@ -67,6 +67,10 @@ export interface SubIssueData {
   id: string;
   title: string;
   detail: string;
+  summary?: string;
+  background?: string;
+  hotScore?: number;
+  summaryArticles?: ArticleSummaryData[];
   relevanceRank?: number;
   relevanceScore?: number;
 }
@@ -75,12 +79,28 @@ export interface IssueData {
   id: string;
   title: string;
   summary: string;
+  background?: string;
+  hotScore?: number;
+  summaryArticles?: ArticleSummaryData[];
   subIssues: SubIssueData[];
 }
 
 export interface CountryIssueData {
   countryOverview: string;
   issues: IssueData[];
+  pipelineRun?: {
+    id: string;
+    runAt: string;
+  } | null;
+}
+
+export interface ArticleSummaryData {
+  id: string;
+  title: string;
+  url: string;
+  source?: string;
+  sourceName?: string;
+  publishedAt?: string | null;
 }
 
 export interface StarData {
