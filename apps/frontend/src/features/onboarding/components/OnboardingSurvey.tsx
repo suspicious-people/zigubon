@@ -21,11 +21,16 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/overlay/alert-dialog";
-import type { SignupProfile, SignupStep } from "@/store/auth-store";
+import type {
+  ExplanationLevel,
+  SignupProfile,
+  SignupStep,
+} from "@/store/auth-store";
 import { cn } from "@/lib/utils";
 import {
   ASSET_GROUPS,
   CAREER_STATUS_OPTIONS,
+  EXPLANATION_LEVEL_OPTIONS,
   INDUSTRY_GROUPS,
   INTEREST_GROUPS,
   ROLE_OPTIONS,
@@ -157,6 +162,12 @@ export function OnboardingSurvey({
       job:
         CAREER_STATUS_OPTIONS.find((option) => option.code === code)?.label ??
         "",
+    });
+  };
+
+  const setExplanationLevel = (code: string) => {
+    onUpdateProfile({
+      explanationLevel: code as ExplanationLevel,
     });
   };
 
@@ -407,6 +418,32 @@ export function OnboardingSurvey({
                         option={option}
                         selected={profile.careerStatus === option.code}
                         onClick={() => setCareerStatus(option.code)}
+                      />
+                    ))}
+                  </div>
+                </section>
+
+                <section className="space-y-3">
+                  <div>
+                    <p
+                      className={cn(
+                        "font-bold text-white",
+                        isHud ? "text-sm" : "text-lg",
+                      )}
+                    >
+                      설명 방식
+                    </p>
+                    <p className="mt-1 text-xs font-medium text-white/58 sm:text-sm">
+                      이슈를 받아볼 설명 난이도를 선택해주세요.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {EXPLANATION_LEVEL_OPTIONS.map((option) => (
+                      <OptionChip
+                        key={option.code}
+                        option={option}
+                        selected={profile.explanationLevel === option.code}
+                        onClick={() => setExplanationLevel(option.code)}
                       />
                     ))}
                   </div>

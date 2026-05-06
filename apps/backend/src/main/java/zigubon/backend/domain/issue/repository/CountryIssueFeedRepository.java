@@ -287,7 +287,6 @@ public class CountryIssueFeedRepository {
         articles.id,
         COALESCE(articles.translated_title_ko, articles.original_title) AS title,
         COALESCE(
-          NULLIF(articles.translated_content_ko, ''),
           NULLIF(articles.original_content, ''),
           articles.translated_title_ko,
           articles.original_title
@@ -317,7 +316,6 @@ public class CountryIssueFeedRepository {
         articles.id,
         COALESCE(articles.translated_title_ko, articles.original_title) AS title,
         COALESCE(
-          NULLIF(articles.translated_content_ko, ''),
           NULLIF(articles.original_content, ''),
           articles.translated_title_ko,
           articles.original_title

@@ -8,7 +8,7 @@ import { OnboardingSurvey } from "@/features/onboarding/components/OnboardingSur
 
 const initialPreviewProfile: SignupProfile = {
   aiAnswer: "",
-  ageGroup: "",
+  explanationLevel: "GENERAL",
   job: "",
   interests: [],
   careerStatus: "",

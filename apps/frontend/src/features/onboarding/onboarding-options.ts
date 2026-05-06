@@ -25,6 +25,11 @@ export const CAREER_STATUS_OPTIONS: OnboardingOption[] = [
   { code: "OTHER", label: "기타" },
 ];
 
+export const EXPLANATION_LEVEL_OPTIONS: OnboardingOption[] = [
+  { code: "GENERAL", label: "핵심 중심으로" },
+  { code: "EASY", label: "쉽게 풀어서" },
+];
+
 export const ROLE_OPTIONS: OnboardingOption[] = [
   { code: "ROLE_TECH_ENGINEERING", label: "기술 / 개발 / 엔지니어링" },
   { code: "ROLE_STRATEGY_BD", label: "기획 / 전략 / 사업개발" },
@@ -355,6 +360,7 @@ export const ASSET_GROUPS: OnboardingGroup[] = [
 const labelLookup = new Map<string, string>(
   [
     ...CAREER_STATUS_OPTIONS,
+    ...EXPLANATION_LEVEL_OPTIONS,
     ...ROLE_OPTIONS,
     ...INTEREST_GROUPS.flatMap((group) => group.options),
     ...INDUSTRY_GROUPS.flatMap((group) => group.options),
@@ -373,8 +379,8 @@ const toSelectedTopics = (codes: string[]) =>
 
 export const buildSignupOnboardingPayload = (profile: SignupProfile) => ({
   userProfile: {
-    ageGroup: profile.ageGroup || null,
     careerStatus: profile.careerStatus,
+    explanationLevel: profile.explanationLevel,
   },
   jobCategories: {
     roles: toSelectedTopics(profile.roleCategoryCodes),

@@ -5,10 +5,11 @@ export type AuthStatus = "guest" | "social_authed_new" | "member";
 export type SignupStep = 1 | 2 | 3;
 export type SocialProvider = "google" | "kakao" | "naver";
 export type OnboardingMode = "ai" | "guided";
+export type ExplanationLevel = "EASY" | "GENERAL";
 
 export type SignupProfile = {
   aiAnswer: string;
-  ageGroup: string;
+  explanationLevel: ExplanationLevel;
   job: string;
   interests: string[];
   careerStatus: string;
@@ -48,7 +49,7 @@ export type AuthState = {
 
 const initialSignupProfile: SignupProfile = {
   aiAnswer: "",
-  ageGroup: "",
+  explanationLevel: "GENERAL",
   job: "",
   interests: [],
   careerStatus: "",

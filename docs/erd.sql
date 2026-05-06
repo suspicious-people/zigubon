@@ -29,6 +29,7 @@ CREATE TABLE user_social_accounts ( -- 사용자와 소셜 로그인 계정을 �
 
 CREATE TABLE job_categories ( -- 직업/역할 및 산업군 분류 마스터 테이블
     id BIGSERIAL PRIMARY KEY, -- 직업/산업군 카테고리 PK
+    code VARCHAR(100), -- 프론트/시드/백엔드 매핑용 안정 식별자, 예: ROLE_TECH_ENGINEERING
     parent_id BIGINT REFERENCES job_categories(id) ON DELETE SET NULL, -- 상위 카테고리, 대분류-소분류 계층 표현용
     category_type VARCHAR(20) NOT NULL CHECK (category_type IN ('ROLE', 'INDUSTRY')), -- ROLE=직무/역할, INDUSTRY=산업군
     name_ko VARCHAR(100) NOT NULL, -- 한글 카테고리명
@@ -50,7 +51,9 @@ CREATE TABLE countries ( -- 국가 마스터 테이블
 
 CREATE TABLE user_profiles ( -- 사용자 1:1 프로필 테이블
     user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, -- 사용자 PK이자 FK, 사용자 삭제 시 프로필도 삭제
-    age_group VARCHAR(20) CHECK (age_group IN ('TEENS', '20S', '30S', '40S', '50S', '60S_PLUS')), -- 사용자 연령대
+    age_group VARCHAR(20) CHECK (age_group IN ('TEENS', '20S', '30S', '40S', '50S', '60S_PLUS')), -- 사용자 연령대, 현재 온보딩에서는 미사용
+    explanation_level VARCHAR(20) NOT NULL DEFAULT 'GENERAL'
+        CHECK (explanation_level IN ('EASY', 'GENERAL')), -- 개인화 설명 난이도: EASY=쉽게 풀어서, GENERAL=핵심 중심
     career_status VARCHAR(30) NOT NULL CHECK (
         career_status IN (
             'STUDENT', -- 학생
@@ -79,6 +82,7 @@ CREATE TABLE user_job_categories ( -- 사용자가 선택한 직업/산업군 �
 
 CREATE TABLE topics ( -- 관심사/자산/이슈 토픽 마스터 테이블
     id BIGSERIAL PRIMARY KEY, -- 토픽 PK
+    code VARCHAR(100), -- 프론트/시드/백엔드 매핑용 안정 식별자, 예: INTEREST_GENERATIVE_AI_REGULATION
     parent_id BIGINT REFERENCES topics(id) ON DELETE SET NULL, -- 상위 토픽, 계층형 토픽 구성용
     category VARCHAR(30) NOT NULL CHECK (category IN ('INTEREST', 'ASSET', 'ISSUE')), -- 토픽 분류: 관심사/자산/이슈
     name_ko VARCHAR(100) NOT NULL, -- 한글 토픽명
@@ -278,6 +282,10 @@ CREATE TABLE tts_audio_caches ( -- TTS 생성 결과 오디오 파일 캐시 테
 CREATE INDEX idx_user_job_categories_job_category_id
     ON user_job_categories (job_category_id, user_id); -- 직업/산업군 기준 사용자 조회 최적화
 
+CREATE UNIQUE INDEX ux_job_categories_code
+    ON job_categories (code)
+    WHERE code IS NOT NULL; -- 직업/산업군 코드 중복 방지, NULL 기존 데이터 허용
+
 CREATE INDEX idx_user_interest_topics_user_id
     ON user_interest_topics (user_id); -- 사용자 기준 관심 토픽 조회 최적화
 
@@ -286,6 +294,10 @@ CREATE INDEX idx_user_interest_topics_topic_id
 
 CREATE INDEX idx_user_asset_topics_topic_id
     ON user_asset_topics (topic_id, user_id); -- 자산 토픽 기준 사용자 조회 최적화
+
+CREATE UNIQUE INDEX ux_topics_code
+    ON topics (code)
+    WHERE code IS NOT NULL; -- 토픽 코드 중복 방지, NULL 기존 데이터 허용
 
 CREATE INDEX idx_news_sources_home_country_id
     ON news_sources (home_country_id); -- 국가 기준 뉴스 출처 조회 최적화
