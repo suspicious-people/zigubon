@@ -3,7 +3,7 @@ FROM node:20-alpine AS builder
 
 WORKDIR /app
 
-RUN npm install -g pnpm
+RUN corepack enable && corepack prepare pnpm@10.28.1 --activate
 
 # 의존성 파일 먼저 복사 및 pnpm 스토어 캐시 마운트
 COPY package.json pnpm-lock.yaml* ./

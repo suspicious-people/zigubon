@@ -35,23 +35,30 @@ frontend-validate:
   image: node:20-alpine
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'   # 모든 MR에서 실행 (feature→develop, develop→master 포함)
+      variables:
+        FRONTEND_CACHE_POLICY: pull
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "develop"'
+      variables:
+        FRONTEND_CACHE_POLICY: pull-push
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH != "master"'
+      variables:
+        FRONTEND_CACHE_POLICY: pull
   before_script:
     - cd apps/frontend
-    - npm install -g pnpm@10.28.1
+    - corepack enable
+    - corepack prepare pnpm@10.28.1 --activate
     - pnpm config set store-dir .pnpm-store
   script:
-    - pnpm install
+    - pnpm install --frozen-lockfile --prefer-offline
     - pnpm run build
   cache:
     key:
       files:
         - apps/frontend/pnpm-lock.yaml
     paths:
-      - apps/frontend/node_modules/
       - apps/frontend/.pnpm-store/
       - apps/frontend/.next/cache/
-    policy: pull-push
+    policy: $FRONTEND_CACHE_POLICY
 
 frontend-sonarqube:
   stage: validate
