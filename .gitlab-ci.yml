@@ -53,6 +53,7 @@ frontend-validate:
     - pnpm run build
   cache:
     key:
+      prefix: frontend-pnpm-store-v1
       files:
         - apps/frontend/pnpm-lock.yaml
     paths:
