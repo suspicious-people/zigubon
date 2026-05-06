@@ -13,6 +13,10 @@ import {
   PopoverContent,
 } from "@/components/ui/overlay/popover";
 import { ModeSwitchingCalendar } from "@/features/globe/components/ModeSwitchingCalendar";
+import {
+  getTodayWeatherDateRange,
+  isWeatherDateInRange,
+} from "@/features/weather/date-range";
 
 type GlobeDateNavigatorProps = {
   visible: boolean;
@@ -22,6 +26,11 @@ type GlobeDateNavigatorProps = {
 };
 
 const HOUR_ARC_HALF_RANGE = 6;
+const TRACKPAD_WHEEL_THRESHOLD = 80;
+
+function formatMeridiemHour(date: Date) {
+  return String(date.getHours() % 12).padStart(2, "0");
+}
 
 export function GlobeDateNavigator({
   visible,
@@ -31,6 +40,7 @@ export function GlobeDateNavigator({
 }: GlobeDateNavigatorProps) {
   const [isMounted, setIsMounted] = useState(false);
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
+  const weatherDateRange = useMemo(() => getTodayWeatherDateRange(), [date]);
   const dragStateRef = useRef<{
     pointerId: number;
     startX: number;
@@ -75,10 +85,41 @@ export function GlobeDateNavigator({
     setIsMounted(true);
   }, []);
 
+  useEffect(() => {
+    if (!visible || !isMounted) {
+      return;
+    }
+
+    const latestAvailableTime = startOfHour(new Date());
+
+    if (
+      isWeatherDateInRange(date, weatherDateRange) &&
+      date <= latestAvailableTime
+    ) {
+      return;
+    }
+
+    onDateChange(latestAvailableTime);
+  }, [date, isMounted, onDateChange, visible, weatherDateRange]);
+
   if (!visible || !isMounted) return null;
 
+  const commitDateChange = (nextDate: Date) => {
+    const latestAvailableTime = startOfHour(new Date());
+
+    if (
+      !isWeatherDateInRange(nextDate, weatherDateRange) ||
+      nextDate > latestAvailableTime
+    ) {
+      return false;
+    }
+
+    onDateChange(nextDate);
+    return true;
+  };
+
   const commitHourOffset = (baseDate: Date, offset: number) => {
-    onDateChange(startOfHour(addHours(baseDate, offset)));
+    commitDateChange(startOfHour(addHours(baseDate, offset)));
   };
 
   const handlePointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
@@ -113,26 +154,35 @@ export function GlobeDateNavigator({
     event.preventDefault();
     event.stopPropagation();
 
-    wheelAccumulatorRef.current += event.deltaY + event.deltaX;
-    const step = 30;
-    const offset =
-      wheelAccumulatorRef.current > 0
-        ? Math.floor(wheelAccumulatorRef.current / step)
-        : Math.ceil(wheelAccumulatorRef.current / step);
+    const delta = event.deltaY || event.deltaX;
+    if (delta === 0) return;
 
-    if (offset === 0) return;
+    const direction = delta < 0 ? 1 : -1;
+    const isMouseWheelInput = event.deltaMode !== 0 || Math.abs(delta) >= 50;
 
-    wheelAccumulatorRef.current -= offset * step;
-    commitHourOffset(date, offset);
+    if (isMouseWheelInput) {
+      wheelAccumulatorRef.current = 0;
+      commitHourOffset(date, direction);
+      return;
+    }
+
+    wheelAccumulatorRef.current += -delta;
+    if (Math.abs(wheelAccumulatorRef.current) < TRACKPAD_WHEEL_THRESHOLD) {
+      return;
+    }
+
+    commitHourOffset(date, wheelAccumulatorRef.current > 0 ? 1 : -1);
+    wheelAccumulatorRef.current = 0;
   };
   const returnToCurrentHour = () => {
-    onDateChange(startOfHour(new Date()));
+    commitDateChange(startOfHour(new Date()));
   };
   const selectCalendarDate = (nextDate: Date) => {
     const mergedDate = new Date(nextDate);
     mergedDate.setHours(date.getHours(), 0, 0, 0);
-    onDateChange(mergedDate);
-    setIsCalendarOpen(false);
+    if (commitDateChange(mergedDate)) {
+      setIsCalendarOpen(false);
+    }
   };
   const isCurrentHourSelected = isSameHour(date, currentHour);
   const restingClassName = isSubdued ? "-translate-y-12" : "-translate-y-7";
@@ -198,7 +248,7 @@ export function GlobeDateNavigator({
                       fontSize={7.5 + emphasis * 3.5}
                       fontWeight={isSameHour(item, currentHour) ? 700 : 500}
                     >
-                      {format(item, "h")}
+                      {formatMeridiemHour(item)}
                     </text>
                   )}
                 </g>
@@ -246,7 +296,7 @@ export function GlobeDateNavigator({
                   aria-label="달력 열기"
                 >
                   <span className="text-[18px] font-semibold tracking-[0.22em] sm:text-[20px]">
-                    {format(date, "h")}
+                    {formatMeridiemHour(date)}
                   </span>
                   <span className="rounded-sm border border-white/18 bg-white/[0.075] px-1.5 py-0.5 text-[8px] font-semibold leading-none tracking-[0.12em] text-slate-100/72 shadow-[0_0_10px_rgba(255,255,255,0.05)] sm:text-[9px]">
                     {format(date, "a")}
@@ -267,6 +317,7 @@ export function GlobeDateNavigator({
                 <ModeSwitchingCalendar
                   date={date}
                   setDate={selectCalendarDate}
+                  availableDateRange={weatherDateRange}
                 />
               </PopoverContent>
             </Popover>
