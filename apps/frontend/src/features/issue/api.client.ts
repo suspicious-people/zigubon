@@ -1,9 +1,10 @@
-import { requestBackend } from "@/lib/api-client";
+import { requestBackend, requestBff } from "@/lib/api-client";
 
 import {
   CountryIssueFeedApiResponse,
   CountryIssueFeedQuery,
   IssueDetail,
+  PersonalizedIssueSummaryApiResponse,
 } from "@/features/issue/types";
 
 export function getIssueDetailFromApi(issueId: string) {
@@ -21,6 +22,15 @@ export function getCountryIssueFeedFromApi(
         pipelineRunId: query?.pipelineRunId,
         asOf: query?.asOf,
       },
+    },
+  );
+}
+
+export function fetchPersonalizedIssueSummary(issueId: string) {
+  return requestBff<PersonalizedIssueSummaryApiResponse>(
+    `/issues/${issueId}/personalized-summary/generate`,
+    {
+      method: "POST",
     },
   );
 }

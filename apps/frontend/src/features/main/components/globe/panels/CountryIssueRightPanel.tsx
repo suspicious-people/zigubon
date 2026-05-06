@@ -1,8 +1,10 @@
 import { X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/action/button";
+import { fetchPersonalizedIssueSummary } from "@/features/issue/api.client";
 import type { IssueData } from "@/features/main/components/globe/lib/globe.types";
 import ArticleListModal from "@/features/article/components/ArticleListModal";
+import { useAuthStore } from "@/store/auth-store";
 
 type RelatedCountryInfo = {
   iso: string;
@@ -30,10 +32,25 @@ type BackgroundKnowledgeBlock = {
   body: string;
 };
 
+type PersonalizedSummaryStatus =
+  | "idle"
+  | "loading"
+  | "ready"
+  | "login-required"
+  | "onboarding-required"
+  | "fallback";
+
+type PersonalizedSummaryState = {
+  status: PersonalizedSummaryStatus;
+  content: string | null;
+};
+
 const BACKGROUND_STAGE_PATTERN =
   /\s[-–—]\s*(기본 배경|발단|갈등\/문제 발생|상황 확대|최근 전개)$/;
 const LEGACY_BACKGROUND_STAGE_PATTERN =
   /\s*\((기본 배경|발단|갈등\/문제 발생|상황 확대|최근 전개)\)\s*$/;
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function splitBackgroundKnowledgeBlocks(value: string): string[][] {
   const lines = value
@@ -110,6 +127,23 @@ function parseBackgroundKnowledge(value: string): BackgroundKnowledgeBlock[] {
     .filter((block): block is BackgroundKnowledgeBlock => block !== null);
 }
 
+function isUuid(value: string | null | undefined) {
+  return Boolean(value && UUID_PATTERN.test(value));
+}
+
+function getApiError(error: unknown): { code?: string; message?: string } {
+  if (!(error instanceof Error)) return {};
+
+  try {
+    const parsed = JSON.parse(error.message) as {
+      error?: { code?: string; message?: string };
+    };
+    return parsed.error ?? {};
+  } catch {
+    return { message: error.message };
+  }
+}
+
 export default function CountryIssueRightPanel({
   countryName,
   countryCode,
@@ -123,6 +157,8 @@ export default function CountryIssueRightPanel({
   onClose,
   onSubIssueSelect: _onSubIssueSelect,
 }: CountryIssueRightPanelProps) {
+  const isLoggedIn = useAuthStore((state) => state.isLoggedIn);
+
   const selectedIssue = useMemo(() => {
     if (!selectedIssueId) return null;
     return issues.find((issue) => issue.id === selectedIssueId) ?? null;
@@ -149,6 +185,97 @@ export default function CountryIssueRightPanel({
     () => parseBackgroundKnowledge(backgroundKnowledge),
     [backgroundKnowledge],
   );
+
+  const personalizedSummaryIssueId =
+    selectedSubIssue?.id ?? selectedIssue?.id ?? null;
+  const [personalizedSummaryState, setPersonalizedSummaryState] =
+    useState<PersonalizedSummaryState>({
+      status: "idle",
+      content: null,
+    });
+
+  useEffect(() => {
+    if (!personalizedSummaryIssueId || !isUuid(personalizedSummaryIssueId)) {
+      setPersonalizedSummaryState({ status: "fallback", content: null });
+      return;
+    }
+
+    if (!isLoggedIn) {
+      setPersonalizedSummaryState({
+        status: "login-required",
+        content: null,
+      });
+      return;
+    }
+
+    let cancelled = false;
+    setPersonalizedSummaryState({ status: "loading", content: null });
+
+    fetchPersonalizedIssueSummary(personalizedSummaryIssueId)
+      .then((response) => {
+        if (cancelled) return;
+        if (!response.success || !response.data) {
+          setPersonalizedSummaryState({ status: "fallback", content: null });
+          return;
+        }
+
+        setPersonalizedSummaryState({
+          status: "ready",
+          content: response.data.content,
+        });
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        const apiError = getApiError(error);
+        const code = apiError.code ?? "";
+        const message = apiError.message ?? "";
+
+        if (code === "HTTP-401") {
+          setPersonalizedSummaryState({
+            status: "login-required",
+            content: null,
+          });
+          return;
+        }
+
+        if (code === "HTTP-404" && message.includes("온보딩")) {
+          setPersonalizedSummaryState({
+            status: "onboarding-required",
+            content: null,
+          });
+          return;
+        }
+
+        setPersonalizedSummaryState({ status: "fallback", content: null });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoggedIn, personalizedSummaryIssueId]);
+
+  const displayedPersonalizedImpact = useMemo(() => {
+    if (
+      personalizedSummaryState.status === "ready" &&
+      personalizedSummaryState.content
+    ) {
+      return personalizedSummaryState.content;
+    }
+
+    if (personalizedSummaryState.status === "loading") {
+      return "맞춤 요약을 불러오는 중입니다.";
+    }
+
+    if (personalizedSummaryState.status === "login-required") {
+      return "로그인 후 맞춤 요약을 확인할 수 있습니다.";
+    }
+
+    if (personalizedSummaryState.status === "onboarding-required") {
+      return "온보딩을 완료하면 관심사와 프로필에 맞춘 요약을 제공할 수 있습니다.";
+    }
+
+    return personalizedImpact;
+  }, [personalizedImpact, personalizedSummaryState]);
 
   const issueModeSectionTitle = selectedSubIssue
     ? "서브이슈 분석 모드"
@@ -288,7 +415,7 @@ export default function CountryIssueRightPanel({
               {selectedSubIssue ? "3. 개인화" : "4. 개인화"}
             </p>
             <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
-              {personalizedImpact}
+              {displayedPersonalizedImpact}
             </p>
           </div>
         </div>

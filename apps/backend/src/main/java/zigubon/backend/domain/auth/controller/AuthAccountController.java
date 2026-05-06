@@ -14,11 +14,15 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.HttpStatus;
 import zigubon.backend.domain.auth.dto.request.SocialLinkConfirmRequest;
+import zigubon.backend.domain.auth.dto.request.SocialSignupCompleteRequest;
+import zigubon.backend.domain.auth.dto.request.SignupOnboardingRequest;
+import zigubon.backend.domain.auth.dto.response.OnboardingResponse;
 import zigubon.backend.domain.auth.dto.response.SocialLinkConfirmResponse;
 import zigubon.backend.domain.auth.dto.response.UserSummaryResponse;
 import zigubon.backend.domain.auth.security.AuthCookieService;
 import zigubon.backend.domain.auth.security.JwtTokenProvider;
 import zigubon.backend.domain.auth.service.AuthSessionService;
+import zigubon.backend.domain.auth.service.OnboardingService;
 import zigubon.backend.domain.auth.service.SocialAuthService;
 import zigubon.backend.global.dto.ApiResponse;
 import java.util.List;
@@ -31,17 +35,20 @@ public class AuthAccountController {
   private final JwtTokenProvider jwtTokenProvider;
   private final AuthCookieService authCookieService;
   private final AuthSessionService authSessionService;
+  private final OnboardingService onboardingService;
 
   public AuthAccountController(
     SocialAuthService socialAuthService,
     JwtTokenProvider jwtTokenProvider,
     AuthCookieService authCookieService,
-    AuthSessionService authSessionService
+    AuthSessionService authSessionService,
+    OnboardingService onboardingService
   ) {
     this.socialAuthService = socialAuthService;
     this.jwtTokenProvider = jwtTokenProvider;
     this.authCookieService = authCookieService;
     this.authSessionService = authSessionService;
+    this.onboardingService = onboardingService;
   }
 
   @GetMapping("/users/{userId}/summary")
@@ -87,12 +94,14 @@ public class AuthAccountController {
 
   @PostMapping("/social/signup/complete")
   public ApiResponse<SocialLinkConfirmResponse> completeSocialSignup(
+    @RequestBody SocialSignupCompleteRequest request,
     HttpServletRequest httpServletRequest,
     HttpServletResponse httpServletResponse
   ) {
     String sourceAccessToken = resolveSourceAccessToken(httpServletRequest);
     SocialLinkConfirmResponse signupResult = socialAuthService.completeSocialSignup(
-      sourceAccessToken
+      sourceAccessToken,
+      request.onboarding()
     );
     AuthSessionService.AuthSession memberSession = authSessionService.issueMemberSession(
       signupResult.userId(),
@@ -164,6 +173,52 @@ public class AuthAccountController {
     return ApiResponse.success(
       new AuthMeResponse(principal.userId(), "", List.of(principal.role()))
     );
+  }
+
+  @GetMapping("/me/onboarding")
+  public ApiResponse<OnboardingResponse> getMyOnboarding(
+    @RequestHeader(value = "Authorization", required = false) String authorization,
+    HttpServletRequest request
+  ) {
+    JwtTokenProvider.JwtPrincipal principal = resolveMemberPrincipal(
+      authorization,
+      request
+    );
+
+    return ApiResponse.success(
+      onboardingService.getUserOnboarding(parseUuid(principal.userId(), "userId"))
+    );
+  }
+
+  @PostMapping("/me/onboarding")
+  public ApiResponse<OnboardingResponse> updateMyOnboarding(
+    @RequestHeader(value = "Authorization", required = false) String authorization,
+    @RequestBody SignupOnboardingRequest onboarding,
+    HttpServletRequest request
+  ) {
+    JwtTokenProvider.JwtPrincipal principal = resolveMemberPrincipal(
+      authorization,
+      request
+    );
+    UUID userId = parseUuid(principal.userId(), "userId");
+    onboardingService.saveSignupOnboarding(userId, onboarding);
+
+    return ApiResponse.success(onboardingService.getUserOnboarding(userId));
+  }
+
+  private JwtTokenProvider.JwtPrincipal resolveMemberPrincipal(
+    String authorization,
+    HttpServletRequest request
+  ) {
+    String token = resolveAccessToken(authorization, request);
+    JwtTokenProvider.JwtPrincipal principal = jwtTokenProvider.parseAccessToken(token);
+    if (principal.signupPending()) {
+      throw new ResponseStatusException(
+        HttpStatus.UNAUTHORIZED,
+        "Signup is not completed."
+      );
+    }
+    return principal;
   }
 
   private void writeMemberSessionCookies(

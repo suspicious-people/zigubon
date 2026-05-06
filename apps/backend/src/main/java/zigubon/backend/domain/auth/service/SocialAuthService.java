@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.core.user.OAuth2User;
+import zigubon.backend.domain.auth.dto.request.SignupOnboardingRequest;
 import zigubon.backend.domain.auth.dto.response.SocialLinkConfirmResponse;
 import zigubon.backend.domain.auth.dto.response.SocialLoginResult;
 import zigubon.backend.domain.auth.dto.response.UserSummaryResponse;
@@ -27,15 +28,18 @@ public class SocialAuthService {
   private final UserRepository userRepository;
   private final UserSocialAccountRepository userSocialAccountRepository;
   private final JwtTokenProvider jwtTokenProvider;
+  private final OnboardingService onboardingService;
 
   public SocialAuthService(
     UserRepository userRepository,
     UserSocialAccountRepository userSocialAccountRepository,
-    JwtTokenProvider jwtTokenProvider
+    JwtTokenProvider jwtTokenProvider,
+    OnboardingService onboardingService
   ) {
     this.userRepository = userRepository;
     this.userSocialAccountRepository = userSocialAccountRepository;
     this.jwtTokenProvider = jwtTokenProvider;
+    this.onboardingService = onboardingService;
   }
 
   @Transactional
@@ -289,7 +293,10 @@ public class SocialAuthService {
   }
 
   @Transactional
-  public SocialLinkConfirmResponse completeSocialSignup(String sourceAccessToken) {
+  public SocialLinkConfirmResponse completeSocialSignup(
+    String sourceAccessToken,
+    SignupOnboardingRequest onboarding
+  ) {
     if (sourceAccessToken == null || sourceAccessToken.isBlank()) {
       throw new ResponseStatusException(
         HttpStatus.BAD_REQUEST,
@@ -324,6 +331,7 @@ public class SocialAuthService {
         principal.providerNickname()
       );
       userSocialAccountRepository.save(existingAccount);
+      onboardingService.saveSignupOnboarding(existingUser.getId(), onboarding);
       return new SocialLinkConfirmResponse(
         existingUser.getId().toString(),
         existingUser.getUserRole().name(),
@@ -331,7 +339,7 @@ public class SocialAuthService {
       );
     }
 
-    User newUser = userRepository.save(User.createDefaultUser());
+    User newUser = userRepository.saveAndFlush(User.createDefaultUser());
     userSocialAccountRepository.save(
       UserSocialAccount.create(
         newUser,
@@ -341,6 +349,7 @@ public class SocialAuthService {
         principal.providerNickname()
       )
     );
+    onboardingService.saveSignupOnboarding(newUser.getId(), onboarding);
 
     return new SocialLinkConfirmResponse(
       newUser.getId().toString(),

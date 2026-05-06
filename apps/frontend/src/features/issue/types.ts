@@ -43,4 +43,13 @@ export type CountryIssueFeed = {
   issues: IssueFeedItem[];
 };
 
+export type PersonalizedIssueSummary = {
+  issueId: string;
+  content: string;
+  promptVersion: string;
+  cached: boolean;
+};
+
 export type CountryIssueFeedApiResponse = ApiResponse<CountryIssueFeed>;
+export type PersonalizedIssueSummaryApiResponse =
+  ApiResponse<PersonalizedIssueSummary>;
