@@ -33,6 +33,8 @@ class Settings:
         "https://gms.ssafy.io/gmsapi/api.openai.com/v1/audio/speech",
     )
     gms_key: str = os.getenv("GMS_KEY", "")
+    GOOGLE_API_KEY: str = os.getenv("GMS_KEY", "")
+    gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite")
     openai_model: str = os.getenv("OPENAI_MODEL", "gpt-5-mini")
     tts_provider: str = os.getenv(
         "TTS_PROVIDER",
