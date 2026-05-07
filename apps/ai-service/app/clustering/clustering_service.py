@@ -62,7 +62,7 @@ def build_sub_clusters(articles: list, embeddings: np.ndarray):
 
 async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000):
     logger.info("[pipeline] 비동기 통합 파이프라인 시작")
-    COUNTRY_MAP = {"ko": "한국", "ja": "일본", "en": "미국", "ar": "아랍"}
+    COUNTRY_MAP = {"ko": "한국", "ja": "일본", "en": "미국", "ar": "사우디아라비아"}
     COUNTRY_ISO_MAP = {"ko": "KR", "ja": "JP", "en": "US", "ar": "SA"}
 
     gemini = GeminiClient()

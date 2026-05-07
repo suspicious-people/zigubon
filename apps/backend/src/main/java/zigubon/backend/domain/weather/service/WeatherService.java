@@ -8,6 +8,7 @@ import java.math.RoundingMode;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.*;
@@ -20,6 +21,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.util.UriComponentsBuilder;
+import zigubon.backend.domain.weather.dto.response.WeatherForecastResponse;
+import zigubon.backend.domain.weather.dto.response.WeatherForecastResponse.DailyForecast;
 import zigubon.backend.domain.weather.dto.response.WeatherLocationResponse;
 import zigubon.backend.domain.weather.dto.response.WeatherTodayResponse;
 import zigubon.backend.domain.weather.dto.response.WeatherTodayResponse.CurrentWeather;
@@ -39,6 +42,7 @@ public class WeatherService {
 
   private static final String GEO_CACHE_KEY_PREFIX = "weather:geo:";
   private static final String TODAY_CACHE_KEY_PREFIX = "weather:today:";
+  private static final String FORECAST_CACHE_KEY_PREFIX = "weather:forecast:";
   private static final String ALIAS_SOURCE_SELECTION = "user_selection";
 
   private final RestClient restClient;
@@ -232,7 +236,7 @@ public class WeatherService {
         )
         .queryParam(
           "daily",
-          "temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset"
+          "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset"
         )
         .queryParam(
           "hourly",
@@ -311,6 +315,130 @@ public class WeatherService {
     return normalized;
   }
 
+  public WeatherForecastResponse getForecastWeatherByCity(
+    String city,
+    LocalDate startDate,
+    LocalDate endDate
+  ) {
+    String normalizedCity = normalizeQuery(city);
+    if (normalizedCity.isBlank()) {
+      throw new ResponseStatusException(BAD_REQUEST, "도시명(city)을 입력해 주세요.");
+    }
+
+    List<WeatherLocationResponse> locations = searchLocations(normalizedCity);
+    if (locations.isEmpty()) {
+      throw new ResponseStatusException(NOT_FOUND, "해당 도시의 검색 결과가 없습니다.");
+    }
+
+    WeatherLocationResponse primary = locations.get(0);
+    saveAliasMappings(
+      normalizedCity,
+      primary.name(),
+      primary.country(),
+      primary.latitude(),
+      primary.longitude(),
+      primary.timezone()
+    );
+    return getForecastWeatherByCoordinates(
+      primary.latitude(),
+      primary.longitude(),
+      primary.name(),
+      primary.country(),
+      primary.timezone(),
+      startDate,
+      endDate
+    );
+  }
+
+  public WeatherForecastResponse getForecastWeatherByCoordinates(
+    double latitude,
+    double longitude,
+    String locationName,
+    String country,
+    String timezoneHint,
+    LocalDate startDate,
+    LocalDate endDate
+  ) {
+    validateCoordinates(latitude, longitude);
+    DateRange dateRange = resolveForecastDateRange(startDate, endDate);
+    String cacheKey = buildForecastCacheKey(latitude, longitude, dateRange);
+
+    WeatherForecastResponse cached = getCachedForecast(cacheKey);
+    if (isValidForecastCache(cached)) {
+      return overrideForecastLocationMeta(cached, locationName, country, timezoneHint);
+    }
+    if (cached != null) {
+      redisTemplate.delete(cacheKey);
+    }
+
+    OpenMeteoForecastResponse response;
+    try {
+      UriComponentsBuilder forecastUriBuilder = UriComponentsBuilder
+        .fromUriString(forecastBaseUrl)
+        .path("/v1/forecast")
+        .queryParam("latitude", latitude)
+        .queryParam("longitude", longitude)
+        .queryParam(
+          "current",
+          "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m"
+        )
+        .queryParam(
+          "daily",
+          "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset"
+        )
+        .queryParam(
+          "hourly",
+          "temperature_2m,precipitation_probability,precipitation,weather_code"
+        )
+        .queryParam("start_date", dateRange.startDate())
+        .queryParam("end_date", dateRange.endDate())
+        .queryParam("timezone", "auto");
+      if (!openMeteoApiKey.isBlank()) {
+        forecastUriBuilder.queryParam("apikey", openMeteoApiKey);
+      }
+
+      response = restClient
+        .get()
+        .uri(forecastUriBuilder.build().encode().toUri())
+        .retrieve()
+        .body(OpenMeteoForecastResponse.class);
+    } catch (Exception e) {
+      throw new ResponseStatusException(
+        BAD_GATEWAY,
+        "외부 날씨 예보 API 호출에 실패했습니다.",
+        e
+      );
+    }
+
+    if (response == null || response.current() == null || response.daily() == null) {
+      throw new ResponseStatusException(
+        BAD_GATEWAY,
+        "외부 날씨 응답 형식이 올바르지 않습니다."
+      );
+    }
+
+    String timezone = trimToNull(response.timezone());
+    WeatherForecastResponse normalized = new WeatherForecastResponse(
+      new WeatherLocationResponse(
+        trimToNull(locationName),
+        trimToNull(country),
+        round(latitude),
+        round(longitude),
+        timezone != null ? timezone : trimToNull(timezoneHint)
+      ),
+      new CurrentWeather(
+        round(Objects.requireNonNullElse(response.current().temperature2m(), 0.0)),
+        round(Objects.requireNonNullElse(response.current().apparentTemperature(), 0.0)),
+        trimToNull(response.current().time())
+      ),
+      buildDailyForecast(response.daily()),
+      buildHourlyForecastForRange(response.hourly())
+    );
+
+    saveCache(cacheKey, normalized, todayCacheTtlSeconds);
+    return normalized;
+  }
+
   public void registerLocationAlias(
     String searchQuery,
     String locationName,
@@ -361,6 +489,32 @@ public class WeatherService {
     );
   }
 
+  private WeatherForecastResponse overrideForecastLocationMeta(
+    WeatherForecastResponse cached,
+    String locationName,
+    String country,
+    String timezoneHint
+  ) {
+    WeatherLocationResponse location = cached.location();
+    if (location == null) {
+      return cached;
+    }
+
+    WeatherLocationResponse resolvedLocation = new WeatherLocationResponse(
+      firstNonBlank(locationName, location.name()),
+      firstNonBlank(country, location.country()),
+      location.latitude(),
+      location.longitude(),
+      firstNonBlank(timezoneHint, location.timezone())
+    );
+    return new WeatherForecastResponse(
+      resolvedLocation,
+      cached.current(),
+      cached.dailyForecast(),
+      cached.hourlyForecast()
+    );
+  }
+
   private Optional<List<WeatherLocationResponse>> getCachedLocations(String key) {
     try {
       String payload = redisTemplate.opsForValue().get(key);
@@ -389,6 +543,18 @@ public class WeatherService {
     }
   }
 
+  private WeatherForecastResponse getCachedForecast(String key) {
+    try {
+      String payload = redisTemplate.opsForValue().get(key);
+      if (payload == null || payload.isBlank()) {
+        return null;
+      }
+      return objectMapper.readValue(payload, WeatherForecastResponse.class);
+    } catch (Exception ignored) {
+      return null;
+    }
+  }
+
   private void saveCache(String key, Object value, long ttlSeconds) {
     try {
       redisTemplate
@@ -412,6 +578,17 @@ public class WeatherService {
     return TODAY_CACHE_KEY_PREFIX + toCoordinateKey(latitude) + ":" + toCoordinateKey(longitude);
   }
 
+  private String buildForecastCacheKey(double latitude, double longitude, DateRange dateRange) {
+    return FORECAST_CACHE_KEY_PREFIX +
+    toCoordinateKey(latitude) +
+    ":" +
+    toCoordinateKey(longitude) +
+    ":" +
+    dateRange.startDate() +
+    ":" +
+    dateRange.endDate();
+  }
+
   private String toCoordinateKey(double value) {
     return BigDecimal
       .valueOf(value)
@@ -427,6 +604,29 @@ public class WeatherService {
     if (longitude < -180 || longitude > 180) {
       throw new ResponseStatusException(BAD_REQUEST, "longitude는 -180~180 범위여야 합니다.");
     }
+  }
+
+  private DateRange resolveForecastDateRange(LocalDate startDate, LocalDate endDate) {
+    LocalDate today = LocalDate.now();
+    LocalDate minDate = today.minusDays(1);
+    LocalDate maxDate = today.plusDays(7);
+    LocalDate resolvedStartDate = startDate != null ? startDate : minDate;
+    LocalDate resolvedEndDate = endDate != null ? endDate : maxDate;
+
+    if (resolvedEndDate.isBefore(resolvedStartDate)) {
+      throw new ResponseStatusException(
+        BAD_REQUEST,
+        "endDate는 startDate보다 빠를 수 없습니다."
+      );
+    }
+    if (resolvedStartDate.isBefore(minDate) || resolvedEndDate.isAfter(maxDate)) {
+      throw new ResponseStatusException(
+        BAD_REQUEST,
+        "조회 가능한 날씨 범위는 어제부터 7일 뒤까지입니다."
+      );
+    }
+
+    return new DateRange(resolvedStartDate, resolvedEndDate);
   }
 
   private boolean isValidLocationResult(OpenMeteoGeocodingResult result) {
@@ -755,6 +955,39 @@ public class WeatherService {
     return cached.hourlyForecast() != null && !cached.hourlyForecast().isEmpty();
   }
 
+  private boolean isValidForecastCache(WeatherForecastResponse cached) {
+    if (cached == null) {
+      return false;
+    }
+    return cached.dailyForecast() != null && !cached.dailyForecast().isEmpty();
+  }
+
+  private List<DailyForecast> buildDailyForecast(OpenMeteoDailyWeather daily) {
+    if (daily == null || daily.time() == null || daily.time().isEmpty()) {
+      return List.of();
+    }
+
+    List<DailyForecast> result = new ArrayList<>(daily.time().size());
+    for (int index = 0; index < daily.time().size(); index++) {
+      result.add(
+        new DailyForecast(
+          trimToNull(daily.time().get(index)),
+          new TodayTemperature(
+            round(getValueAt(daily.temperature2mMax(), index, 0.0)),
+            round(getValueAt(daily.temperature2mMin(), index, 0.0))
+          ),
+          mapWeatherStatus(getValueAt(daily.weatherCode(), index)),
+          round(getValueAt(daily.precipitationProbabilityMax(), index, 0.0)),
+          new SunTimes(
+            trimToNull(getTextAt(daily.sunrise(), index)),
+            trimToNull(getTextAt(daily.sunset(), index))
+          )
+        )
+      );
+    }
+    return List.copyOf(result);
+  }
+
   private List<HourlyForecast> buildHourlyForecast(
     String currentTime,
     OpenMeteoHourlyWeather hourly
@@ -775,6 +1008,33 @@ public class WeatherService {
 
     List<HourlyForecast> result = new ArrayList<>(endExclusive - startIndex);
     for (int index = startIndex; index < endExclusive; index++) {
+      WeatherStatus status = mapWeatherStatus(getValueAt(hourly.weatherCode(), index));
+      result.add(
+        new HourlyForecast(
+          trimToNull(hourly.time().get(index)),
+          round(getValueAt(hourly.temperature2m(), index, 0.0)),
+          round(getValueAt(hourly.precipitationProbability(), index, 0.0)),
+          round(getValueAt(hourly.precipitation(), index, 0.0)),
+          status
+        )
+      );
+    }
+    return List.copyOf(result);
+  }
+
+  private List<HourlyForecast> buildHourlyForecastForRange(
+    OpenMeteoHourlyWeather hourly
+  ) {
+    if (
+      hourly == null ||
+      hourly.time() == null ||
+      hourly.time().isEmpty()
+    ) {
+      return List.of();
+    }
+
+    List<HourlyForecast> result = new ArrayList<>(hourly.time().size());
+    for (int index = 0; index < hourly.time().size(); index++) {
       WeatherStatus status = mapWeatherStatus(getValueAt(hourly.weatherCode(), index));
       result.add(
         new HourlyForecast(
@@ -838,6 +1098,15 @@ public class WeatherService {
     return values.get(index);
   }
 
+  private String getTextAt(List<String> values, int index) {
+    if (values == null || index < 0 || index >= values.size()) {
+      return null;
+    }
+    return values.get(index);
+  }
+
+  private record DateRange(LocalDate startDate, LocalDate endDate) {}
+
   private record OpenMeteoGeocodingResponse(List<OpenMeteoGeocodingResult> results) {}
 
   private record OpenMeteoGeocodingResult(
@@ -866,6 +1135,8 @@ public class WeatherService {
   ) {}
 
   private record OpenMeteoDailyWeather(
+    List<String> time,
+    @JsonProperty("weather_code") List<Integer> weatherCode,
     @JsonProperty("temperature_2m_max") List<Double> temperature2mMax,
     @JsonProperty("temperature_2m_min") List<Double> temperature2mMin,
     @JsonProperty("precipitation_probability_max") List<Double> precipitationProbabilityMax,

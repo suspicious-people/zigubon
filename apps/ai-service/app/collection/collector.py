@@ -28,8 +28,8 @@ async def collect_articles() -> list[Article]:
     # 변수 초기화 (에러 발생 시 빈 리스트로 합치기 위해)
     japan, arab, korea, usa = [], [], [], []
 
-    # 1. 아랍어 수집 (API 방식이라 브라우저 불필요)
-    arab = await _safe(fetch_arab_articles(), "아랍")
+    # 1. 사우디아라비아 아랍어 수집 (API 방식이라 브라우저 불필요)
+    arab = await _safe(fetch_arab_articles(), "사우디아라비아")
 
     # 2. 브라우저가 필요한 국가들 (일본, 한국) — 브라우저 1개 공유
     try:

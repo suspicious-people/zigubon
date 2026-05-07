@@ -30,7 +30,10 @@ public class CountryIssueFeedRepository {
     String sql = """
       SELECT id, iso3
       FROM countries
-      WHERE UPPER(iso3) = UPPER(:countryCode)
+      WHERE (
+          UPPER(iso3) = UPPER(:countryCode)
+          OR UPPER(iso2) = UPPER(:countryCode)
+        )
         AND is_active = TRUE
       """;
 

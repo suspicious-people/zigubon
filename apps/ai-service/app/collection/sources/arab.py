@@ -1,5 +1,5 @@
 """
-GNews API로 아랍어 뉴스 수집
+GNews API로 사우디아라비아 아랍어 뉴스 수집
 
 왜 GNews API를 쓰나:
   알자지라(aljazeera.net)는 robots.txt에서 크롤링을 금지하고 기술적으로도 봇을 차단함.
@@ -41,7 +41,7 @@ _TOPICS = [
 
 
 async def fetch_arab_articles() -> list[Article]:
-    """GNews API로 카테고리별 아랍어 뉴스 수집 후 Article 리스트 반환"""
+    """GNews API로 카테고리별 사우디아라비아 아랍어 뉴스 수집 후 Article 리스트 반환"""
     collected_at = datetime.now(timezone.utc)
     articles: list[Article] = []
     seen_urls: set[str] = set()
@@ -76,7 +76,7 @@ async def fetch_arab_articles() -> list[Article]:
                     published_at=item.get("publishedAt", collected_at),
                     collected_at=collected_at,
                     source_name=item.get("source", {}).get("name", ""),
-                    country="아랍",
+                    country="사우디아라비아",
                     country_code="sa",
                     lang="ar",
                 ))
