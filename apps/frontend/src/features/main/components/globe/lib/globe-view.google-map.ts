@@ -19,8 +19,12 @@ export type GoogleMapOptions = {
   fullscreenControl: boolean;
   mapTypeControl: boolean;
   streetViewControl: boolean;
-  gestureHandling: "greedy";
+  gestureHandling: "greedy" | "none";
   zoomControl: boolean;
+  draggable?: boolean;
+  disableDoubleClickZoom?: boolean;
+  keyboardShortcuts?: boolean;
+  scrollwheel?: boolean;
 };
 
 export type GoogleMapInstance = {

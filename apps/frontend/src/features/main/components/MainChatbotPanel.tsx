@@ -1,74 +1,71 @@
 "use client";
 
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Sparkles, X } from "lucide-react";
-import { parseChatIntentWithAi } from "@/features/main/components/chatbot/chatbot.ai.api";
+import { parseChatIntentWithAi } from "@/features/main/components/chatbot/ai/chatbot.ai.api";
 import {
   isIssueOverrideNeeded,
   toChatIntentFromLlmAction,
   toLlmChatbotContext,
-} from "@/features/main/components/chatbot/chatbot.ai.mapper";
-import { ChatbotComposer } from "@/features/main/components/chatbot/ChatbotComposer";
-import { ChatbotMessageList } from "@/features/main/components/chatbot/ChatbotMessageList";
-import { VoiceConversationPanel } from "@/features/main/components/chatbot/VoiceConversationPanel";
+} from "@/features/main/components/chatbot/ai/chatbot.ai.mapper";
+import { ChatbotComposer } from "@/features/main/components/chatbot/ui/ChatbotComposer";
+import { ChatbotMessageList } from "@/features/main/components/chatbot/ui/ChatbotMessageList";
+import { VoiceConversationPanel } from "@/features/main/components/chatbot/voice/VoiceConversationPanel";
 import {
   buildMultiIntentReply,
   createMessage,
-  INFO_MODAL_LABELS,
   INITIAL_MESSAGES,
-} from "@/features/main/components/chatbot/chatbot.logic";
-import {
-  buildCountryCatalog,
-  keywordIntentDetector,
-} from "@/features/main/components/chatbot/chatbot.intent";
+} from "@/features/main/components/chatbot/core/chatbot.logic";
+import { keywordIntentDetector } from "@/features/main/components/chatbot/intent/chatbot.intent";
 import {
   buildChatbotContext,
   type ChatbotContext,
   type ChatbotExecutedActionContext,
   type ChatbotRecentWeatherContext,
-} from "@/features/main/components/chatbot/chatbot.context";
+} from "@/features/main/components/chatbot/core/chatbot.context";
 import {
   buildConfirmationCancelledReply,
   buildConfirmationReminderReply,
   buildNoPendingConfirmationReply,
   parseConfirmationDecision,
   type PendingChatbotConfirmation,
-} from "@/features/main/components/chatbot/chatbot.confirmation";
-import { routeChatInputDeterministically } from "@/features/main/components/chatbot/chatbot.router";
+} from "@/features/main/components/chatbot/core/chatbot.confirmation";
+import { checkChatbotInputGuard } from "@/features/main/components/chatbot/core/chatbot.input-guard";
+import { routeChatInputDeterministically } from "@/features/main/components/chatbot/intent/chatbot.router";
 import type {
   ChatIntent,
+  CountryCatalogItem,
   IntentType,
-} from "@/features/main/components/chatbot/chatbot.intent.types";
+} from "@/features/main/components/chatbot/intent/chatbot.intent.types";
 import type {
-  ChatAction,
   ChatbotReply,
   ChatbotRequest,
   ChatMessage,
-} from "@/features/main/components/chatbot/chatbot.types";
-import {
-  buildWeatherModalPayload,
-  formatWeatherLocationLabel,
-} from "@/features/main/components/chatbot/chatbot.weather-ui";
-import { useChatbotSpeech } from "@/features/main/components/chatbot/useChatbotSpeech";
-import { useChatbotIntentRunner } from "@/features/main/components/chatbot/useChatbotIntentRunner";
-import { useVoiceConversation } from "@/features/main/components/chatbot/useVoiceConversation";
-import {
-  isVoiceCloseCommand,
-  isVoiceWakeCommand,
-  normalizeVoiceCommand,
-  playVoiceModeSound,
-} from "@/features/main/components/chatbot/chatbot.voice-command";
+} from "@/features/main/components/chatbot/core/chatbot.types";
+import { normalizeCompact } from "@/features/main/components/chatbot/intent/chatbot.text-normalizer";
+import { useChatbotActionHandler } from "@/features/main/components/chatbot/hooks/useChatbotActionHandler";
+import { useChatbotCountryCatalog } from "@/features/main/components/chatbot/hooks/useChatbotCountryCatalog";
+import { useChatbotSpeech } from "@/features/main/components/chatbot/hooks/useChatbotSpeech";
+import { useChatbotIntentRunner } from "@/features/main/components/chatbot/hooks/useChatbotIntentRunner";
+import { useChatbotVoiceBridge } from "@/features/main/components/chatbot/hooks/useChatbotVoiceBridge";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth-store";
 import { useUiStore } from "@/store/ui-store";
 
 const AI_INTENT_CONFIDENCE_THRESHOLD = 0.6;
-const VOICE_TTS_START_DELAY_MS = 700;
 const WEATHER_HISTORY_LIMIT = 10;
 
 type ChatLlmContext = {
   previousIntent: IntentType | null;
   previousWeatherLocationName: string | null;
+};
+
+type PendingCountryChoice = {
+  candidates: CountryCatalogItem[];
+  intent: Extract<
+    ChatIntent,
+    { type: "COUNTRY_ISSUE_DETAIL" | "COUNTRY_ISSUE_LIST" }
+  >;
 };
 
 function createChatbotTraceId() {
@@ -96,6 +93,82 @@ function delay(ms: number) {
   });
 }
 
+function findCountryChoice(
+  input: string,
+  candidates: CountryCatalogItem[],
+): CountryCatalogItem | null {
+  const normalizedInput = normalizeCompact(input);
+  if (!normalizedInput) return null;
+
+  const exactMatches = candidates.filter((country) =>
+    [country.countryName, country.countryId, ...country.aliases].some(
+      (alias) => normalizeCompact(alias) === normalizedInput,
+    ),
+  );
+
+  if (exactMatches.length === 1) {
+    return exactMatches[0];
+  }
+
+  const containedMatches = candidates.filter((country) =>
+    [country.countryName, country.countryId, ...country.aliases].some(
+      (alias) => {
+        const normalizedAlias = normalizeCompact(alias);
+        return (
+          normalizedAlias.length >= 2 &&
+          normalizedInput.includes(normalizedAlias)
+        );
+      },
+    ),
+  );
+
+  return containedMatches.length === 1 ? containedMatches[0] : null;
+}
+
+function createCountryChoiceIntent(
+  pending: PendingCountryChoice,
+  country: CountryCatalogItem,
+  rawInput: string,
+): ChatIntent {
+  if (pending.intent.type === "COUNTRY_ISSUE_DETAIL") {
+    return {
+      ...pending.intent,
+      rawInput,
+      country,
+      candidateCountries: [],
+      unsupportedCountryNames: [],
+    };
+  }
+
+  return {
+    ...pending.intent,
+    rawInput,
+    country,
+    candidateCountries: [],
+    unsupportedCountryNames: [],
+  };
+}
+
+function getPendingCountryChoiceFromIntent(
+  intent: ChatIntent,
+): PendingCountryChoice | null {
+  if (
+    intent.type !== "COUNTRY_ISSUE_DETAIL" &&
+    intent.type !== "COUNTRY_ISSUE_LIST"
+  ) {
+    return null;
+  }
+
+  if (intent.country || intent.candidateCountries.length < 2) {
+    return null;
+  }
+
+  return {
+    candidates: intent.candidateCountries.slice(0, 4),
+    intent,
+  };
+}
+
 export function MainChatbotPanel() {
   const isLoggedIn = useAuthStore((state) => state.isLoggedIn);
   const logout = useAuthStore((state) => state.logout);
@@ -105,14 +178,23 @@ export function MainChatbotPanel() {
   const voiceModeEnabled = useUiStore((state) => state.voiceModeEnabled);
   const setVoiceModeEnabled = useUiStore((state) => state.setVoiceModeEnabled);
   const speechAnswerEnabled = useUiStore((state) => state.speechAnswerEnabled);
+  const setSpeechAnswerEnabled = useUiStore(
+    (state) => state.setSpeechAnswerEnabled,
+  );
   const speechAnswerPreviewRequestId = useUiStore(
     (state) => state.speechAnswerPreviewRequestId,
+  );
+  const requestSpeechAnswerPreview = useUiStore(
+    (state) => state.requestSpeechAnswerPreview,
   );
   const isOpen = useUiStore((state) => state.chatbotPanelOpen);
   const setChatbotPanelOpen = useUiStore((state) => state.setChatbotPanelOpen);
   const closeInfoModal = useUiStore((state) => state.closeInfoModal);
   const rightPanel = useUiStore((state) => state.rightPanel);
   const closeRightPanel = useUiStore((state) => state.closeRightPanel);
+  const openSubIssueRightPanel = useUiStore(
+    (state) => state.openSubIssueRightPanel,
+  );
   const openInfoModal = useUiStore((state) => state.openInfoModal);
   const requestCountryFocus = useUiStore((state) => state.requestCountryFocus);
   const requestIssueFocus = useUiStore((state) => state.requestIssueFocus);
@@ -125,6 +207,7 @@ export function MainChatbotPanel() {
   const requestMapDisplayMode = useUiStore(
     (state) => state.requestMapDisplayMode,
   );
+  const mapDisplayMode = useUiStore((state) => state.mapDisplayMode);
   const mapViewContext = useUiStore((state) => state.mapViewContext);
   const selectedDateIso = useUiStore((state) => state.selectedDateIso);
   const selectedDateTimeIso = useUiStore((state) => state.selectedDateTimeIso);
@@ -144,40 +227,33 @@ export function MainChatbotPanel() {
   >([]);
   const [pendingConfirmation, setPendingConfirmation] =
     useState<PendingChatbotConfirmation | null>(null);
+  const [pendingCountryChoice, setPendingCountryChoice] =
+    useState<PendingCountryChoice | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
   const messageListRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const pendingBotMessageIdRef = useRef<string | null>(null);
-  const handledVoiceTranscriptVersionRef = useRef(0);
-  const handledSpeechPreviewRequestIdRef = useRef(0);
-  const isSpeechPlaybackActiveRef = useRef(false);
+  const submitChatRequestRef = useRef<
+    (request: ChatbotRequest) => Promise<void>
+  >(async () => {});
   const {
+    forceSpeak: forceSpeakChatbotReply,
     isSupported: isSpeechSupported,
     speak: speakChatbotReply,
     stop: stopChatbotSpeech,
   } = useChatbotSpeech(speechAnswerEnabled);
-  const {
-    completeVoiceTurn,
-    enterVoiceMode,
-    enterStandbyMode,
-    errorMessage: voiceErrorMessage,
-    exitVoiceMode,
-    interimTranscript,
-    isStandbyMode,
-    isVoiceMode,
-    pauseListeningForSpeech,
-    resumeActiveMode,
-    status: voiceStatus,
-    transcript: voiceTranscript,
-    transcriptVersion: voiceTranscriptVersion,
-  } = useVoiceConversation();
-  const countryCatalog = useMemo(() => buildCountryCatalog(), []);
-  const countryCatalogById = useMemo(
-    () =>
-      new Map(
-        countryCatalog.map((country) => [country.countryId, country] as const),
-      ),
-    [countryCatalog],
-  );
+  const voiceBridge = useChatbotVoiceBridge({
+    forceSpeakChatbotReply,
+    speechAnswerEnabled,
+    speechAnswerPreviewRequestId,
+    setChatbotPanelOpen,
+    setVoiceModeEnabled,
+    speakChatbotReply,
+    stopChatbotSpeech,
+    submitChatRequestRef,
+    voiceModeEnabled,
+  });
+  const { countryCatalog, countryCatalogById } = useChatbotCountryCatalog();
 
   const createChatbotContextSnapshot = () =>
     buildChatbotContext({
@@ -221,6 +297,24 @@ export function MainChatbotPanel() {
       behavior: "smooth",
     });
   }, [isOpen, messages]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      return;
+    }
+
+    const frameId = window.requestAnimationFrame(() => {
+      inputRef.current?.focus();
+    });
+    const timeoutId = window.setTimeout(() => {
+      inputRef.current?.focus();
+    }, 220);
+
+    return () => {
+      window.cancelAnimationFrame(frameId);
+      window.clearTimeout(timeoutId);
+    };
+  }, [isOpen]);
 
   const detectIntent = (
     rawInput: string,
@@ -268,20 +362,26 @@ export function MainChatbotPanel() {
     logChatbotTiming,
     logout,
     mapViewContext,
+    mapDisplayMode,
     openInfoModal,
+    openSubIssueRightPanel,
     recentWeatherHistory,
     rememberExecutedAction,
     rememberWeatherContext,
     rememberIntentContext,
     requestMapDisplayMode,
+    requestSpeechAnswerPreview,
     requestCountryFocus,
     requestIssueFocus,
     requestMapLocationFocus,
     requestSubIssueFocus,
     rightPanel,
+    selectedDateTimeIso,
     setActiveCountryId,
     setPendingConfirmation,
+    setSpeechAnswerEnabled,
     setVoiceModeEnabled,
+    speechAnswerEnabled,
     voiceModeEnabled,
   });
 
@@ -356,6 +456,7 @@ export function MainChatbotPanel() {
     botMessage: ChatMessage,
     options?: {
       delayBeforeSpeechMs?: number;
+      forceSpeech?: boolean;
       resetMessagesBeforeAppend?: boolean;
       waitForSpeech?: boolean;
     },
@@ -391,10 +492,12 @@ export function MainChatbotPanel() {
       await delay(options.delayBeforeSpeechMs);
     }
 
-    isSpeechPlaybackActiveRef.current = true;
-    const speech = speakChatbotReply(botMessage.speechText).finally(() => {
-      isSpeechPlaybackActiveRef.current = false;
-    });
+    const speech = voiceBridge.speakWithPlaybackTracking(
+      botMessage.speechText,
+      {
+        force: options?.forceSpeech,
+      },
+    );
 
     if (options?.waitForSpeech) {
       await speech;
@@ -410,7 +513,7 @@ export function MainChatbotPanel() {
 
     if (!trimmedInput) {
       if (source === "VOICE") {
-        completeVoiceTurn({
+        voiceBridge.completeVoiceTurn({
           errorMessage: "음성을 인식하지 못했습니다. 다시 한 번 말씀해 주세요.",
         });
       }
@@ -420,7 +523,7 @@ export function MainChatbotPanel() {
     if (isSubmitting) {
       stopChatbotSpeech();
       if (source === "VOICE") {
-        completeVoiceTurn({
+        voiceBridge.completeVoiceTurn({
           errorMessage:
             "이전 요청을 처리하고 있습니다. 잠시 후 다시 말씀해 주세요.",
         });
@@ -430,7 +533,7 @@ export function MainChatbotPanel() {
 
     stopChatbotSpeech();
     if (source === "VOICE") {
-      await pauseListeningForSpeech();
+      await voiceBridge.pauseListeningForSpeech();
     }
     setIsSubmitting(true);
     const userMessage = createMessage("user", trimmedInput, undefined, {
@@ -453,13 +556,15 @@ export function MainChatbotPanel() {
         reply: ChatbotReply,
         mode: string,
         options?: {
+          forceSpeech?: boolean;
           resetMessagesBeforeAppend?: boolean;
         },
       ) => {
         const botMessage = createBotMessageFromReply(reply);
         await appendChatTurn(userMessage, botMessage, {
           delayBeforeSpeechMs:
-            source === "VOICE" ? VOICE_TTS_START_DELAY_MS : undefined,
+            source === "VOICE" ? voiceBridge.voiceTtsStartDelayMs : undefined,
+          forceSpeech: options?.forceSpeech,
           resetMessagesBeforeAppend: options?.resetMessagesBeforeAppend,
           waitForSpeech: source === "VOICE",
         });
@@ -477,8 +582,10 @@ export function MainChatbotPanel() {
         },
       ) => {
         const result = await runIntent(intent, traceId, options);
+        setPendingCountryChoice(getPendingCountryChoiceFromIntent(intent));
 
         await appendBotReply(result.botReply, mode, {
+          forceSpeech: result.forceSpeech,
           resetMessagesBeforeAppend: result.resetMessagesBeforeAppend,
         });
       };
@@ -500,7 +607,7 @@ export function MainChatbotPanel() {
 
         await appendChatTurn(userMessage, botMessage, {
           delayBeforeSpeechMs:
-            source === "VOICE" ? VOICE_TTS_START_DELAY_MS : undefined,
+            source === "VOICE" ? voiceBridge.voiceTtsStartDelayMs : undefined,
           waitForSpeech: source === "VOICE",
         });
         logChatbotTiming(traceId, "submit_completed", {
@@ -509,9 +616,11 @@ export function MainChatbotPanel() {
         });
       };
 
-      const confirmationDecision = parseConfirmationDecision(trimmedInput);
-
       if (pendingConfirmation) {
+        const confirmationDecision = parseConfirmationDecision(trimmedInput, {
+          allowActionEcho: true,
+        });
+
         if (confirmationDecision === "confirm") {
           const confirmationToRun = pendingConfirmation;
           setPendingConfirmation(null);
@@ -542,10 +651,41 @@ export function MainChatbotPanel() {
         return;
       }
 
+      const confirmationDecision = parseConfirmationDecision(trimmedInput);
+
       if (confirmationDecision) {
         await appendBotReply(
           buildNoPendingConfirmationReply(),
           "confirmation_without_pending",
+        );
+        return;
+      }
+
+      if (pendingCountryChoice) {
+        const selectedCountry = findCountryChoice(
+          trimmedInput,
+          pendingCountryChoice.candidates,
+        );
+        setPendingCountryChoice(null);
+
+        if (selectedCountry) {
+          await appendIntentResult(
+            createCountryChoiceIntent(
+              pendingCountryChoice,
+              selectedCountry,
+              trimmedInput,
+            ),
+            "country_choice_followup",
+          );
+          return;
+        }
+      }
+
+      const inputGuard = checkChatbotInputGuard(trimmedInput);
+      if (!inputGuard.ok) {
+        await appendBotReply(
+          inputGuard.reply,
+          `input_guard_${inputGuard.reason}`,
         );
         return;
       }
@@ -655,180 +795,19 @@ export function MainChatbotPanel() {
       );
       await appendChatTurn(userMessage, botMessage, {
         delayBeforeSpeechMs:
-          source === "VOICE" ? VOICE_TTS_START_DELAY_MS : undefined,
+          source === "VOICE" ? voiceBridge.voiceTtsStartDelayMs : undefined,
         waitForSpeech: source === "VOICE",
       });
     } finally {
       pendingBotMessageIdRef.current = null;
       setIsSubmitting(false);
       if (source === "VOICE") {
-        completeVoiceTurn();
+        voiceBridge.completeVoiceTurn();
       }
     }
   };
 
-  const handleVoiceTranscriptReady = useEffectEvent(
-    (nextTranscript: string) => {
-      const normalizedTranscript = normalizeVoiceCommand(nextTranscript);
-      const isCloseCommand = isVoiceCloseCommand(normalizedTranscript);
-      const isWakeCommand = isVoiceWakeCommand(normalizedTranscript);
-
-      console.info("[voice][wake-check]", {
-        rawTranscript: nextTranscript,
-        normalizedTranscript,
-        isStandbyMode,
-        isWakeCommand,
-        isCloseCommand,
-      });
-
-      if (isStandbyMode) {
-        if (isWakeCommand) {
-          setChatbotPanelOpen(true);
-          resumeActiveMode();
-          playVoiceModeSound("/sounds/voice-on.mp3", 0.75);
-          console.info("[voice][wake-check] wake command matched from standby");
-          return;
-        }
-
-        console.info("[voice][wake-check] standby mode ignored transcript");
-        enterStandbyMode();
-        return;
-      }
-
-      if (isCloseCommand) {
-        playVoiceModeSound("/sounds/voice-off.mp3", 1);
-        enterStandbyMode();
-        console.info("[voice][wake-check] standby command matched");
-        return;
-      }
-
-      if (isWakeCommand) {
-        setChatbotPanelOpen(true);
-        completeVoiceTurn();
-        console.info(
-          "[voice][wake-check] wake command ignored while already active",
-        );
-        return;
-      }
-
-      console.info("[voice][wake-check] forwarding transcript to chatbot");
-      void submitChatRequest({
-        message: nextTranscript,
-        source: "VOICE",
-      });
-    },
-  );
-
-  useEffect(() => {
-    let isCancelled = false;
-
-    const syncVoiceMode = async () => {
-      if (voiceModeEnabled) {
-        if (isVoiceMode) {
-          return;
-        }
-
-        stopChatbotSpeech();
-        const started = await enterVoiceMode({ startInStandby: true });
-        if (!started && !isCancelled) {
-          setVoiceModeEnabled(false);
-        }
-        return;
-      }
-
-      if (isVoiceMode) {
-        exitVoiceMode();
-      }
-    };
-
-    void syncVoiceMode();
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [
-    enterVoiceMode,
-    exitVoiceMode,
-    isVoiceMode,
-    setVoiceModeEnabled,
-    stopChatbotSpeech,
-    voiceModeEnabled,
-  ]);
-
-  useEffect(() => {
-    if (
-      !isVoiceMode ||
-      !voiceTranscript ||
-      voiceTranscriptVersion === handledVoiceTranscriptVersionRef.current
-    ) {
-      return;
-    }
-
-    handledVoiceTranscriptVersionRef.current = voiceTranscriptVersion;
-    handleVoiceTranscriptReady(voiceTranscript);
-  }, [
-    handleVoiceTranscriptReady,
-    isVoiceMode,
-    voiceTranscript,
-    voiceTranscriptVersion,
-  ]);
-
-  useEffect(() => {
-    if (voiceStatus === "LISTENING") {
-      if (isSpeechPlaybackActiveRef.current) {
-        void pauseListeningForSpeech();
-        return;
-      }
-
-      stopChatbotSpeech();
-    }
-  }, [pauseListeningForSpeech, stopChatbotSpeech, voiceStatus]);
-
-  useEffect(() => {
-    if (
-      !speechAnswerEnabled ||
-      speechAnswerPreviewRequestId === 0 ||
-      speechAnswerPreviewRequestId === handledSpeechPreviewRequestIdRef.current
-    ) {
-      return;
-    }
-
-    handledSpeechPreviewRequestIdRef.current = speechAnswerPreviewRequestId;
-    let isCancelled = false;
-
-    const playSpeechAnswerPreview = async () => {
-      if (isVoiceMode) {
-        await pauseListeningForSpeech();
-        await delay(VOICE_TTS_START_DELAY_MS);
-      }
-
-      if (isCancelled) {
-        return;
-      }
-
-      isSpeechPlaybackActiveRef.current = true;
-      await speakChatbotReply("음성 답변이 켜졌습니다.").finally(() => {
-        isSpeechPlaybackActiveRef.current = false;
-      });
-
-      if (!isCancelled && isVoiceMode) {
-        completeVoiceTurn();
-      }
-    };
-
-    void playSpeechAnswerPreview();
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [
-    completeVoiceTurn,
-    isVoiceMode,
-    pauseListeningForSpeech,
-    speakChatbotReply,
-    speechAnswerEnabled,
-    speechAnswerPreviewRequestId,
-  ]);
+  submitChatRequestRef.current = submitChatRequest;
 
   const handleSubmit = () => {
     void submitChatRequest({
@@ -837,168 +816,26 @@ export function MainChatbotPanel() {
     });
   };
 
-  const handleEnterVoiceMode = async () => {
-    stopChatbotSpeech();
-    setChatbotPanelOpen(true);
-    setVoiceModeEnabled(true);
-  };
-
   const handleClosePanel = () => {
     setChatbotPanelOpen(false);
   };
 
-  const handleActionClick = (action: ChatAction) => {
-    if (action.kind === "confirmation-response") {
-      void submitChatRequest({
-        message: action.decision === "confirm" ? "확인" : "취소",
-        source: "TEXT",
-      });
-      return;
-    }
-
-    if (action.kind === "info-modal") {
-      openInfoModal(action.infoModalType, action.infoModalPayload);
-      rememberExecutedAction("OPEN_INFO_MODAL", {
-        type: action.infoModalType,
-      });
-      const weatherLocationName =
-        action.infoModalPayload?.weatherLocationName?.trim() || null;
-      const weatherLocation =
-        action.infoModalPayload?.weatherResolvedLocation ?? null;
-      if (action.infoModalType === "weather" && weatherLocation) {
-        rememberWeatherContext({
-          locationName:
-            weatherLocationName ??
-            weatherLocation.name ??
-            weatherLocation.country ??
-            "날씨 위치",
-          query: weatherLocationName,
-          location: weatherLocation,
-          summaryText: null,
-          viewedAt: new Date().toISOString(),
-        });
-      }
-      const text = weatherLocationName
-        ? `${weatherLocationName} 기준 ${INFO_MODAL_LABELS[action.infoModalType]}를 다시 표시했습니다.`
-        : `${INFO_MODAL_LABELS[action.infoModalType]}를 다시 표시했습니다.`;
-      const botMessage = createMessage("bot", text, undefined, {
-        speechText: text,
-      });
-      setMessages((current) => [...current, botMessage]);
-      console.info(
-        "TTS가 읽어야 하는 문장:",
-        botMessage.speechText ?? "(없음)",
-      );
-      speakChatbotReply(botMessage.speechText);
-      return;
-    }
-
-    if (action.kind === "follow-up-intent") {
-      void submitChatRequest({
-        message: action.inputText,
-        source: "TEXT",
-      });
-      return;
-    }
-
-    if (action.kind === "weather-location-select") {
-      const resolvedLocationLabel = formatWeatherLocationLabel(action.location);
-      const selectedLocationLabel = action.label || resolvedLocationLabel;
-      const payload = buildWeatherModalPayload(action.location, action.query);
-      const address = [resolvedLocationLabel, action.location.country]
-        .filter((part): part is string =>
-          Boolean(part && part !== selectedLocationLabel),
-        )
-        .join(" · ");
-
-      requestMapLocationFocus({
-        id: [
-          "weather",
-          action.location.latitude.toFixed(5),
-          action.location.longitude.toFixed(5),
-          selectedLocationLabel,
-        ].join(":"),
-        name: selectedLocationLabel,
-        address: address || `${selectedLocationLabel} 날씨 위치`,
-        lat: action.location.latitude,
-        lng: action.location.longitude,
-        primaryType: "weather",
-      });
-      openInfoModal("weather", payload);
-      rememberExecutedAction("OPEN_WEATHER_MODAL", {
-        locationName: selectedLocationLabel,
-      });
-      rememberWeatherContext({
-        locationName: selectedLocationLabel,
-        query: action.query,
-        location: action.location,
-        summaryText: null,
-        viewedAt: new Date().toISOString(),
-      });
-
-      const text = `${selectedLocationLabel} 날씨를 표시했습니다.`;
-      const botMessage = createMessage("bot", text, undefined, {
-        speechText: text,
-      });
-      setMessages((current) => [...current, botMessage]);
-      console.info(
-        "TTS가 읽어야 하는 문장:",
-        botMessage.speechText ?? "(없음)",
-      );
-      speakChatbotReply(botMessage.speechText);
-      return;
-    }
-
-    if (action.kind === "subissue-focus") {
-      requestSubIssueFocus({
-        countryId: action.countryId,
-        issueId: action.issueId,
-        subIssueId: action.subIssueId,
-      });
-      rememberExecutedAction("OPEN_SUB_ISSUE_DETAIL", {
-        countryId: action.countryId,
-        issueId: action.issueId,
-        subIssueId: action.subIssueId,
-      });
-      if (infoModal.open && infoModal.type === "weather") {
-        closeInfoModal();
-      }
-      setActiveCountryId(action.countryId);
-      const text = `${action.countryName}의 "${action.issueTitle}" 이슈에서 "${action.subIssueTitle}" 하위 이슈를 열었습니다. 오른쪽 패널에서 상세 내용을 확인할 수 있어요.`;
-      const speechText = `${action.issueTitle}의 ${action.subIssueTitle} 하위 이슈를 열었습니다.`;
-      const botMessage = createMessage("bot", text, undefined, {
-        speechText,
-      });
-      setMessages((current) => [...current, botMessage]);
-      console.info(
-        "TTS가 읽어야 하는 문장:",
-        botMessage.speechText ?? "(없음)",
-      );
-      speakChatbotReply(botMessage.speechText);
-      return;
-    }
-
-    requestIssueFocus({
-      countryId: action.countryId,
-      issueId: action.issueId,
-    });
-    rememberExecutedAction("OPEN_ISSUE_DETAIL", {
-      countryId: action.countryId,
-      issueId: action.issueId,
-    });
-    if (infoModal.open && infoModal.type === "weather") {
-      closeInfoModal();
-    }
-    setActiveCountryId(action.countryId);
-    const text = `${action.countryName}의 "${action.issueTitle}" 이슈를 열었습니다. 오른쪽 패널에서 상세 내용을 확인할 수 있어요.`;
-    const speechText = `${action.countryName}의 ${action.issueTitle} 이슈를 열었습니다.`;
-    const botMessage = createMessage("bot", text, undefined, {
-      speechText,
-    });
-    setMessages((current) => [...current, botMessage]);
-    console.info("TTS가 읽어야 하는 문장:", botMessage.speechText ?? "(없음)");
-    speakChatbotReply(botMessage.speechText);
-  };
+  const handleActionClick = useChatbotActionHandler({
+    closeInfoModal,
+    infoModal,
+    openInfoModal,
+    openSubIssueRightPanel,
+    rememberExecutedAction,
+    rememberWeatherContext,
+    requestIssueFocus,
+    requestMapLocationFocus,
+    requestSubIssueFocus,
+    rightPanel,
+    setActiveCountryId,
+    setMessages,
+    speakChatbotReply: voiceBridge.speakWithPlaybackTracking,
+    submitChatRequest,
+  });
 
   return (
     <>
@@ -1044,6 +881,7 @@ export function MainChatbotPanel() {
         />
 
         <ChatbotComposer
+          inputRef={inputRef}
           input={input}
           onInputChange={setInput}
           onSubmit={handleSubmit}
@@ -1051,16 +889,8 @@ export function MainChatbotPanel() {
         />
       </section>
 
-      {isVoiceMode ? (
-        <VoiceConversationPanel
-          errorMessage={voiceErrorMessage}
-          interimTranscript={interimTranscript}
-          isVoiceMode={isVoiceMode}
-          onExit={exitVoiceMode}
-          onStart={handleEnterVoiceMode}
-          status={voiceStatus}
-          transcript={voiceTranscript}
-        />
+      {voiceBridge.isVoiceMode ? (
+        <VoiceConversationPanel {...voiceBridge.voicePanelProps} />
       ) : null}
     </>
   );

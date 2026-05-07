@@ -43,7 +43,6 @@ function parseApiError(error: unknown): { code?: string; message?: string } {
 }
 
 function createUnavailableCountryIssueData(
-  countryCode: string,
   issueFeedStatus: CountryIssueFeedStatus,
 ): CountryIssueData {
   return {
@@ -52,6 +51,18 @@ function createUnavailableCountryIssueData(
     pipelineRun: null,
     issueFeedStatus,
   };
+}
+
+function resolveSelectedIssue(
+  countryIssueData: CountryIssueData,
+  selectedIssueId: string | null,
+) {
+  if (!selectedIssueId) return countryIssueData.issues[0] ?? null;
+
+  return (
+    countryIssueData.issues.find((issue) => issue.id === selectedIssueId) ??
+    null
+  );
 }
 
 export function useGlobeIssueModel({
@@ -113,10 +124,8 @@ export function useGlobeIssueModel({
 
         setApiCountryIssueByIso((current) => ({
           ...current,
-          [normalizedCountryCode]: createUnavailableCountryIssueData(
-            normalizedCountryCode,
-            issueFeedStatus,
-          ),
+          [normalizedCountryCode]:
+            createUnavailableCountryIssueData(issueFeedStatus),
         }));
       });
   }, []);
@@ -205,14 +214,7 @@ export function useGlobeIssueModel({
 
   const selectedIssue = useMemo<IssueData | null>(() => {
     if (!selectedCountryIssue) return null;
-    if (!selectedIssueId) return selectedCountryIssue.issues[0] ?? null;
-    return (
-      selectedCountryIssue.issues.find(
-        (issue) => issue.id === selectedIssueId,
-      ) ??
-      selectedCountryIssue.issues[0] ??
-      null
-    );
+    return resolveSelectedIssue(selectedCountryIssue, selectedIssueId);
   }, [selectedCountryIssue, selectedIssueId]);
 
   const selectedSubIssue = useMemo<SubIssueData | null>(() => {

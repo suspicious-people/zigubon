@@ -75,6 +75,7 @@ type UiState = {
   pendingCountryFocus: PendingCountryFocus | null;
   pendingMapLocationFocus: PendingMapLocationFocus | null;
   pendingMapDisplayMode: MapDisplayMode | null;
+  mapDisplayMode: MapDisplayMode;
   rightPanel: RightPanelState;
   mapViewContext: MapViewContext;
   setActiveModal: (modal: ActiveModal) => void;
@@ -98,6 +99,7 @@ type UiState = {
   clearPendingMapLocationFocus: () => void;
   requestMapDisplayMode: (mode: MapDisplayMode) => void;
   clearPendingMapDisplayMode: () => void;
+  setMapDisplayMode: (mode: MapDisplayMode) => void;
   openLoginModal: () => void;
   openMyPageModal: () => void;
   openSignupStepModal: (step: SignupStep) => void;
@@ -188,6 +190,7 @@ export const useUiStore = create<UiState>((set) => ({
   pendingCountryFocus: null,
   pendingMapLocationFocus: null,
   pendingMapDisplayMode: null,
+  mapDisplayMode: "globe",
   rightPanel: initialRightPanel,
   mapViewContext: initialMapViewContext,
   setActiveModal: (modal) => set({ activeModal: modal }),
@@ -297,6 +300,16 @@ export const useUiStore = create<UiState>((set) => ({
       }
       return {
         pendingMapDisplayMode: null,
+      };
+    }),
+  setMapDisplayMode: (mode) =>
+    set((state) => {
+      if (state.mapDisplayMode === mode) {
+        return state;
+      }
+
+      return {
+        mapDisplayMode: mode,
       };
     }),
   openLoginModal: () => set({ activeModal: "login" }),

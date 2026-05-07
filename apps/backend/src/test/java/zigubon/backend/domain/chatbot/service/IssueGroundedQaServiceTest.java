@@ -67,6 +67,48 @@ class IssueGroundedQaServiceTest {
   }
 
   @Test
+  void answersImportanceQuestionWithImportanceFocusedBody() {
+    ArticleSummaryResponse source = new ArticleSummaryResponse(
+      "article-1",
+      "반도체 수출 급증",
+      "https://example.com/export",
+      "Example News",
+      OffsetDateTime.parse("2026-05-01T00:00:00Z")
+    );
+    IssueFeedItemResponse issue = new IssueFeedItemResponse(
+      "real-issue-id",
+      "반도체·IT 수출 급증과 수출 3000억 달러 조기 돌파",
+      "4월 한국 수출이 반도체와 IT 품목 호조를 바탕으로 큰 폭으로 늘었습니다.",
+      "AI 서버 투자와 메모리 수요 확대가 한국 수출 지표를 끌어올리고 있습니다.",
+      BigDecimal.TEN,
+      List.of(source),
+      List.of()
+    );
+    when(countryIssueFeedService.getCountryIssueFeed("KOR", null, null)).thenReturn(
+      new CountryIssueFeedResponse("KOR", null, List.of(issue))
+    );
+
+    ChatbotIssueQaResponse response = service.answerIssueQuestion(
+      new ChatbotIssueQaRequest(
+        "KOR",
+        "screen-issue-id",
+        issue.title(),
+        null,
+        null,
+        "이 이슈 왜 중요해?",
+        null,
+        null
+      )
+    );
+
+    assertThat(response.answer()).contains("중요한 이유");
+    assertThat(response.answer()).contains("현재 상황");
+    assertThat(response.answer()).contains("봐야 할 것");
+    assertThat(response.answer()).contains("수출, 기업 실적, 성장 기대");
+    assertThat(response.answer()).doesNotContain("원인과 배경 중심");
+  }
+
+  @Test
   void prefersSelectedSubIssueTitleAndSubIssueSources() {
     ArticleSummaryResponse issueSource = new ArticleSummaryResponse(
       "article-issue",

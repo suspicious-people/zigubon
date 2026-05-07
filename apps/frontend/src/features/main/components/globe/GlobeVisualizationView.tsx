@@ -26,9 +26,10 @@ import {
   GLOBE_BUMP_TEXTURE_URL,
   GLOBE_DAY_TEXTURE_URL,
   GLOBE_NIGHT_TEXTURE_URL,
-  MAP_ENTRY_ZOOM,
   MAP_EXIT_TO_GLOBE_ZOOM,
+  MAP_GLOBE_CENTER_ENTRY_ZOOM,
   MAP_LAYER_TYPE,
+  MAP_PLACE_ENTRY_ZOOM,
   NIGHT_LIGHT_INTENSITY,
   SUN_DIRECTIONAL_LIGHT_INTENSITY,
   SUN_DISTANCE_ALTITUDE,
@@ -245,6 +246,7 @@ export function GlobeVisualizationView({
   const clearPendingMapDisplayMode = useUiStore(
     (state) => state.clearPendingMapDisplayMode,
   );
+  const setMapDisplayMode = useUiStore((state) => state.setMapDisplayMode);
   const canShowMapView = !isLanding;
   const canUseMapView = canShowMapView;
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
@@ -406,7 +408,16 @@ export function GlobeVisualizationView({
     if (!pendingMapDisplayMode) return;
 
     if (pendingMapDisplayMode === "globe") {
+      const currentMapCenter = googleMapRef.current?.getCenter();
       setIsMapView(false);
+      if (currentMapCenter) {
+        onMapZoomOutToGlobeRef.current({
+          lat: currentMapCenter.lat(),
+          lng: currentMapCenter.lng(),
+        });
+      } else {
+        onMapZoomOutToGlobeRef.current();
+      }
       clearPendingMapDisplayMode();
       return;
     }
@@ -420,6 +431,20 @@ export function GlobeVisualizationView({
   useEffect(() => {
     isMapViewRef.current = isMapView;
   }, [isMapView]);
+
+  useEffect(() => {
+    setMapDisplayMode(isMapView ? "map" : "globe");
+  }, [isMapView, setMapDisplayMode]);
+
+  useEffect(() => {
+    if (!isMapView) return;
+
+    const controls = globeRef.current?.controls?.();
+    if (!controls) return;
+
+    controls.autoRotate = false;
+    controls.autoRotateSpeed = 0;
+  });
 
   useEffect(() => {
     onMapZoomOutToGlobeRef.current = onMapZoomOutToGlobe;
@@ -492,13 +517,19 @@ export function GlobeVisualizationView({
 
       googleMapRef.current = new MapCtor(mapContainerRef.current, {
         center,
-        zoom: MAP_ENTRY_ZOOM,
+        zoom: currentSelectedPlace
+          ? MAP_PLACE_ENTRY_ZOOM
+          : MAP_GLOBE_CENTER_ENTRY_ZOOM,
         mapTypeId: MAP_LAYER_TYPE,
         fullscreenControl: false,
         mapTypeControl: false,
         streetViewControl: false,
-        gestureHandling: "greedy",
-        zoomControl: true,
+        gestureHandling: "none",
+        zoomControl: false,
+        draggable: false,
+        disableDoubleClickZoom: true,
+        keyboardShortcuts: false,
+        scrollwheel: false,
       });
 
       if (zoomListenerRef.current) {
@@ -612,10 +643,14 @@ export function GlobeVisualizationView({
       ? { lat: selectedPlace.lat, lng: selectedPlace.lng }
       : mapCenter;
     map.setCenter(center);
-    map.setZoom(MAP_ENTRY_ZOOM);
-    const zoom = map.getZoom() ?? MAP_ENTRY_ZOOM;
+    map.setZoom(
+      selectedPlace ? MAP_PLACE_ENTRY_ZOOM : MAP_GLOBE_CENTER_ENTRY_ZOOM,
+    );
+    const zoom =
+      map.getZoom() ??
+      (selectedPlace ? MAP_PLACE_ENTRY_ZOOM : MAP_GLOBE_CENTER_ENTRY_ZOOM);
     setMapZoom((previousZoom) => (previousZoom === zoom ? previousZoom : zoom));
-  }, [isMapView]);
+  }, [isMapView, mapCenter, selectedPlace]);
 
   const syncSunState = useCallback(
     (currentDate: Date) => {

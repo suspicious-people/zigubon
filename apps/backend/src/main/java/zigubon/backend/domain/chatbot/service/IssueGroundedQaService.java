@@ -161,10 +161,8 @@ public class IssueGroundedQaService {
     String subjectTitle = matched.subIssue() == null
       ? matched.issue().title()
       : matched.subIssue().title();
-    String summary = matched.subIssue() == null
-      ? matched.issue().summary()
-      : matched.subIssue().summary();
     String focus = resolveQuestionFocus(question);
+    String answerBody = buildFocusedAnswerBody(focus, subjectTitle, matched);
     String sourceSummary = sources
       .stream()
       .limit(3)
@@ -183,18 +181,149 @@ public class IssueGroundedQaService {
 
       %s
 
-      질문: %s
-
       근거:
       %s
       """.formatted(
         countryCode,
         subjectTitle,
         focus,
-        summary == null ? "요약 정보가 아직 준비되지 않았습니다." : summary,
-        question == null ? "상세 설명" : question,
+        answerBody,
         sourceSummary
       ).trim();
+  }
+
+  private String buildFocusedAnswerBody(
+    String focus,
+    String subjectTitle,
+    MatchedIssue matched
+  ) {
+    String summary = matched.subIssue() == null
+      ? matched.issue().summary()
+      : matched.subIssue().summary();
+    String background = matched.subIssue() == null
+      ? matched.issue().background()
+      : matched.subIssue().background();
+
+    if ("중요한 이유".equals(focus)) {
+      return buildImportanceAnswer(subjectTitle, summary, background);
+    }
+    if ("영향".equals(focus)) {
+      return buildImpactAnswer(summary, background);
+    }
+    if ("전망".equals(focus)) {
+      return buildOutlookAnswer(summary, background);
+    }
+
+    return joinAvailableText(
+      "요약 정보가 아직 준비되지 않았습니다.",
+      summary,
+      background
+    );
+  }
+
+  private String buildImportanceAnswer(
+    String subjectTitle,
+    String summary,
+    String background
+  ) {
+    String importanceReason = resolveImportanceReason(
+      subjectTitle,
+      summary,
+      background
+    );
+    String currentSituation = summary == null || summary.isBlank()
+      ? "현재 상황 요약은 아직 준비되지 않았습니다."
+      : summary;
+    String keyPoint = background == null || background.isBlank()
+      ? importanceReason
+      : background;
+
+    return """
+      이 이슈가 중요한 이유는 %s
+
+      현재 상황: %s
+
+      중요한 지점: %s
+
+      봐야 할 것: 이 흐름이 실제 지표, 시장 반응, 정책 판단으로 이어지는지 확인해야 합니다.
+      """.formatted(importanceReason, currentSituation, keyPoint).trim();
+  }
+
+  private String buildImpactAnswer(String summary, String background) {
+    return """
+      영향은 크게 현재 상황과 파급 경로를 함께 봐야 합니다.
+
+      현재 상황: %s
+
+      파급 경로: %s
+      """.formatted(
+        defaultText(summary, "요약 정보가 아직 준비되지 않았습니다."),
+        defaultText(background, "구체적인 영향 경로는 아직 정리되지 않았습니다.")
+      ).trim();
+  }
+
+  private String buildOutlookAnswer(String summary, String background) {
+    return """
+      앞으로는 이 이슈가 일시적인 흐름인지, 실제 지표와 정책 변화로 이어지는지가 중요합니다.
+
+      현재 상황: %s
+
+      관찰 포인트: %s
+      """.formatted(
+        defaultText(summary, "요약 정보가 아직 준비되지 않았습니다."),
+        defaultText(background, "추가로 확인할 배경 정보는 아직 준비되지 않았습니다.")
+      ).trim();
+  }
+
+  private String resolveImportanceReason(
+    String subjectTitle,
+    String summary,
+    String background
+  ) {
+    String normalizedText = normalizeForMatch(
+      "%s %s %s".formatted(subjectTitle, summary, background)
+    );
+
+    if (containsAny(normalizedText, "수출", "반도체", "무역")) {
+      return "한국 경제의 핵심 지표인 수출, 기업 실적, 성장 기대에 바로 연결되기 때문입니다.";
+    }
+    if (containsAny(normalizedText, "금리", "물가", "환율", "가계부채")) {
+      return "금리, 물가, 환율처럼 생활비와 금융시장에 직접 닿는 지표를 흔들 수 있기 때문입니다.";
+    }
+    if (containsAny(normalizedText, "유가", "호르무즈", "선박", "에너지", "물류")) {
+      return "에너지 가격, 수입 물류, 물가 부담처럼 한국 경제의 비용 구조에 직접 영향을 줄 수 있기 때문입니다.";
+    }
+    if (containsAny(normalizedText, "선거", "특검", "정책")) {
+      return "정책 방향과 정치적 불확실성을 바꿔 시장과 생활 정책에 영향을 줄 수 있기 때문입니다.";
+    }
+    if (containsAny(normalizedText, "아동", "청소년", "교육", "학습")) {
+      return "교육 부담, 가계 지출, 아동 복지처럼 생활에 가까운 사회 문제와 연결되기 때문입니다.";
+    }
+
+    return "국가 지표, 시장 반응, 정책 판단에 연결될 수 있는 신호이기 때문입니다.";
+  }
+
+  private boolean containsAny(String value, String... keywords) {
+    for (String keyword : keywords) {
+      if (value.contains(keyword)) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  private String joinAvailableText(String fallback, String... values) {
+    String joined = java.util.Arrays.stream(values)
+      .filter(value -> value != null && !value.isBlank())
+      .reduce((left, right) -> left + "\n\n" + right)
+      .orElse("");
+
+    return joined.isBlank() ? fallback : joined;
+  }
+
+  private String defaultText(String value, String fallback) {
+    return value == null || value.isBlank() ? fallback : value;
   }
 
   private int score(String normalizedQuestion, String title, String summary) {
@@ -242,6 +371,14 @@ public class IssueGroundedQaService {
 
   private String resolveQuestionFocus(String question) {
     String normalizedQuestion = normalizeForMatch(question);
+    if (
+      normalizedQuestion.contains("중요") ||
+      normalizedQuestion.contains("의미") ||
+      normalizedQuestion.contains("시사점") ||
+      normalizedQuestion.contains("핵심")
+    ) {
+      return "중요한 이유";
+    }
     if (normalizedQuestion.contains("영향")) {
       return "영향";
     }

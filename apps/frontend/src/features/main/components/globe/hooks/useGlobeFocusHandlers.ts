@@ -130,10 +130,24 @@ export function useGlobeFocusHandlers({
       const issueExists = selectedCountryIssue.issues.some(
         (issue) => issue.id === issueId,
       );
-      if (!issueExists) return;
 
       setSelectedIssueId(issueId);
       setSelectedSubIssueId(null);
+
+      if (!issueExists) {
+        const center = getPolygonCenter(selectedCountry);
+        const targetAltitude = Math.max(
+          getIssueFocusAltitude(selectedCountry),
+          subIssueZoomThreshold + 0.02,
+        );
+        focusOnCoordinates(
+          center.lat,
+          getUiBiasedLng(center.lng, targetAltitude),
+          targetAltitude,
+          820,
+        );
+        return;
+      }
 
       if (isKoreaSegmentationActive) {
         const targetRegion = koreaIssueRegions.find(

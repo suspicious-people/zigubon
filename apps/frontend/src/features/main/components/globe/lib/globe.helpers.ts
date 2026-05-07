@@ -1,7 +1,3 @@
-import {
-  DEFAULT_ISSUE_TITLES,
-  createIssueList,
-} from "@/features/main/components/globe/lib/globe.constants";
 import type {
   CountryFeature,
   CountryIssueData,
@@ -63,7 +59,7 @@ export const buildFallbackCountryIssue = (
   iso: string,
 ): CountryIssueData => ({
   countryOverview: `${countryName}(${iso}) 관련 기본 브리핑 정보입니다.`,
-  issues: createIssueList(iso, DEFAULT_ISSUE_TITLES),
+  issues: [],
 });
 
 export const getPolygonCenter = (

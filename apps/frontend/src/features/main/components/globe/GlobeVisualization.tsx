@@ -140,6 +140,7 @@ export default function GlobeVisualization({
   const pendingMapLocationFocus = useUiStore(
     (state) => state.pendingMapLocationFocus,
   );
+  const mapDisplayMode = useUiStore((state) => state.mapDisplayMode);
   const clearPendingCountryFocus = useUiStore(
     (state) => state.clearPendingCountryFocus,
   );
@@ -211,6 +212,12 @@ export default function GlobeVisualization({
       const controls = globe.controls();
       if (!controls) return;
 
+      if (mapDisplayMode === "map") {
+        controls.autoRotate = false;
+        controls.autoRotateSpeed = 0;
+        return;
+      }
+
       if (isLabelButtonHoveringRef.current) {
         controls.autoRotate = false;
         controls.autoRotateSpeed = 0;
@@ -227,7 +234,12 @@ export default function GlobeVisualization({
       controls.autoRotate = speed > 0;
       controls.autoRotateSpeed = speed;
     },
-    [getAutoRotateSpeedByAltitude, isLanding, selectedSubIssueId],
+    [
+      getAutoRotateSpeedByAltitude,
+      isLanding,
+      mapDisplayMode,
+      selectedSubIssueId,
+    ],
   );
   const setLabelButtonHoverState = useCallback(
     (hovered: boolean) => {
@@ -251,9 +263,7 @@ export default function GlobeVisualization({
   });
   // GeoJSON 데이터 로드
   useEffect(() => {
-    fetch(
-      "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson",
-    )
+    fetch("/data/natural-earth/ne_110m_admin_0_countries.geojson")
       .then((res) => res.json())
       .then((data: GeoJsonData) => {
         const validCountries = data.features.filter(
@@ -345,7 +355,12 @@ export default function GlobeVisualization({
     }
 
     applyAutoRotateByAltitude(zoomAltitude);
-  }, [applyAutoRotateByAltitude, selectedSubIssueId, zoomAltitude]);
+  }, [
+    applyAutoRotateByAltitude,
+    mapDisplayMode,
+    selectedSubIssueId,
+    zoomAltitude,
+  ]);
 
   useEffect(() => {
     setRightPanelCountry(selectedCountry?.properties.ISO_A3 ?? null);
@@ -445,6 +460,11 @@ export default function GlobeVisualization({
 
   const handleZoom = useCallback(
     (pov: { lat: number; lng: number; altitude: number }) => {
+      if (mapDisplayMode === "map") {
+        applyAutoRotateByAltitude(pov.altitude);
+        return;
+      }
+
       const wasSubIssueZoomLevel =
         previousZoomAltitudeRef.current <=
         SUB_ISSUE_ZOOM_THRESHOLD + SUB_ISSUE_SPLIT_ZOOM_EPSILON;
@@ -468,6 +488,7 @@ export default function GlobeVisualization({
       SUB_ISSUE_SPLIT_ZOOM_EPSILON,
       SUB_ISSUE_ZOOM_THRESHOLD,
       applyAutoRotateByAltitude,
+      mapDisplayMode,
       resolveZoomAnchorIssueIdFromPointer,
     ],
   );
@@ -1064,6 +1085,20 @@ export default function GlobeVisualization({
     ) {
       return;
     }
+    const targetIssue = selectedCountryIssue?.issues.find(
+      (issue) => issue.id === pendingModalIssueFocus.issueId,
+    );
+    if (!targetIssue) {
+      return;
+    }
+    if (
+      pendingModalIssueFocus.subIssueId &&
+      !targetIssue.subIssues.some(
+        (subIssue) => subIssue.id === pendingModalIssueFocus.subIssueId,
+      )
+    ) {
+      return;
+    }
 
     if (modalIssueFocusTimerRef.current) {
       clearTimeout(modalIssueFocusTimerRef.current);
@@ -1071,6 +1106,8 @@ export default function GlobeVisualization({
 
     modalIssueFocusTimerRef.current = setTimeout(() => {
       if (pendingModalIssueFocus.subIssueId) {
+        setSelectedIssueId(pendingModalIssueFocus.issueId);
+        setSelectedSubIssueId(pendingModalIssueFocus.subIssueId);
         handleSubIssueSelectRef.current(pendingModalIssueFocus.subIssueId);
       } else {
         handleIssueSelectRef.current(pendingModalIssueFocus.issueId);
@@ -1078,7 +1115,11 @@ export default function GlobeVisualization({
       setPendingModalIssueFocus(null);
       modalIssueFocusTimerRef.current = null;
     }, 760);
-  }, [pendingModalIssueFocus, selectedCountry?.properties.ISO_A3]);
+  }, [
+    pendingModalIssueFocus,
+    selectedCountry?.properties.ISO_A3,
+    selectedCountryIssue,
+  ]);
 
   const { hoverCountryTopIssue, hoverLayer, hoverSubtitle, hoverTitle } =
     useGlobeHoverContent({
@@ -1103,11 +1144,16 @@ export default function GlobeVisualization({
       selectedCountryIssue.issueFeedStatus?.kind !== "ready" &&
       !isIssuePanelDismissed,
   );
+  const shouldHideIssuePanelByZoom =
+    hideMainIssuesByZoom &&
+    !rightPanel.subIssueId &&
+    !selectedSubIssueId &&
+    !shouldShowCountryIssueStatusPanel;
   const isIssuePanelOpen = Boolean(
     selectedCountry &&
       selectedCountryIssue &&
       (rightPanel.open || shouldShowCountryIssueStatusPanel) &&
-      !hideMainIssuesByZoom,
+      !shouldHideIssuePanelByZoom,
   );
   const requestedPanelIssueId = rightPanel.issueId ?? selectedIssueId;
   const panelSelectedIssueId = selectedCountryIssue?.issues.some(
@@ -1115,8 +1161,13 @@ export default function GlobeVisualization({
   )
     ? requestedPanelIssueId
     : (selectedIssue?.id ?? null);
+  const panelSelectedIssue = panelSelectedIssueId
+    ? (selectedCountryIssue?.issues.find(
+        (issue) => issue.id === panelSelectedIssueId,
+      ) ?? null)
+    : null;
   const requestedPanelSubIssueId = rightPanel.subIssueId ?? selectedSubIssueId;
-  const panelSelectedSubIssueId = selectedIssue?.subIssues.some(
+  const panelSelectedSubIssueId = panelSelectedIssue?.subIssues.some(
     (subIssue) => subIssue.id === requestedPanelSubIssueId,
   )
     ? requestedPanelSubIssueId

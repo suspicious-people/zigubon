@@ -1,0 +1,661 @@
+import {
+  buildCountryAmbiguityReply,
+  buildCountrySelectionReply,
+  buildIssueNotFoundReply,
+  buildIssueNumberOutOfRangeReply,
+  buildIssueOpenReply,
+  buildModalReply,
+  buildSubIssueListReply,
+  buildSubIssueNumberOutOfRangeReply,
+  buildSubIssueOpenReply,
+  buildUnsupportedCountryReply,
+  formatIssueList,
+} from "@/features/main/components/chatbot/core/chatbot.logic";
+import {
+  buildConfirmationReply,
+  createPendingConfirmation,
+  getConfirmationDraftForIntent,
+  type PendingChatbotConfirmation,
+} from "@/features/main/components/chatbot/core/chatbot.confirmation";
+import type {
+  ChatIntent,
+  CountryCatalogItem,
+} from "@/features/main/components/chatbot/intent/chatbot.intent.types";
+import type { ChatbotRecentWeatherContext } from "@/features/main/components/chatbot/core/chatbot.context";
+import { resolveChatbotInfoModalRequest } from "@/features/main/components/chatbot/core/chatbot.modal";
+import type {
+  ChatbotReply,
+  ChatbotRunResult,
+} from "@/features/main/components/chatbot/core/chatbot.types";
+import { API_BASE_URL } from "@/lib/constants";
+import type {
+  ActiveModal,
+  InfoModalState,
+  InfoModalType,
+  MapDisplayMode,
+  MapViewContext,
+  PendingCountryFocus,
+  PendingIssueFocus,
+  PendingMapLocationFocus,
+  PendingSubIssueFocus,
+  RightPanelState,
+} from "@/store/ui-store";
+import type { InfoModalPayload } from "@/store/ui-store";
+import {
+  shouldEscalateUnknownToWeatherQa,
+} from "@/features/main/components/chatbot/hooks/useChatbotIntentRunner.helpers";
+import {
+  buildDatedCountryIssueDetailReply,
+  buildDatedCountryIssueListReply,
+  buildFutureCountryIssueReply,
+  loadCurrentCountryIssueCatalog,
+  resolveCountryIssueDateRequest,
+  resolveCurrentCountryIssue,
+} from "@/features/main/components/chatbot/hooks/useChatbotIssueRunner.helpers";
+import { buildScreenContextReply } from "@/features/main/components/chatbot/hooks/useChatbotScreenContext.helpers";
+import {
+  runGeneralQaIntent,
+  runIssueQaIntent,
+} from "@/features/main/components/chatbot/hooks/useChatbotQaIntentRunner";
+import {
+  runWeatherIntent,
+  runWeatherQaIntent,
+} from "@/features/main/components/chatbot/hooks/useChatbotWeatherIntentRunner";
+
+export type ChatbotTimingLogger = (
+  traceId: string,
+  stage: string,
+  details?: Record<string, string | number | boolean | null | undefined>,
+) => void;
+
+export type UseChatbotIntentRunnerOptions = {
+  activeModal: ActiveModal;
+  closeInfoModal: () => void;
+  closeModal: () => void;
+  closeRightPanel: () => void;
+  countryCatalogById: Map<string, CountryCatalogItem>;
+  infoModal: InfoModalState;
+  isLoggedIn: boolean;
+  logChatbotTiming: ChatbotTimingLogger;
+  logout: () => void;
+  mapDisplayMode: MapDisplayMode;
+  mapViewContext: MapViewContext;
+  openInfoModal: (type: InfoModalType, payload?: InfoModalPayload) => void;
+  openSubIssueRightPanel: (payload: {
+    countryId: string;
+    issueId: string;
+    subIssueId: string;
+  }) => void;
+  lastWeather: ChatbotRecentWeatherContext | null;
+  recentWeatherHistory: ChatbotRecentWeatherContext[];
+  rememberExecutedAction: (
+    actionId: string,
+    params?: Record<string, unknown>,
+  ) => void;
+  rememberWeatherContext: (context: ChatbotRecentWeatherContext) => void;
+  rememberIntentContext: (intent: ChatIntent) => void;
+  requestMapDisplayMode: (mode: "map" | "globe") => void;
+  requestCountryFocus: (payload: PendingCountryFocus) => void;
+  requestIssueFocus: (payload: PendingIssueFocus) => void;
+  requestMapLocationFocus: (payload: PendingMapLocationFocus) => void;
+  requestSubIssueFocus: (payload: PendingSubIssueFocus) => void;
+  rightPanel: RightPanelState;
+  selectedDateTimeIso: string | null;
+  setActiveCountryId: (countryId: string) => void;
+  setPendingConfirmation: (pending: PendingChatbotConfirmation) => void;
+  setSpeechAnswerEnabled: (enabled: boolean) => void;
+  setVoiceModeEnabled: (enabled: boolean) => void;
+  requestSpeechAnswerPreview: () => void;
+  speechAnswerEnabled: boolean;
+  voiceModeEnabled: boolean;
+};
+
+type RunIntentOptions = {
+  skipConfirmation?: boolean;
+};
+
+export function useChatbotIntentRunner(options: UseChatbotIntentRunnerOptions) {
+  const runIntent = (
+    intent: ChatIntent,
+    traceId: string,
+    runOptions?: RunIntentOptions,
+  ): Promise<ChatbotRunResult> => {
+    if (intent.type === "ISSUE_QA") {
+      return runIssueQaIntent(options, intent, traceId);
+    }
+
+    if (intent.type === "WEATHER_QA") {
+      return runWeatherQaIntent(options, intent, traceId);
+    }
+
+    if (intent.type === "GENERAL_QA") {
+      return runGeneralQaIntent(options, intent, traceId);
+    }
+
+    if (
+      intent.type === "UNKNOWN" &&
+      shouldEscalateUnknownToWeatherQa(intent.rawInput)
+    ) {
+      return runWeatherQaIntent(
+        options,
+        {
+          type: "WEATHER_QA",
+          rawInput: intent.rawInput,
+          comparisonLocationName: null,
+        },
+        traceId,
+      );
+    }
+
+    if (intent.type === "WEATHER" && !intent.needsLocation) {
+      return runWeatherIntent(options, intent, traceId);
+    }
+
+    return runNonWeatherIntent(intent, runOptions);
+  };
+
+  const runNonWeatherIntent = async (
+    intent: ChatIntent,
+    runOptions?: RunIntentOptions,
+  ): Promise<ChatbotRunResult> => {
+    const infoModalRequest = resolveChatbotInfoModalRequest(intent);
+    let botReply: ChatbotReply;
+    let handled = false;
+    let resetMessagesBeforeAppend = false;
+
+    if (!runOptions?.skipConfirmation) {
+      const confirmationDraft = getConfirmationDraftForIntent(intent, {
+        activeModal: options.activeModal,
+        infoModal: options.infoModal,
+        isLoggedIn: options.isLoggedIn,
+        rightPanel: options.rightPanel,
+        voiceModeEnabled: options.voiceModeEnabled,
+      });
+
+      if (confirmationDraft) {
+        const pending = createPendingConfirmation(intent, confirmationDraft);
+        options.setPendingConfirmation(pending);
+
+        return {
+          botReply: buildConfirmationReply(pending),
+          handled: false,
+        };
+      }
+    }
+
+    const isCountryIssueIntent =
+      intent.type === "COUNTRY_ISSUE_DETAIL" ||
+      intent.type === "COUNTRY_ISSUE_LIST";
+    const shouldCloseWeatherModal =
+      options.infoModal.open &&
+      options.infoModal.type === "weather" &&
+      isCountryIssueIntent &&
+      intent.country !== null;
+
+    if (shouldCloseWeatherModal) {
+      options.closeInfoModal();
+    }
+
+    if (intent.type === "CLOSE_MODAL") {
+      const hasInfoModalOpen = options.infoModal.open;
+      const hasActiveModalOpen = options.activeModal !== "none";
+      const hasRightPanelOpen =
+        options.rightPanel.open ||
+        options.rightPanel.issueId !== null ||
+        options.rightPanel.subIssueId !== null;
+
+      if (hasInfoModalOpen) {
+        options.closeInfoModal();
+      }
+
+      if (hasActiveModalOpen) {
+        options.closeModal();
+      }
+
+      if (hasRightPanelOpen) {
+        options.closeRightPanel();
+      }
+
+      botReply =
+        hasInfoModalOpen || hasActiveModalOpen || hasRightPanelOpen
+          ? {
+              text: "열려 있던 창을 닫았습니다.",
+              speechText: "열려 있던 창을 닫았습니다.",
+            }
+          : {
+              text: "현재 닫을 수 있는 창이 없습니다.",
+              speechText: "현재 닫을 수 있는 창이 없습니다.",
+            };
+      handled = hasInfoModalOpen || hasActiveModalOpen || hasRightPanelOpen;
+      if (handled) {
+        options.rememberExecutedAction("CLOSE_ACTIVE_SURFACE");
+      }
+    } else if (intent.type === "LOGOUT") {
+      if (!options.isLoggedIn) {
+        botReply = {
+          text: "현재 로그인 상태가 아닙니다.",
+          speechText: "현재 로그인 상태가 아닙니다.",
+        };
+      } else {
+        try {
+          await fetch(`${API_BASE_URL}/api/auth/logout`, {
+            method: "POST",
+            credentials: "include",
+          });
+        } finally {
+          options.logout();
+          options.closeModal();
+        }
+
+        botReply = {
+          text: "로그아웃했습니다.",
+          speechText: "로그아웃했습니다.",
+        };
+        handled = true;
+        options.rememberExecutedAction("LOGOUT");
+      }
+    } else if (intent.type === "DISABLE_VOICE_MODE") {
+      if (!options.voiceModeEnabled) {
+        botReply = {
+          text: "음성모드는 이미 꺼져 있습니다.",
+          speechText: "음성모드는 이미 꺼져 있습니다.",
+        };
+      } else {
+        options.setVoiceModeEnabled(false);
+        botReply = {
+          text: "음성모드를 껐습니다.",
+          speechText: "음성모드를 껐습니다.",
+        };
+        handled = true;
+        options.rememberExecutedAction("DISABLE_VOICE_MODE");
+      }
+    } else if (intent.type === "ENABLE_VOICE_MODE") {
+      if (options.voiceModeEnabled) {
+        botReply = {
+          text: "음성모드는 이미 켜져 있습니다.",
+          speechText: "음성모드는 이미 켜져 있습니다.",
+        };
+      } else {
+        options.setVoiceModeEnabled(true);
+        botReply = {
+          text: "음성모드를 켰습니다.",
+          speechText: "음성모드를 켰습니다.",
+        };
+        handled = true;
+        options.rememberExecutedAction("ENABLE_VOICE_MODE");
+      }
+    } else if (intent.type === "ENABLE_SPEECH_ANSWER") {
+      if (options.speechAnswerEnabled) {
+        botReply = {
+          text: "음성답변은 이미 켜져 있습니다.",
+          speechText: "음성답변은 이미 켜져 있습니다.",
+        };
+      } else {
+        options.setSpeechAnswerEnabled(true);
+        botReply = {
+          text: "음성답변을 켰습니다.",
+          speechText: "음성답변을 켰습니다.",
+        };
+        handled = true;
+        options.rememberExecutedAction("ENABLE_SPEECH_ANSWER");
+      }
+    } else if (intent.type === "DISABLE_SPEECH_ANSWER") {
+      if (!options.speechAnswerEnabled) {
+        botReply = {
+          text: "음성답변은 이미 꺼져 있습니다.",
+        };
+      } else {
+        options.setSpeechAnswerEnabled(false);
+        botReply = {
+          text: "음성답변을 껐습니다.",
+        };
+        handled = true;
+        options.rememberExecutedAction("DISABLE_SPEECH_ANSWER");
+      }
+    } else if (intent.type === "READ_TEXT_ALOUD") {
+      botReply = buildModalReply(intent);
+      handled = true;
+      options.rememberExecutedAction("READ_TEXT_ALOUD");
+    } else if (intent.type === "CLEAR_CHAT_MESSAGES") {
+      botReply = {
+        text: "채팅 기록을 지웠습니다.",
+        speechText: "채팅 기록을 지웠습니다.",
+      };
+      handled = true;
+      resetMessagesBeforeAppend = true;
+      options.rememberExecutedAction("CLEAR_CHAT_MESSAGES");
+    } else if (intent.type === "MAP_VIEW") {
+      options.requestMapDisplayMode("map");
+      botReply = {
+        text: "현재 지구본 중심 기준으로 Google 지도 화면으로 전환했습니다.",
+        speechText: "현재 지구본 중심 기준으로 Google 지도 화면으로 전환했습니다.",
+      };
+      handled = true;
+      options.rememberExecutedAction("SWITCH_MAP_DISPLAY_MODE", {
+        mode: "map",
+      });
+    } else if (intent.type === "GLOBE_VIEW") {
+      options.requestMapDisplayMode("globe");
+      botReply = {
+        text: "3D 지구본 화면으로 전환했습니다.",
+        speechText: "3D 지구본 화면으로 전환했습니다.",
+      };
+      handled = true;
+      options.rememberExecutedAction("SWITCH_MAP_DISPLAY_MODE", {
+        mode: "globe",
+      });
+    } else if (intent.type === "SCREEN_CONTEXT") {
+      botReply = buildScreenContextReply(options);
+      handled = true;
+      options.rememberExecutedAction("EXPLAIN_CURRENT_SCREEN");
+    } else if (intent.type === "COUNTRY_ISSUE_DETAIL") {
+      if (!intent.country) {
+        botReply =
+          intent.unsupportedCountryNames.length > 0
+            ? buildUnsupportedCountryReply(
+                intent.unsupportedCountryNames,
+                intent.candidateCountries,
+                Array.from(options.countryCatalogById.values()),
+                intent.dateText,
+              )
+            : intent.candidateCountries.length >= 2
+              ? buildCountryAmbiguityReply(
+                  intent.candidateCountries,
+                  intent.dateText,
+                  intent.issueNumber,
+                )
+              : buildCountrySelectionReply();
+      } else {
+        const dateRequest = resolveCountryIssueDateRequest(
+          intent.rawInput,
+          intent.dateText,
+        );
+        if (dateRequest) {
+          botReply =
+            dateRequest.kind === "future"
+              ? buildFutureCountryIssueReply(intent.country, dateRequest)
+              : await buildDatedCountryIssueDetailReply(intent, dateRequest);
+          handled = true;
+          options.rememberExecutedAction(
+            dateRequest.kind === "future"
+              ? "REJECT_FUTURE_COUNTRY_ISSUES"
+              : "SHOW_COUNTRY_ISSUES_AS_OF",
+            {
+              countryId: intent.country.countryId,
+              asOf: dateRequest.kind === "past" ? dateRequest.asOf : null,
+            },
+          );
+        } else {
+          const currentCountry = await loadCurrentCountryIssueCatalog(
+            intent.country,
+            null,
+          );
+          const currentIssue = resolveCurrentCountryIssue(
+            intent,
+            currentCountry,
+          );
+          const currentIssueNumber = currentIssue
+            ? currentCountry.issues.findIndex(
+                (issue) => issue.id === currentIssue.id,
+              ) + 1
+            : null;
+
+          if (currentIssue && currentIssueNumber) {
+            options.requestIssueFocus({
+              countryId: currentCountry.countryId,
+              issueId: currentIssue.id,
+            });
+            options.setActiveCountryId(currentCountry.countryId);
+            botReply = buildIssueOpenReply(
+              currentCountry,
+              currentIssue,
+              currentIssueNumber,
+            );
+            handled = true;
+            options.rememberExecutedAction("OPEN_ISSUE_DETAIL", {
+              countryId: currentCountry.countryId,
+              issueId: currentIssue.id,
+            });
+          } else if (intent.referenceType === "number" && intent.issueNumber) {
+            options.requestCountryFocus({
+              countryId: currentCountry.countryId,
+            });
+            options.setActiveCountryId(currentCountry.countryId);
+            botReply = buildIssueNumberOutOfRangeReply(
+              currentCountry,
+              intent.issueNumber,
+            );
+            handled = true;
+            options.rememberExecutedAction("OPEN_COUNTRY_ISSUES", {
+              countryId: currentCountry.countryId,
+              requestedIssueNumber: intent.issueNumber,
+            });
+          } else {
+            options.requestCountryFocus({
+              countryId: currentCountry.countryId,
+            });
+            options.setActiveCountryId(currentCountry.countryId);
+            botReply = buildIssueNotFoundReply(currentCountry);
+            handled = true;
+            options.rememberExecutedAction("OPEN_COUNTRY_ISSUES", {
+              countryId: currentCountry.countryId,
+            });
+          }
+        }
+      }
+    } else if (intent.type === "COUNTRY_ISSUE_LIST") {
+      if (!intent.country) {
+        botReply =
+          intent.unsupportedCountryNames.length > 0
+            ? buildUnsupportedCountryReply(
+                intent.unsupportedCountryNames,
+                intent.candidateCountries,
+                Array.from(options.countryCatalogById.values()),
+                intent.dateText,
+              )
+            : intent.candidateCountries.length >= 2
+              ? buildCountryAmbiguityReply(
+                  intent.candidateCountries,
+                  intent.dateText,
+                  null,
+                )
+              : buildCountrySelectionReply();
+      } else {
+        const dateRequest = resolveCountryIssueDateRequest(
+          intent.rawInput,
+          intent.dateText,
+        );
+        if (dateRequest) {
+          botReply =
+            dateRequest.kind === "future"
+              ? buildFutureCountryIssueReply(intent.country, dateRequest)
+              : await buildDatedCountryIssueListReply(
+                  intent.country,
+                  dateRequest,
+                );
+          options.rememberExecutedAction(
+            dateRequest.kind === "future"
+              ? "REJECT_FUTURE_COUNTRY_ISSUES"
+              : "SHOW_COUNTRY_ISSUES_AS_OF",
+            {
+              countryId: intent.country.countryId,
+              asOf: dateRequest.kind === "past" ? dateRequest.asOf : null,
+            },
+          );
+        } else {
+          const currentCountry = await loadCurrentCountryIssueCatalog(
+            intent.country,
+            null,
+          );
+          options.requestCountryFocus({
+            countryId: currentCountry.countryId,
+          });
+          options.setActiveCountryId(currentCountry.countryId);
+          botReply = {
+            text: formatIssueList(
+              currentCountry.countryName,
+              currentCountry.issues,
+            ),
+            speechText: `${currentCountry.countryName}의 주요 이슈를 화면에 열었습니다.`,
+          };
+          options.rememberExecutedAction("OPEN_COUNTRY_ISSUES", {
+            countryId: currentCountry.countryId,
+          });
+        }
+        handled = true;
+      }
+    } else if (intent.type === "SUB_ISSUE_LIST") {
+      if (!intent.country) {
+        botReply = buildCountrySelectionReply();
+      } else if (!intent.issue) {
+        botReply = {
+          text: "현재 열린 이슈가 없습니다. 먼저 하위 이슈를 볼 이슈를 선택해 주세요.",
+          speechText:
+            "현재 열린 이슈가 없습니다. 먼저 하위 이슈를 볼 이슈를 선택해 주세요.",
+        };
+      } else {
+        const firstSubIssue = intent.issue.subIssues[0] ?? null;
+
+        if (firstSubIssue) {
+          options.requestSubIssueFocus({
+            countryId: intent.country.countryId,
+            issueId: intent.issue.id,
+            subIssueId: firstSubIssue.id,
+          });
+          options.openSubIssueRightPanel({
+            countryId: intent.country.countryId,
+            issueId: intent.issue.id,
+            subIssueId: firstSubIssue.id,
+          });
+        } else {
+          options.requestIssueFocus({
+            countryId: intent.country.countryId,
+            issueId: intent.issue.id,
+          });
+        }
+        options.setActiveCountryId(intent.country.countryId);
+        botReply = buildSubIssueListReply(intent.country, intent.issue);
+        handled = true;
+        options.rememberExecutedAction("OPEN_SUB_ISSUE_LIST", {
+          countryId: intent.country.countryId,
+          issueId: intent.issue.id,
+          defaultSubIssueId: firstSubIssue?.id ?? null,
+        });
+      }
+    } else if (intent.type === "SUB_ISSUE_DETAIL") {
+      if (!intent.country) {
+        botReply = buildCountrySelectionReply();
+      } else if (!intent.issue) {
+        botReply = {
+          text: "현재 열린 이슈가 없습니다. 먼저 하위 이슈를 볼 이슈를 선택해 주세요.",
+          speechText:
+            "현재 열린 이슈가 없습니다. 먼저 하위 이슈를 볼 이슈를 선택해 주세요.",
+        };
+      } else if (
+        intent.referenceType === "number" &&
+        intent.subIssueNumber &&
+        !intent.subIssue
+      ) {
+        botReply = buildSubIssueNumberOutOfRangeReply(
+          intent.issue,
+          intent.subIssueNumber,
+        );
+        handled = true;
+        options.rememberExecutedAction("REJECT_OUT_OF_RANGE_SUB_ISSUE", {
+          countryId: intent.country.countryId,
+          issueId: intent.issue.id,
+          requestedSubIssueNumber: intent.subIssueNumber,
+        });
+      } else if (!intent.subIssue || !intent.subIssueNumber) {
+        botReply = {
+          text: `말씀하신 하위 이슈를 찾지 못했습니다.\n\n화면의 하위 이슈 목록에서 가능한 항목을 선택해 주세요.`,
+          speechText:
+            "말씀하신 하위 이슈를 찾지 못했습니다. 화면의 하위 이슈 목록에서 다시 선택해 주세요.",
+        };
+      } else {
+        const shouldSwitchSubIssueInPlace =
+          options.rightPanel.countryId === intent.country.countryId &&
+          options.rightPanel.issueId === intent.issue.id &&
+          options.rightPanel.mode === "subissue";
+
+        if (!shouldSwitchSubIssueInPlace) {
+          options.requestSubIssueFocus({
+            countryId: intent.country.countryId,
+            issueId: intent.issue.id,
+            subIssueId: intent.subIssue.id,
+          });
+        }
+        options.openSubIssueRightPanel({
+          countryId: intent.country.countryId,
+          issueId: intent.issue.id,
+          subIssueId: intent.subIssue.id,
+        });
+        options.setActiveCountryId(intent.country.countryId);
+        botReply = buildSubIssueOpenReply(
+          intent.country,
+          intent.issue,
+          intent.subIssue,
+          intent.subIssueNumber,
+        );
+        handled = true;
+        options.rememberExecutedAction("OPEN_SUB_ISSUE_DETAIL", {
+          countryId: intent.country.countryId,
+          issueId: intent.issue.id,
+          subIssueId: intent.subIssue.id,
+        });
+      }
+    } else if (intent.type === "SUB_ISSUE_BACK") {
+      if (!intent.country || !intent.issue) {
+        botReply = {
+          text: "현재 돌아갈 이슈 화면을 찾지 못했습니다.",
+          speechText: "현재 돌아갈 이슈 화면을 찾지 못했습니다.",
+        };
+      } else {
+        options.requestIssueFocus({
+          countryId: intent.country.countryId,
+          issueId: intent.issue.id,
+        });
+        options.setActiveCountryId(intent.country.countryId);
+        botReply = {
+          text: `"${intent.issue.title}" 하위 이슈에서 나와 이슈 화면으로 돌아왔습니다.`,
+          speechText: `${intent.issue.title} 이슈 화면으로 돌아왔습니다.`,
+        };
+        handled = true;
+        options.rememberExecutedAction("BACK_FROM_SUB_ISSUE", {
+          countryId: intent.country.countryId,
+          issueId: intent.issue.id,
+        });
+      }
+    } else {
+      botReply = buildModalReply(intent);
+      handled =
+        intent.type === "GREETING" ||
+        intent.type === "THANKS" ||
+        intent.type === "PERSONAL_ISSUE" ||
+        intent.type === "WORLD_TOP_ISSUE" ||
+        (intent.type === "WEATHER" && !intent.needsLocation);
+    }
+
+    if (infoModalRequest) {
+      options.openInfoModal(infoModalRequest.type, infoModalRequest.payload);
+      options.rememberExecutedAction("OPEN_INFO_MODAL", {
+        type: infoModalRequest.type,
+      });
+    }
+
+    options.rememberIntentContext(intent);
+
+    return {
+      botReply,
+      forceSpeech:
+        intent.type === "ENABLE_SPEECH_ANSWER" ||
+        intent.type === "READ_TEXT_ALOUD",
+      handled,
+      resetMessagesBeforeAppend,
+    };
+  };
+
+  return {
+    runIntent,
+  };
+}
