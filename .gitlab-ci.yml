@@ -8,15 +8,16 @@
 #   - EC2_USER : 서버 접속 유저명 (예: ubuntu)
 #   - MATTERMOST_WEBHOOK_URL : Mattermost 알림을 위한 Webhook URL
 
-# 중복 파이프라인 방지:
-# MR이 열려있는 브랜치에 push하면 branch 파이프라인은 생성하지 않고
-# merge_request_event 파이프라인만 생성함
+# 파이프라인 생성 정책:
+# - MR 이벤트에서는 validate 파이프라인을 생성한다.
+# - develop 브랜치 push에서는 validate 파이프라인을 생성한다.
+# - master 브랜치 push에서는 deploy 파이프라인을 생성한다.
+# - 그 외 브랜치 push에서는 파이프라인을 생성하지 않는다.
 workflow:
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'   # MR 파이프라인 허용
-    - if: '$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS'
-      when: never                                           # MR 있는 브랜치 push 시 branch 파이프라인 차단
-    - if: '$CI_COMMIT_BRANCH'                              # MR 없는 브랜치 push는 허용 (master 배포 등)
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^(develop|master)$/'
+    - when: never
 
 variables:
   DOCKER_DRIVER: overlay2
