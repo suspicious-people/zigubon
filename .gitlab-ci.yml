@@ -81,6 +81,7 @@ frontend-sonarqube:
     SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/zigubon
     SPRING_DATA_REDIS_HOST: redis
     GRADLE_USER_HOME: "$CI_PROJECT_DIR/apps/backend/.gradle"
+    BACKEND_CACHE_POLICY: pull
   before_script:
     - cd apps/backend
     - chmod +x gradlew
@@ -90,7 +91,11 @@ backend-validate:
   stage: validate
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'   # 모든 MR에서 실행 (feature→develop, develop→master 포함)
+      variables:
+        BACKEND_CACHE_POLICY: pull
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH != "master"'
+      variables:
+        BACKEND_CACHE_POLICY: pull-push
   script:
     - ./gradlew clean test --parallel
   cache:
@@ -100,7 +105,7 @@ backend-validate:
     paths:
       - apps/backend/.gradle/caches/
       - apps/backend/.gradle/wrapper/
-    policy: pull-push
+    policy: $BACKEND_CACHE_POLICY
 
 backend-sonarqube:
   <<: *backend-base
