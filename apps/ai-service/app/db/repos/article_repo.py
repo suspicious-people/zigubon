@@ -93,3 +93,32 @@ def get_raw_articles_for_clustering(conn, limit=2000):
 
     logger.info("[article_repo] RAW 기사 %d건 로드 완료", len(articles_data))
     return articles_data
+
+
+def get_articles_by_issue_id(conn, issue_id: str):
+    with conn.cursor() as cur:
+        query = """
+                SELECT id, \
+                       original_title    as title, \
+                       original_content  as content, \
+                       published_at, \
+                       collected_at, \
+                       original_language as lang, \
+                       embedding -- 형변환 제거하고 그대로 가져오기
+                FROM articles
+                WHERE issue_id = %s::uuid 
+              AND processing_status = 'CLUSTERED'
+                ORDER BY published_at ASC NULLS LAST \
+                """
+        cur.execute(query, (issue_id,))
+        columns = [desc[0] for desc in cur.description]
+
+        # 결과를 가져올 때 embedding 문자열('[0.1, 0.2, ...]')을 리스트로 파싱
+        results = []
+        for row in cur.fetchall():
+            d = dict(zip(columns, row))
+            if isinstance(d['embedding'], str):
+                d['embedding'] = [float(x) for x in d['embedding'].strip('[]').split(',')]
+            results.append(d)
+
+        return results

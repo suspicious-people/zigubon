@@ -1,25 +1,72 @@
 import logging
-import time
 import numpy as np
-import re
-from psycopg2.extras import execute_values
 from app.db.postgres import get_connection
+from psycopg2.extras import execute_values
 from app.db.repos.article_repo import get_raw_articles_for_clustering
 from app.collection.preprocess import preprocess_articles, group_by_country
 from app.clustering.embedder import embed_documents
 from app.clustering.cluster_builder import build_issue_clusters
 from app.collection.models import Article
 from app.core.llm.gemini_client import GeminiClient
+from app.collection.gnews_fetcher import GNewsFetcher
+import asyncio
 
 logger = logging.getLogger("ai_service")
 
 
-def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000):
-    logger.info("[pipeline] 1~2단계 통합 파이프라인 시작 (배칭 모드)")
+def build_sub_clusters(articles: list, embeddings: np.ndarray):
+    """
+    특정 ROOT 이슈 내의 기사들을 대상으로 2차 군집화(SUB)를 수행하는 함수입니다.
+
+    Args:
+        articles (list): 1차 군집 기사 + GNews 추가 수집 기사가 합쳐진 Article 객체 리스트
+        embeddings (np.ndarray): 위 기사들에 대응하는 임베딩 벡터 배열 (N x Vector_Size)
+
+    Returns:
+        dict: {서브_라벨_번호: [기사_인덱스_리스트]} 형태의 결과
+    """
+    from sklearn.cluster import DBSCAN
+
+    # 1. 데이터가 너무 적으면 군집화를 할 수 없으므로 빈 결과 반환
+    if len(articles) < 2:
+        logger.info("[sub-clustering] 기사 수가 너무 적어 군집화를 건너뜁니다.")
+        return {}
+
+    # 2. DBSCAN 모델 설정
+    # eps: 기사 간의 '코사인 거리'가 0.35 이내면 같은 이슈로 묶음 (값이 작을수록 엄격함)
+    # min_samples: 최소 2개 이상의 기사가 모여야 하나의 'SUB 이슈'로 인정
+    clustering_model = DBSCAN(eps=0.35, min_samples=2, metric="cosine")
+
+    # 3. 군집화 실행
+    # labels에는 각 기사별로 소속된 그룹 번호가 매겨짐 (예: [0, 0, 1, -1, 0, 1...])
+    # -1은 어디에도 속하지 못한 '노이즈' 기사를 의미함
+    labels = clustering_model.fit_predict(embeddings)
+
+    # 4. 결과를 딕셔너리 형태로 예쁘게 정리
+    clusters = {}
+    for idx, label in enumerate(labels):
+        # 노이즈(-1)는 서브 이슈로 만들지 않고 버림
+        if label == -1:
+            continue
+
+        if label not in clusters:
+            clusters[label] = []
+
+        # 해당 그룹 번호에 기사의 인덱스(번호)를 추가
+        clusters[label].append(idx)
+
+    logger.info(f"[sub-clustering] 총 {len(articles)}개 기사 중 {len(clusters)}개의 서브 그룹 발견!")
+
+    # 예: {0: [0, 1, 4], 1: [2, 5]} -> 0번 그룹에 0,1,4번 기사가 모였다는 뜻
+    return clusters
+
+async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000):
+    logger.info("[pipeline] 비동기 통합 파이프라인 시작")
     COUNTRY_MAP = {"ko": "한국", "ja": "일본", "en": "미국", "ar": "아랍"}
     COUNTRY_ISO_MAP = {"ko": "KR", "ja": "JP", "en": "US", "ar": "SA"}
 
     gemini = GeminiClient()
+    gnews_fetcher = GNewsFetcher(max_results=50)
 
     with get_connection() as conn:
         raw_data = get_raw_articles_for_clustering(conn, limit=limit)
@@ -39,19 +86,13 @@ def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000):
 
         preprocessed_articles = preprocess_articles(articles)
         grouped_articles = group_by_country(preprocessed_articles)
-
-        embeddings_dict = {}
-        for country_code, country_articles in grouped_articles.items():
-            embeddings_dict[country_code] = embed_documents([a.clean_text for a in country_articles])
-
+        embeddings_dict = {c: embed_documents([a.clean_text for a in arts]) for c, arts in grouped_articles.items()}
         cluster_output = build_issue_clusters(grouped_articles, embeddings_dict)
 
         try:
             with conn.cursor() as cur:
                 from app.db.repos.issue_repo import create_pipeline_run, update_pipeline_status
                 run_id = create_pipeline_run(cur)
-
-                total_processed_articles = 0
                 article_update_data = []
 
                 for country_code, data in cluster_output.items():
@@ -63,135 +104,146 @@ def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000):
                     res = cur.fetchone()
                     country_id = res[0] if res else None
 
-                    total_count_in_country = len(grouped_articles[country_code])
+                    # 1. ROOT 제목 요약 (Gemini)
+                    valid_issues_data = [i for i in data['results'] if i.article_count >= 3]
+                    batch_payload = [{"country": country_code,
+                                      "titles": [grouped_articles[country_code][idx].title for idx in
+                                                 issue.article_indices[:10]]} for issue in valid_issues_data]
+                    summarized_titles = gemini.summarize_all_issues(batch_payload)
 
-                    batch_payload = []
-                    valid_issues_data = []
+                    # --- [비동기 병렬 수집 구간] ---
+                    fetch_tasks = []
+                    issue_final_titles = []
 
-                    for issue_data in data['results']:
-                        if issue_data.article_count < 3:
-                            continue
-
-                        issue_articles = [grouped_articles[country_code][idx] for idx in issue_data.article_indices]
-                        titles = [re.sub(r'[\r\n\t]+', ' ', a.title).strip() for a in issue_articles[:10]]
-
-                        batch_payload.append({"country": country_code, "titles": titles})
-                        valid_issues_data.append(issue_data)
-
-                    if not batch_payload:
-                        continue
-
-                    # --- [Gemini 호출 및 503 대응 재시도] ---
-                    logger.info(f"[{country_code}] {len(batch_payload)}개 이슈 요약 요청 시작...")
-                    summarized_results = []
-                    for retry_count in range(2):  # 최대 2회 시도
-                        summarized_results = gemini.summarize_all_issues(batch_payload)
-                        if summarized_results: break
-                        logger.warning(f"[{country_code}] 요약 결과 없음, {retry_count + 1}회 재시도 중...")
-                        time.sleep(2)
-
-                    # --- [동적 매핑 로직] ---
                     for idx, issue_data in enumerate(valid_issues_data):
-                        final_title = "이슈 분석 중"
+                        # 제목 매핑 로직 (생략 방지용 기본값)
+                        title = summarized_titles[idx].get('headline', "이슈 분석 중") if summarized_titles and idx < len(
+                            summarized_titles) else "이슈 분석 중"
+                        issue_final_titles.append(title)
 
-                        if summarized_results:
-                            for res in summarized_results:
-                                # 1. 인덱스 찾기: 키 이름에 '번호', 'number', 'index', 'idx' 포함된 값 대조
-                                res_idx = None
-                                for k, v in res.items():
-                                    if any(word in k.lower() for word in ["issue", "번호", "index", "idx"]):
-                                        res_idx = v
-                                        break
+                        # 50개 미만인 이슈들만 수집 태스크(Task) 생성
+                        if issue_data.article_count < 50:
+                            fetch_tasks.append(
+                                gnews_fetcher.fetch_by_keywords(keywords=[title], lang=country_code, country=iso2_code))
+                        else:
+                            fetch_tasks.append(None)
 
-                                # 2. 인덱스 매칭 시 내용 추출
-                                if res_idx is not None and str(res_idx) == str(idx):
-                                    # 'issue/번호' 키를 제외한 나머지 키 중 요약 텍스트('headline', '요약' 등) 추출
-                                    content_keys = [k for k in res.keys() if not any(
-                                        word in k.lower() for word in ["issue", "번호", "index", "idx"])]
+                    # gather를 통해 모든 국가/이슈의 수집을 '동시에' 진행합니다.
+                    logger.info(f"🚀 [{country_code}] 병렬 보강 수집 시작...")
 
-                                    if content_keys:
-                                        raw_val = res[content_keys[0]]
-                                        final_title = str(raw_val[0]) if isinstance(raw_val, list) and raw_val else str(
-                                            raw_val)
-                                        final_title = final_title.strip().strip('"').strip("'").strip(',').strip()
-                                    break
+                    async def safe_fetch(task):
+                        if task is None:
+                            return []
+                        return await task
 
-                        if final_title == "이슈 분석 중" or not final_title:
-                            # 매핑 실패 시의 백업: 리스트 순서라도 믿고 가져옴 (안전장치)
-                            if idx < len(summarized_results):
-                                fallback_res = summarized_results[idx]
-                                # 인덱스 키가 아닌 다른 키의 값을 가져옴
-                                fallback_keys = [k for k in fallback_res.keys() if
-                                                 not any(word in k.lower() for word in ["issue", "번호", "index", "idx"])]
-                                if fallback_keys:
-                                    final_title = str(fallback_res[fallback_keys[0]]).strip()
+                    extra_raw_list = await asyncio.gather(*(safe_fetch(t) for t in fetch_tasks))
 
-                        # (D) 이슈 저장
-                        issue_articles = [grouped_articles[country_code][idx] for idx in issue_data.article_indices]
+                    for idx, (issue_data, extra_raw) in enumerate(zip(valid_issues_data, extra_raw_list)):
+                        final_title = issue_final_titles[idx]
+                        cur_arts = [grouped_articles[country_code][i] for i in issue_data.article_indices]
+                        cur_embs = embeddings_dict[country_code][issue_data.article_indices]
 
+                        if extra_raw:
+                            pre_extra = preprocess_articles(extra_raw)
+                            if pre_extra:
+                                extra_embs = embed_documents([a.clean_text for a in pre_extra])
+                                cur_arts += pre_extra
+                                cur_embs = np.vstack([cur_embs, extra_embs])
+
+                        # 2차 군집화 (SUB)
+                        sub_clusters = build_sub_clusters(cur_arts, cur_embs)
+
+                        # ROOT 저장
                         cur.execute(
-                            """
-                            INSERT INTO issues (issue_type, title_ko, representative_country_id, pipeline_run_id,
-                                                hot_score, article_count, embedding)
-                            VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id
-                            """,
+                            "INSERT INTO issues (issue_type, title_ko, representative_country_id, pipeline_run_id, hot_score, article_count, embedding) VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
                             ('ROOT', final_title, country_id, run_id,
-                             (issue_data.article_count / total_count_in_country) * 100,
-                             issue_data.article_count,np.mean(embeddings_dict[country_code][issue_data.article_indices], axis=0).tolist())
-                        )
-                        issue_id = cur.fetchone()[0]
+                             (len(cur_arts) / len(grouped_articles[country_code])) * 100, len(cur_arts),
+                             np.mean(cur_embs, axis=0).tolist()))
+                        root_id = cur.fetchone()[0]
 
-                        country_mapping_data = []
-                        for i, article_obj in enumerate(issue_articles):
-                            # 1. 국가 매핑 데이터 준비
-                            country_mapping_data.append((str(article_obj.id), country_id, 'PRIMARY', 1.0))
+                        # SUB 저장 (Gemini 요약 포함)
+                        if sub_clusters:
+                            sub_payload = [{"country": country_code, "titles": [cur_arts[i].title for i in indices[:5]]}
+                                           for _, indices in sub_clusters.items()]
+                            sub_titles_res = gemini.summarize_all_issues(sub_payload)
 
-                            # 2. 기사 업데이트 데이터 준비 (버그 수정: issue_obj_idx -> 실제 인덱스)
-                            actual_emb_idx = issue_data.article_indices[i]
-                            article_update_data.append((
-                                str(issue_id),
-                                'CLUSTERED',
-                                embeddings_dict[country_code][actual_emb_idx].tolist(),
-                                1.0,
-                                str(article_obj.id)
-                            ))
+                            for s_idx, (sub_label, sub_indices) in enumerate(sub_clusters.items()):
+                                sub_t = sub_titles_res[s_idx].get('headline', cur_arts[sub_indices[0]].title[
+                                    :50]) if sub_titles_res and s_idx < len(sub_titles_res) else cur_arts[
+                                    sub_indices[0]].title[:50]
+                                cur.execute(
+                                    "INSERT INTO issues (issue_type, title_ko, parent_id, representative_country_id, pipeline_run_id, article_count, embedding) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                                    ('SUB', sub_t, root_id, country_id, run_id, len(sub_indices),
+                                     np.mean(cur_embs[sub_indices], axis=0).tolist()))
 
-                if article_update_data:
-                    update_query = """
-                                   UPDATE articles AS a \
-                                   SET issue_id = v.issue_id::uuid, processing_status = v.status, 
-                        embedding = v.emb::vector, cluster_score = v.score::numeric
-                                   FROM (VALUES %s) AS v(issue_id, status, emb, score, id) \
-                                   WHERE a.id = v.id::uuid \
-                                   """
-                    execute_values(cur, update_query, article_update_data)
-                    total_processed_articles = len(article_update_data)
+                        for i, art in enumerate(cur_arts):
+                            if art.id: article_update_data.append(
+                                (str(root_id), 'CLUSTERED', cur_embs[i].tolist(), 1.0, str(art.id)))
 
-                update_pipeline_status(cur, run_id, total_processed_articles)
-                conn.commit()
-                logger.info(f"[pipeline] 배칭 요약 및 DB 저장 완료: {total_processed_articles}건")
+                    if article_update_data:
+                        execute_values(cur,
+                                       "UPDATE articles AS a SET issue_id = v.issue_id::uuid, processing_status = v.status, embedding = v.emb::vector, cluster_score = v.score::numeric FROM (VALUES %s) AS v(issue_id, status, emb, score, id) WHERE a.id = v.id::uuid",
+                                       article_update_data)
+
+                    update_pipeline_status(cur, run_id, len(article_update_data))
+                    conn.commit()
 
         except Exception as e:
             conn.rollback()
-            logger.error(f"[pipeline] 처리 실패: {e}")
+            logger.error(f"실패: {e}")
             raise e
-
     return cluster_output
 
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    logger.info("=== 🚀 1단계 클러스터링 파이프라인 테스트 시작 ===")
+    logger.info("=== 🌍 국가별/이슈별 상세 군집 결과 리포트 🌍 ===")
+
+    ISO2_MAP = {"ko": "KR", "ja": "JP", "en": "US", "ar": "SA"}
 
     try:
-        result = run_clustering_pipeline(limit=2000, min_article_count=50)
+        # asyncio.run을 사용하여 최상위에서 한 번만 호출
+        result = asyncio.run(run_clustering_pipeline(limit=2000, min_article_count=50))
 
         if result:
-            logger.info("=== ✅ 테스트 성공! 국가별 결과 요약 ===")
-            for country, data in result.items():
-                logger.info(f"📍 국가: {country} | 이슈 개수: {len(data['results'])}개")
+            from app.db.postgres import get_connection
+
+            with get_connection() as conn:
+                with conn.cursor() as cur:
+                    # 이번 실행에서 생성된 가장 최신 pipeline_run_id 조회
+                    cur.execute("SELECT id FROM pipeline_runs ORDER BY created_at DESC LIMIT 1")
+                    run_id = cur.fetchone()[0]
+
+                    for lang_code in result.keys():
+                        target_iso2 = ISO2_MAP.get(lang_code, lang_code.upper())
+
+                        # 해당 국가의 ROOT 이슈들과 그 아래 딸린 SUB 개수 매핑
+                        cur.execute("""
+                                    SELECT r.id, COUNT(s.id) as sub_cnt
+                                    FROM issues r
+                                             LEFT JOIN issues s ON s.parent_id = r.id AND s.issue_type = 'SUB'
+                                             JOIN countries c ON r.representative_country_id = c.id
+                                    WHERE r.issue_type = 'ROOT'
+                                      AND c.iso2 = %s
+                                      AND r.pipeline_run_id = %s
+                                    GROUP BY r.id
+                                    ORDER BY r.id ASC
+                                    """, (target_iso2, run_id))
+
+                        rows = cur.fetchall()
+
+                        print(f"\n📍 국가: {lang_code.upper()}")
+                        print("-" * 35)
+
+                        if not rows:
+                            print("생성된 이슈가 없습니다.")
+                        else:
+                            for i, (_, sub_cnt) in enumerate(rows, 1):
+                                print(f"이슈 {i:<2} : SUB {sub_cnt:>2}개")
+
+                        print("-" * 35)
         else:
             logger.warning("⚠️ 처리된 데이터가 없습니다.")
 
     except Exception as e:
-        logger.error(f"❌ 테스트 중 에러 발생: {e}", exc_info=True)
+        logger.error(f"❌ 에러 발생: {e}", exc_info=True)
