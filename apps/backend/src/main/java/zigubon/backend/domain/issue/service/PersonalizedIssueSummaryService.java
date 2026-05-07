@@ -7,21 +7,32 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest;
+import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest.GenerationPayload;
+import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest.IssuePayload;
+import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest.SelectedOptionPayload;
+import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest.UserProfilePayload;
+import zigubon.backend.domain.ai.dto.response.AiPersonalizedIssueSummaryResponse;
+import zigubon.backend.domain.ai.service.AiGatewayService;
 import zigubon.backend.domain.auth.dto.response.OnboardingResponse;
 import zigubon.backend.domain.auth.dto.response.OnboardingResponse.SelectedOptionResponse;
 import zigubon.backend.domain.auth.service.OnboardingService;
 import zigubon.backend.domain.issue.dto.response.PersonalizedIssueSummaryResponse;
 import zigubon.backend.domain.issue.repository.PersonalizedIssueSummaryRepository;
 import zigubon.backend.domain.issue.repository.PersonalizedIssueSummaryRepository.IssueSummaryContextRow;
+import zigubon.backend.global.exception.BusinessException;
 
+@Slf4j
 @Service
 public class PersonalizedIssueSummaryService {
 
-  private static final String PROMPT_VERSION = "personalized-impact-v1";
+  private static final String PROMPT_VERSION = "personalized-impact-v2";
+  private static final int MAX_GENERATED_CONTENT_CHARS = 320;
   private static final Map<String, String> CAREER_STATUS_LABELS = Map.ofEntries(
     Map.entry("STUDENT", "학생"),
     Map.entry("JOB_SEEKER", "취업준비생"),
@@ -38,19 +49,24 @@ public class PersonalizedIssueSummaryService {
 
   private final OnboardingService onboardingService;
   private final PersonalizedIssueSummaryRepository repository;
+  private final AiGatewayService aiGatewayService;
 
   public PersonalizedIssueSummaryService(
     OnboardingService onboardingService,
-    PersonalizedIssueSummaryRepository repository
+    PersonalizedIssueSummaryRepository repository,
+    AiGatewayService aiGatewayService
   ) {
     this.onboardingService = onboardingService;
     this.repository = repository;
+    this.aiGatewayService = aiGatewayService;
   }
 
   @Transactional
   public PersonalizedIssueSummaryResponse getOrCreatePersonalizedSummary(
     UUID issueId,
-    UUID userId
+    UUID userId,
+    String requestId,
+    String traceId
   ) {
     OnboardingResponse onboarding = onboardingService.getUserOnboarding(userId);
     String onboardingHash = calculateOnboardingHash(onboarding);
@@ -66,14 +82,24 @@ public class PersonalizedIssueSummaryService {
         )
       )
       .orElseGet(() ->
-        createAndCachePersonalizedSummary(issueId, onboarding, onboardingHash)
+        createAndCachePersonalizedSummary(
+          issueId,
+          userId,
+          onboarding,
+          onboardingHash,
+          requestId,
+          traceId
+        )
       );
   }
 
   private PersonalizedIssueSummaryResponse createAndCachePersonalizedSummary(
     UUID issueId,
+    UUID userId,
     OnboardingResponse onboarding,
-    String onboardingHash
+    String onboardingHash,
+    String requestId,
+    String traceId
   ) {
     IssueSummaryContextRow issue = repository
       .findIssueSummaryContext(issueId)
@@ -81,14 +107,101 @@ public class PersonalizedIssueSummaryService {
         new ResponseStatusException(HttpStatus.NOT_FOUND, "Issue not found.")
       );
 
-    String content = buildPersonalizedContent(issue, onboarding);
-    repository.upsertContent(issueId, onboardingHash, content, PROMPT_VERSION);
+    GeneratedPersonalizedContent generatedContent = generatePersonalizedContent(
+      issue,
+      onboarding,
+      requestId,
+      traceId,
+      userId.toString()
+    );
+    if (generatedContent.cacheable()) {
+      repository.upsertContent(
+        issueId,
+        onboardingHash,
+        generatedContent.content(),
+        PROMPT_VERSION
+      );
+    } else {
+      log.info(
+        "[personalized-summary] fallback_response_not_cached issueId={} promptVersion={}",
+        issueId,
+        PROMPT_VERSION
+      );
+    }
 
     return new PersonalizedIssueSummaryResponse(
       issueId.toString(),
-      content,
+      generatedContent.content(),
       PROMPT_VERSION,
       false
+    );
+  }
+
+  private GeneratedPersonalizedContent generatePersonalizedContent(
+    IssueSummaryContextRow issue,
+    OnboardingResponse onboarding,
+    String requestId,
+    String traceId,
+    String userId
+  ) {
+    try {
+      AiPersonalizedIssueSummaryResponse response = aiGatewayService.generatePersonalizedIssueSummary(
+        buildAiRequest(issue, onboarding),
+        requestId,
+        traceId,
+        userId
+      );
+
+      log.info(
+        "[personalized-summary] ai_generation_done issueId={} source={} model={} warnings={}",
+        issue.issueId(),
+        value(response.source()).isBlank() ? "-" : response.source(),
+        value(response.model()).isBlank() ? "-" : response.model(),
+        response.warnings() == null ? "-" : String.join(",", response.warnings())
+      );
+      return new GeneratedPersonalizedContent(response.content().trim(), true);
+    } catch (BusinessException exception) {
+      log.warn(
+        "[personalized-summary] ai_generation_failed_fallback issueId={} errorCode={} message={}",
+        issue.issueId(),
+        exception.getErrorCode().getCode(),
+        exception.getMessage()
+      );
+      return new GeneratedPersonalizedContent(
+        buildPersonalizedContent(issue, onboarding),
+        false
+      );
+    }
+  }
+
+  private AiPersonalizedIssueSummaryRequest buildAiRequest(
+    IssueSummaryContextRow issue,
+    OnboardingResponse onboarding
+  ) {
+    return new AiPersonalizedIssueSummaryRequest(
+      new IssuePayload(
+        issue.issueId().toString(),
+        value(issue.issueType()).isBlank() ? "ROOT" : issue.issueType(),
+        issue.title(),
+        value(issue.summary()),
+        value(issue.background())
+      ),
+      new UserProfilePayload(
+        new SelectedOptionPayload(
+          onboarding.userProfile().careerStatus(),
+          labelCareerStatus(onboarding.userProfile().careerStatus())
+        ),
+        onboarding.userProfile().explanationLevel(),
+        toAiOptions(onboarding.jobCategories().roles()),
+        toAiOptions(onboarding.jobCategories().industries()),
+        toAiOptions(onboarding.interestTopics()),
+        toAiOptions(onboarding.assetTopics())
+      ),
+      new GenerationPayload(
+        "ko",
+        PROMPT_VERSION,
+        MAX_GENERATED_CONTENT_CHARS
+      )
     );
   }
 
@@ -113,37 +226,26 @@ public class PersonalizedIssueSummaryService {
     OnboardingResponse onboarding
   ) {
     String profile = buildProfilePhrase(onboarding);
-    String issueSummary = firstNonBlank(issue.summary(), issue.title());
     String background = value(issue.background());
 
     if ("EASY".equals(onboarding.userProfile().explanationLevel())) {
-      return "사용자 영향: " +
+      return limitContent("사용자 영향: " +
       profile +
-      "에게 이 이슈는 '" +
-      issue.title() +
-      "' 흐름을 쉽게 이해하고 생활이나 진로와 연결해 볼 만한 주제입니다. " +
-      "핵심은 " +
-      issueSummary +
-      "라는 점이에요. " +
-      easyActionPhrase(onboarding);
+      "라면 이 이슈를 생활이나 진로 선택과 연결해 가볍게 살펴볼 만합니다. " +
+      easyActionPhrase(onboarding));
     }
 
-    return "사용자 영향: " +
+    return limitContent("사용자 영향: " +
     profile +
-    "에게 이 이슈는 '" +
-    issue.title() +
-    "'의 변화가 관심 분야와 직무/산업 선택에 어떤 신호를 주는지 점검할 근거가 됩니다. " +
-    "현재 요약 기준 핵심 흐름은 " +
-    issueSummary +
-    ". " +
-    generalActionPhrase(onboarding, background);
+    "라면 이 이슈를 관심 분야와 직무/산업 선택에 어떤 신호가 되는지 점검하는 관점으로 보면 좋습니다. " +
+    generalActionPhrase(onboarding, background));
   }
 
   private String easyActionPhrase(OnboardingResponse onboarding) {
     if (!isEmpty(onboarding.interestTopics())) {
-      return "선택한 관심사와 연결해서 '내 주변이나 앞으로의 선택에 어떤 변화가 생길까'를 중심으로 살펴보세요.";
+      return "선택한 관심사와 이어지는 생활, 학습, 진로 변화가 있는지 가볍게 확인해 보세요.";
     }
-    return "어려운 용어보다 '무슨 일이 생겼고, 왜 사람들이 중요하게 보는지'를 먼저 확인해 보세요.";
+    return "내 학습이나 진로 선택과 연결되는 키워드가 있는지 먼저 확인해 보세요.";
   }
 
   private String generalActionPhrase(
@@ -151,15 +253,15 @@ public class PersonalizedIssueSummaryService {
     String background
   ) {
     if (!isEmpty(onboarding.jobCategories().roles())) {
-      return "면접, 업무 리서치, 커리어 준비에 활용한다면 관련 규제, 시장 반응, 기술 적용 가능성을 함께 정리해 두는 것이 좋습니다.";
+      return "관련 직무 공고, 요구 역량, 기술 키워드가 함께 늘어나는지 확인하면 커리어 판단에 도움이 됩니다.";
     }
     if (!isEmpty(onboarding.assetTopics())) {
       return "투자나 자산 관점에서는 단기 가격 반응보다 정책 변화, 수요 변화, 리스크 요인이 이어지는지를 같이 확인하는 것이 좋습니다.";
     }
     if (!background.isBlank()) {
-      return "배경 흐름까지 함께 보면 이 이슈가 단기 사건인지 구조적 변화인지 구분하는 데 도움이 됩니다.";
+      return "배경 흐름 중 내 관심 분야와 이어지는 키워드가 반복되는지 보면 지속적으로 볼 주제인지 판단하기 쉽습니다.";
     }
-    return "관심 분야와 직접 연결되는 키워드가 있는지 먼저 확인하고, 후속 기사에서 영향 범위가 넓어지는지 살펴보는 것이 좋습니다.";
+    return "관심 분야와 직접 연결되는 키워드가 있는지 먼저 확인하고, 후속 이슈에서 영향 범위가 넓어지는지 살펴보는 것이 좋습니다.";
   }
 
   private String buildProfilePhrase(OnboardingResponse onboarding) {
@@ -228,13 +330,41 @@ public class PersonalizedIssueSummaryService {
     );
   }
 
-  private String firstNonBlank(String primary, String fallback) {
-    String normalizedPrimary = value(primary);
-    return normalizedPrimary.isBlank() ? value(fallback) : normalizedPrimary;
+  private List<SelectedOptionPayload> toAiOptions(
+    List<SelectedOptionResponse> options
+  ) {
+    if (options == null || options.isEmpty()) {
+      return List.of();
+    }
+
+    return options
+      .stream()
+      .map(option ->
+        new SelectedOptionPayload(
+          value(option.code()),
+          value(option.label())
+        )
+      )
+      .filter(option ->
+        option.code() != null ||
+        option.label() != null
+      )
+      .toList();
   }
 
   private boolean isEmpty(List<SelectedOptionResponse> options) {
     return options == null || options.isEmpty();
+  }
+
+  private String limitContent(String value) {
+    String normalized = value.trim().replaceAll("\\s+", " ");
+    if (normalized.length() <= MAX_GENERATED_CONTENT_CHARS) {
+      return normalized;
+    }
+    return normalized
+      .substring(0, MAX_GENERATED_CONTENT_CHARS)
+      .replaceAll("[ ,.;:]+$", "") +
+    "...";
   }
 
   private String value(String value) {
@@ -254,4 +384,9 @@ public class PersonalizedIssueSummaryService {
       throw new IllegalStateException("SHA-256 is not available.", exception);
     }
   }
+
+  private record GeneratedPersonalizedContent(
+    String content,
+    boolean cacheable
+  ) {}
 }

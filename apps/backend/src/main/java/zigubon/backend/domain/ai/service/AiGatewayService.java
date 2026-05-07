@@ -25,11 +25,13 @@ import zigubon.backend.domain.ai.dto.request.AiChatIntentRequest;
 import zigubon.backend.domain.ai.dto.request.AiChatSpeechRequest;
 import zigubon.backend.domain.ai.dto.request.AiNewsSummaryRequest;
 import zigubon.backend.domain.ai.dto.request.AiGeneralQaRequest;
+import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest;
 import zigubon.backend.domain.ai.dto.request.AiWeatherQaRequest;
 import zigubon.backend.domain.ai.dto.request.AiWeatherSpeechSummaryRequest;
 import zigubon.backend.domain.ai.dto.response.AiChatIntentResponse;
 import zigubon.backend.domain.ai.dto.response.AiNewsSummaryResponse;
 import zigubon.backend.domain.ai.dto.response.AiGeneralQaResponse;
+import zigubon.backend.domain.ai.dto.response.AiPersonalizedIssueSummaryResponse;
 import zigubon.backend.domain.ai.dto.response.AiWeatherQaResponse;
 import zigubon.backend.domain.ai.dto.response.AiWeatherSpeechSummaryResponse;
 import zigubon.backend.domain.ai.entity.TtsAudioCache;
@@ -51,6 +53,8 @@ public class AiGatewayService {
   private static final String REQUEST_TYPE_NEWS_SUMMARY = "NEWS_SUMMARY";
   private static final String REQUEST_TYPE_WEATHER_QA = "WEATHER_QA";
   private static final String REQUEST_TYPE_GENERAL_QA = "GENERAL_QA";
+  private static final String REQUEST_TYPE_PERSONALIZED_ISSUE_SUMMARY =
+    "PERSONALIZED_ISSUE_SUMMARY";
   private static final String TTS_CACHE_MODEL_SCOPE = "ai-service";
   private static final String TTS_CACHE_VOICE_SCOPE = "ai-service";
   private static final String TTS_CACHE_RESPONSE_FORMAT_SCOPE = "ai-service";
@@ -815,6 +819,132 @@ public class AiGatewayService {
         normalizedRequestId,
         normalizedUserId,
         REQUEST_TYPE_NEWS_SUMMARY,
+        normalizedTraceId,
+        System.currentTimeMillis() - startedAt,
+        exception.getMessage()
+      );
+      throw new BusinessException(AiErrorCode.AI_UPSTREAM_ERROR);
+    }
+  }
+
+  public AiPersonalizedIssueSummaryResponse generatePersonalizedIssueSummary(
+    AiPersonalizedIssueSummaryRequest payload,
+    String requestId,
+    String traceId,
+    String userId
+  ) {
+    if (
+      payload == null ||
+      payload.issue() == null ||
+      payload.issue().issue_id() == null ||
+      payload.issue().issue_id().isBlank() ||
+      payload.issue().title_ko() == null ||
+      payload.issue().title_ko().isBlank() ||
+      payload.user_profile() == null
+    ) {
+      throw new BusinessException(
+        AiErrorCode.AI_BAD_REQUEST,
+        "issue, title_ko, and user_profile are required."
+      );
+    }
+
+    String normalizedRequestId = normalizeOrDefault(
+      requestId,
+      "ai-" + UUID.randomUUID()
+    );
+    String normalizedTraceId = normalizeOrDefault(traceId, normalizedRequestId);
+    String normalizedUserId = normalizeOrDefault(userId, DEFAULT_USER_ID);
+    long startedAt = System.currentTimeMillis();
+
+    log.info(
+      "[ai-gateway] request_received requestId={} userId={} requestType={} traceId={} issueId={} issueType={}",
+      normalizedRequestId,
+      normalizedUserId,
+      REQUEST_TYPE_PERSONALIZED_ISSUE_SUMMARY,
+      normalizedTraceId,
+      payload.issue().issue_id(),
+      payload.issue().issue_type()
+    );
+
+    try {
+      AiPersonalizedIssueSummaryResponse response = restClient
+        .post()
+        .uri(aiServiceUrlResolver.buildUrl("/issues/personalized-summary"))
+        .contentType(MediaType.APPLICATION_JSON)
+        .accept(MediaType.APPLICATION_JSON)
+        .header(HEADER_REQUEST_ID, normalizedRequestId)
+        .header(HEADER_TRACE_ID, normalizedTraceId)
+        .header(HEADER_USER_ID, normalizedUserId)
+        .header(
+          HEADER_AI_REQUEST_TYPE,
+          REQUEST_TYPE_PERSONALIZED_ISSUE_SUMMARY
+        )
+        .body(payload)
+        .retrieve()
+        .body(AiPersonalizedIssueSummaryResponse.class);
+
+      if (
+        response == null ||
+        response.content() == null ||
+        response.content().isBlank()
+      ) {
+        throw new BusinessException(AiErrorCode.AI_UPSTREAM_INVALID_RESPONSE);
+      }
+
+      log.info(
+        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result=success issueId={} elapsedMs={} contentLength={} source={} warnings={}",
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_PERSONALIZED_ISSUE_SUMMARY,
+        normalizedTraceId,
+        payload.issue().issue_id(),
+        System.currentTimeMillis() - startedAt,
+        response.content().length(),
+        normalizeOrDefault(response.source(), "-"),
+        response.warnings() == null ? "-" : String.join(",", response.warnings())
+      );
+
+      return response;
+    } catch (RestClientResponseException exception) {
+      log.warn(
+        LOG_UPSTREAM_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_PERSONALIZED_ISSUE_SUMMARY,
+        normalizedTraceId,
+        exception.getStatusCode().value(),
+        System.currentTimeMillis() - startedAt,
+        summarizeErrorMessage(exception.getResponseBodyAsString())
+      );
+      throw new BusinessException(
+        AiErrorCode.AI_UPSTREAM_ERROR,
+        ERR_UPSTREAM_STATUS.formatted(
+            exception.getStatusCode().value()
+          )
+      );
+    } catch (ResourceAccessException exception) {
+      boolean timeout = isTimeout(exception);
+      log.warn(
+        LOG_CONNECTION_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_PERSONALIZED_ISSUE_SUMMARY,
+        normalizedTraceId,
+        timeout ? RESULT_TIMEOUT : RESULT_CONNECTION_ERROR,
+        System.currentTimeMillis() - startedAt,
+        exception.getMessage()
+      );
+      throw new BusinessException(
+        timeout
+          ? AiErrorCode.AI_UPSTREAM_TIMEOUT
+          : AiErrorCode.AI_UPSTREAM_UNAVAILABLE
+      );
+    } catch (RestClientException exception) {
+      log.warn(
+        LOG_REST_CLIENT_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_PERSONALIZED_ISSUE_SUMMARY,
         normalizedTraceId,
         System.currentTimeMillis() - startedAt,
         exception.getMessage()

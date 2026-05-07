@@ -102,10 +102,8 @@ export default function GlobeVisualization({
   );
   const [dismissedIssuePanelCountryId, setDismissedIssuePanelCountryId] =
     useState<string | null>(null);
-  const [
-    requestedIssuePanelCountryId,
-    setRequestedIssuePanelCountryId,
-  ] = useState<string | null>(null);
+  const [requestedIssuePanelCountryId, setRequestedIssuePanelCountryId] =
+    useState<string | null>(null);
   const [zoomAnchorIssueId, setZoomAnchorIssueId] = useState<string | null>(
     null,
   );

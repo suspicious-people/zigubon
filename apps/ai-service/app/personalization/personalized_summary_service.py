@@ -1,0 +1,495 @@
+from __future__ import annotations
+
+import json
+import logging
+import re
+import time
+from typing import Literal
+from uuid import uuid4
+
+import httpx
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from app.core.config import settings
+
+
+PERSONALIZED_SUMMARY_PROMPT_VERSION = "personalized-impact-v2"
+DEFAULT_MAX_CHARS = 320
+LLM_PERSONALIZED_SUMMARY_SOURCE = "llm-personalized-impact-v2"
+FALLBACK_RULE_SOURCE = "fallback-rule-v2"
+PERSONALIZED_SUMMARY_MAX_COMPLETION_TOKENS = 512
+PERSONALIZED_SUMMARY_REASONING_EFFORT = "low"
+
+IssueType = Literal["ROOT", "SUB"]
+ExplanationLevel = Literal["EASY", "GENERAL"]
+
+logger = logging.getLogger("ai_service.personalization.personalized_summary")
+
+
+class SelectedOption(BaseModel):
+    code: str | None = None
+    label: str | None = None
+
+    @field_validator("code", "label", mode="before")
+    @classmethod
+    def normalize_optional_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = str(value).strip()
+        return normalized or None
+
+
+class PersonalizedIssuePayload(BaseModel):
+    issue_id: str
+    issue_type: IssueType = "ROOT"
+    title_ko: str
+    summary_ko: str | None = None
+    background_ko: str | None = None
+
+    @field_validator(
+        "issue_id",
+        "title_ko",
+        "summary_ko",
+        "background_ko",
+        mode="before",
+    )
+    @classmethod
+    def normalize_text(cls, value: str | None) -> str:
+        if value is None:
+            return ""
+        return str(value).strip()
+
+    @field_validator("issue_type", mode="before")
+    @classmethod
+    def normalize_issue_type(cls, value: str | None) -> str:
+        normalized = str(value or "ROOT").strip().upper()
+        return normalized or "ROOT"
+
+    @model_validator(mode="after")
+    def validate_issue(self) -> "PersonalizedIssuePayload":
+        if not self.issue_id:
+            raise ValueError("issue.issue_id is required.")
+        if not self.title_ko:
+            raise ValueError("issue.title_ko is required.")
+        return self
+
+
+class PersonalizedUserProfile(BaseModel):
+    career_status: SelectedOption
+    explanation_level: ExplanationLevel = "GENERAL"
+    roles: list[SelectedOption] = Field(default_factory=list)
+    industries: list[SelectedOption] = Field(default_factory=list)
+    interest_topics: list[SelectedOption] = Field(default_factory=list)
+    asset_topics: list[SelectedOption] = Field(default_factory=list)
+
+    @field_validator("explanation_level", mode="before")
+    @classmethod
+    def normalize_explanation_level(cls, value: str | None) -> str:
+        normalized = str(value or "GENERAL").strip().upper()
+        return normalized or "GENERAL"
+
+
+class PersonalizedSummaryGeneration(BaseModel):
+    language: str = "ko"
+    prompt_version: str = PERSONALIZED_SUMMARY_PROMPT_VERSION
+    max_chars: int = DEFAULT_MAX_CHARS
+
+    @field_validator("language", "prompt_version", mode="before")
+    @classmethod
+    def normalize_text(cls, value: str | None) -> str:
+        if value is None:
+            return ""
+        return str(value).strip()
+
+    @field_validator("max_chars", mode="before")
+    @classmethod
+    def normalize_max_chars(cls, value: int | str | None) -> int:
+        if value is None or value == "":
+            return DEFAULT_MAX_CHARS
+        return int(value)
+
+    @model_validator(mode="after")
+    def validate_generation(self) -> "PersonalizedSummaryGeneration":
+        if not self.language:
+            self.language = "ko"
+        if not self.prompt_version:
+            self.prompt_version = PERSONALIZED_SUMMARY_PROMPT_VERSION
+        self.max_chars = min(max(self.max_chars, 120), 900)
+        return self
+
+
+class PersonalizedSummaryRequest(BaseModel):
+    issue: PersonalizedIssuePayload
+    user_profile: PersonalizedUserProfile
+    generation: PersonalizedSummaryGeneration = Field(
+        default_factory=PersonalizedSummaryGeneration
+    )
+
+
+class PersonalizedSummaryResponse(BaseModel):
+    content: str
+    prompt_version: str = PERSONALIZED_SUMMARY_PROMPT_VERSION
+    model: str
+    source: str = FALLBACK_RULE_SOURCE
+    warnings: list[str] = Field(default_factory=list)
+
+
+class PersonalizedSummaryServiceError(RuntimeError):
+    """Raised when personalized summary generation cannot return valid text."""
+
+
+def generate_personalized_summary(
+    request_payload: PersonalizedSummaryRequest,
+    trace_id: str | None = None,
+) -> PersonalizedSummaryResponse:
+    started_at = time.perf_counter()
+    if settings.llm_provider.lower() == "stub":
+        result = generate_personalized_summary_stub(request_payload)
+        result.warnings = [*result.warnings, "stub_provider"]
+        logger.info(
+            "[personalized-summary][%s] fallback_done issue_id=%s total_ms=%.1f reason=stub_provider",
+            trace_id or "-",
+            request_payload.issue.issue_id,
+            (time.perf_counter() - started_at) * 1000,
+        )
+        return result
+
+    if not settings.gms_key.strip():
+        raise PersonalizedSummaryServiceError("GMS_KEY is not configured.")
+
+    response_payload = _request_chat_completion(request_payload, trace_id=trace_id)
+    content = _extract_message_content(response_payload)
+
+    try:
+        parsed = json.loads(_cleanup_json_text(content))
+        generated_content = _cleanup_generated_text(parsed.get("content", ""))
+    except (json.JSONDecodeError, AttributeError) as exc:
+        raise PersonalizedSummaryServiceError("Invalid LLM JSON response.") from exc
+
+    if not generated_content:
+        raise PersonalizedSummaryServiceError("LLM response content is empty.")
+
+    warnings = _inspect_generated_content(request_payload, generated_content)
+    result = PersonalizedSummaryResponse(
+        content=_limit_text(generated_content, request_payload.generation.max_chars),
+        prompt_version=request_payload.generation.prompt_version,
+        model=settings.openai_explanation_model,
+        source=LLM_PERSONALIZED_SUMMARY_SOURCE,
+        warnings=warnings,
+    )
+    logger.info(
+        "[personalized-summary][%s] llm_summary_done issue_id=%s total_ms=%.1f length=%s warnings=%s",
+        trace_id or "-",
+        request_payload.issue.issue_id,
+        (time.perf_counter() - started_at) * 1000,
+        len(result.content),
+        ",".join(warnings) or "-",
+    )
+    return result
+
+
+def generate_personalized_summary_stub(
+    request_payload: PersonalizedSummaryRequest,
+) -> PersonalizedSummaryResponse:
+    issue = request_payload.issue
+    user_profile = request_payload.user_profile
+    generation = request_payload.generation
+
+    profile_phrase = _build_profile_phrase(user_profile)
+
+    if user_profile.explanation_level == "EASY":
+        content = (
+            f"{profile_phrase}라면 이 이슈를 생활이나 진로 선택과 연결해 가볍게 살펴볼 만해요. "
+            f"{_easy_action_phrase(user_profile)}"
+        )
+    else:
+        content = (
+            f"{profile_phrase}라면 이 이슈를 관심 분야와 직무/산업 선택에 어떤 신호가 되는지 "
+            f"점검하는 관점으로 보면 좋아요. "
+            f"{_general_action_phrase(user_profile, issue.background_ko)}"
+        )
+
+    warnings: list[str] = ["stub_response"]
+    if not issue.summary_ko:
+        warnings.append("summary_missing")
+    if not issue.background_ko:
+        warnings.append("background_missing")
+
+    return PersonalizedSummaryResponse(
+        content=_limit_text(content, generation.max_chars),
+        prompt_version=generation.prompt_version,
+        model="stub",
+        source=FALLBACK_RULE_SOURCE,
+        warnings=warnings,
+    )
+
+
+def _request_chat_completion(
+    request_payload: PersonalizedSummaryRequest,
+    trace_id: str | None = None,
+) -> dict[str, object]:
+    payload = {
+        "model": settings.openai_explanation_model,
+        "reasoning_effort": PERSONALIZED_SUMMARY_REASONING_EFFORT,
+        "max_completion_tokens": PERSONALIZED_SUMMARY_MAX_COMPLETION_TOKENS,
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": _personalized_summary_response_schema(),
+        },
+        "messages": _build_messages(request_payload),
+    }
+    client_request_id = trace_id or str(uuid4())
+    started_at = time.perf_counter()
+    try:
+        with httpx.Client(
+            timeout=settings.openai_timeout_seconds,
+            follow_redirects=True,
+        ) as client:
+            response = client.post(
+                settings.gms_chat_completions_url,
+                json=payload,
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {settings.gms_key}",
+                    "X-Client-Request-Id": client_request_id,
+                    "Connection": "close",
+                },
+            )
+
+        response.raise_for_status()
+        response_payload = response.json()
+        usage = response_payload.get("usage")
+        completion_details = {}
+        if isinstance(usage, dict):
+            raw_completion_details = usage.get("completion_tokens_details")
+            if isinstance(raw_completion_details, dict):
+                completion_details = raw_completion_details
+
+        logger.info(
+            "[personalized-summary][%s] llm_http_done status=%s elapsed_ms=%.1f model=%s reasoning_effort=%s total_tokens=%s reasoning_tokens=%s",
+            trace_id or "-",
+            response.status_code,
+            (time.perf_counter() - started_at) * 1000,
+            settings.openai_explanation_model,
+            PERSONALIZED_SUMMARY_REASONING_EFFORT,
+            usage.get("total_tokens") if isinstance(usage, dict) else "-",
+            completion_details.get("reasoning_tokens", "-"),
+        )
+        return response_payload
+    except httpx.HTTPStatusError as exc:
+        error_body = exc.response.text if exc.response is not None else str(exc)
+        raise PersonalizedSummaryServiceError(
+            f"LLM HTTP error: {exc.response.status_code} {error_body}"
+        ) from exc
+    except httpx.ReadTimeout as exc:
+        raise PersonalizedSummaryServiceError("LLM read timeout.") from exc
+    except httpx.RequestError as exc:
+        raise PersonalizedSummaryServiceError(
+            f"LLM connection error: {exc.__class__.__name__}"
+        ) from exc
+    except ValueError as exc:
+        raise PersonalizedSummaryServiceError(
+            "LLM returned malformed JSON payload."
+        ) from exc
+
+
+def _build_messages(
+    request_payload: PersonalizedSummaryRequest,
+) -> list[dict[str, str]]:
+    system_prompt = """
+당신은 한국어 뉴스 서비스의 개인 영향 코멘트 작성자입니다.
+입력으로 제공된 이슈 제목, 요약, 배경지식, 사용자 온보딩 선택값만 근거로 사용하세요.
+입력에 없는 사실, 수치, 기사 출처, 원인, 전망, 투자 판단은 만들지 마세요.
+사용자의 이름, 이메일, userId 같은 개인정보는 입력되지 않으며 추측하지 마세요.
+
+출력은 JSON만 반환하세요.
+content는 한국어 한 단락, 2~3문장, 280자 이내로 작성하세요.
+issue.summary_ko는 이미 화면에 표시된 일반 요약입니다. content에서 일반 요약, 제목, 배경지식을 다시 설명하지 마세요.
+첫 문장을 이슈 사실, 날짜, 수치, "이번 이슈는 ..." 같은 일반 뉴스 요약으로 시작하지 마세요.
+content는 "이 사용자에게 어떤 의미가 있는지"와 "다음에 볼 개인화 관찰 포인트"만 작성하세요.
+content는 사용자의 커리어 상태, 직무/산업 관심, 일반 관심 topic, 자산 topic 중 이슈와 가장 관련 있는 축을 1개만 골라 연결하세요. 꼭 필요할 때만 2개까지 연결하세요.
+사용자 프로필을 "당신은 ...에 관심이 있고"처럼 그대로 나열하지 말고, "~에 관심이 있다면"처럼 자연스럽게 조건형으로 말하세요.
+사용자를 직접 부를 때 "당신"이라는 표현을 쓰지 말고, "취업 준비 중이라면", "기술·개발 분야에 관심이 있다면"처럼 조건형으로 작성하세요.
+선택한 관심사와 이슈가 직접 관련이 약하면, 억지로 연결하지 말고 "직접 연결은 크지 않지만"처럼 조심스럽게 말하세요.
+수출, 실적, 정책 변화가 곧바로 채용 증가, 투자 성과, 개인 이익으로 이어진다고 단정하지 마세요.
+EASY 설명 수준이면 쉬운 단어와 짧은 문장으로 쓰고, GENERAL이면 뉴스 서비스에 어울리는 차분한 설명으로 쓰세요.
+문체는 차분한 존댓말로 통일하세요. 문장을 "-보자", "-해라", "-한다", "-할 수 있다"로 끝내지 말고, "-보세요", "-좋습니다", "-도움이 됩니다"처럼 작성하세요.
+사용자가 바로 다음에 확인하면 좋은 관찰 포인트를 1개 포함하되, 기사 분석 포인트보다 개인의 관심/진로/학습/자산 관점에 가까운 포인트로 쓰세요.
+content에 "개인화 관찰 포인트", "다음에 확인할 개인화 관찰 포인트", "관찰 포인트는" 같은 안내문 표현을 그대로 쓰지 말고, 자연스러운 문장으로 바로 제안하세요.
+한국어 단어 내부에 불필요한 공백을 넣지 마세요. 예: "있 습니다"가 아니라 "있습니다", "역 량"이 아니라 "역량"으로 작성하세요.
+content는 맞춤법과 띄어쓰기를 자연스럽게 교정한 최종 문장으로 작성하세요.
+투자/자산 topic이 있어도 매수, 매도, 수익률 같은 투자 조언은 하지 마세요.
+마크다운, 번호 목록, 이모지, 출처 URL은 쓰지 마세요.
+""".strip()
+
+    user_prompt = json.dumps(
+        {
+            "issue": request_payload.issue.model_dump(),
+            "user_profile": request_payload.user_profile.model_dump(),
+            "generation": request_payload.generation.model_dump(),
+        },
+        ensure_ascii=False,
+    )
+    return [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_prompt},
+    ]
+
+
+def _personalized_summary_response_schema() -> dict[str, object]:
+    return {
+        "name": "personalized_summary_response",
+        "schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "content": {
+                    "type": "string",
+                    "description": "Korean personalized issue summary paragraph.",
+                }
+            },
+            "required": ["content"],
+        },
+        "strict": True,
+    }
+
+
+def _extract_message_content(response_payload: dict[str, object]) -> str:
+    choices = response_payload.get("choices")
+    if not isinstance(choices, list) or not choices:
+        raise PersonalizedSummaryServiceError(
+            "LLM response does not contain choices."
+        )
+
+    first_choice = choices[0]
+    if not isinstance(first_choice, dict):
+        raise PersonalizedSummaryServiceError("LLM response choice is invalid.")
+
+    message = first_choice.get("message")
+    if not isinstance(message, dict):
+        raise PersonalizedSummaryServiceError("LLM response message is invalid.")
+
+    refusal = message.get("refusal")
+    if isinstance(refusal, str) and refusal.strip():
+        raise PersonalizedSummaryServiceError(f"LLM refusal: {refusal.strip()}")
+
+    content = message.get("content")
+    if isinstance(content, str) and content.strip():
+        return content
+
+    if isinstance(content, list):
+        collected_parts: list[str] = []
+        for item in content:
+            if isinstance(item, dict) and isinstance(item.get("text"), str):
+                collected_parts.append(item["text"])
+        if collected_parts:
+            return "".join(collected_parts)
+
+    raise PersonalizedSummaryServiceError("LLM response content is empty.")
+
+
+def _cleanup_json_text(content: str) -> str:
+    normalized = content.strip()
+    if normalized.startswith("```"):
+        normalized = normalized.strip("`")
+        if normalized.lower().startswith("json"):
+            normalized = normalized[4:]
+    return normalized.strip()
+
+
+def _cleanup_generated_text(value: str) -> str:
+    normalized = str(value or "").strip()
+    if normalized.startswith("```"):
+        normalized = normalized.strip("`")
+        if normalized.lower().startswith("text"):
+            normalized = normalized[4:]
+    normalized = normalized.strip().strip('"').strip("'")
+    normalized = re.sub(r"\s+", " ", normalized)
+    normalized = re.sub(r"^content\s*[:：]\s*", "", normalized)
+    return normalized.strip()
+
+
+def _inspect_generated_content(
+    request_payload: PersonalizedSummaryRequest,
+    content: str,
+) -> list[str]:
+    warnings: list[str] = []
+    if not request_payload.issue.summary_ko:
+        warnings.append("summary_missing")
+    if not request_payload.issue.background_ko:
+        warnings.append("background_missing")
+    if content and not re.search(r"[가-힣]", content):
+        warnings.append("content_not_korean")
+    if len(content) > request_payload.generation.max_chars:
+        warnings.append("content_too_long")
+    return warnings
+
+
+def _build_profile_phrase(user_profile: PersonalizedUserProfile) -> str:
+    career_status = _option_label(user_profile.career_status) or "사용자"
+    parts = [f"{career_status} 사용자"]
+
+    roles = _option_labels(user_profile.roles)
+    industries = _option_labels(user_profile.industries)
+    interests = _option_labels(user_profile.interest_topics)
+    assets = _option_labels(user_profile.asset_topics)
+
+    if roles:
+        parts.append(f"직무 관심: {roles}")
+    if industries:
+        parts.append(f"산업 관심: {industries}")
+    if interests:
+        parts.append(f"관심사: {interests}")
+    if assets:
+        parts.append(f"자산 관심: {assets}")
+
+    return ", ".join(parts)
+
+
+def _easy_action_phrase(user_profile: PersonalizedUserProfile) -> str:
+    if user_profile.interest_topics:
+        return "선택한 관심사와 이어지는 생활, 학습, 진로 변화가 있는지 가볍게 확인해 보세요."
+    return "내 학습이나 진로 선택과 연결되는 키워드가 있는지 먼저 확인해 보세요."
+
+
+def _general_action_phrase(
+    user_profile: PersonalizedUserProfile,
+    background: str | None,
+) -> str:
+    if user_profile.roles:
+        return "관련 직무 공고, 요구 역량, 기술 키워드가 함께 늘어나는지 확인하면 커리어 판단에 도움이 돼요."
+    if user_profile.asset_topics:
+        return "투자나 자산 관점에서는 단기 가격 반응보다 정책 변화, 수요 변화, 리스크 요인이 이어지는지를 같이 확인하는 것이 좋아요."
+    if background and background.strip():
+        return "배경 흐름 중 내 관심 분야와 이어지는 키워드가 반복되는지 보면 지속적으로 볼 주제인지 판단하기 쉬워요."
+    return "관심 분야와 직접 연결되는 키워드가 있는지 먼저 확인하고, 후속 이슈에서 영향 범위가 넓어지는지 살펴보는 것이 좋아요."
+
+
+def _option_label(option: SelectedOption | None) -> str:
+    if option is None:
+        return ""
+    return option.label or option.code or ""
+
+
+def _option_labels(options: list[SelectedOption]) -> str:
+    labels: list[str] = []
+    seen: set[str] = set()
+    for option in options:
+        label = _option_label(option)
+        key = label.lower()
+        if not label or key in seen:
+            continue
+        seen.add(key)
+        labels.append(label)
+        if len(labels) >= 4:
+            break
+    return ", ".join(labels)
+
+
+def _limit_text(value: str, max_chars: int) -> str:
+    normalized = re.sub(r"\s+", " ", str(value or "")).strip()
+    if len(normalized) <= max_chars:
+        return normalized
+
+    clipped = normalized[:max_chars].rstrip()
+    return clipped.rstrip(" ,.;:") + "..."
