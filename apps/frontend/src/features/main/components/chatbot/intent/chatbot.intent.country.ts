@@ -19,7 +19,7 @@ const COUNTRY_ALIAS_OVERRIDES: Record<string, string[]> = {
   KOR: ["한국", "남한", "코리아"],
   USA: ["미국", "usa", "us", "america", "unitedstates"],
   JPN: ["일본", "japan"],
-  ARE: ["아랍", "아랍에미리트", "uae", "emirates", "unitedarabemirates"],
+  SAU: ["사우디", "사우디아라비아", "saudi", "saudiarabia", "ksa"],
 };
 
 const COUNTRY_FUZZY_THRESHOLD = 0.68;

@@ -181,6 +181,14 @@ export function useVoiceConversation() {
         return;
       }
 
+      if (
+        isRecognitionRunningRef.current ||
+        isRecognitionStartingRef.current
+      ) {
+        scheduleListeningRestart(RESTART_DELAY_MS);
+        return;
+      }
+
       startListening();
     }, delayMs);
   };

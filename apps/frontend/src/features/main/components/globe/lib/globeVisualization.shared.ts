@@ -21,47 +21,47 @@ type IssueRelationRule = {
   context: string;
 };
 
-const DEFAULT_RELATED_COUNTRIES = ["USA", "KOR", "JPN", "ARE"];
+const DEFAULT_RELATED_COUNTRIES = ["USA", "KOR", "JPN", "SAU"];
 
 const ISSUE_RELATION_RULES: IssueRelationRule[] = [
   {
     keywords: ["반도체", "chip", "semiconductor"],
-    countries: ["USA", "KOR", "JPN", "ARE"],
+    countries: ["USA", "KOR", "JPN", "SAU"],
     context: "반도체 공급망·수요 사이클",
   },
   {
     keywords: ["수출", "물류", "공급망", "무역"],
-    countries: ["KOR", "JPN", "USA", "ARE"],
+    countries: ["KOR", "JPN", "USA", "SAU"],
     context: "글로벌 교역·물류 흐름",
   },
   {
     keywords: ["환율", "금리", "국채", "금융"],
-    countries: ["USA", "JPN", "KOR", "ARE"],
+    countries: ["USA", "JPN", "KOR", "SAU"],
     context: "환율·금리·자본시장",
   },
   {
     keywords: ["에너지", "전기요금", "탄소", "기후"],
-    countries: ["ARE", "USA", "KOR", "JPN"],
+    countries: ["SAU", "USA", "KOR", "JPN"],
     context: "에너지 가격·전환 정책",
   },
   {
     keywords: ["배터리", "전동화", "자동차"],
-    countries: ["KOR", "USA", "JPN", "ARE"],
+    countries: ["KOR", "USA", "JPN", "SAU"],
     context: "배터리·전동화 산업경쟁",
   },
   {
     keywords: ["ai", "인프라", "기술", "디지털"],
-    countries: ["USA", "JPN", "KOR", "ARE"],
+    countries: ["USA", "JPN", "KOR", "SAU"],
     context: "AI·디지털 인프라 투자",
   },
   {
     keywords: ["고용", "청년", "임금"],
-    countries: ["JPN", "KOR", "USA", "ARE"],
+    countries: ["JPN", "KOR", "USA", "SAU"],
     context: "노동시장·임금 구조",
   },
   {
     keywords: ["주택", "가계부채"],
-    countries: ["USA", "KOR", "JPN", "ARE"],
+    countries: ["USA", "KOR", "JPN", "SAU"],
     context: "부동산·가계금융 안정성",
   },
 ];

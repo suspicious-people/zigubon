@@ -3,7 +3,7 @@ import type { CountryIssueData } from "@/features/main/components/globe/lib/glob
 export const ISSUE_ENABLED_COUNTRY_CODES = [
   "KOR",
   "JPN",
-  "ARE",
+  "SAU",
   "USA",
 ] as const;
 
@@ -24,7 +24,7 @@ export const DEFAULT_COUNTRY_COLOR = "rgba(80, 140, 200, 0.25)";
 export const COUNTRY_NAME_KO: Record<string, string> = {
   KOR: "대한민국",
   JPN: "일본",
-  ARE: "아랍에미리트",
+  SAU: "사우디아라비아",
   USA: "미국",
 };
 
@@ -44,9 +44,9 @@ export const COUNTRY_ISSUES: Record<string, CountryIssueData> = {
       "일본은 엔화 흐름과 통화정책 전환 속도가 내수·수출 균형에 중요한 변수로 작용합니다.",
     issues: [],
   },
-  ARE: {
+  SAU: {
     countryOverview:
-      "아랍에미리트는 에너지 전환, 물류 허브, 금융·관광 산업 흐름이 중동 시장의 주요 신호로 작용합니다.",
+      "사우디아라비아는 에너지 가격, 중동 정세, 산업 다각화 흐름이 글로벌 시장의 주요 신호로 작용합니다.",
     issues: [],
   },
 };
