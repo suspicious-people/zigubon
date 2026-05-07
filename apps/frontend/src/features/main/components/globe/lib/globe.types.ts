@@ -85,6 +85,18 @@ export interface IssueData {
   subIssues: SubIssueData[];
 }
 
+export type CountryIssueFeedStatusKind =
+  | "ready"
+  | "empty"
+  | "not-found"
+  | "error";
+
+export interface CountryIssueFeedStatus {
+  kind: CountryIssueFeedStatusKind;
+  code?: string;
+  message: string;
+}
+
 export interface CountryIssueData {
   countryOverview: string;
   issues: IssueData[];
@@ -92,6 +104,7 @@ export interface CountryIssueData {
     id: string;
     runAt: string;
   } | null;
+  issueFeedStatus?: CountryIssueFeedStatus;
 }
 
 export interface ArticleSummaryData {

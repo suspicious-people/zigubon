@@ -34,7 +34,6 @@ type UseGlobeFocusHandlersParams = {
   koreaIssueRegions: RenderPolygonFeature[];
   koreaAllSubIssueRegions: RenderPolygonFeature[];
   getLocalizedCountryName: (country: CountryFeature) => string;
-  getCountryFocusAltitude: (country: CountryFeature) => number;
   countryClickFocusAltitude: number;
   countryTop10FocusAltitude: number;
   subIssueZoomThreshold: number;
@@ -51,7 +50,6 @@ type UseGlobeFocusHandlersParams = {
     altitude: number,
     duration?: number,
   ) => void;
-  closeRightPanel: () => void;
   lastLayerClickAtRef: MutableRefObject<number>;
   setHoverD: Dispatch<SetStateAction<RenderPolygonFeature | null>>;
   setSelectedCountry: Dispatch<SetStateAction<CountryFeature | null>>;
@@ -71,7 +69,6 @@ export function useGlobeFocusHandlers({
   koreaIssueRegions,
   koreaAllSubIssueRegions,
   getLocalizedCountryName,
-  getCountryFocusAltitude,
   countryClickFocusAltitude,
   countryTop10FocusAltitude,
   subIssueZoomThreshold,
@@ -83,7 +80,6 @@ export function useGlobeFocusHandlers({
   getPrimaryRing,
   getInteriorPointFromRing,
   focusOnCoordinates,
-  closeRightPanel,
   lastLayerClickAtRef,
   setHoverD,
   setSelectedCountry,
@@ -372,39 +368,6 @@ export function useGlobeFocusHandlers({
     ],
   );
 
-  const handleCloseRightPanel = useCallback(() => {
-    setSelectedIssueId(null);
-    setSelectedSubIssueId(null);
-    setHoverD(null);
-
-    if (selectedCountry) {
-      const targetLabel = labelData.find(
-        (label) => label.iso === selectedCountry.properties.ISO_A3,
-      );
-      const targetCenter =
-        selectedCountry.properties.ISO_A3 === "KOR"
-          ? getInteriorPointFromRing(getPrimaryRing(selectedCountry))
-          : (targetLabel ?? getPolygonCenter(selectedCountry));
-      const targetAltitude = getCountryFocusAltitude(selectedCountry);
-      const targetLng = getUiBiasedLng(targetCenter.lng, targetAltitude);
-      focusOnCoordinates(targetCenter.lat, targetLng, targetAltitude, 760);
-    }
-
-    closeRightPanel();
-  }, [
-    closeRightPanel,
-    focusOnCoordinates,
-    getCountryFocusAltitude,
-    getInteriorPointFromRing,
-    getPrimaryRing,
-    getUiBiasedLng,
-    labelData,
-    selectedCountry,
-    setHoverD,
-    setSelectedIssueId,
-    setSelectedSubIssueId,
-  ]);
-
   const handlePolygonClick = useCallback(
     (d: object) => {
       const feature = d as RenderPolygonFeature;
@@ -464,7 +427,6 @@ export function useGlobeFocusHandlers({
     handleIssueSelect,
     handleIssueDrillDown,
     handleSubIssueSelect,
-    handleCloseRightPanel,
     handlePolygonClick,
     filteredCountries,
   };

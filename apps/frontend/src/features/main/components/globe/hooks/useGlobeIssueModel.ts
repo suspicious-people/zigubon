@@ -1,17 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
-import { COUNTRY_ISSUES } from "@/features/main/components/globe/lib/globe.constants";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ISSUE_ENABLED_COUNTRY_CODES } from "@/features/main/components/globe/lib/globe.constants";
 import { getPolygonCenter } from "@/features/main/components/globe/lib/globe.helpers";
 import type {
   CountryFeature,
   CountryIssueData,
+  CountryIssueFeedStatus,
   IssueData,
   LabelData,
   SubIssueData,
 } from "@/features/main/components/globe/lib/globe.types";
-import {
-  mapCountryIssueFeedToCountryIssueData,
-  normalizeCountryIssueData,
-} from "@/features/main/components/globe/lib/globeVisualization.issues";
+import { mapCountryIssueFeedToCountryIssueData } from "@/features/main/components/globe/lib/globeVisualization.issues";
 import {
   getIssueRelationContext,
   getRelatedCountryCandidates,
@@ -29,6 +27,33 @@ type UseGlobeIssueModelParams = {
   getLocalizedCountryName: (country: CountryFeature) => string;
 };
 
+function parseApiError(error: unknown): { code?: string; message?: string } {
+  if (!(error instanceof Error)) {
+    return {};
+  }
+
+  try {
+    const parsed = JSON.parse(error.message) as {
+      error?: { code?: string; message?: string };
+    };
+    return parsed.error ?? {};
+  } catch {
+    return { message: error.message };
+  }
+}
+
+function createUnavailableCountryIssueData(
+  countryCode: string,
+  issueFeedStatus: CountryIssueFeedStatus,
+): CountryIssueData {
+  return {
+    countryOverview: issueFeedStatus.message,
+    issues: [],
+    pipelineRun: null,
+    issueFeedStatus,
+  };
+}
+
 export function useGlobeIssueModel({
   countries,
   labelData,
@@ -41,10 +66,66 @@ export function useGlobeIssueModel({
   const [apiCountryIssueByIso, setApiCountryIssueByIso] = useState<
     Record<string, CountryIssueData>
   >({});
-  const [apiFailedCountryByIso, setApiFailedCountryByIso] = useState<
-    Record<string, boolean>
-  >({});
+  const isMountedRef = useRef(true);
+  const requestedCountryCodeSetRef = useRef(new Set<string>());
   const selectedCountryIso = selectedCountry?.properties.ISO_A3 ?? null;
+
+  useEffect(() => {
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const requestCountryIssueFeed = useCallback((countryCode: string) => {
+    const normalizedCountryCode = countryCode.toUpperCase();
+    if (requestedCountryCodeSetRef.current.has(normalizedCountryCode)) return;
+    requestedCountryCodeSetRef.current.add(normalizedCountryCode);
+
+    getCountryIssueFeed(normalizedCountryCode)
+      .then((feed) => {
+        if (!isMountedRef.current) return;
+        setApiCountryIssueByIso((current) => ({
+          ...current,
+          [normalizedCountryCode]: mapCountryIssueFeedToCountryIssueData(feed),
+        }));
+      })
+      .catch((error) => {
+        if (!isMountedRef.current) return;
+        const apiError = parseApiError(error);
+        const isNotFound =
+          apiError.code === "COUNTRY_NOT_FOUND" ||
+          apiError.code === "HTTP-404" ||
+          apiError.message?.includes("404");
+        const issueFeedStatus: CountryIssueFeedStatus = isNotFound
+          ? {
+              kind: "not-found",
+              code: apiError.code ?? "HTTP-404",
+              message:
+                "백엔드 국가 테이블에 이 국가가 없어 이슈 API가 404를 반환했습니다.",
+            }
+          : {
+              kind: "error",
+              code: apiError.code,
+              message:
+                apiError.message ??
+                "국가 이슈 API 호출 중 오류가 발생했습니다.",
+            };
+
+        setApiCountryIssueByIso((current) => ({
+          ...current,
+          [normalizedCountryCode]: createUnavailableCountryIssueData(
+            normalizedCountryCode,
+            issueFeedStatus,
+          ),
+        }));
+      });
+  }, []);
+
+  useEffect(() => {
+    for (const countryCode of ISSUE_ENABLED_COUNTRY_CODES) {
+      requestCountryIssueFeed(countryCode);
+    }
+  }, [requestCountryIssueFeed]);
 
   const labelCenterByIso = useMemo(() => {
     const centerMap = new Map<string, { lat: number; lng: number }>();
@@ -83,31 +164,8 @@ export function useGlobeIssueModel({
 
   useEffect(() => {
     if (!selectedCountryIso) return;
-    if (apiCountryIssueByIso[selectedCountryIso]) return;
-    if (apiFailedCountryByIso[selectedCountryIso]) return;
-
-    let cancelled = false;
-
-    getCountryIssueFeed(selectedCountryIso)
-      .then((feed) => {
-        if (cancelled) return;
-        setApiCountryIssueByIso((current) => ({
-          ...current,
-          [selectedCountryIso]: mapCountryIssueFeedToCountryIssueData(feed),
-        }));
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setApiFailedCountryByIso((current) => ({
-          ...current,
-          [selectedCountryIso]: true,
-        }));
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [apiCountryIssueByIso, apiFailedCountryByIso, selectedCountryIso]);
+    requestCountryIssueFeed(selectedCountryIso);
+  }, [requestCountryIssueFeed, selectedCountryIso]);
 
   const countryNameByIso = useMemo(() => {
     const nameMap = new Map<string, string>();
@@ -119,13 +177,6 @@ export function useGlobeIssueModel({
 
   const countryIssueByIso = useMemo(() => {
     const issueMap = new Map<string, CountryIssueData>();
-    for (const country of countries) {
-      const iso = country.properties.ISO_A3;
-      const baseCountryIssueData = COUNTRY_ISSUES[iso];
-      if (!baseCountryIssueData) continue;
-      issueMap.set(iso, normalizeCountryIssueData(baseCountryIssueData, iso));
-    }
-
     for (const [iso, apiCountryIssueData] of Object.entries(
       apiCountryIssueByIso,
     )) {
@@ -133,7 +184,7 @@ export function useGlobeIssueModel({
     }
 
     return issueMap;
-  }, [apiCountryIssueByIso, countries]);
+  }, [apiCountryIssueByIso]);
 
   const countryTopIssueByIso = useMemo(() => {
     const topIssueMap = new Map<string, string>();
@@ -174,31 +225,32 @@ export function useGlobeIssueModel({
   }, [selectedIssue, selectedSubIssueId]);
 
   const relatedCountries = useMemo<RelatedCountryInfo[]>(() => {
-    if (
-      !selectedCountry ||
-      !selectedIssue ||
-      !selectedIssueId ||
-      selectedSubIssue
-    )
-      return [];
+    if (!selectedCountry || !selectedIssue || !selectedIssueId) return [];
+
     const selectedCountryCode = selectedCountry.properties.ISO_A3;
     const selectedCountryName = getLocalizedCountryName(selectedCountry);
+    const relationSubject = selectedSubIssue
+      ? `${selectedIssue.title} ${selectedSubIssue.title}`
+      : selectedIssue.title;
     const availableCountryCodes = new Set(
       countries.map((country) => country.properties.ISO_A3),
     );
 
-    return getRelatedCountryCandidates(selectedIssue.title)
+    return getRelatedCountryCandidates(relationSubject)
       .filter(
         (iso) => iso !== selectedCountryCode && availableCountryCodes.has(iso),
       )
       .slice(0, 4)
       .map((iso) => {
         const name = countryNameByIso.get(iso) ?? iso;
-        const context = getIssueRelationContext(selectedIssue.title);
+        const context = getIssueRelationContext(relationSubject);
+        const subjectTitle = selectedSubIssue
+          ? selectedSubIssue.title
+          : selectedIssue.title;
         return {
           iso,
           name,
-          description: `${name}은(는) ${selectedCountryName}의 "${selectedIssue.title}" 이슈와 연결되는 ${context} 흐름에서 함께 관찰해야 하는 국가입니다.`,
+          description: `${name}은(는) ${selectedCountryName}의 "${subjectTitle}" 흐름과 연결되는 ${context} 관점에서 함께 관찰해야 하는 국가입니다.`,
         };
       });
   }, [
@@ -232,11 +284,7 @@ export function useGlobeIssueModel({
     if (!selectedIssue) return "";
     const context = getIssueRelationContext(selectedIssue.title);
     if (selectedSubIssue) {
-      return (
-        selectedSubIssue.background ||
-        selectedIssue.background ||
-        `"${selectedSubIssue.title}"을 이해하려면 상위 이슈인 "${selectedIssue.title}"의 ${context} 구조를 먼저 봐야 합니다. 정책 변화 속도, 주요국 반응, 공급·수요 지표를 함께 확인하면 맥락을 빠르게 읽을 수 있습니다.`
-      );
+      return "";
     }
     return (
       selectedIssue.background ||

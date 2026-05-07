@@ -2,7 +2,10 @@ import { X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/action/button";
 import { fetchPersonalizedIssueSummary } from "@/features/issue/api.client";
-import type { IssueData } from "@/features/main/components/globe/lib/globe.types";
+import type {
+  CountryIssueFeedStatus,
+  IssueData,
+} from "@/features/main/components/globe/lib/globe.types";
 import ArticleListModal from "@/features/article/components/ArticleListModal";
 import { useAuthStore } from "@/store/auth-store";
 
@@ -22,6 +25,7 @@ type CountryIssueRightPanelProps = {
   backgroundKnowledge: string;
   personalizedImpact: string;
   relatedCountries: RelatedCountryInfo[];
+  issueFeedStatus?: CountryIssueFeedStatus;
   onClose: () => void;
   onSubIssueSelect?: (subIssueId: string) => void;
 };
@@ -131,6 +135,20 @@ function isUuid(value: string | null | undefined) {
   return Boolean(value && UUID_PATTERN.test(value));
 }
 
+function getIssueFeedStatusTitle(status: CountryIssueFeedStatus | undefined) {
+  if (status?.kind === "not-found") return "국가 코드 미등록";
+  if (status?.kind === "empty") return "이슈 데이터 없음";
+  if (status?.kind === "error") return "이슈 API 오류";
+  return "이슈를 선택해 주세요";
+}
+
+function getIssueFeedStatusMessage(status: CountryIssueFeedStatus | undefined) {
+  return (
+    status?.message ??
+    "이슈를 클릭하면 오른쪽에서 이슈 상세와 서브이슈 목록을 볼 수 있습니다."
+  );
+}
+
 function getApiError(error: unknown): { code?: string; message?: string } {
   if (!(error instanceof Error)) return {};
 
@@ -154,6 +172,7 @@ export default function CountryIssueRightPanel({
   backgroundKnowledge,
   personalizedImpact,
   relatedCountries,
+  issueFeedStatus,
   onClose,
   onSubIssueSelect: _onSubIssueSelect,
 }: CountryIssueRightPanelProps) {
@@ -182,8 +201,9 @@ export default function CountryIssueRightPanel({
   );
 
   const backgroundKnowledgeBlocks = useMemo(
-    () => parseBackgroundKnowledge(backgroundKnowledge),
-    [backgroundKnowledge],
+    () =>
+      selectedSubIssue ? [] : parseBackgroundKnowledge(backgroundKnowledge),
+    [backgroundKnowledge, selectedSubIssue],
   );
 
   const personalizedSummaryIssueId =
@@ -291,6 +311,8 @@ export default function CountryIssueRightPanel({
     <aside
       className="absolute bottom-6 right-6 top-6 z-40 hidden flex-col overflow-hidden rounded-[1.5rem] border border-indigo-200/15 bg-card/75 p-4 shadow-[0_24px_70px_rgba(2,6,23,0.36)] ring-1 ring-white/5 backdrop-blur-xl lg:flex"
       style={{ width: "clamp(480px, 44vw, 760px)" }}
+      onClick={(event) => event.stopPropagation()}
+      onPointerDown={(event) => event.stopPropagation()}
     >
       <div className="mb-4 flex items-start justify-between gap-3 border-b border-indigo-200/30 pb-4">
         <div>
@@ -305,7 +327,10 @@ export default function CountryIssueRightPanel({
           </p>
         </div>
         <Button
-          onClick={onClose}
+          onClick={(event) => {
+            event.stopPropagation();
+            onClose();
+          }}
           variant="ghost"
           size="icon-sm"
           className="rounded-full border border-indigo-200/30 bg-card/55 text-muted-foreground hover:bg-card/75 hover:text-foreground"
@@ -321,7 +346,15 @@ export default function CountryIssueRightPanel({
 
       {!selectedIssue ? (
         <div className="text-muted-foreground rounded-[1.15rem] border border-dashed border-indigo-200/30 px-4 py-4 text-sm leading-relaxed">
-          이슈를 클릭하면 오른쪽에서 이슈 상세와 서브이슈 목록을 볼 수 있습니다.
+          <p className="font-semibold text-foreground">
+            {getIssueFeedStatusTitle(issueFeedStatus)}
+          </p>
+          <p className="mt-2">{getIssueFeedStatusMessage(issueFeedStatus)}</p>
+          {issueFeedStatus?.code ? (
+            <p className="mt-3 inline-flex rounded-md border border-indigo-200/25 bg-background/25 px-2 py-1 font-mono text-xs text-muted-foreground">
+              {issueFeedStatus.code}
+            </p>
+          ) : null}
         </div>
       ) : (
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -345,70 +378,74 @@ export default function CountryIssueRightPanel({
             </div>
           </div>
 
+          <div className={panelSectionClassName}>
+            <p className={sectionLabelClassName}>
+              {selectedSubIssue
+                ? "2. 국가 간 연관관계"
+                : "2. 이슈와 연관 국가 뽑기"}
+            </p>
+            {relatedCountries.length === 0 ? (
+              <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
+                {selectedSubIssue
+                  ? "국가 간 연관관계 데이터를 준비 중입니다."
+                  : "연관 국가 데이터를 준비 중입니다."}
+              </p>
+            ) : (
+              <div className="mt-2 space-y-2">
+                {relatedCountries.map((country) => (
+                  <div
+                    key={country.iso}
+                    className="rounded-xl bg-white/[0.02] px-3 py-2.5 backdrop-blur-xl"
+                  >
+                    <p className="text-sm font-semibold text-foreground">
+                      {country.name} ({country.iso})
+                    </p>
+                    <p className="text-muted-foreground mt-1 text-xs leading-relaxed">
+                      {country.description}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           {!selectedSubIssue && (
             <div className={panelSectionClassName}>
-              <p className={sectionLabelClassName}>2. 이슈와 연관 국가 뽑기</p>
-              {relatedCountries.length === 0 ? (
+              <p className={sectionLabelClassName}>3. 배경지식</p>
+              {backgroundKnowledgeBlocks.length === 0 ? (
                 <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
-                  연관 국가 데이터를 준비 중입니다.
+                  배경지식을 준비 중입니다.
                 </p>
               ) : (
-                <div className="mt-2 space-y-2">
-                  {relatedCountries.map((country) => (
-                    <div
-                      key={country.iso}
-                      className="rounded-xl bg-white/[0.02] px-3 py-2.5 backdrop-blur-xl"
+                <div className="mt-3 space-y-3">
+                  {backgroundKnowledgeBlocks.map((block, index) => (
+                    <section
+                      key={`${block.title ?? block.body}:${index}`}
+                      className="space-y-1"
                     >
-                      <p className="text-sm font-semibold text-foreground">
-                        {country.name} ({country.iso})
-                      </p>
-                      <p className="text-muted-foreground mt-1 text-xs leading-relaxed">
-                        {country.description}
-                      </p>
-                    </div>
+                      {block.title ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-sm font-semibold text-foreground">
+                            {block.title}
+                          </p>
+                          {block.stage ? (
+                            <span className="rounded-full border border-border/70 bg-background/25 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                              {block.stage}
+                            </span>
+                          ) : null}
+                        </div>
+                      ) : null}
+                      {block.body ? (
+                        <p className="text-muted-foreground text-sm leading-relaxed">
+                          {block.body}
+                        </p>
+                      ) : null}
+                    </section>
                   ))}
                 </div>
               )}
             </div>
           )}
-
-          <div className={panelSectionClassName}>
-            <p className={sectionLabelClassName}>
-              {selectedSubIssue ? "2. 배경지식" : "3. 배경지식"}
-            </p>
-            {backgroundKnowledgeBlocks.length === 0 ? (
-              <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
-                배경지식을 준비 중입니다.
-              </p>
-            ) : (
-              <div className="mt-3 space-y-3">
-                {backgroundKnowledgeBlocks.map((block, index) => (
-                  <section
-                    key={`${block.title ?? block.body}:${index}`}
-                    className="space-y-1"
-                  >
-                    {block.title ? (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-sm font-semibold text-foreground">
-                          {block.title}
-                        </p>
-                        {block.stage ? (
-                          <span className="rounded-full border border-border/70 bg-background/25 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                            {block.stage}
-                          </span>
-                        ) : null}
-                      </div>
-                    ) : null}
-                    {block.body ? (
-                      <p className="text-muted-foreground text-sm leading-relaxed">
-                        {block.body}
-                      </p>
-                    ) : null}
-                  </section>
-                ))}
-              </div>
-            )}
-          </div>
 
           <div className={panelSectionClassName}>
             <p className={sectionLabelClassName}>

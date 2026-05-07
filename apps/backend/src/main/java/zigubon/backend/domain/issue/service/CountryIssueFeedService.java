@@ -132,7 +132,7 @@ public class CountryIssueFeedService {
         subIssue.id().toString(),
         subIssue.title(),
         subIssue.summary(),
-        subIssue.background(),
+        null,
         subIssue.hotScore(),
         subIssueArticlesBySubIssueId.getOrDefault(subIssue.id(), List.of())
       );

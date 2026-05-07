@@ -61,6 +61,7 @@ export function GlobeIssuePanelSection({
       <GlobeMiddleIssueList
         rightPanelWidthCss={rightPanelWidthCss}
         selectedCountryIssue={selectedCountryIssue}
+        issueFeedStatus={selectedCountryIssue.issueFeedStatus}
         selectedIssueId={panelSelectedIssueId}
         selectedSubIssueId={panelSelectedSubIssueId}
         onIssueSelect={onIssueSelect}
@@ -83,6 +84,7 @@ export function GlobeIssuePanelSection({
         backgroundKnowledge={backgroundKnowledge}
         personalizedImpact={personalizedImpact}
         relatedCountries={relatedCountries}
+        issueFeedStatus={selectedCountryIssue.issueFeedStatus}
         onClose={onClose}
         onSubIssueSelect={onSubIssueSelect}
       />

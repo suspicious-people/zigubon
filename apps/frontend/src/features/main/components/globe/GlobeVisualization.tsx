@@ -29,6 +29,7 @@ import {
   AUTO_ROTATE_STOP_ALTITUDE,
   COUNTRY_CLICK_FOCUS_ALTITUDE,
   COUNTRY_OUTLINE_MODE_ALTITUDE,
+  COUNTRY_SEARCH_FOCUS_ALTITUDE,
   COUNTRY_TOP10_FOCUS_ALTITUDE,
   ENABLE_KOREA_SEGMENTATION,
   GLOBE_ISSUE_COLORS,
@@ -99,6 +100,12 @@ export default function GlobeVisualization({
   const [selectedSubIssueId, setSelectedSubIssueId] = useState<string | null>(
     null,
   );
+  const [dismissedIssuePanelCountryId, setDismissedIssuePanelCountryId] =
+    useState<string | null>(null);
+  const [
+    requestedIssuePanelCountryId,
+    setRequestedIssuePanelCountryId,
+  ] = useState<string | null>(null);
   const [zoomAnchorIssueId, setZoomAnchorIssueId] = useState<string | null>(
     null,
   );
@@ -154,6 +161,7 @@ export default function GlobeVisualization({
     (state) => state.openSubIssueRightPanel,
   );
   const closeRightPanel = useUiStore((state) => state.closeRightPanel);
+  const previousRightPanelRef = useRef(rightPanel);
   const isDesktopViewport = viewportSize.width >= 1024;
   const getLocalizedCountryName = useCallback((country: CountryFeature) => {
     const manualName = COUNTRY_NAME_KO[country.properties.ISO_A3];
@@ -343,6 +351,8 @@ export default function GlobeVisualization({
     setRightPanelCountry(selectedCountry?.properties.ISO_A3 ?? null);
 
     if (!selectedCountry) {
+      setDismissedIssuePanelCountryId(null);
+      setRequestedIssuePanelCountryId(null);
       setSelectedIssueId(null);
       setSelectedSubIssueId(null);
       setZoomAnchorIssueId(null);
@@ -367,14 +377,49 @@ export default function GlobeVisualization({
   ]);
 
   useEffect(() => {
+    const previousRightPanel = previousRightPanelRef.current;
+    const countryId = selectedCountry?.properties.ISO_A3 ?? null;
+    const wasCurrentCountryPanelActive =
+      countryId !== null &&
+      previousRightPanel.countryId === countryId &&
+      (previousRightPanel.open ||
+        previousRightPanel.issueId !== null ||
+        previousRightPanel.subIssueId !== null);
+    const isRightPanelCleared =
+      !rightPanel.open &&
+      rightPanel.issueId === null &&
+      rightPanel.subIssueId === null;
+    const hasLocalPanelSelection =
+      selectedIssueId !== null || selectedSubIssueId !== null;
+
+    previousRightPanelRef.current = rightPanel;
+
+    // 챗봇 같은 전역 액션이 패널을 닫아도 globe의 로컬 선택 상태가
+    // 남아 있으면 다시 열리므로, 같은 닫기 의도로 동기화한다.
+    if (
+      wasCurrentCountryPanelActive &&
+      isRightPanelCleared &&
+      hasLocalPanelSelection
+    ) {
+      setDismissedIssuePanelCountryId(countryId);
+      setRequestedIssuePanelCountryId(null);
+      setSelectedIssueId(null);
+      setSelectedSubIssueId(null);
+      setZoomAnchorIssueId(null);
+      setSubIssueViewMode(null);
+      return;
+    }
+
     if (!selectedCountry) {
+      setRequestedIssuePanelCountryId(null);
       closeRightPanel();
       return;
     }
-    const countryId = selectedCountry.properties.ISO_A3;
+
+    const activeCountryId = selectedCountry.properties.ISO_A3;
     if (selectedSubIssueId && selectedIssueId) {
       openSubIssueRightPanel({
-        countryId,
+        countryId: activeCountryId,
         issueId: selectedIssueId,
         subIssueId: selectedSubIssueId,
       });
@@ -382,7 +427,7 @@ export default function GlobeVisualization({
     }
     if (selectedIssueId) {
       openIssueRightPanel({
-        countryId,
+        countryId: activeCountryId,
         issueId: selectedIssueId,
       });
       return;
@@ -392,6 +437,7 @@ export default function GlobeVisualization({
     closeRightPanel,
     openIssueRightPanel,
     openSubIssueRightPanel,
+    rightPanel,
     selectedCountry,
     selectedIssueId,
     selectedSubIssueId,
@@ -582,6 +628,24 @@ export default function GlobeVisualization({
     selectedSubIssueId,
     getLocalizedCountryName,
   });
+  useEffect(() => {
+    if (!selectedCountry || selectedIssueId) return;
+
+    const countryId = selectedCountry.properties.ISO_A3;
+    if (requestedIssuePanelCountryId !== countryId) return;
+    if (dismissedIssuePanelCountryId === countryId) return;
+
+    const defaultIssueId = selectedCountryIssue?.issues[0]?.id ?? null;
+    if (!defaultIssueId) return;
+
+    setSelectedIssueId(defaultIssueId);
+  }, [
+    dismissedIssuePanelCountryId,
+    requestedIssuePanelCountryId,
+    selectedCountry,
+    selectedCountryIssue,
+    selectedIssueId,
+  ]);
   useEffect(() => {
     relatedCountryCodesRef.current = relatedCountryCodes;
   }, [relatedCountryCodes]);
@@ -789,8 +853,7 @@ export default function GlobeVisualization({
     focusOnCountry: focusOnCountryBase,
     handleIssueSelect: handleIssueSelectBase,
     handleIssueDrillDown: handleIssueDrillDownBase,
-    handleSubIssueSelect,
-    handleCloseRightPanel: handleCloseRightPanelBase,
+    handleSubIssueSelect: handleSubIssueSelectBase,
     handlePolygonClick: handlePolygonClickBase,
     filteredCountries,
   } = useGlobeFocusHandlers({
@@ -805,7 +868,6 @@ export default function GlobeVisualization({
     koreaIssueRegions,
     koreaAllSubIssueRegions,
     getLocalizedCountryName,
-    getCountryFocusAltitude,
     countryClickFocusAltitude: COUNTRY_CLICK_FOCUS_ALTITUDE,
     countryTop10FocusAltitude: COUNTRY_TOP10_FOCUS_ALTITUDE,
     subIssueZoomThreshold: SUB_ISSUE_ZOOM_THRESHOLD,
@@ -817,7 +879,6 @@ export default function GlobeVisualization({
     getPrimaryRing,
     getInteriorPointFromRing,
     focusOnCoordinates,
-    closeRightPanel,
     lastLayerClickAtRef,
     setHoverD,
     setSelectedCountry,
@@ -826,6 +887,8 @@ export default function GlobeVisualization({
   });
   const focusOnCountry = useCallback(
     (country: CountryFeature) => {
+      setDismissedIssuePanelCountryId(null);
+      setRequestedIssuePanelCountryId(country.properties.ISO_A3);
       setSubIssueViewMode(null);
       setZoomAnchorIssueId(null);
       focusOnCountryBase(country);
@@ -834,6 +897,8 @@ export default function GlobeVisualization({
   );
   const focusOnCountrySearchPreview = useCallback(
     (country: CountryFeature) => {
+      setDismissedIssuePanelCountryId(country.properties.ISO_A3);
+      setRequestedIssuePanelCountryId(null);
       setSubIssueViewMode(null);
       setZoomAnchorIssueId(null);
       setSelectedIssueId(null);
@@ -848,7 +913,7 @@ export default function GlobeVisualization({
         country.properties.ISO_A3 === "KOR"
           ? getInteriorPointFromRing(getPrimaryRing(country))
           : (targetLabel ?? getPolygonCenter(country));
-      const targetAltitude = COUNTRY_CLICK_FOCUS_ALTITUDE;
+      const targetAltitude = COUNTRY_SEARCH_FOCUS_ALTITUDE;
       const targetLng = getUiBiasedLng(targetCenter.lng, targetAltitude);
       focusOnCoordinates(targetCenter.lat, targetLng, targetAltitude, 900);
     },
@@ -862,6 +927,8 @@ export default function GlobeVisualization({
   );
   const handleIssueSelect = useCallback(
     (issueId: string) => {
+      setDismissedIssuePanelCountryId(null);
+      setRequestedIssuePanelCountryId(null);
       setSubIssueViewMode(null);
       setZoomAnchorIssueId(issueId);
       handleIssueSelectBase(issueId);
@@ -870,25 +937,48 @@ export default function GlobeVisualization({
   );
   const handleIssueDrillDown = useCallback(
     (issueId: string) => {
+      setDismissedIssuePanelCountryId(null);
+      setRequestedIssuePanelCountryId(null);
       handleIssueDrillDownStart(issueId);
       handleIssueDrillDownBase(issueId);
     },
     [handleIssueDrillDownBase, handleIssueDrillDownStart],
   );
+  const handleSubIssueSelect = useCallback(
+    (subIssueId: string) => {
+      setDismissedIssuePanelCountryId(null);
+      setRequestedIssuePanelCountryId(null);
+      handleSubIssueSelectBase(subIssueId);
+    },
+    [handleSubIssueSelectBase],
+  );
   const handleCloseRightPanel = useCallback(() => {
+    if (selectedCountry) {
+      setDismissedIssuePanelCountryId(selectedCountry.properties.ISO_A3);
+    }
+    setRequestedIssuePanelCountryId(null);
     setSubIssueViewMode(null);
     setZoomAnchorIssueId(null);
-    handleCloseRightPanelBase();
-  }, [handleCloseRightPanelBase]);
+    setSelectedIssueId(null);
+    setSelectedSubIssueId(null);
+    setHoverD(null);
+    closeRightPanel();
+  }, [closeRightPanel, selectedCountry]);
   const handlePolygonClick = useCallback(
     (d: object) => {
       const feature = d as RenderPolygonFeature;
       const layer = feature.properties.__layer ?? "country";
+      setDismissedIssuePanelCountryId(null);
+
       if (layer === "issue" && feature.properties.__issueId) {
+        setRequestedIssuePanelCountryId(null);
         handleIssueDrillDownStart(feature.properties.__issueId);
       } else if (layer !== "subIssue") {
+        setRequestedIssuePanelCountryId(feature.properties.ISO_A3);
         setSubIssueViewMode(null);
         setZoomAnchorIssueId(null);
+      } else {
+        setRequestedIssuePanelCountryId(null);
       }
       handlePolygonClickBase(d);
     },
@@ -1001,10 +1091,22 @@ export default function GlobeVisualization({
       isCountryInteractionDisabled,
       selectedIssue,
     });
+  const selectedCountryId = selectedCountry?.properties.ISO_A3 ?? null;
+  const isIssuePanelDismissed =
+    selectedCountryId !== null &&
+    dismissedIssuePanelCountryId === selectedCountryId;
+  const shouldShowCountryIssueStatusPanel = Boolean(
+    selectedCountry &&
+      selectedCountryIssue &&
+      selectedCountryId === requestedIssuePanelCountryId &&
+      selectedCountryIssue.issues.length === 0 &&
+      selectedCountryIssue.issueFeedStatus?.kind !== "ready" &&
+      !isIssuePanelDismissed,
+  );
   const isIssuePanelOpen = Boolean(
     selectedCountry &&
       selectedCountryIssue &&
-      rightPanel.open &&
+      (rightPanel.open || shouldShowCountryIssueStatusPanel) &&
       !hideMainIssuesByZoom,
   );
   const requestedPanelIssueId = rightPanel.issueId ?? selectedIssueId;

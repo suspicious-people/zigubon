@@ -19,6 +19,11 @@ public enum IssueFeedErrorCode implements ErrorCode {
     HttpStatus.BAD_REQUEST,
     "요약에 사용할 근거 기사가 없습니다."
   ),
+  ISSUE_SUMMARY_UNSUPPORTED_ISSUE_TYPE(
+    "ISSUE_SUMMARY_UNSUPPORTED_ISSUE_TYPE",
+    HttpStatus.BAD_REQUEST,
+    "일반 AI 요약은 상위 이슈에 대해서만 생성할 수 있습니다."
+  ),
   PIPELINE_RUN_NOT_FOUND(
     "PIPELINE_RUN_NOT_FOUND",
     HttpStatus.NOT_FOUND,

@@ -1,0 +1,205 @@
+package zigubon.backend.domain.issue.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import zigubon.backend.domain.ai.dto.request.AiNewsSummaryRequest;
+import zigubon.backend.domain.ai.dto.response.AiNewsSummaryResponse;
+import zigubon.backend.domain.ai.service.AiGatewayService;
+import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository;
+import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueSummarySourceArticleRow;
+import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueSummaryStateRow;
+import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueSummaryTargetRow;
+import zigubon.backend.global.exception.BusinessException;
+
+class IssueSummaryGenerationServiceTest {
+
+  private static final int SOURCE_ARTICLE_LIMIT = 8;
+
+  private final CountryIssueFeedRepository repository = mock(
+    CountryIssueFeedRepository.class
+  );
+  private final AiGatewayService aiGatewayService = mock(AiGatewayService.class);
+  private final IssueSummaryGenerationService service =
+    new IssueSummaryGenerationService(repository, aiGatewayService);
+
+  @Test
+  void ensureIssueSummarySkipsReadySummaryWhenSourceArticlesAreUnchanged() {
+    UUID issueId = UUID.randomUUID();
+    IssueSummarySourceArticleRow article = article(UUID.randomUUID(), "기존 기사");
+    IssueSummaryStateRow readyState = readyState();
+
+    when(repository.findIssueSummaryTarget(issueId))
+      .thenReturn(Optional.of(target(issueId)));
+    when(
+      repository.findCurrentIssueSummarySourceArticles(
+        issueId,
+        SOURCE_ARTICLE_LIMIT
+      )
+    )
+      .thenReturn(List.of(article));
+    when(repository.findIssueSummaryState(issueId))
+      .thenReturn(Optional.of(readyState));
+    when(repository.existsIssueArticleChangedAfter(issueId, readyState.updatedAt()))
+      .thenReturn(false);
+    when(repository.findIssueSummaryArticleIds(issueId, SOURCE_ARTICLE_LIMIT))
+      .thenReturn(List.of(article.id()));
+
+    IssueSummaryGenerationService.IssueSummaryEnsureResult result =
+      service.ensureIssueSummary(issueId, "request-1", "trace-1", null);
+
+    assertThat(result.status()).isEqualTo("SKIPPED");
+    assertThat(result.reason()).isEqualTo("READY_SUMMARY_SOURCE_UNCHANGED");
+    verify(aiGatewayService, never())
+      .summarizeNewsIssue(any(AiNewsSummaryRequest.class), any(), any(), any());
+    verify(repository, never()).upsertIssueSummary(any(), any(), any());
+  }
+
+  @Test
+  void ensureIssueSummaryRegeneratesWithClusterArticlesWhenNewIssueArticleExists() {
+    UUID issueId = UUID.randomUUID();
+    UUID oldArticleId = UUID.randomUUID();
+    UUID latestArticleId = UUID.randomUUID();
+    IssueSummarySourceArticleRow oldArticle = article(oldArticleId, "기존 기사");
+    IssueSummarySourceArticleRow latestArticle = article(
+      latestArticleId,
+      "새 기사"
+    );
+    IssueSummaryStateRow readyState = readyState();
+
+    when(repository.findIssueSummaryTarget(issueId))
+      .thenReturn(Optional.of(target(issueId)));
+    when(
+      repository.findCurrentIssueSummarySourceArticles(
+        issueId,
+        SOURCE_ARTICLE_LIMIT
+      )
+    )
+      .thenReturn(List.of(oldArticle));
+    when(repository.findIssueSummaryState(issueId))
+      .thenReturn(Optional.of(readyState));
+    when(repository.existsIssueArticleChangedAfter(issueId, readyState.updatedAt()))
+      .thenReturn(true);
+    when(repository.findIssueClusterArticles(issueId, SOURCE_ARTICLE_LIMIT))
+      .thenReturn(List.of(latestArticle));
+    when(repository.findIssueKeywords(issueId)).thenReturn(List.of("반도체"));
+    when(
+      aiGatewayService.summarizeNewsIssue(
+        any(AiNewsSummaryRequest.class),
+        eq("request-2"),
+        eq("trace-2"),
+        isNull()
+      )
+    )
+      .thenReturn(
+        new AiNewsSummaryResponse(
+          issueId.toString(),
+          "ROOT",
+          "새 요약",
+          "새 배경",
+          "v1",
+          "test-model",
+          List.of(latestArticleId.toString()),
+          List.of()
+        )
+      );
+
+    IssueSummaryGenerationService.IssueSummaryEnsureResult result =
+      service.ensureIssueSummary(issueId, "request-2", "trace-2", null);
+
+    assertThat(result.status()).isEqualTo("GENERATED");
+    assertThat(result.reason()).isEqualTo("MISSING_OR_SOURCE_CHANGED");
+    assertThat(result.sourceArticleCount()).isEqualTo(1);
+
+    ArgumentCaptor<AiNewsSummaryRequest> requestCaptor = ArgumentCaptor.forClass(
+      AiNewsSummaryRequest.class
+    );
+    verify(aiGatewayService)
+      .summarizeNewsIssue(
+        requestCaptor.capture(),
+        eq("request-2"),
+        eq("trace-2"),
+        isNull()
+      );
+    assertThat(requestCaptor.getValue().articles())
+      .extracting(AiNewsSummaryRequest.AiNewsSummaryArticleRequest::id)
+      .containsExactly(latestArticleId.toString());
+    verify(repository).upsertIssueSummary(issueId, "새 요약", "새 배경");
+    verify(repository).replaceIssueSummaryArticles(
+      issueId,
+      List.of(latestArticleId)
+    );
+    verify(repository, never())
+      .findIssueSummaryArticleIds(issueId, SOURCE_ARTICLE_LIMIT);
+  }
+
+  @Test
+  void generateIssueSummaryRejectsSubIssueTarget() {
+    UUID issueId = UUID.randomUUID();
+    when(repository.findIssueSummaryTarget(issueId))
+      .thenReturn(Optional.of(target(issueId, "SUB")));
+
+    assertThatThrownBy(() ->
+        service.generateIssueSummary(issueId, "request-sub", "trace-sub", null)
+      )
+      .isInstanceOf(BusinessException.class)
+      .hasMessageContaining("일반 AI 요약은 상위 이슈");
+
+    verify(repository, never())
+      .findCurrentIssueSummarySourceArticles(issueId, SOURCE_ARTICLE_LIMIT);
+    verify(aiGatewayService, never())
+      .summarizeNewsIssue(any(AiNewsSummaryRequest.class), any(), any(), any());
+  }
+
+  private IssueSummaryTargetRow target(UUID issueId) {
+    return target(issueId, "ROOT");
+  }
+
+  private IssueSummaryTargetRow target(UUID issueId, String issueType) {
+    return new IssueSummaryTargetRow(
+      issueId,
+      issueType,
+      "반도체 수출",
+      2,
+      BigDecimal.valueOf(99.4),
+      "KOR",
+      "대한민국"
+    );
+  }
+
+  private IssueSummaryStateRow readyState() {
+    return new IssueSummaryStateRow(
+      "READY",
+      true,
+      true,
+      OffsetDateTime.parse("2026-05-07T12:00:00+09:00")
+    );
+  }
+
+  private IssueSummarySourceArticleRow article(UUID articleId, String title) {
+    return new IssueSummarySourceArticleRow(
+      articleId,
+      title,
+      title + " 본문",
+      "https://example.com/" + articleId,
+      "테스트신문",
+      OffsetDateTime.parse("2026-05-07T11:00:00+09:00"),
+      "ko",
+      "economy"
+    );
+  }
+}

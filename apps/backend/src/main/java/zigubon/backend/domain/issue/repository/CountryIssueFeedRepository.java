@@ -51,6 +51,7 @@ public class CountryIssueFeedRepository {
     String sql = """
       SELECT id, run_at
       FROM pipeline_runs
+      WHERE status = 'COMPLETED'
       ORDER BY run_at DESC
       LIMIT 1
       """;
@@ -73,6 +74,7 @@ public class CountryIssueFeedRepository {
       SELECT id, run_at
       FROM pipeline_runs
       WHERE run_at <= :asOf
+        AND status = 'COMPLETED'
       ORDER BY run_at DESC
       LIMIT 1
       """;
@@ -144,6 +146,48 @@ public class CountryIssueFeedRepository {
         rs.getString("summary_ko"),
         rs.getString("background_ko"),
         rs.getBigDecimal("hot_score")
+      )
+    );
+  }
+
+  public List<IssueSummaryCandidateRow> findDisplayIssueSummaryCandidates(
+    long pipelineRunId,
+    int rootLimitPerCountry
+  ) {
+    String sql = """
+      WITH ranked_roots AS (
+        SELECT
+          issues.id,
+          issues.issue_type,
+          issues.title_ko,
+          issues.representative_country_id,
+          issues.hot_score,
+          ROW_NUMBER() OVER (
+            PARTITION BY issues.representative_country_id
+            ORDER BY issues.hot_score DESC
+          ) AS country_rank
+        FROM issues
+        WHERE issues.pipeline_run_id = :pipelineRunId
+          AND issues.issue_type = 'ROOT'
+      )
+      SELECT id, issue_type, title_ko
+      FROM ranked_roots
+      WHERE country_rank <= :rootLimitPerCountry
+      ORDER BY
+        representative_country_id NULLS LAST,
+        country_rank,
+        hot_score DESC
+      """;
+
+    return jdbcTemplate.query(
+      sql,
+      new MapSqlParameterSource()
+        .addValue("pipelineRunId", pipelineRunId)
+        .addValue("rootLimitPerCountry", rootLimitPerCountry),
+      (rs, rowNum) -> new IssueSummaryCandidateRow(
+        rs.getObject("id", UUID.class),
+        rs.getString("issue_type"),
+        rs.getString("title_ko")
       )
     );
   }
@@ -307,6 +351,24 @@ public class CountryIssueFeedRepository {
     return findSummarySourceArticles(sql, issueId, limit);
   }
 
+  public List<UUID> findIssueSummaryArticleIds(UUID issueId, int limit) {
+    String sql = """
+      SELECT issue_summary_articles.article_id
+      FROM issue_summary_articles
+      WHERE issue_summary_articles.issue_id = :issueId
+      ORDER BY issue_summary_articles.source_rank
+      LIMIT :limit
+      """;
+
+    return jdbcTemplate.query(
+      sql,
+      new MapSqlParameterSource()
+        .addValue("issueId", issueId)
+        .addValue("limit", limit),
+      (rs, rowNum) -> rs.getObject("article_id", UUID.class)
+    );
+  }
+
   public List<IssueSummarySourceArticleRow> findIssueClusterArticles(
     UUID issueId,
     int limit
@@ -333,6 +395,77 @@ public class CountryIssueFeedRepository {
       """;
 
     return findSummarySourceArticles(sql, issueId, limit);
+  }
+
+  public List<IssueSummarySourceArticleRow> findCurrentIssueSummarySourceArticles(
+    UUID issueId,
+    int limit
+  ) {
+    List<IssueSummarySourceArticleRow> summaryArticles =
+      findIssueSummarySourceArticles(issueId, limit);
+    if (!summaryArticles.isEmpty()) {
+      return summaryArticles;
+    }
+
+    List<IssueSummarySourceArticleRow> clusterArticles = findIssueClusterArticles(
+      issueId,
+      limit
+    );
+    return clusterArticles;
+  }
+
+  public Optional<IssueSummaryStateRow> findIssueSummaryState(UUID issueId) {
+    String sql = """
+      SELECT status, summary_ko, background_ko, updated_at
+      FROM issue_summaries
+      WHERE issue_id = :issueId
+      """;
+
+    return jdbcTemplate
+      .query(
+        sql,
+        Map.of("issueId", issueId),
+        (rs, rowNum) -> new IssueSummaryStateRow(
+          rs.getString("status"),
+          hasText(rs.getString("summary_ko")),
+          hasText(rs.getString("background_ko")),
+          getOffsetDateTime(rs, "updated_at")
+        )
+      )
+      .stream()
+      .findFirst();
+  }
+
+  public boolean existsIssueArticleChangedAfter(
+    UUID issueId,
+    OffsetDateTime changedAfter
+  ) {
+    if (changedAfter == null) {
+      return false;
+    }
+
+    String sql = """
+      SELECT EXISTS (
+        SELECT 1
+        FROM articles
+        WHERE articles.issue_id = :issueId
+          AND (
+            articles.published_at > :changedAfter
+            OR articles.collected_at > :changedAfter
+            OR articles.updated_at > :changedAfter
+          )
+      )
+      """;
+
+    Boolean exists = jdbcTemplate.queryForObject(
+      sql,
+      new MapSqlParameterSource()
+        .addValue("issueId", issueId)
+        .addValue("changedAfter", changedAfter),
+      Boolean.class
+    );
+
+    return Boolean.TRUE.equals(exists);
   }
 
   public void upsertIssueSummary(
@@ -461,6 +594,10 @@ public class CountryIssueFeedRepository {
     );
   }
 
+  private static boolean hasText(String value) {
+    return value != null && !value.isBlank();
+  }
+
   private ArticleRow toArticleRow(ResultSet rs) throws SQLException {
     return new ArticleRow(
       rs.getObject("id", UUID.class),
@@ -521,6 +658,19 @@ public class CountryIssueFeedRepository {
   public record IssueArticleRow(UUID issueId, ArticleRow article) {}
 
   public record SubIssueArticleRow(UUID subIssueId, ArticleRow article) {}
+
+  public record IssueSummaryCandidateRow(
+    UUID id,
+    String issueType,
+    String title
+  ) {}
+
+  public record IssueSummaryStateRow(
+    String status,
+    boolean hasSummary,
+    boolean hasBackground,
+    OffsetDateTime updatedAt
+  ) {}
 
   public record IssueSummaryTargetRow(
     UUID id,

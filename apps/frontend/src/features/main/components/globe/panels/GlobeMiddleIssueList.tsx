@@ -6,6 +6,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import type {
+  CountryIssueFeedStatus,
   CountryIssueData,
   IssueData,
 } from "@/features/main/components/globe/lib/globe.types";
@@ -23,7 +24,19 @@ type GlobeMiddleIssueListProps = {
   isDetailMode: boolean;
   isSubIssueZoomLevel: boolean;
   subIssueViewMode: "zoom" | "drilldown" | null;
+  issueFeedStatus?: CountryIssueFeedStatus;
 };
+
+function getIssueFeedStatusTitle(status: CountryIssueFeedStatus | undefined) {
+  if (status?.kind === "not-found") return "국가 코드 미등록";
+  if (status?.kind === "empty") return "이슈 데이터 없음";
+  if (status?.kind === "error") return "이슈 API 오류";
+  return "표시할 이슈가 없습니다";
+}
+
+function getIssueFeedStatusMessage(status: CountryIssueFeedStatus | undefined) {
+  return status?.message ?? "현재 표시할 국가 이슈 데이터가 없습니다.";
+}
 
 export function GlobeMiddleIssueList({
   rightPanelWidthCss,
@@ -38,6 +51,7 @@ export function GlobeMiddleIssueList({
   isDetailMode,
   isSubIssueZoomLevel: _isSubIssueZoomLevel,
   subIssueViewMode: _subIssueViewMode,
+  issueFeedStatus,
 }: GlobeMiddleIssueListProps) {
   const floatingListDragRef = useRef<{
     pointerId: number | null;
@@ -274,8 +288,15 @@ export function GlobeMiddleIssueList({
                 Top 10 메인 이슈
               </p>
               <p className="mt-1 text-xs text-sky-100/80">
-                이슈를 선택하면 지구본 위에 연결된 서브이슈가 표시됩니다.
+                {issues.length > 0
+                  ? "이슈를 선택하면 지구본 위에 연결된 서브이슈가 표시됩니다."
+                  : getIssueFeedStatusMessage(issueFeedStatus)}
               </p>
+              {issues.length === 0 ? (
+                <p className="mt-2 text-xs font-semibold text-sky-50">
+                  {getIssueFeedStatusTitle(issueFeedStatus)}
+                </p>
+              ) : null}
             </div>
             {issues.map((issue, index) => {
               const isActive = issue.id === activeIssueId;

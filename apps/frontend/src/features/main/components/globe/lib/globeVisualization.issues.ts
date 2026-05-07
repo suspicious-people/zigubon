@@ -36,7 +36,6 @@ function normalizeSubIssue(
     detail:
       subIssue?.detail ??
       subIssue?.summary ??
-      subIssue?.background ??
       template?.detail(issue.title, iso) ??
       `${iso}의 "${issue.title}" 세부 흐름을 점검합니다.`,
   };
@@ -81,14 +80,12 @@ function normalizeSummary(value: string | null | undefined) {
 
 function mapSubIssueFeedItem(subIssue: SubIssueFeedItem): SubIssueData {
   const summary = normalizeSummary(subIssue.summary);
-  const background = subIssue.background?.trim() || undefined;
 
   return {
     id: subIssue.id,
     title: subIssue.title,
     detail: summary,
     summary,
-    background,
     hotScore: subIssue.hotScore,
     summaryArticles: subIssue.summaryArticles,
   };
@@ -109,11 +106,23 @@ function mapIssueFeedItem(issue: IssueFeedItem): IssueData {
 export function mapCountryIssueFeedToCountryIssueData(
   feed: CountryIssueFeed,
 ): CountryIssueData {
+  const hasIssues = feed.issues.length > 0;
+
   return normalizeCountryIssueData(
     {
       countryOverview: `${feed.countryCode} 기준 최신 이슈 ${feed.issues.length}건을 불러왔습니다.`,
       issues: feed.issues.map(mapIssueFeedItem),
       pipelineRun: feed.pipelineRun,
+      issueFeedStatus: hasIssues
+        ? {
+            kind: "ready",
+            message: "최신 이슈 데이터를 불러왔습니다.",
+          }
+        : {
+            kind: "empty",
+            message:
+              "국가는 백엔드에 등록되어 있지만 최신 파이프라인에 표시할 이슈가 없습니다.",
+          },
     },
     feed.countryCode,
     { padSubIssues: false },

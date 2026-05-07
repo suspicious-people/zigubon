@@ -69,6 +69,10 @@ app:
     tts:
       cache-enabled: ${APP_AI_TTS_CACHE_ENABLED:true}
       cache-version: ${APP_AI_TTS_CACHE_VERSION:v1}
+  issue-summary:
+    bootstrap:
+      enabled: ${APP_ISSUE_SUMMARY_BOOTSTRAP_ENABLED:true}
+      root-limit-per-country: ${APP_ISSUE_SUMMARY_BOOTSTRAP_ROOT_LIMIT_PER_COUNTRY:10}
   weather:
     geocoding-base-url: ${APP_WEATHER_GEOCODING_BASE_URL:https://geocoding-api.open-meteo.com}
     forecast-base-url: ${APP_WEATHER_FORECAST_BASE_URL:https://api.open-meteo.com}
