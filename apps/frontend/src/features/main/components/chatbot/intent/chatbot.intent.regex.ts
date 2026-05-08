@@ -34,7 +34,7 @@ export const GREETING_REGEX =
   /^(ㅎㅇ|하이|hai|hi|hello|hey|안녕|안녕하세요|반가워|반가워요|반갑습니다)[!?.,~ㅋㅎ\s]*$/i;
 
 export const THANKS_REGEX =
-  /^(감사|감사합니다|고마워|고마워요|고맙습니다|땡큐|thank\s*you|thanks|thx|ty|tysm|tyvm|ㄱㅅ|ㄳ|굿|좋아|좋아요|좋네|좋습니다|good|nice|great|cool)[!?.,~ㅋㅎ\s]*$/i;
+  /^((오|와|우와|헐)\s*)?(감사|감사합니다|고마워|고마워요|고맙습니다|땡큐|thank\s*you|thanks|thx|ty|tysm|tyvm|ㄱㅅ|ㄳ|굿|나이스|대박|최고|쩐다|쩌네|멋지다|멋지네|좋아|좋아요|좋다|좋네|좋네요|좋은데|좋습니다|괜찮네|good|nice|great|cool)[!?.,~ㅋㅎ\s]*$/i;
 
 export const LOGOUT_REGEX = /(로그\s*아웃|logout|sign\s*out)/i;
 

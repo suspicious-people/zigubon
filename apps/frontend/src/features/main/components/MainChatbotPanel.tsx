@@ -54,6 +54,9 @@ import { useUiStore } from "@/store/ui-store";
 
 const AI_INTENT_CONFIDENCE_THRESHOLD = 0.6;
 const WEATHER_HISTORY_LIMIT = 10;
+const CHATBOT_SESSION_STORAGE_KEY = "earth:main-chatbot-session:v1";
+const CHATBOT_SESSION_MAX_AGE_MS = 30 * 60 * 1000;
+const CHATBOT_SESSION_MESSAGE_LIMIT = 50;
 const MINIMIZED_CHATBOT_SIZE = 64;
 
 type ChatLlmContext = {
@@ -67,6 +70,21 @@ type PendingCountryChoice = {
     ChatIntent,
     { type: "COUNTRY_ISSUE_DETAIL" | "COUNTRY_ISSUE_LIST" }
   >;
+};
+
+type StoredChatbotSession = {
+  version: 1;
+  savedAt: number;
+  input: string;
+  messages: ChatMessage[];
+  chatLlmContext: ChatLlmContext;
+  activeCountryId: string | null;
+  lastExecutedAction: ChatbotExecutedActionContext | null;
+  lastWeather: ChatbotRecentWeatherContext | null;
+  recentWeatherHistory: ChatbotRecentWeatherContext[];
+  pendingConfirmation: PendingChatbotConfirmation | null;
+  pendingCountryChoice: PendingCountryChoice | null;
+  chatbotPanelOpen: boolean;
 };
 
 type MinimizedChatbotDragState = {
@@ -101,6 +119,79 @@ function delay(ms: number) {
   return new Promise<void>((resolve) => {
     window.setTimeout(resolve, ms);
   });
+}
+
+function sanitizeStoredMessages(messages: ChatMessage[]) {
+  const cleaned = messages
+    .filter((message) => message.status !== "typing")
+    .slice(-CHATBOT_SESSION_MESSAGE_LIMIT);
+
+  return cleaned.length > 0 ? cleaned : INITIAL_MESSAGES;
+}
+
+function isStoredChatbotSession(value: unknown): value is StoredChatbotSession {
+  if (!value || typeof value !== "object") return false;
+
+  const candidate = value as Partial<StoredChatbotSession>;
+  return (
+    candidate.version === 1 &&
+    typeof candidate.savedAt === "number" &&
+    Array.isArray(candidate.messages) &&
+    candidate.chatLlmContext !== null &&
+    typeof candidate.chatLlmContext === "object"
+  );
+}
+
+function loadStoredChatbotSession(): StoredChatbotSession | null {
+  try {
+    const raw = window.sessionStorage.getItem(CHATBOT_SESSION_STORAGE_KEY);
+    if (!raw) return null;
+
+    const parsed = JSON.parse(raw) as unknown;
+    if (!isStoredChatbotSession(parsed)) {
+      window.sessionStorage.removeItem(CHATBOT_SESSION_STORAGE_KEY);
+      return null;
+    }
+
+    if (Date.now() - parsed.savedAt > CHATBOT_SESSION_MAX_AGE_MS) {
+      window.sessionStorage.removeItem(CHATBOT_SESSION_STORAGE_KEY);
+      return null;
+    }
+
+    return {
+      ...parsed,
+      input: typeof parsed.input === "string" ? parsed.input : "",
+      messages: sanitizeStoredMessages(parsed.messages),
+      activeCountryId: parsed.activeCountryId ?? null,
+      lastExecutedAction: parsed.lastExecutedAction ?? null,
+      lastWeather: parsed.lastWeather ?? null,
+      recentWeatherHistory: Array.isArray(parsed.recentWeatherHistory)
+        ? parsed.recentWeatherHistory.slice(-WEATHER_HISTORY_LIMIT)
+        : [],
+      pendingConfirmation: parsed.pendingConfirmation ?? null,
+      pendingCountryChoice: parsed.pendingCountryChoice ?? null,
+      chatbotPanelOpen: Boolean(parsed.chatbotPanelOpen),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveStoredChatbotSession(snapshot: StoredChatbotSession) {
+  try {
+    window.sessionStorage.setItem(
+      CHATBOT_SESSION_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        messages: sanitizeStoredMessages(snapshot.messages),
+        recentWeatherHistory: snapshot.recentWeatherHistory.slice(
+          -WEATHER_HISTORY_LIMIT,
+        ),
+      }),
+    );
+  } catch {
+    // Storage can fail in private browsing or quota-limited environments.
+  }
 }
 
 function findCountryChoice(
@@ -240,6 +331,7 @@ export function MainChatbotPanel() {
   const [pendingCountryChoice, setPendingCountryChoice] =
     useState<PendingCountryChoice | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
+  const [chatbotSessionReady, setChatbotSessionReady] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
   const [minimizedPosition, setMinimizedPosition] = useState({
     x: 96,
@@ -270,6 +362,58 @@ export function MainChatbotPanel() {
     voiceModeEnabled,
   });
   const { countryCatalog, countryCatalogById } = useChatbotCountryCatalog();
+
+  useEffect(() => {
+    const storedSession = loadStoredChatbotSession();
+
+    if (storedSession) {
+      setInput(storedSession.input);
+      setMessages(storedSession.messages);
+      setChatLlmContext(storedSession.chatLlmContext);
+      setActiveCountryId(storedSession.activeCountryId);
+      setLastExecutedAction(storedSession.lastExecutedAction);
+      setLastWeather(storedSession.lastWeather);
+      setRecentWeatherHistory(storedSession.recentWeatherHistory);
+      setPendingConfirmation(storedSession.pendingConfirmation);
+      setPendingCountryChoice(storedSession.pendingCountryChoice);
+      setChatbotPanelOpen(storedSession.chatbotPanelOpen);
+    }
+
+    setChatbotSessionReady(true);
+  }, [setChatbotPanelOpen]);
+
+  useEffect(() => {
+    if (!chatbotSessionReady) {
+      return;
+    }
+
+    saveStoredChatbotSession({
+      version: 1,
+      savedAt: Date.now(),
+      input,
+      messages,
+      chatLlmContext,
+      activeCountryId,
+      lastExecutedAction,
+      lastWeather,
+      recentWeatherHistory,
+      pendingConfirmation,
+      pendingCountryChoice,
+      chatbotPanelOpen: isOpen,
+    });
+  }, [
+    activeCountryId,
+    chatLlmContext,
+    chatbotSessionReady,
+    input,
+    isOpen,
+    lastExecutedAction,
+    lastWeather,
+    messages,
+    pendingConfirmation,
+    pendingCountryChoice,
+    recentWeatherHistory,
+  ]);
 
   const createChatbotContextSnapshot = () =>
     buildChatbotContext({
@@ -363,7 +507,10 @@ export function MainChatbotPanel() {
       activeCountryId: context.selectedCountry?.countryId ?? activeCountryId,
       context,
       previousIntentType: chatLlmContext.previousIntent,
-      previousWeatherLocationName: chatLlmContext.previousWeatherLocationName,
+      previousWeatherLocationName:
+        chatLlmContext.previousWeatherLocationName ??
+        lastWeather?.locationName ??
+        null,
       countryCatalog,
       countryCatalogById,
     });

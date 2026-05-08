@@ -1,5 +1,6 @@
 import {
   getTodayWeatherFromApi,
+  getWeatherForecastFromApi,
   getWeatherSpeechSummaryFromApi,
   resolveWeatherLocationFromApi,
   searchWeatherLocationsFromApi,
@@ -7,6 +8,7 @@ import {
 import { searchPlacesByText } from "@/features/main/place-search.api";
 import {
   getTodayWeatherFromServer,
+  getWeatherForecastFromServer,
   getWeatherSpeechSummaryFromServer,
   resolveWeatherLocationFromServer,
   searchWeatherLocationsFromServer,
@@ -26,6 +28,11 @@ type TodayWeatherQuery = {
   locationName?: string;
   country?: string;
   timezone?: string;
+};
+
+type ForecastWeatherQuery = TodayWeatherQuery & {
+  startDate?: string;
+  endDate?: string;
 };
 
 export function searchWeatherLocations(query: string) {
@@ -107,6 +114,12 @@ export function getTodayWeather(params: TodayWeatherQuery) {
   return USE_BFF_PROXY
     ? getTodayWeatherFromServer(params)
     : getTodayWeatherFromApi(params);
+}
+
+export function getWeatherForecast(params: ForecastWeatherQuery) {
+  return USE_BFF_PROXY
+    ? getWeatherForecastFromServer(params)
+    : getWeatherForecastFromApi(params);
 }
 
 export function getWeatherSpeechSummary(

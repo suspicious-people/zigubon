@@ -4,6 +4,7 @@ import type {
   ChatIntent,
   CountryCatalogItem,
 } from "@/features/main/components/chatbot/intent/chatbot.intent.types";
+import { resolveWeatherDateRequest } from "@/features/weather/date-utils";
 
 export function toLlmChatbotContext(context: ChatbotContext) {
   return {
@@ -146,9 +147,12 @@ export function toChatIntentFromLlmAction(
 
   if (action.intent === "WEATHER") {
     const locationName = action.params.location_name?.trim() || null;
+    const weatherDateRequest = resolveWeatherDateRequest(rawInput);
     return {
       type: "WEATHER",
       rawInput,
+      dateKey: weatherDateRequest?.dateKey ?? null,
+      dateLabel: weatherDateRequest?.label ?? null,
       locationName,
       needsLocation: locationName === null,
     };

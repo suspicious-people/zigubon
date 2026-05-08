@@ -10,9 +10,20 @@ import { buildWeatherLookupSpeechText } from "@/features/main/components/chatbot
 import { answerWeatherQuestion } from "@/features/main/components/chatbot/ai/chatbot.qa.api";
 import {
   getTodayWeather,
+  getWeatherForecast,
   getWeatherSpeechSummary,
 } from "@/features/weather/service";
-import type { WeatherLocation, WeatherToday } from "@/features/weather/types";
+import type {
+  DailyForecast,
+  WeatherForecast,
+  WeatherLocation,
+  WeatherToday,
+} from "@/features/weather/types";
+import {
+  formatForecastDateLabel,
+  formatForecastDateTitle,
+  getForecastDateKeys,
+} from "@/features/weather/date-utils";
 import type {
   InfoModalPayload,
   MapViewContext,
@@ -128,10 +139,15 @@ export function openWeatherLocationModal(
     intentContext?: ChatIntent;
     location: WeatherLocation;
     query?: string | null;
+    selectedDateKey?: string | null;
   },
 ) {
   requestWeatherLocationFocus(options, params.location, params.focusName);
-  const payload = buildWeatherModalPayload(params.location, params.query);
+  const payload = buildWeatherModalPayload(
+    params.location,
+    params.query,
+    params.selectedDateKey,
+  );
   options.openInfoModal("weather", payload);
   options.rememberExecutedAction("OPEN_WEATHER_MODAL", {
     locationName:
@@ -218,6 +234,29 @@ export async function loadTodayWeatherForLocation(
   return response.data;
 }
 
+export async function loadWeatherForecastForLocation(
+  location: WeatherLocation,
+  searchQuery?: string | null,
+) {
+  const forecastDateKeys = getForecastDateKeys();
+  const response = await getWeatherForecast({
+    latitude: location.latitude,
+    longitude: location.longitude,
+    searchQuery: searchQuery ?? undefined,
+    locationName: location.name ?? undefined,
+    country: location.country ?? undefined,
+    timezone: location.timezone ?? undefined,
+    startDate: forecastDateKeys[0],
+    endDate: forecastDateKeys[forecastDateKeys.length - 1],
+  });
+
+  if (!response.success || !response.data) {
+    throw new Error(response.error?.message ?? "Weather forecast lookup failed");
+  }
+
+  return response.data;
+}
+
 export async function buildWeatherQaReply({
   comparisonWeather,
   question,
@@ -263,18 +302,33 @@ export function requestWeatherLocationFocus(
 }
 
 export async function buildWeatherReplyForLocation({
+  dateKey,
+  dateLabel,
   fallbackLabel,
   location,
   logChatbotTiming,
   payload,
   traceId,
 }: {
+  dateKey?: string | null;
+  dateLabel?: string | null;
   fallbackLabel: string;
   location: WeatherLocation;
   logChatbotTiming: ChatbotTimingLogger;
   payload: InfoModalPayload;
   traceId: string;
 }): Promise<ChatbotReply> {
+  if (dateKey) {
+    return buildWeatherForecastReplyForLocation({
+      dateKey,
+      dateLabel,
+      fallbackLabel,
+      location,
+      payload,
+      traceId,
+    });
+  }
+
   const speechText = await resolveWeatherSpeechText(
     location,
     payload,
@@ -294,6 +348,103 @@ export async function buildWeatherReplyForLocation({
       },
     ],
   };
+}
+
+export async function buildWeatherForecastReplyForLocation({
+  dateKey,
+  dateLabel,
+  fallbackLabel,
+  location,
+  payload,
+}: {
+  dateKey: string;
+  dateLabel?: string | null;
+  fallbackLabel: string;
+  location: WeatherLocation;
+  payload: InfoModalPayload;
+  traceId: string;
+}): Promise<ChatbotReply> {
+  const forecast = await loadWeatherForecastForLocation(
+    location,
+    payload.weatherLocationName ?? undefined,
+  );
+  const selectedDaily =
+    forecast.dailyForecast.find((item) => item.date === dateKey) ??
+    forecast.dailyForecast[0] ??
+    null;
+
+  if (!selectedDaily) {
+    throw new Error("Weather forecast is empty");
+  }
+
+  const selectedDateKey = selectedDaily.date;
+  const selectedPayload = {
+    ...payload,
+    weatherSelectedDateKey: selectedDateKey,
+  };
+  const speechText = buildWeatherForecastSpeechText(
+    forecast,
+    selectedDaily,
+    dateLabel,
+  );
+
+  return {
+    text: speechText,
+    speechText,
+    actions: [
+      {
+        kind: "info-modal",
+        label: `${fallbackLabel} 다시 보기`,
+        infoModalType: "weather",
+        infoModalPayload: selectedPayload,
+      },
+    ],
+  };
+}
+
+function buildWeatherForecastSpeechText(
+  forecast: WeatherForecast,
+  daily: DailyForecast,
+  dateLabel?: string | null,
+) {
+  const locationName = formatWeatherForecastLocation(forecast);
+  const resolvedDateLabel = dateLabel ?? formatForecastDateLabel(daily.date);
+  const dateTitle = formatForecastDateTitle(daily.date);
+  const hourlySummary = buildHourlyForecastSummary(forecast, daily.date);
+  const precipitationText =
+    daily.precipitationProbability >= 60
+      ? "강수 가능성이 높아 우산을 챙기는 편이 좋습니다."
+      : daily.precipitationProbability >= 30
+        ? "강수 가능성이 조금 있으니 외출 전 한 번 더 확인해 주세요."
+        : "강수 가능성은 낮은 편입니다.";
+
+  return `${resolvedDateLabel} ${locationName} 날씨입니다.\n\n${dateTitle}은 ${daily.weather.label}이고, 기온은 최고 ${daily.temperature.max.toFixed(0)}도, 최저 ${daily.temperature.min.toFixed(0)}도입니다. 강수확률은 ${daily.precipitationProbability.toFixed(0)}%입니다. ${precipitationText}${hourlySummary}`;
+}
+
+function buildHourlyForecastSummary(
+  forecast: WeatherForecast,
+  dateKey: string,
+) {
+  const hourlyItems = forecast.hourlyForecast
+    .filter((item) => item.time?.startsWith(dateKey))
+    .slice(0, 3);
+
+  if (hourlyItems.length === 0) {
+    return "";
+  }
+
+  const summary = hourlyItems
+    .map((item) => {
+      const hour = item.time?.split("T")[1]?.slice(0, 2) ?? "--";
+      return `${hour}시 ${item.temperature.toFixed(0)}도`;
+    })
+    .join(", ");
+
+  return ` 시간대별로는 ${summary} 정도로 예상됩니다.`;
+}
+
+function formatWeatherForecastLocation(forecast: WeatherForecast) {
+  return forecast.location.name ?? forecast.location.country ?? "해당 지역";
 }
 
 export async function resolveWeatherSpeechText(

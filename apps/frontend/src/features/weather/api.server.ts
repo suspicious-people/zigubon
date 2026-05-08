@@ -2,6 +2,7 @@ import { requestBff } from "@/lib/api-client";
 import {
   WeatherLocationResolveApiResponse,
   WeatherLocationSearchApiResponse,
+  WeatherForecastApiResponse,
   WeatherSpeechSummaryApiResponse,
   WeatherTodayApiResponse,
 } from "@/features/weather/types";
@@ -14,6 +15,11 @@ type TodayWeatherQuery = {
   locationName?: string;
   country?: string;
   timezone?: string;
+};
+
+type ForecastWeatherQuery = TodayWeatherQuery & {
+  startDate?: string;
+  endDate?: string;
 };
 
 export function searchWeatherLocationsFromServer(query: string) {
@@ -30,6 +36,12 @@ export function resolveWeatherLocationFromServer(query: string) {
 
 export function getTodayWeatherFromServer(params: TodayWeatherQuery) {
   return requestBff<WeatherTodayApiResponse>("/weather/today", {
+    query: params,
+  });
+}
+
+export function getWeatherForecastFromServer(params: ForecastWeatherQuery) {
+  return requestBff<WeatherForecastApiResponse>("/weather/forecast", {
     query: params,
   });
 }

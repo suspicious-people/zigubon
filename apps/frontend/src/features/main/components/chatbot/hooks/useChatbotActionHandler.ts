@@ -125,13 +125,18 @@ export function useChatbotActionHandler({
         );
         const selectedLocationLabel = action.label || resolvedLocationLabel;
         const payload = buildWeatherModalPayload(action.location, action.query);
+        const datedPayload = {
+          ...payload,
+          weatherSelectedDateKey: action.dateKey ?? null,
+        };
 
         requestMapLocationFocus(
           buildWeatherLocationFocus(action.location, selectedLocationLabel),
         );
-        openInfoModal("weather", payload);
+        openInfoModal("weather", datedPayload);
         rememberExecutedAction("OPEN_WEATHER_MODAL", {
           locationName: selectedLocationLabel,
+          selectedDateKey: action.dateKey ?? null,
         });
         rememberWeatherContext(
           buildRecentWeatherContext({
@@ -142,7 +147,8 @@ export function useChatbotActionHandler({
           }),
         );
 
-        const text = `${selectedLocationLabel} 날씨를 표시했습니다.`;
+        const dateLabel = action.dateLabel ? `${action.dateLabel} ` : "";
+        const text = `${selectedLocationLabel} ${dateLabel}날씨를 표시했습니다.`;
         appendBotMessage(text, text, setMessages, speakChatbotReply);
         return;
       }

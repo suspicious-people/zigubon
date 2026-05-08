@@ -2,36 +2,46 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
+  CalendarDays,
   Cloud,
   CloudFog,
   CloudLightning,
   CloudRain,
   CloudSnow,
+  ChevronLeft,
+  ChevronRight,
   Droplets,
   ArrowDown,
   ArrowUp,
-  Eye,
   MapPin,
   Search,
   Sun,
   Sunrise,
   Sunset,
   Umbrella,
-  Wind,
 } from "lucide-react";
 import { Button } from "@/components/ui/action/button";
 import { Spinner } from "@/components/ui/display/spinner";
 import { Input } from "@/components/ui/form/input";
 import {
-  getTodayWeather,
+  getWeatherForecast,
   resolveWeatherLocation,
   searchWeatherLocations,
 } from "@/features/weather/service";
 import type {
+  DailyForecast,
+  HourlyForecast,
+  WeatherForecast,
   WeatherLocation,
   WeatherStatus,
-  WeatherToday,
 } from "@/features/weather/types";
+import {
+  formatForecastDateLabel,
+  formatForecastDateTitle,
+  formatLocalDateKey,
+  getDateOffsetFromToday,
+  getForecastDateKeys,
+} from "@/features/weather/date-utils";
 import { cn } from "@/lib/utils";
 
 const SEARCH_DEBOUNCE_MS = 350;
@@ -102,6 +112,13 @@ function formatHourlyTimeLabel(time: string | null) {
   return `${hourValue.toString().padStart(2, "0")}시`;
 }
 
+function filterHourlyForecastByDate(
+  hourlyForecast: HourlyForecast[],
+  dateKey: string,
+) {
+  return hourlyForecast.filter((item) => item.time?.startsWith(dateKey));
+}
+
 function formatSunTime(time: string | null, timezone: string | null) {
   if (!time) {
     return "정보 없음";
@@ -132,14 +149,6 @@ function resolveWeatherIcon(iconKey: string) {
   return WEATHER_ICON_MAP[iconKey as keyof typeof WEATHER_ICON_MAP] ?? Cloud;
 }
 
-function formatVisibility(value: number) {
-  if (!Number.isFinite(value)) {
-    return "--";
-  }
-
-  return `${DETAIL_NUMBER_FORMAT.format(value / 1000)}km`;
-}
-
 function resolveWeatherIconColor(iconKey: string) {
   return (
     WEATHER_ICON_COLOR_MAP[iconKey as keyof typeof WEATHER_ICON_COLOR_MAP] ??
@@ -147,10 +156,18 @@ function resolveWeatherIconColor(iconKey: string) {
   );
 }
 
-function isObservedAtDaytime(weather: WeatherToday) {
-  const observedAt = weather.current.observedAt;
-  const sunrise = weather.sunTimes?.sunrise;
-  const sunset = weather.sunTimes?.sunset;
+function isObservedAtDaytime(
+  forecast: WeatherForecast,
+  selectedDaily: DailyForecast,
+) {
+  const offset = getDateOffsetFromToday(selectedDaily.date);
+  if (offset !== 0) {
+    return true;
+  }
+
+  const observedAt = forecast.current.observedAt;
+  const sunrise = selectedDaily.sunTimes?.sunrise;
+  const sunset = selectedDaily.sunTimes?.sunset;
 
   if (!observedAt || !sunrise || !sunset) {
     return true;
@@ -171,8 +188,11 @@ function isObservedAtDaytime(weather: WeatherToday) {
   return observedTime >= sunriseTime && observedTime < sunsetTime;
 }
 
-function getObservedTimeBackgroundClassName(weather: WeatherToday) {
-  return isObservedAtDaytime(weather)
+function getObservedTimeBackgroundClassName(
+  forecast: WeatherForecast,
+  selectedDaily: DailyForecast,
+) {
+  return isObservedAtDaytime(forecast, selectedDaily)
     ? "border-sky-100/25 bg-[radial-gradient(circle_at_82%_18%,rgba(253,224,71,0.24),transparent_26%),radial-gradient(circle_at_20%_76%,rgba(255,255,255,0.11),transparent_34%),linear-gradient(135deg,rgba(30,64,120,0.72),rgba(14,165,233,0.32)_48%,rgba(125,211,252,0.2))]"
     : "border-indigo-200/20 bg-[radial-gradient(circle_at_82%_18%,rgba(219,234,254,0.18),transparent_23%),radial-gradient(circle_at_24%_34%,rgba(196,181,253,0.12),transparent_2px),radial-gradient(circle_at_36%_72%,rgba(224,231,255,0.12),transparent_1.5px),linear-gradient(135deg,rgba(8,18,42,0.92),rgba(30,27,75,0.52)_52%,rgba(67,56,202,0.26))]";
 }
@@ -191,10 +211,12 @@ function WeatherIconBadge({
 type WeatherModalContentProps = {
   initialQuery?: string;
   initialLocation?: WeatherLocation | null;
+  initialDateKey?: string | null;
   hideSearch?: boolean;
 };
 
 export default function WeatherModalContent({
+  initialDateKey = null,
   initialQuery = "",
   initialLocation = null,
   hideSearch = false,
@@ -208,10 +230,14 @@ export default function WeatherModalContent({
     useState<WeatherLocation | null>(initialLocation);
   const [weatherLoading, setWeatherLoading] = useState(false);
   const [weatherError, setWeatherError] = useState<string | null>(null);
-  const [weather, setWeather] = useState<WeatherToday | null>(null);
+  const [forecast, setForecast] = useState<WeatherForecast | null>(null);
+  const [selectedDateKey, setSelectedDateKey] = useState(() =>
+    initialDateKey ?? formatLocalDateKey(new Date()),
+  );
   const [aliasResolvingQuery, setAliasResolvingQuery] = useState(
     initialQuery.trim(),
   );
+  const forecastDateKeys = useMemo(() => getForecastDateKeys(), []);
 
   useEffect(() => {
     const trimmedInitialQuery = initialQuery.trim();
@@ -221,8 +247,9 @@ export default function WeatherModalContent({
     setSearchError(null);
     setSelectedLocation(initialLocation);
     setWeatherError(null);
-    setWeather(null);
-  }, [initialLocation, initialQuery]);
+    setForecast(null);
+    setSelectedDateKey(initialDateKey ?? formatLocalDateKey(new Date()));
+  }, [initialDateKey, initialLocation, initialQuery]);
 
   useEffect(() => {
     if (!initialLocation) {
@@ -233,7 +260,7 @@ export default function WeatherModalContent({
       initialLocation,
       initialQuery.trim() || undefined,
     );
-  }, [initialLocation, initialQuery]);
+  }, [initialDateKey, initialLocation, initialQuery]);
 
   async function loadWeatherForLocation(
     location: WeatherLocation,
@@ -244,25 +271,36 @@ export default function WeatherModalContent({
       searchQueryOverride ?? (fallbackQuery || undefined);
 
     setSelectedLocation(location);
-    setWeather(null);
+    setForecast(null);
     setWeatherError(null);
     setWeatherLoading(true);
 
     try {
-      const response = await getTodayWeather({
+      const response = await getWeatherForecast({
         latitude: location.latitude,
         longitude: location.longitude,
         searchQuery: normalizedSearchQuery,
         locationName: location.name ?? undefined,
         country: location.country ?? undefined,
         timezone: location.timezone ?? undefined,
+        startDate: forecastDateKeys[0],
+        endDate: forecastDateKeys[forecastDateKeys.length - 1],
       });
 
       if (!response.success || !response.data) {
         setWeatherError(response.error?.message ?? "날씨 조회에 실패했습니다.");
         return;
       }
-      setWeather(response.data);
+      const todayKey = initialDateKey ?? formatLocalDateKey(new Date());
+      const nextSelectedDateKey =
+        response.data.dailyForecast.some((item) => item.date === todayKey)
+          ? todayKey
+          : response.data.dailyForecast[0]?.date;
+
+      setForecast(response.data);
+      if (nextSelectedDateKey) {
+        setSelectedDateKey(nextSelectedDateKey);
+      }
     } catch (error) {
       setWeatherError(
         parseApiErrorMessage(error, "날씨 조회 중 오류가 발생했습니다."),
@@ -397,10 +435,47 @@ export default function WeatherModalContent({
     await loadWeatherForLocation(location);
   };
 
-  const hourlyForecast = useMemo(
-    () => (weather?.hourlyForecast ?? []).slice(0, 6),
-    [weather],
-  );
+  const selectedDailyForecast = useMemo(() => {
+    if (!forecast?.dailyForecast.length) {
+      return null;
+    }
+
+    return (
+      forecast.dailyForecast.find((item) => item.date === selectedDateKey) ??
+      forecast.dailyForecast[0]
+    );
+  }, [forecast, selectedDateKey]);
+
+  const selectedDateIndex = selectedDailyForecast
+    ? forecastDateKeys.indexOf(selectedDailyForecast.date)
+    : -1;
+  const canMovePreviousDate = selectedDateIndex > 0;
+  const canMoveNextDate =
+    selectedDateIndex >= 0 && selectedDateIndex < forecastDateKeys.length - 1;
+  const isSelectedDateToday = selectedDailyForecast
+    ? getDateOffsetFromToday(selectedDailyForecast.date) === 0
+    : false;
+  const hourlyForecast = useMemo(() => {
+    if (!forecast || !selectedDailyForecast) {
+      return [];
+    }
+
+    return filterHourlyForecastByDate(
+      forecast.hourlyForecast ?? [],
+      selectedDailyForecast.date,
+    ).slice(0, 6);
+  }, [forecast, selectedDailyForecast]);
+
+  const handleMoveDate = (direction: -1 | 1) => {
+    if (selectedDateIndex < 0) {
+      return;
+    }
+
+    const nextDateKey = forecastDateKeys[selectedDateIndex + direction];
+    if (nextDateKey) {
+      setSelectedDateKey(nextDateKey);
+    }
+  };
 
   return (
     <div className="space-y-3 text-white">
@@ -468,14 +543,14 @@ export default function WeatherModalContent({
       ) : null}
 
       <section className="rounded-2xl border border-sky-100/15 bg-slate-950/25 p-3 shadow-inner shadow-white/[0.03]">
-        {!selectedLocation && !weatherLoading && !weather ? (
+        {!selectedLocation && !weatherLoading && !forecast ? (
           <p className="text-sm text-white/65">지역을 선택해 주세요.</p>
         ) : null}
 
         {weatherLoading ? (
           <div className="flex items-center gap-2 text-sm text-white/70">
             <Spinner className="size-4" />
-            오늘 날씨를 불러오는 중입니다.
+            날씨 예보를 불러오는 중입니다.
           </div>
         ) : null}
 
@@ -485,42 +560,117 @@ export default function WeatherModalContent({
           </p>
         ) : null}
 
-        {weather ? (
+        {forecast && selectedDailyForecast ? (
           <div className="space-y-3">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="size-8 shrink-0 rounded-full border-sky-100/20 bg-white/[0.06] text-white hover:bg-sky-100/15 disabled:opacity-35"
+                  disabled={!canMovePreviousDate}
+                  onClick={() => handleMoveDate(-1)}
+                  aria-label="이전 날짜"
+                >
+                  <ChevronLeft className="size-4" />
+                </Button>
+                <div className="min-w-0 text-center">
+                  <div className="flex items-center justify-center gap-1.5 text-[11px] font-semibold text-sky-100/75">
+                    <CalendarDays className="size-3.5" />
+                    <span>
+                      {formatForecastDateLabel(selectedDailyForecast.date)}
+                    </span>
+                  </div>
+                  <p className="truncate text-sm font-bold text-white">
+                    {formatForecastDateTitle(selectedDailyForecast.date)}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="size-8 shrink-0 rounded-full border-sky-100/20 bg-white/[0.06] text-white hover:bg-sky-100/15 disabled:opacity-35"
+                  disabled={!canMoveNextDate}
+                  onClick={() => handleMoveDate(1)}
+                  aria-label="다음 날짜"
+                >
+                  <ChevronRight className="size-4" />
+                </Button>
+              </div>
+
+              <div className="themed-scrollbar flex gap-1.5 overflow-x-auto px-0.5 pt-1 pb-1">
+                {forecastDateKeys.map((dateKey) => {
+                  const isSelected = selectedDailyForecast.date === dateKey;
+                  return (
+                    <Button
+                      key={dateKey}
+                      type="button"
+                      variant={isSelected ? "secondary" : "outline"}
+                      className={cn(
+                        "h-8 min-w-14 rounded-full px-2 text-xs font-bold text-white hover:translate-y-0",
+                        isSelected
+                          ? "border-sky-200/55 bg-sky-300/25 shadow-[0_0_0_1px_rgba(186,230,253,0.28),0_8px_22px_rgba(14,165,233,0.22)] hover:bg-sky-300/30"
+                          : "border-sky-100/20 bg-white/[0.06] hover:bg-sky-100/15",
+                      )}
+                      onClick={() => setSelectedDateKey(dateKey)}
+                    >
+                      {formatForecastDateLabel(dateKey)}
+                    </Button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div
               className={cn(
                 "rounded-2xl border p-3 transition-colors duration-300",
-                getObservedTimeBackgroundClassName(weather),
+                getObservedTimeBackgroundClassName(
+                  forecast,
+                  selectedDailyForecast,
+                ),
               )}
             >
               <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-100/85">
-                  <MapPin className="size-3.5" />
-                  <span className="truncate">
-                    {formatLocationLabel(weather.location)}
-                  </span>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-100/85">
+                    <MapPin className="size-3.5" />
+                    <span className="truncate">
+                      {formatLocationLabel(forecast.location)}
+                    </span>
+                  </div>
+                  <div className="mt-1 flex items-end gap-2">
+                    <p className="text-3xl font-semibold leading-none text-white">
+                      {formatTemperature(
+                        isSelectedDateToday
+                          ? forecast.current.temperature
+                          : selectedDailyForecast.temperature.max,
+                        0,
+                      )}
+                    </p>
+                    <p className="pb-1 text-sm font-semibold text-white/80">
+                      {isSelectedDateToday
+                        ? `체감 ${formatTemperature(
+                            forecast.current.apparentTemperature,
+                            0,
+                          )}`
+                        : `최저 ${formatTemperature(
+                            selectedDailyForecast.temperature.min,
+                            0,
+                          )}`}
+                    </p>
+                  </div>
                 </div>
-                <div className="mt-1 flex items-end gap-2">
-                  <p className="text-3xl font-semibold leading-none text-white">
-                    {formatTemperature(weather.current.temperature, 0)}
-                  </p>
-                  <p className="pb-1 text-sm font-semibold text-white/80">
-                    체감{" "}
-                    {formatTemperature(weather.current.apparentTemperature, 0)}
-                  </p>
-                </div>
-              </div>
 
-              <div className="shrink-0 rounded-2xl border border-sky-100/20 bg-white/[0.1] px-3 py-1.5 text-center shadow-sm shadow-black/20">
-                <WeatherIconBadge
-                  status={weather.weather}
-                  className="mx-auto size-7 text-sky-50"
-                />
-                <p className="mt-1 max-w-20 truncate text-sm font-bold text-white">
-                  {weather.weather.label}
-                </p>
-              </div>
+                <div className="shrink-0 rounded-2xl border border-sky-100/20 bg-white/[0.1] px-3 py-1.5 text-center shadow-sm shadow-black/20">
+                  <WeatherIconBadge
+                    status={selectedDailyForecast.weather}
+                    className="mx-auto size-7 text-sky-50"
+                  />
+                  <p className="mt-1 max-w-20 truncate text-sm font-bold text-white">
+                    {selectedDailyForecast.weather.label}
+                  </p>
+                </div>
               </div>
             </div>
 
@@ -532,56 +682,36 @@ export default function WeatherModalContent({
                 <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-white">
                   <span className="inline-flex items-center gap-0.5">
                     <ArrowUp className="size-3.5 text-rose-200" />
-                    {formatTemperature(weather.temperature.max, 0)}
+                    {formatTemperature(selectedDailyForecast.temperature.max, 0)}
                   </span>
                   <span className="text-white/45">/</span>
                   <span className="inline-flex items-center gap-0.5">
                     <ArrowDown className="size-3.5 text-sky-200" />
-                    {formatTemperature(weather.temperature.min, 0)}
+                    {formatTemperature(selectedDailyForecast.temperature.min, 0)}
                   </span>
                 </div>
               </div>
               <WeatherMetric
                 icon={<Umbrella className="size-4 text-sky-300" />}
-                label="강수량"
+                label="강수확률"
                 value={`${DETAIL_NUMBER_FORMAT.format(
-                  weather.precipitation,
-                )}mm`}
-              />
-              <WeatherMetric
-                icon={<Sun className="size-4 text-amber-300" />}
-                label="자외선 강도"
-                value={DETAIL_NUMBER_FORMAT.format(weather.uvIndex)}
-              />
-              <WeatherMetric
-                icon={<Droplets className="size-4 text-cyan-200" />}
-                label="습도"
-                value={`${DETAIL_NUMBER_FORMAT.format(weather.humidity)}%`}
-              />
-              <WeatherMetric
-                icon={<Eye className="size-4 text-sky-200" />}
-                label="가시거리"
-                value={formatVisibility(weather.visibility)}
-              />
-              <WeatherMetric
-                icon={<Wind className="size-4 text-slate-200" />}
-                label="풍속"
-                value={`${DETAIL_NUMBER_FORMAT.format(weather.windSpeed)}km/h`}
+                  selectedDailyForecast.precipitationProbability,
+                )}%`}
               />
               <WeatherMetric
                 icon={<Sunrise className="size-4 text-orange-200" />}
                 label="일출"
                 value={formatSunTime(
-                  weather.sunTimes?.sunrise ?? null,
-                  weather.location.timezone,
+                  selectedDailyForecast.sunTimes?.sunrise ?? null,
+                  forecast.location.timezone,
                 )}
               />
               <WeatherMetric
                 icon={<Sunset className="size-4 text-violet-200" />}
                 label="일몰"
                 value={formatSunTime(
-                  weather.sunTimes?.sunset ?? null,
-                  weather.location.timezone,
+                  selectedDailyForecast.sunTimes?.sunset ?? null,
+                  forecast.location.timezone,
                 )}
               />
             </div>
@@ -589,11 +719,9 @@ export default function WeatherModalContent({
             {hourlyForecast.length > 0 ? (
               <section className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <p className="text-sm font-bold text-white">
-                    시간별 예보
-                  </p>
+                  <p className="text-sm font-bold text-white">시간별 예보</p>
                   <p className="text-[11px] font-semibold text-white/60">
-                    최대 6시간
+                    선택 날짜 기준
                   </p>
                 </div>
                 <div className="themed-scrollbar flex gap-2 overflow-x-auto pb-2">

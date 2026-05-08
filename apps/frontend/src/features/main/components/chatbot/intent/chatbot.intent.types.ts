@@ -114,6 +114,8 @@ export type WorldTopIssueIntent = BaseIntent & {
 
 export type WeatherIntent = BaseIntent & {
   type: "WEATHER";
+  dateKey: string | null;
+  dateLabel: string | null;
   locationName: string | null;
   needsLocation: boolean;
 };

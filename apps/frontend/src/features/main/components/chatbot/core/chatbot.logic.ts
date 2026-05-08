@@ -311,7 +311,10 @@ export function summarizeIntent(intent: ChatIntent) {
   }
 
   if (intent.type === "WEATHER") {
-    return intent.locationName ? `${intent.locationName} 날씨` : "날씨";
+    const dateLabel = intent.dateLabel ? `${intent.dateLabel} ` : "";
+    return intent.locationName
+      ? `${dateLabel}${intent.locationName} 날씨`
+      : `${dateLabel}날씨`.trim();
   }
 
   if (intent.type === "ISSUE_QA") {
@@ -498,7 +501,7 @@ export function buildModalReply(
     }
 
     return {
-      text: `${intent.locationName}의 오늘 날씨를 확인했습니다.`,
+      text: `${intent.locationName}의 ${intent.dateLabel ?? "오늘"} 날씨를 확인했습니다.`,
       speechText: buildWeatherLookupSpeechText({
         name: intent.locationName,
         country: null,
@@ -509,6 +512,7 @@ export function buildModalReply(
       actions: [
         createInfoModalAction("같은 지역 다시 보기", "weather", {
           weatherLocationName: intent.locationName,
+          weatherSelectedDateKey: intent.dateKey,
         }),
       ],
     };

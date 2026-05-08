@@ -26,6 +26,7 @@ export function resolveChatbotInfoModalRequest(
       type: "weather",
       payload: {
         weatherLocationName: intent.locationName,
+        weatherSelectedDateKey: intent.dateKey,
       },
     };
   }

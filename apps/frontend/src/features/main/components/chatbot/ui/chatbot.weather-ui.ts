@@ -1,6 +1,7 @@
 import type { ChatAction } from "@/features/main/components/chatbot/core/chatbot.types";
 import type { ChatbotRecentWeatherContext } from "@/features/main/components/chatbot/core/chatbot.context";
 import type { WeatherLocation } from "@/features/weather/types";
+import { resolveWeatherDateRequest } from "@/features/weather/date-utils";
 import type {
   InfoModalPayload,
   PendingMapLocationFocus,
@@ -13,11 +14,13 @@ export function formatWeatherLocationLabel(location: WeatherLocation) {
 export function buildWeatherModalPayload(
   location: WeatherLocation,
   query?: string | null,
+  selectedDateKey?: string | null,
 ): InfoModalPayload {
   return {
     weatherLocationName: query ?? null,
     weatherResolvedLocation: location,
     weatherHideSearch: true,
+    weatherSelectedDateKey: selectedDateKey ?? null,
   };
 }
 
@@ -75,6 +78,7 @@ export function buildWeatherClarifyActions(
   locations: WeatherLocation[],
 ): ChatAction[] {
   const uniqueLocations = dedupeNearbyWeatherLocations(locations);
+  const dateRequest = resolveWeatherDateRequest(rawInput);
   const labelCounts = uniqueLocations.reduce((counts, location) => {
     const label = formatWeatherLocationLabel(location);
     counts.set(label, (counts.get(label) ?? 0) + 1);
@@ -85,6 +89,8 @@ export function buildWeatherClarifyActions(
     const baseLabel = formatWeatherLocationLabel(location);
     return {
       kind: "weather-location-select",
+      dateKey: dateRequest?.dateKey ?? null,
+      dateLabel: dateRequest?.label ?? null,
       label: buildWeatherClarifyLabel(
         location,
         (labelCounts.get(baseLabel) ?? 0) > 1,

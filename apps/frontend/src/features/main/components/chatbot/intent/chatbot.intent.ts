@@ -36,9 +36,11 @@ import {
   extractWeatherLocation,
   extractWeatherLocationFromFollowUp,
   extractWeatherQaComparisonLocation,
+  hasWeatherDateReference,
   isWeatherIntent,
   isWeatherQaQuestion,
 } from "@/features/main/components/chatbot/intent/chatbot.intent.weather";
+import { resolveWeatherDateRequest } from "@/features/weather/date-utils";
 import {
   GENERAL_QA_TRIGGER_REGEX,
   LIVE_OR_FINANCE_QA_REGEX,
@@ -488,12 +490,17 @@ export function detectChatIntent(
       options.countryCatalog,
       resolveCountryFromInput,
     );
+    const weatherDateRequest = resolveWeatherDateRequest(trimmedInput);
 
     return {
       type: "WEATHER",
       rawInput: trimmedInput,
+      dateKey: weatherDateRequest?.dateKey ?? null,
+      dateLabel: weatherDateRequest?.label ?? null,
       locationName,
-      needsLocation: locationName === null,
+      needsLocation:
+        locationName === null &&
+        !(weatherDateRequest && options.previousWeatherLocationName),
     };
   }
 
@@ -512,13 +519,34 @@ export function detectChatIntent(
       extractWeatherLocationFromFollowUp(trimmedInput);
 
     if (locationName) {
+      const weatherDateRequest = resolveWeatherDateRequest(trimmedInput);
       return {
         type: "WEATHER",
         rawInput: trimmedInput,
+        dateKey: weatherDateRequest?.dateKey ?? null,
+        dateLabel: weatherDateRequest?.label ?? null,
         locationName,
         needsLocation: false,
       };
     }
+  }
+
+  if (
+    hasWeatherDateReference(trimmedInput) &&
+    options.previousWeatherLocationName &&
+    !isPersonalIssueIntent(trimmedInput) &&
+    !isWorldTopIssueIntent(trimmedInput) &&
+    !hasExplicitIssueIntent(trimmedInput)
+  ) {
+    const weatherDateRequest = resolveWeatherDateRequest(trimmedInput);
+    return {
+      type: "WEATHER",
+      rawInput: trimmedInput,
+      dateKey: weatherDateRequest?.dateKey ?? null,
+      dateLabel: weatherDateRequest?.label ?? null,
+      locationName: null,
+      needsLocation: false,
+    };
   }
 
   if (

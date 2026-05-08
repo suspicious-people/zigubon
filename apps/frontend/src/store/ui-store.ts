@@ -18,6 +18,7 @@ export type InfoModalPayload = {
   weatherLocationName?: string | null;
   weatherResolvedLocation?: WeatherLocation | null;
   weatherHideSearch?: boolean;
+  weatherSelectedDateKey?: string | null;
 };
 export type RightPanelMode = "issue" | "subissue";
 export type InfoModalState = {
@@ -149,6 +150,8 @@ function normalizeInfoModalPayload(
   const weatherLocationName = payload?.weatherLocationName?.trim() || null;
   const weatherResolvedLocation = payload?.weatherResolvedLocation ?? null;
   const weatherHideSearch = Boolean(payload?.weatherHideSearch);
+  const weatherSelectedDateKey =
+    payload?.weatherSelectedDateKey?.trim() || null;
 
   if (!weatherLocationName && !weatherResolvedLocation) {
     return null;
@@ -158,6 +161,7 @@ function normalizeInfoModalPayload(
     weatherLocationName,
     weatherResolvedLocation,
     weatherHideSearch,
+    weatherSelectedDateKey,
   };
 }
 
@@ -172,7 +176,10 @@ function isSameInfoModalPayload(
       (next?.weatherResolvedLocation?.latitude ?? null) &&
     (current?.weatherResolvedLocation?.longitude ?? null) ===
       (next?.weatherResolvedLocation?.longitude ?? null) &&
-    (current?.weatherHideSearch ?? false) === (next?.weatherHideSearch ?? false)
+    (current?.weatherHideSearch ?? false) ===
+      (next?.weatherHideSearch ?? false) &&
+    (current?.weatherSelectedDateKey ?? null) ===
+      (next?.weatherSelectedDateKey ?? null)
   );
 }
 

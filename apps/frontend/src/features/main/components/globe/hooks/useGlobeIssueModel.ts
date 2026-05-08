@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { ISSUE_ENABLED_COUNTRY_CODES } from "@/features/main/components/globe/lib/globe.constants";
 import { getPolygonCenter } from "@/features/main/components/globe/lib/globe.helpers";
 import type {
@@ -16,6 +16,7 @@ import {
   type RelatedCountryInfo,
 } from "@/features/main/components/globe/lib/globeVisualization.shared";
 import { getCountryIssueFeed } from "@/features/issue/service";
+import { useIssueStore } from "@/store/issue-store";
 
 type UseGlobeIssueModelParams = {
   countries: CountryFeature[];
@@ -26,6 +27,8 @@ type UseGlobeIssueModelParams = {
   selectedSubIssueId: string | null;
   getLocalizedCountryName: (country: CountryFeature) => string;
 };
+
+const COUNTRY_ISSUE_CACHE_TTL_MS = 10 * 60 * 1000;
 
 function parseApiError(error: unknown): { code?: string; message?: string } {
   if (!(error instanceof Error)) {
@@ -74,34 +77,45 @@ export function useGlobeIssueModel({
   selectedSubIssueId,
   getLocalizedCountryName,
 }: UseGlobeIssueModelParams) {
-  const [apiCountryIssueByIso, setApiCountryIssueByIso] = useState<
-    Record<string, CountryIssueData>
-  >({});
-  const isMountedRef = useRef(true);
-  const requestedCountryCodeSetRef = useRef(new Set<string>());
+  const apiCountryIssueByIso = useIssueStore(
+    (state) => state.countryIssueByIso,
+  );
   const selectedCountryIso = selectedCountry?.properties.ISO_A3 ?? null;
-
-  useEffect(() => {
-    return () => {
-      isMountedRef.current = false;
-    };
-  }, []);
 
   const requestCountryIssueFeed = useCallback((countryCode: string) => {
     const normalizedCountryCode = countryCode.toUpperCase();
-    if (requestedCountryCodeSetRef.current.has(normalizedCountryCode)) return;
-    requestedCountryCodeSetRef.current.add(normalizedCountryCode);
+    const {
+      countryIssueByIso,
+      countryIssueFetchedAtByIso,
+      countryIssueRequestStatusByIso,
+      markCountryIssueError,
+      markCountryIssueLoading,
+      setCountryIssueData,
+    } = useIssueStore.getState();
+    const cachedCountryIssue = countryIssueByIso[normalizedCountryCode];
+    const fetchedAt = countryIssueFetchedAtByIso[normalizedCountryCode] ?? 0;
+    const isFreshCache =
+      cachedCountryIssue &&
+      Date.now() - fetchedAt < COUNTRY_ISSUE_CACHE_TTL_MS;
+
+    if (countryIssueRequestStatusByIso[normalizedCountryCode] === "loading") {
+      return;
+    }
+
+    if (isFreshCache) {
+      return;
+    }
+
+    markCountryIssueLoading(normalizedCountryCode);
 
     getCountryIssueFeed(normalizedCountryCode)
       .then((feed) => {
-        if (!isMountedRef.current) return;
-        setApiCountryIssueByIso((current) => ({
-          ...current,
-          [normalizedCountryCode]: mapCountryIssueFeedToCountryIssueData(feed),
-        }));
+        setCountryIssueData(
+          normalizedCountryCode,
+          mapCountryIssueFeedToCountryIssueData(feed),
+        );
       })
       .catch((error) => {
-        if (!isMountedRef.current) return;
         const apiError = parseApiError(error);
         const isNotFound =
           apiError.code === "COUNTRY_NOT_FOUND" ||
@@ -122,11 +136,16 @@ export function useGlobeIssueModel({
                 "국가 이슈 API 호출 중 오류가 발생했습니다.",
             };
 
-        setApiCountryIssueByIso((current) => ({
-          ...current,
-          [normalizedCountryCode]:
-            createUnavailableCountryIssueData(issueFeedStatus),
-        }));
+        if (useIssueStore.getState().countryIssueByIso[normalizedCountryCode]) {
+          markCountryIssueError(normalizedCountryCode);
+          return;
+        }
+
+        setCountryIssueData(
+          normalizedCountryCode,
+          createUnavailableCountryIssueData(issueFeedStatus),
+          "error",
+        );
       });
   }, []);
 

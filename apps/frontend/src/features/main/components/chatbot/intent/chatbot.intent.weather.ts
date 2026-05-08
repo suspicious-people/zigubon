@@ -9,6 +9,11 @@ import {
   WEATHER_REGEX,
 } from "@/features/main/components/chatbot/intent/chatbot.intent.regex";
 import { normalizeCompact } from "@/features/main/components/chatbot/intent/chatbot.text-normalizer";
+import {
+  resolveWeatherDateRequest,
+  stripWeatherDateText,
+  WEATHER_DATE_TEXT_REGEX,
+} from "@/features/weather/date-utils";
 
 type CountryResolver = (
   input: string,
@@ -39,6 +44,12 @@ const WEATHER_LOCATION_STOPWORDS = new Set([
   "지금",
   "내일",
   "모레",
+  "글피",
+  "어제",
+  "어저께",
+  "다음주",
+  "다음 주",
+  "내주",
   "이번주",
   "주말",
   "현재",
@@ -62,6 +73,7 @@ function cleanLocationCandidate(candidate: string | null) {
 
   const cleaned = candidate
     .trim()
+    .replace(WEATHER_DATE_TEXT_REGEX, " ")
     .replace(/\s+/g, " ")
     .replace(TRAILING_LOCATION_PARTICLE_REGEX, "");
 
@@ -92,6 +104,10 @@ export function isWeatherIntent(input: string) {
   return WEATHER_REGEX.test(input);
 }
 
+export function hasWeatherDateReference(input: string) {
+  return resolveWeatherDateRequest(input) !== null;
+}
+
 export function isWeatherQaQuestion(input: string) {
   return QA_TRIGGER_REGEX.test(input) && WEATHER_QA_SUBJECT_REGEX.test(input);
 }
@@ -101,7 +117,8 @@ export function extractWeatherLocation(
   countryCatalog: CountryCatalogItem[],
   resolveCountry: CountryResolver,
 ) {
-  const resolvedCountry = resolveCountry(input, countryCatalog);
+  const locationInput = stripWeatherDateText(input);
+  const resolvedCountry = resolveCountry(locationInput, countryCatalog);
   if (resolvedCountry) {
     return resolvedCountry.countryName;
   }
@@ -114,7 +131,7 @@ export function extractWeatherLocation(
   ];
 
   for (const pattern of patterns) {
-    const match = input.match(pattern);
+    const match = locationInput.match(pattern);
     const cleaned = cleanLocationCandidate(match?.[1] ?? null);
     if (cleaned) {
       return cleaned;
@@ -133,6 +150,7 @@ export function extractWeatherLocationFromFollowUp(input: string) {
 
   const normalizedInput = input
     .trim()
+    .replace(WEATHER_DATE_TEXT_REGEX, " ")
     .replace(LEADING_FOLLOW_UP_PREFIX_REGEX, "")
     .replace(/[?!.,]+$/g, "")
     .replace(FOLLOW_UP_TRAILING_LOCATION_PARTICLE_REGEX, "")

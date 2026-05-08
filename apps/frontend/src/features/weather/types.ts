@@ -51,6 +51,27 @@ export type WeatherToday = {
   hourlyForecast: HourlyForecast[];
 };
 
+export type DailyForecast = {
+  date: string;
+  temperature: {
+    max: number;
+    min: number;
+  };
+  weather: WeatherStatus;
+  precipitationProbability: number;
+  sunTimes: {
+    sunrise: string | null;
+    sunset: string | null;
+  } | null;
+};
+
+export type WeatherForecast = {
+  location: WeatherLocation;
+  current: WeatherToday["current"];
+  dailyForecast: DailyForecast[];
+  hourlyForecast: HourlyForecast[];
+};
+
 export type WeatherLocationSearchApiResponse = {
   success: boolean;
   data: WeatherLocation[] | null;
@@ -66,6 +87,12 @@ export type WeatherLocationResolveApiResponse = {
 export type WeatherTodayApiResponse = {
   success: boolean;
   data: WeatherToday | null;
+  error?: ApiError | null;
+};
+
+export type WeatherForecastApiResponse = {
+  success: boolean;
+  data: WeatherForecast | null;
   error?: ApiError | null;
 };
 

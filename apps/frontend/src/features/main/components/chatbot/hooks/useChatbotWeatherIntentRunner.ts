@@ -170,6 +170,47 @@ export async function runWeatherIntent(
 ): Promise<ChatbotRunResult> {
   const locationQuery = intent.locationName?.trim() || "";
   if (!locationQuery) {
+    if (intent.dateKey && options.lastWeather) {
+      const context = options.lastWeather;
+      const payload = openWeatherLocationModal(options, {
+        location: context.location,
+        focusName: context.locationName,
+        query: context.query ?? context.locationName,
+        selectedDateKey: intent.dateKey,
+        actionLocationName: context.locationName,
+        actionParams: {
+          source: "weather_date_follow_up",
+          selectedDateKey: intent.dateKey,
+        },
+        intentContext: {
+          ...intent,
+          locationName: context.locationName,
+          needsLocation: false,
+        },
+      });
+
+      const botReply = await buildWeatherReplyForLocation({
+        dateKey: intent.dateKey,
+        dateLabel: intent.dateLabel,
+        location: context.location,
+        logChatbotTiming: options.logChatbotTiming,
+        payload,
+        fallbackLabel: "같은 지역",
+        traceId,
+      });
+      rememberSuccessfulWeatherLookup(
+        options,
+        context.location,
+        payload,
+        botReply,
+      );
+
+      return {
+        handled: true,
+        botReply,
+      };
+    }
+
     return {
       botReply: buildModalReply(intent),
       handled: false,
@@ -201,6 +242,7 @@ export async function runWeatherIntent(
         historyIndex: historyReference.index,
         source: "weather_history",
       },
+      selectedDateKey: intent.dateKey,
       intentContext: {
         ...intent,
         locationName: context.locationName,
@@ -209,6 +251,8 @@ export async function runWeatherIntent(
     });
 
     const weatherReply = await buildWeatherReplyForLocation({
+      dateKey: intent.dateKey,
+      dateLabel: intent.dateLabel,
       location: context.location,
       logChatbotTiming: options.logChatbotTiming,
       payload,
@@ -251,17 +295,20 @@ export async function runWeatherIntent(
     }
 
     const mapLocationName = mapLocation.name ?? "지도 위치";
-    const payload = openWeatherLocationModal(options, {
-      location: mapLocation,
-      focusName: "지도 위치",
-      actionLocationName: mapLocationName,
-      intentContext: {
-        ...intent,
+      const payload = openWeatherLocationModal(options, {
+        location: mapLocation,
+        focusName: "지도 위치",
+        selectedDateKey: intent.dateKey,
+        actionLocationName: mapLocationName,
+        intentContext: {
+          ...intent,
         locationName: mapLocationName,
         needsLocation: false,
       },
     });
     const botReply = await buildWeatherReplyForLocation({
+      dateKey: intent.dateKey,
+      dateLabel: intent.dateLabel,
       location: mapLocation,
       logChatbotTiming: options.logChatbotTiming,
       payload,
@@ -290,10 +337,13 @@ export async function runWeatherIntent(
         location: resolvedResponse.data,
         focusName: locationQuery,
         query: locationQuery,
+        selectedDateKey: intent.dateKey,
         actionLocationName: locationQuery,
         intentContext: intent,
       });
       const botReply = await buildWeatherReplyForLocation({
+        dateKey: intent.dateKey,
+        dateLabel: intent.dateLabel,
         location: resolvedResponse.data,
         logChatbotTiming: options.logChatbotTiming,
         payload,
@@ -337,10 +387,13 @@ export async function runWeatherIntent(
         location: locations[0],
         focusName: locationQuery,
         query: locationQuery,
+        selectedDateKey: intent.dateKey,
         actionLocationName: locationQuery,
         intentContext: intent,
       });
       const botReply = await buildWeatherReplyForLocation({
+        dateKey: intent.dateKey,
+        dateLabel: intent.dateLabel,
         location: locations[0],
         logChatbotTiming: options.logChatbotTiming,
         payload,
@@ -366,16 +419,19 @@ export async function runWeatherIntent(
         locations,
       );
       if (representativeLocation) {
-        const payload = openWeatherLocationModal(options, {
-          location: representativeLocation,
-          focusName: locationQuery,
-          query: locationQuery,
-          actionLocationName: locationQuery,
-          intentContext: intent,
-        });
-        const botReply = await buildWeatherReplyForLocation({
-          location: representativeLocation,
-          logChatbotTiming: options.logChatbotTiming,
+          const payload = openWeatherLocationModal(options, {
+            location: representativeLocation,
+            focusName: locationQuery,
+            query: locationQuery,
+            selectedDateKey: intent.dateKey,
+            actionLocationName: locationQuery,
+            intentContext: intent,
+          });
+          const botReply = await buildWeatherReplyForLocation({
+            dateKey: intent.dateKey,
+            dateLabel: intent.dateLabel,
+            location: representativeLocation,
+            logChatbotTiming: options.logChatbotTiming,
           payload,
           fallbackLabel: "같은 지역",
           traceId,

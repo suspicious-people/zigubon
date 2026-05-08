@@ -87,6 +87,7 @@ export function InfoModalHost() {
     if (infoModal.type === "weather") {
       return (
         <WeatherModalContent
+          initialDateKey={infoModal.payload?.weatherSelectedDateKey ?? null}
           initialQuery={infoModal.payload?.weatherLocationName ?? ""}
           initialLocation={infoModal.payload?.weatherResolvedLocation ?? null}
           hideSearch={infoModal.payload?.weatherHideSearch ?? false}

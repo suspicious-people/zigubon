@@ -24,6 +24,8 @@ export type ChatAction =
     }
   | {
       kind: "weather-location-select";
+      dateKey?: string | null;
+      dateLabel?: string | null;
       label: string;
       query: string;
       location: WeatherLocation;
