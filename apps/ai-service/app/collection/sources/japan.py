@@ -221,30 +221,22 @@ async def _fetch_urls(page, url: str, category: str, max_pages: int = 3) -> list
     return articles
 
 
-async def fetch_japan_articles(browser) -> list[Article]:
-    """야후재팬 전 카테고리 수집 후 Article 리스트 반환.
-    browser는 호출자(collector 또는 __main__)가 생성해서 전달한다.
-    """
-    collected_at = datetime.now(timezone.utc)
+async def _fetch_category(browser, category: str, url: str, collected_at: datetime) -> list[Article]:
+    """단일 카테고리 수집 (병렬 실행용). 전용 페이지 2개 생성 후 반환 시 닫음."""
+    category_page = await browser.new_page()
+    article_page  = await browser.new_page()
     results: list[Article] = []
 
-    category_page = await browser.new_page()   # 카테고리 목록용
-    article_page  = await browser.new_page()   # 기사 본문용 (별도 탭)
-
-    for category, url in YAHOO_CATEGORY_URLS:
+    try:
         logger.info("[japan] %s 수집 시작", category)
         url_rows = await _fetch_urls(category_page, url, category)
         logger.info("[japan] %s URL %d건 → 본문 크롤링", category, len(url_rows))
 
         for row in url_rows:
             content, pub_str = await _get_article(article_page, row["url"])
-            await asyncio.sleep(0.3)  # 서버 부하 방지
+            await asyncio.sleep(0.3)
 
-            published_at = _parse_date(
-                pub_str or row["published_at"],
-                fallback=collected_at,
-            )
-
+            published_at = _parse_date(pub_str or row["published_at"], fallback=collected_at)
             results.append(Article(
                 title=row["title"],
                 content=content,
@@ -257,9 +249,30 @@ async def fetch_japan_articles(browser) -> list[Article]:
                 country_code="jp",
                 lang="ja",
             ))
+    finally:
+        await category_page.close()
+        await article_page.close()
 
-    await category_page.close()
-    await article_page.close()
+    return results
+
+
+async def fetch_japan_articles(browser) -> list[Article]:
+    """야후재팬 전 카테고리를 병렬 수집 후 Article 리스트 반환.
+    browser는 호출자(collector 또는 __main__)가 생성해서 전달한다.
+    """
+    collected_at = datetime.now(timezone.utc)
+
+    category_results = await asyncio.gather(
+        *[_fetch_category(browser, cat, url, collected_at) for cat, url in YAHOO_CATEGORY_URLS],
+        return_exceptions=True,
+    )
+
+    results: list[Article] = []
+    for i, res in enumerate(category_results):
+        if isinstance(res, Exception):
+            logger.error("[japan] %s 수집 실패: %s", YAHOO_CATEGORY_URLS[i][0], res)
+        else:
+            results.extend(res)
 
     logger.info("[japan] 완료: %d건", len(results))
     return results

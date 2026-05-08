@@ -5,12 +5,13 @@
   - Playwright Stealth 설정을 통해 봇 감지 우회.
   - 섹션 메인에서 기사 리스트를 추출한 후, 상세 페이지에 접속하여 본문 전체 수집.
   - 기사 본문 내 기자 정보, 광고 등 노이즈 제거 로직 포함.
+  - 섹션별 병렬 수집: context를 받아 섹션마다 독립 페이지 생성.
 """
+import asyncio
 import logging
 import re
 from datetime import datetime, timezone, timedelta
 from bs4 import BeautifulSoup
-from playwright.async_api import Page
 
 from app.collection.models import Article
 
@@ -22,108 +23,119 @@ _KOREA_SECTIONS = [
     ('생활/문화', '103'), ('IT/과학', '105')
 ]
 
-async def fetch_korea_articles(page: Page, target_count: int = 30) -> list[Article]:
-    """네이버 뉴스 섹션별 수집 로직 (날짜/언론사 파싱 최종 수정본)"""
-    all_korea_data = []
-    collected_at = datetime.now(timezone.utc)
 
-    for section_name, sid in _KOREA_SECTIONS:
+async def _fetch_section(context, section_name: str, sid: str, target_count: int, collected_at: datetime) -> list[Article]:
+    """단일 섹션 수집 (병렬 실행용). 전용 페이지 생성 후 반환 시 닫음."""
+    page = await context.new_page()
+    results: list[Article] = []
+
+    try:
         logger.info(f"[korea] {section_name}({sid}) 섹션 진입 중...")
         url = f"https://news.naver.com/section/{sid}"
 
-        try:
-            # 1. 섹션 페이지 접속 및 스크롤 로드
-            await page.goto(url, wait_until="networkidle", timeout=60000)
-            for _ in range(5):
-                await page.mouse.wheel(0, 2000)
-                await page.wait_for_timeout(1500)
+        await page.goto(url, wait_until="networkidle", timeout=60000)
+        for _ in range(5):
+            await page.mouse.wheel(0, 2000)
+            await page.wait_for_timeout(1500)
 
-            # 2. 기사 링크 추출
-            content = await page.content()
-            soup = BeautifulSoup(content, 'html.parser')
-            links = soup.find_all('a', href=re.compile(r"article/\d+/\d+"))
+        content = await page.content()
+        soup = BeautifulSoup(content, 'html.parser')
+        links = soup.find_all('a', href=re.compile(r"article/\d+/\d+"))
 
-            unique_urls = []
-            for a in links:
-                href = a.get('href', '')
-                if not href: continue
-                if href.startswith('/'): full_url = f"https://news.naver.com{href}"
-                elif href.startswith('http'): full_url = href
-                else: full_url = f"https://n.news.naver.com/mnews/{href}"
-                if full_url not in unique_urls: unique_urls.append(full_url)
+        unique_urls = []
+        for a in links:
+            href = a.get('href', '')
+            if not href: continue
+            if href.startswith('/'): full_url = f"https://news.naver.com{href}"
+            elif href.startswith('http'): full_url = href
+            else: full_url = f"https://n.news.naver.com/mnews/{href}"
+            if full_url not in unique_urls: unique_urls.append(full_url)
 
-            # 3. 상세 페이지 본문 및 메타데이터 수집
-            section_count = 0
-            for link in unique_urls[:target_count]:
-                try:
-                    await page.goto(link, wait_until="domcontentloaded")
+        section_count = 0
+        for link in unique_urls[:target_count]:
+            try:
+                await page.goto(link, wait_until="domcontentloaded")
+                await page.wait_for_selector("span[data-date-time], #newsct_article", state="attached", timeout=5000)
 
-                    # 날짜 속성이 자바스크립트로 채워질 때까지 대기
-                    await page.wait_for_selector("span[data-date-time], #newsct_article", timeout=5000)
+                detail_soup = BeautifulSoup(await page.content(), 'html.parser')
 
-                    # 현재 페이지의 최종 HTML 파싱
-                    detail_soup = BeautifulSoup(await page.content(), 'html.parser')
+                date_el = detail_soup.find("span", attrs={"data-date-time": True})
+                published_at = collected_at.replace(microsecond=0)
+                if date_el:
+                    raw_date_str = date_el.get('data-date-time').strip()
+                    try:
+                        dt_obj = datetime.strptime(raw_date_str, "%Y-%m-%d %H:%M:%S")
+                        published_at = dt_obj.replace(tzinfo=timezone(timedelta(hours=9))).astimezone(timezone.utc)
+                    except Exception as e:
+                        logger.warning(f"      ⚠️ 날짜 변환 실패 ({raw_date_str}): {e}")
 
-                    # 실제 기사 발행일 파싱
-                    date_el = detail_soup.find("span", attrs={"data-date-time": True})
-                    published_at = collected_at.replace(microsecond=0)
+                real_source = "네이버뉴스"
+                logo_el = detail_soup.select_one(".media_end_head_top_logo_img")
+                press_txt = detail_soup.select_one(".media_end_head_top_press")
+                if logo_el and logo_el.has_attr('alt'):
+                    real_source = logo_el['alt'].strip()
+                elif press_txt:
+                    real_source = press_txt.get_text(strip=True)
 
-                    if date_el:
-                        raw_date_str = date_el.get('data-date-time').strip()
-                        try:
-                            dt_obj = datetime.strptime(raw_date_str, "%Y-%m-%d %H:%M:%S")
-                            published_at = dt_obj.replace(tzinfo=timezone(timedelta(hours=9))).astimezone(timezone.utc)
-                        except Exception as e:
-                            logger.warning(f"      ⚠️ 날짜 변환 실패 ({raw_date_str}): {e}")
+                title_el = detail_soup.select_one("#title_area span") or \
+                           detail_soup.select_one(".media_end_head_headline")
+                body_el = detail_soup.select_one("#newsct_article")
 
-                    # 실제 언론사명 추출
-                    real_source = "네이버뉴스"
-                    logo_el = detail_soup.select_one(".media_end_head_top_logo_img")
-                    press_txt = detail_soup.select_one(".media_end_head_top_press")
+                if title_el and body_el:
+                    for junk in body_el.select(".byline, .article_footer, .img_desc, script, style"):
+                        junk.decompose()
 
-                    if logo_el and logo_el.has_attr('alt'):
-                        real_source = logo_el['alt'].strip()
-                    elif press_txt:
-                        real_source = press_txt.get_text(strip=True)
+                    logger.info(f"   --- [Check: KR Data] ---")
+                    logger.info(f"   Source: {real_source}")
+                    logger.info(f"   PubDate: {published_at} (KST->UTC)")
 
-                    # 3. 본문 및 제목 추출
-                    title_el = detail_soup.select_one("#title_area span") or \
-                               detail_soup.select_one(".media_end_head_headline")
-                    body_el = detail_soup.select_one("#newsct_article")
+                    results.append(Article(
+                        title=title_el.get_text(strip=True),
+                        content=body_el.get_text(separator=' ', strip=True),
+                        url=link,
+                        category=section_name,
+                        published_at=published_at,
+                        collected_at=collected_at,
+                        source_name=real_source,
+                        country="한국",
+                        country_code="kr",
+                        lang="ko"
+                    ))
+                    section_count += 1
+            except Exception as e:
+                logger.warning(f"   ⚠️ 상세 페이지 파싱 실패: {link} ({e})")
+                continue
 
-                    if title_el and body_el:
-                        # 본문 내 불필요한 요소(기자명, 광고 등) 제거
-                        for junk in body_el.select(".byline, .article_footer, .img_desc, script, style"):
-                            junk.decompose()
+        logger.info(f"   ✅ {section_name} {section_count}건 확보 완료")
 
-                        # 최종 검증 로그
-                        logger.info(f"   --- [Check: KR Data] ---")
-                        logger.info(f"   Source: {real_source}")
-                        logger.info(f"   PubDate: {published_at} (KST->UTC)")
+    except Exception as e:
+        logger.error(f"   ❌ {section_name} 에러: {e}")
+    finally:
+        await page.close()
 
-                        all_korea_data.append(Article(
-                            title=title_el.get_text(strip=True),
-                            content=body_el.get_text(separator=' ', strip=True),
-                            url=link,
-                            category=section_name,
-                            published_at=published_at,
-                            collected_at=collected_at,
-                            source_name=real_source,
-                            country="한국",
-                            country_code="kr",
-                            lang="ko"
-                        ))
-                        section_count += 1
-                except Exception as e:
-                    logger.warning(f"   ⚠️ 상세 페이지 파싱 실패: {link} ({e})")
-                    continue
+    return results
 
-            logger.info(f"   ✅ {section_name} {section_count}건 확보 완료")
 
-        except Exception as e:
-            logger.error(f"   ❌ {section_name} 에러: {e}")
+async def fetch_korea_articles(context, target_count: int = 30) -> list[Article]:
+    """네이버 뉴스 전 섹션 병렬 수집 후 Article 리스트 반환.
+    context는 호출자(collector)가 생성해서 전달한다 (stealth 설정 포함).
+    """
+    collected_at = datetime.now(timezone.utc)
+
+    section_results = await asyncio.gather(
+        *[_fetch_section(context, name, sid, target_count, collected_at) for name, sid in _KOREA_SECTIONS],
+        return_exceptions=True,
+    )
+
+    all_korea_data: list[Article] = []
+    for i, res in enumerate(section_results):
+        if isinstance(res, Exception):
+            logger.error("[korea] %s 수집 실패: %s", _KOREA_SECTIONS[i][0], res)
+        else:
+            all_korea_data.extend(res)
 
     return all_korea_data
+
 
 def parse_korea_date(date_str: str, fallback: datetime) -> datetime:
     """네이버 KST 시간을 UTC로 변환 (유닛 테스트용)"""
@@ -140,6 +152,5 @@ def extract_korea_source(logo_el, press_txt_el) -> str:
     if logo_el and logo_el.has_attr('alt'):
         return logo_el['alt'].strip()
     if press_txt_el:
-        # press_txt_el이 BeautifulSoup 요소일 경우 텍스트 추출
         return press_txt_el.get_text(strip=True) if hasattr(press_txt_el, 'get_text') else str(press_txt_el)
     return "네이버뉴스"
