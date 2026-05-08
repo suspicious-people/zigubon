@@ -1,6 +1,7 @@
 import { useMemo } from "react";
+import { surfaceWidth } from "@/lib/surface-size";
 
-const RIGHT_PANEL_WIDTH_CSS = "calc(clamp(480px, 44vw, 760px) + 24px)";
+const RIGHT_PANEL_WIDTH_CSS = `calc(${surfaceWidth.rightInspector} + 24px)`;
 
 type UseGlobeLayoutMetricsParams = {
   isDesktopViewport: boolean;
@@ -31,7 +32,7 @@ export function useGlobeLayoutMetrics({
       ? 0
       : Math.round((globeCanvasWidth - viewportWidth) / 2);
     const issueGlobeShiftPx = Math.round(viewportWidth * 0.6);
-    const subIssueGlobeShiftPx = Math.round(viewportWidth * 0.8);
+    const subIssueGlobeShiftPx = Math.round(viewportWidth * 0.74);
     const totalGlobeShiftPx = shouldReserveSubIssueLane
       ? subIssueGlobeShiftPx
       : shouldReserveIssueLane

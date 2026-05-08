@@ -5,6 +5,7 @@ import {
   useRef,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { ArrowLeft } from "lucide-react";
 import type {
   CountryIssueFeedStatus,
   CountryIssueData,
@@ -173,27 +174,28 @@ export function GlobeMiddleIssueList({
     showBackButton: boolean,
   ) => (
     <>
-      <div className="relative z-10 flex items-center justify-between gap-4 px-1">
-        <p className="min-w-0 flex-1 truncate text-lg font-semibold text-cyan-50 drop-shadow-[0_0_14px_rgba(103,232,249,0.35)]">
+      <button
+        type="button"
+        className="relative isolate z-10 mb-4 flex h-9 w-9 items-center justify-center rounded-full border border-cyan-100/12 text-cyan-50/78 outline-none transition-all duration-200 before:absolute before:inset-0 before:-z-10 before:rounded-full before:bg-[linear-gradient(135deg,rgba(103,232,249,0.18),rgba(56,189,248,0.045)_46%,rgba(15,23,42,0.2))] before:shadow-[0_0_18px_rgba(34,211,238,0.12)] hover:border-cyan-100/28 hover:text-cyan-50 hover:before:bg-[linear-gradient(135deg,rgba(103,232,249,0.25),rgba(56,189,248,0.07)_46%,rgba(15,23,42,0.24))] focus-visible:ring-2 focus-visible:ring-cyan-200/40"
+        aria-label="뒤로가기"
+        onClick={() => {
+          if (showBackButton && isDetailMode) {
+            onBackFromDetail();
+            return;
+          }
+          onReturnToTop10();
+        }}
+      >
+        <ArrowLeft className="h-4 w-4" />
+      </button>
+      <div className="relative z-10 px-1">
+        <p className="min-w-0 text-balance text-lg font-semibold leading-7 text-cyan-50 drop-shadow-[0_0_14px_rgba(103,232,249,0.35)]">
           {issue.title}
         </p>
-        <button
-          type="button"
-          className="relative isolate h-8 shrink-0 rounded-md border border-cyan-100/12 px-3 text-xs font-medium text-cyan-50/78 outline-none transition-all duration-200 before:absolute before:inset-0 before:-z-10 before:rounded-md before:bg-[linear-gradient(135deg,rgba(103,232,249,0.18),rgba(56,189,248,0.045)_46%,rgba(15,23,42,0.2))] before:shadow-[0_0_18px_rgba(34,211,238,0.12)] hover:border-cyan-100/28 hover:text-cyan-50 hover:before:bg-[linear-gradient(135deg,rgba(103,232,249,0.25),rgba(56,189,248,0.07)_46%,rgba(15,23,42,0.24))] focus-visible:ring-2 focus-visible:ring-cyan-200/40"
-          onClick={() => {
-            if (showBackButton && isDetailMode) {
-              onBackFromDetail();
-              return;
-            }
-            onReturnToTop10();
-          }}
-        >
-          뒤로가기
-        </button>
       </div>
       <div
         ref={floatingListRef}
-        className="relative z-10 mt-7 max-h-[54vh] cursor-grab overflow-y-auto px-1 active:cursor-grabbing [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="relative z-10 mt-6 max-h-[54vh] cursor-grab overflow-y-auto px-1 active:cursor-grabbing [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         onPointerDown={handleFloatingListPointerDown}
         onPointerMove={handleFloatingListPointerMove}
         onPointerUp={handleFloatingListPointerEnd}
@@ -268,9 +270,13 @@ export function GlobeMiddleIssueList({
   return (
     <div
       className={`absolute top-1/2 -translate-y-1/2 z-30 p-6 lg:flex flex-col gap-6 pointer-events-none ${
-        shouldShowSubIssueList ? "w-[min(420px,calc(100vw-2rem))]" : "w-[320px]"
+        shouldShowSubIssueList ? "w-[min(380px,calc(100vw-2rem))]" : "w-[320px]"
       }`}
-      style={{ right: rightPanelWidthCss }}
+      style={{
+        right: shouldShowSubIssueList
+          ? `calc(${rightPanelWidthCss} - 24px)`
+          : rightPanelWidthCss,
+      }}
     >
       <div
         className={

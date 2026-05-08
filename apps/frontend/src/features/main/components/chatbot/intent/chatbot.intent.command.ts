@@ -1,7 +1,9 @@
 import type { ChatIntent } from "@/features/main/components/chatbot/intent/chatbot.intent.types";
 import {
   CLEAR_CHAT_MESSAGES_REGEX,
+  CLOSE_CHATBOT_PANEL_REGEX,
   CLOSE_MODAL_REGEX,
+  CURRENT_TIME_VIEW_REGEX,
   DISABLE_SPEECH_ANSWER_REGEX,
   DISABLE_VOICE_MODE_REGEX,
   ENABLE_SPEECH_ANSWER_REGEX,
@@ -10,9 +12,13 @@ import {
   GREETING_REGEX,
   LOGOUT_REGEX,
   MAP_VIEW_REGEX,
+  MINIMIZE_CHATBOT_PANEL_REGEX,
   PERSONAL_ISSUE_REGEX,
   QUOTED_READ_TEXT_ALOUD_REGEX,
   READ_TEXT_ALOUD_REGEX,
+  REQUEST_MICROPHONE_PERMISSION_REGEX,
+  REQUEST_NOTIFICATION_PERMISSION_REGEX,
+  RESET_GLOBE_VIEW_REGEX,
   THANKS_REGEX,
   WORLD_TOP_ISSUE_REGEX,
 } from "@/features/main/components/chatbot/intent/chatbot.intent.regex";
@@ -24,14 +30,20 @@ type CommandIntent = Extract<
       | "GREETING"
       | "THANKS"
       | "LOGOUT"
+      | "CLOSE_CHATBOT_PANEL"
+      | "MINIMIZE_CHATBOT_PANEL"
       | "READ_TEXT_ALOUD"
       | "ENABLE_SPEECH_ANSWER"
       | "DISABLE_SPEECH_ANSWER"
       | "ENABLE_VOICE_MODE"
       | "DISABLE_VOICE_MODE"
+      | "REQUEST_MICROPHONE_PERMISSION"
+      | "REQUEST_NOTIFICATION_PERMISSION"
       | "CLEAR_CHAT_MESSAGES"
       | "MAP_VIEW"
       | "GLOBE_VIEW"
+      | "RESET_GLOBE_VIEW"
+      | "CURRENT_TIME_VIEW"
       | "CLOSE_MODAL"
       | "PERSONAL_ISSUE"
       | "WORLD_TOP_ISSUE";
@@ -72,6 +84,20 @@ export function detectCommandIntent(input: string): CommandIntent | null {
     };
   }
 
+  if (MINIMIZE_CHATBOT_PANEL_REGEX.test(trimmedInput)) {
+    return {
+      type: "MINIMIZE_CHATBOT_PANEL",
+      rawInput: trimmedInput,
+    };
+  }
+
+  if (CLOSE_CHATBOT_PANEL_REGEX.test(trimmedInput)) {
+    return {
+      type: "CLOSE_CHATBOT_PANEL",
+      rawInput: trimmedInput,
+    };
+  }
+
   const textToRead = parseReadTextAloud(trimmedInput);
   if (textToRead) {
     return {
@@ -95,6 +121,20 @@ export function detectCommandIntent(input: string): CommandIntent | null {
     };
   }
 
+  if (REQUEST_MICROPHONE_PERMISSION_REGEX.test(trimmedInput)) {
+    return {
+      type: "REQUEST_MICROPHONE_PERMISSION",
+      rawInput: trimmedInput,
+    };
+  }
+
+  if (REQUEST_NOTIFICATION_PERMISSION_REGEX.test(trimmedInput)) {
+    return {
+      type: "REQUEST_NOTIFICATION_PERMISSION",
+      rawInput: trimmedInput,
+    };
+  }
+
   if (ENABLE_VOICE_MODE_REGEX.test(trimmedInput)) {
     return {
       type: "ENABLE_VOICE_MODE",
@@ -112,6 +152,20 @@ export function detectCommandIntent(input: string): CommandIntent | null {
   if (CLEAR_CHAT_MESSAGES_REGEX.test(trimmedInput)) {
     return {
       type: "CLEAR_CHAT_MESSAGES",
+      rawInput: trimmedInput,
+    };
+  }
+
+  if (RESET_GLOBE_VIEW_REGEX.test(trimmedInput)) {
+    return {
+      type: "RESET_GLOBE_VIEW",
+      rawInput: trimmedInput,
+    };
+  }
+
+  if (CURRENT_TIME_VIEW_REGEX.test(trimmedInput)) {
+    return {
+      type: "CURRENT_TIME_VIEW",
       rawInput: trimmedInput,
     };
   }

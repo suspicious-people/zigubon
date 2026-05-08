@@ -246,6 +246,9 @@ export function GlobeVisualizationView({
   const clearPendingMapDisplayMode = useUiStore(
     (state) => state.clearPendingMapDisplayMode,
   );
+  const currentTimeFocusRequestId = useUiStore(
+    (state) => state.currentTimeFocusRequestId,
+  );
   const setMapDisplayMode = useUiStore((state) => state.setMapDisplayMode);
   const canShowMapView = !isLanding;
   const canUseMapView = canShowMapView;
@@ -272,6 +275,15 @@ export function GlobeVisualizationView({
     setSelectedDateIso(formatLocalDateIso(selectedDate));
     setSelectedDateTimeIso(formatLocalDateTimeIso(selectedDate));
   }, [selectedDate, setSelectedDateIso, setSelectedDateTimeIso]);
+
+  useEffect(() => {
+    if (!currentTimeFocusRequestId || isLanding) return;
+
+    const now = new Date();
+    now.setMinutes(0, 0, 0);
+    setSelectedDate(now);
+  }, [currentTimeFocusRequestId, isLanding]);
+
   const globeMaterial = useMemo(() => {
     const material = new THREE.MeshPhongMaterial({
       color: new THREE.Color("#ffffff"),

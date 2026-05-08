@@ -7,15 +7,21 @@ export type IntentType =
   | "GREETING"
   | "THANKS"
   | "CLOSE_MODAL"
+  | "CLOSE_CHATBOT_PANEL"
+  | "MINIMIZE_CHATBOT_PANEL"
   | "LOGOUT"
   | "ENABLE_VOICE_MODE"
   | "DISABLE_VOICE_MODE"
   | "ENABLE_SPEECH_ANSWER"
   | "DISABLE_SPEECH_ANSWER"
+  | "REQUEST_MICROPHONE_PERMISSION"
+  | "REQUEST_NOTIFICATION_PERMISSION"
   | "READ_TEXT_ALOUD"
   | "CLEAR_CHAT_MESSAGES"
   | "MAP_VIEW"
   | "GLOBE_VIEW"
+  | "RESET_GLOBE_VIEW"
+  | "CURRENT_TIME_VIEW"
   | "SCREEN_CONTEXT"
   | "PERSONAL_ISSUE"
   | "WORLD_TOP_ISSUE"
@@ -67,6 +73,14 @@ export type CloseModalIntent = BaseIntent & {
   type: "CLOSE_MODAL";
 };
 
+export type CloseChatbotPanelIntent = BaseIntent & {
+  type: "CLOSE_CHATBOT_PANEL";
+};
+
+export type MinimizeChatbotPanelIntent = BaseIntent & {
+  type: "MINIMIZE_CHATBOT_PANEL";
+};
+
 export type LogoutIntent = BaseIntent & {
   type: "LOGOUT";
 };
@@ -87,6 +101,14 @@ export type DisableSpeechAnswerIntent = BaseIntent & {
   type: "DISABLE_SPEECH_ANSWER";
 };
 
+export type RequestMicrophonePermissionIntent = BaseIntent & {
+  type: "REQUEST_MICROPHONE_PERMISSION";
+};
+
+export type RequestNotificationPermissionIntent = BaseIntent & {
+  type: "REQUEST_NOTIFICATION_PERMISSION";
+};
+
 export type ReadTextAloudIntent = BaseIntent & {
   type: "READ_TEXT_ALOUD";
   textToRead: string;
@@ -102,6 +124,14 @@ export type MapViewIntent = BaseIntent & {
 
 export type GlobeViewIntent = BaseIntent & {
   type: "GLOBE_VIEW";
+};
+
+export type ResetGlobeViewIntent = BaseIntent & {
+  type: "RESET_GLOBE_VIEW";
+};
+
+export type CurrentTimeViewIntent = BaseIntent & {
+  type: "CURRENT_TIME_VIEW";
 };
 
 export type ScreenContextIntent = BaseIntent & {
@@ -191,15 +221,21 @@ export type ChatIntent =
   | GreetingIntent
   | ThanksIntent
   | CloseModalIntent
+  | CloseChatbotPanelIntent
+  | MinimizeChatbotPanelIntent
   | LogoutIntent
   | EnableVoiceModeIntent
   | DisableVoiceModeIntent
   | EnableSpeechAnswerIntent
   | DisableSpeechAnswerIntent
+  | RequestMicrophonePermissionIntent
+  | RequestNotificationPermissionIntent
   | ReadTextAloudIntent
   | ClearChatMessagesIntent
   | MapViewIntent
   | GlobeViewIntent
+  | ResetGlobeViewIntent
+  | CurrentTimeViewIntent
   | ScreenContextIntent
   | PersonalIssueIntent
   | WorldTopIssueIntent

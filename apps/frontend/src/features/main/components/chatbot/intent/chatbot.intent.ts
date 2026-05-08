@@ -130,6 +130,36 @@ export function detectChatIntent(
     trimmedInput,
     options.countryCatalog,
   );
+  if (matchedCatalogIssue && hasSubIssueIntent(trimmedInput)) {
+    const subIssueNumber = isSubIssueDetailReference(trimmedInput)
+      ? parseOrdinalIndex(trimmedInput)
+      : null;
+    const subIssue =
+      subIssueNumber !== null
+        ? (matchedCatalogIssue.issue.subIssues[subIssueNumber - 1] ?? null)
+        : null;
+
+    if (subIssueNumber !== null) {
+      return {
+        type: "SUB_ISSUE_DETAIL",
+        rawInput: trimmedInput,
+        country: matchedCatalogIssue.country,
+        issue: matchedCatalogIssue.issue,
+        issueNumber: matchedCatalogIssue.issueNumber,
+        subIssue,
+        subIssueNumber,
+        referenceType: "number",
+      };
+    }
+
+    return {
+      type: "SUB_ISSUE_LIST",
+      rawInput: trimmedInput,
+      country: matchedCatalogIssue.country,
+      issue: matchedCatalogIssue.issue,
+      issueNumber: matchedCatalogIssue.issueNumber,
+    };
+  }
   const shouldOpenMatchedCatalogIssue =
     matchedCatalogIssue &&
     !hasMultipleResolvedCountries &&

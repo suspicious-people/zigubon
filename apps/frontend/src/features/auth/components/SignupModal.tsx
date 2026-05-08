@@ -12,6 +12,7 @@ import { useAuthStore, type SocialProvider } from "@/store/auth-store";
 import { useUiStore } from "@/store/ui-store";
 import { toast } from "@/hooks/use-toast";
 import { API_BASE_URL } from "@/lib/constants";
+import { surfaceSize } from "@/lib/surface-size";
 import {
   SOCIAL_LINK_INTENT_STORAGE_KEY,
   type SocialLinkIntent,
@@ -91,7 +92,7 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
         onEscapeKeyDown={(event) => event.preventDefault()}
         showCloseButton={false}
         overlayClassName="bg-black/30 backdrop-blur-[2px]"
-        className="w-[min(92vw,34rem)] max-w-none rounded-[28px] border border-cyan-100/28 bg-[#020711]/96 p-7 text-white shadow-[0_30px_100px_rgba(2,12,27,0.85)] sm:max-w-none"
+        className={`${surfaceSize.modalMd} rounded-[28px] border border-cyan-100/28 bg-[#020711]/96 p-7 text-white shadow-[0_30px_100px_rgba(2,12,27,0.85)]`}
       >
         <DialogHeader>
           <DialogTitle className="text-2xl text-cyan-50">

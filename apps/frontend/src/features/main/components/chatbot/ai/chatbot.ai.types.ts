@@ -4,10 +4,14 @@ export type LlmIntentAction = {
   intent:
     | "GREETING"
     | "THANKS"
+    | "CLOSE_CHATBOT_PANEL"
+    | "MINIMIZE_CHATBOT_PANEL"
     | "ENABLE_VOICE_MODE"
     | "DISABLE_VOICE_MODE"
     | "ENABLE_SPEECH_ANSWER"
     | "DISABLE_SPEECH_ANSWER"
+    | "REQUEST_MICROPHONE_PERMISSION"
+    | "REQUEST_NOTIFICATION_PERMISSION"
     | "READ_TEXT_ALOUD"
     | "PERSONAL_ISSUE"
     | "WORLD_TOP_ISSUE"
@@ -19,6 +23,8 @@ export type LlmIntentAction = {
     | "COUNTRY_ISSUE_DETAIL"
     | "SUB_ISSUE_LIST"
     | "SUB_ISSUE_DETAIL"
+    | "RESET_GLOBE_VIEW"
+    | "CURRENT_TIME_VIEW"
     | "UNKNOWN";
   raw_segment: string;
   params: {

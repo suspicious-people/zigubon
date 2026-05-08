@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { ArrowLeft, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/action/button";
 import { fetchPersonalizedIssueSummary } from "@/features/issue/api.client";
@@ -6,8 +6,9 @@ import type {
   CountryIssueFeedStatus,
   IssueData,
 } from "@/features/main/components/globe/lib/globe.types";
-import ArticleListModal from "@/features/article/components/ArticleListModal";
+import ArticleCard from "@/features/article/components/ArticleCard";
 import { useAuthStore } from "@/store/auth-store";
+import { surfaceWidth } from "@/lib/surface-size";
 
 type RelatedCountryInfo = {
   iso: string;
@@ -162,6 +163,23 @@ function getApiError(error: unknown): { code?: string; message?: string } {
   }
 }
 
+function formatArticleDate(value: string | null | undefined) {
+  if (!value) {
+    return "발행일 미상";
+  }
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+
+  return new Intl.DateTimeFormat("ko-KR", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
 export default function CountryIssueRightPanel({
   countryName,
   countryCode,
@@ -301,16 +319,20 @@ export default function CountryIssueRightPanel({
     ? "서브이슈 분석 모드"
     : "이슈 분석 모드";
 
-  const [isArticleModalOpen, setIsArticleModalOpen] = useState(false);
+  const [isArticleListOpen, setIsArticleListOpen] = useState(false);
   const panelSectionClassName =
     "rounded-[1.15rem] bg-white/[0.04] p-4 shadow-[0_16px_40px_rgba(2,6,23,0.12)]";
   const sectionLabelClassName =
     "text-accent text-xs font-semibold uppercase tracking-[0.16em]";
 
+  useEffect(() => {
+    setIsArticleListOpen(false);
+  }, [selectedIssueId, selectedSubIssueId]);
+
   return (
     <aside
       className="absolute bottom-6 right-6 top-6 z-40 hidden flex-col overflow-hidden rounded-[1.5rem] border border-indigo-200/15 bg-card/75 p-4 shadow-[0_24px_70px_rgba(2,6,23,0.36)] ring-1 ring-white/5 backdrop-blur-xl lg:flex"
-      style={{ width: "clamp(480px, 44vw, 760px)" }}
+      style={{ width: surfaceWidth.rightInspector }}
       onClick={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}
     >
@@ -344,7 +366,60 @@ export default function CountryIssueRightPanel({
         {issueModeSectionTitle}
       </p>
 
-      {!selectedIssue ? (
+      {isArticleListOpen ? (
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <div className="mb-3 flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className={sectionLabelClassName}>기사 목록</p>
+              <h4 className="mt-1 truncate text-base font-semibold text-foreground">
+                {selectedSubIssue ? selectedSubIssue.title : selectedIssue?.title}
+              </h4>
+            </div>
+            <Button
+              type="button"
+              onClick={() => setIsArticleListOpen(false)}
+              variant="ghost"
+              size="sm"
+              className="shrink-0 border border-indigo-200/25 bg-card/45 text-muted-foreground shadow-none hover:bg-card/70 hover:text-foreground"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              분석으로
+            </Button>
+          </div>
+          <div className="min-h-0 flex-1 themed-scrollbar max-h-[calc(100dvh-13rem)] overflow-y-auto pr-1">
+            {selectedSummaryArticles.length > 0 ? (
+              <div className="grid gap-3">
+                {selectedSummaryArticles.map((article) => (
+                  <a
+                    key={article.id}
+                    href={article.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block rounded-[1.15rem] transition-transform hover:-translate-y-0.5"
+                  >
+                    <ArticleCard
+                      title={article.title}
+                      source={
+                        article.sourceName ?? article.source ?? "출처 미상"
+                      }
+                      publishedAt={formatArticleDate(article.publishedAt)}
+                    />
+                  </a>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-[1.15rem] border border-dashed border-indigo-200/30 px-4 py-8 text-center">
+                <p className="text-sm font-medium text-foreground">
+                  연결된 근거 기사가 없습니다.
+                </p>
+                <p className="text-muted-foreground mt-1 text-xs">
+                  요약 생성이 완료되면 사용된 기사 목록이 표시됩니다.
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : !selectedIssue ? (
         <div className="text-muted-foreground rounded-[1.15rem] border border-dashed border-indigo-200/30 px-4 py-4 text-sm leading-relaxed">
           <p className="font-semibold text-foreground">
             {getIssueFeedStatusTitle(issueFeedStatus)}
@@ -368,7 +443,7 @@ export default function CountryIssueRightPanel({
             </p>
             <div className="mt-3 flex justify-end">
               <Button
-                onClick={() => setIsArticleModalOpen(true)}
+                onClick={() => setIsArticleListOpen(true)}
                 variant="outline"
                 size="sm"
                 className="border-border/80 bg-background/20 text-foreground shadow-none hover:bg-background/35 hover:text-foreground"
@@ -458,16 +533,6 @@ export default function CountryIssueRightPanel({
         </div>
       )}
 
-      {/* Article List Modal */}
-      <ArticleListModal
-        open={isArticleModalOpen}
-        onOpenChange={setIsArticleModalOpen}
-        issueId={selectedSubIssueId || selectedIssueId}
-        articles={selectedSummaryArticles}
-        title={
-          selectedSubIssue ? selectedSubIssue.title : selectedIssue?.title || ""
-        }
-      />
     </aside>
   );
 }

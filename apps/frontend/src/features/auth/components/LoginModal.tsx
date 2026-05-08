@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from "@/components/ui/overlay/dialog";
 import { API_BASE_URL } from "@/lib/constants";
+import { surfaceSize } from "@/lib/surface-size";
 import type { SocialProvider, UserRole } from "@/store/auth-store";
 
 type SocialLoginOption = {
@@ -85,7 +86,7 @@ export function LoginModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl border border-white/20 bg-[#0d1a2f]/95 p-0 text-white shadow-[0_28px_90px_rgba(2,8,22,0.72)] backdrop-blur-xl">
+      <DialogContent className={`${surfaceSize.modalMd} border border-white/20 bg-[#0d1a2f]/95 p-0 text-white shadow-[0_28px_90px_rgba(2,8,22,0.72)] backdrop-blur-xl`}>
         <DialogHeader className="px-8 pb-3 pt-8 text-left">
           <DialogTitle className="text-3xl font-semibold tracking-tight text-white">
             로그인

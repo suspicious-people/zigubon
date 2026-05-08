@@ -7,17 +7,23 @@ import type {
 
 export type ChatbotActionId =
   | "CLOSE_ACTIVE_SURFACE"
+  | "CLOSE_CHATBOT_PANEL"
+  | "MINIMIZE_CHATBOT_PANEL"
   | "CLOSE_MODAL_WITH_DIRTY_FORM"
   | "CLEAR_CHAT_MESSAGES"
   | "ENABLE_VOICE_MODE"
   | "DISABLE_VOICE_MODE"
   | "ENABLE_SPEECH_ANSWER"
   | "DISABLE_SPEECH_ANSWER"
+  | "REQUEST_MICROPHONE_PERMISSION"
+  | "REQUEST_NOTIFICATION_PERMISSION"
   | "READ_TEXT_ALOUD"
   | "LOGOUT"
   | "OPEN_COUNTRY_ISSUES"
   | "OPEN_INFO_MODAL"
   | "OPEN_ISSUE_DETAIL"
+  | "RESET_GLOBE_VIEW"
+  | "CURRENT_TIME_VIEW"
   | "OPEN_SUB_ISSUE_DETAIL"
   | "OPEN_SUB_ISSUE_LIST"
   | "OPEN_WEATHER_MODAL";
@@ -51,6 +57,16 @@ export const CHATBOT_ACTION_REGISTRY = {
     confirmationRequired: false,
     riskLevel: "low",
   },
+  CLOSE_CHATBOT_PANEL: {
+    actionId: "CLOSE_CHATBOT_PANEL",
+    confirmationRequired: false,
+    riskLevel: "low",
+  },
+  MINIMIZE_CHATBOT_PANEL: {
+    actionId: "MINIMIZE_CHATBOT_PANEL",
+    confirmationRequired: false,
+    riskLevel: "low",
+  },
   CLOSE_MODAL_WITH_DIRTY_FORM: {
     actionId: "CLOSE_MODAL_WITH_DIRTY_FORM",
     confirmationRequired: true,
@@ -81,6 +97,16 @@ export const CHATBOT_ACTION_REGISTRY = {
     confirmationRequired: false,
     riskLevel: "low",
   },
+  REQUEST_MICROPHONE_PERMISSION: {
+    actionId: "REQUEST_MICROPHONE_PERMISSION",
+    confirmationRequired: false,
+    riskLevel: "low",
+  },
+  REQUEST_NOTIFICATION_PERMISSION: {
+    actionId: "REQUEST_NOTIFICATION_PERMISSION",
+    confirmationRequired: false,
+    riskLevel: "low",
+  },
   READ_TEXT_ALOUD: {
     actionId: "READ_TEXT_ALOUD",
     confirmationRequired: false,
@@ -103,6 +129,16 @@ export const CHATBOT_ACTION_REGISTRY = {
   },
   OPEN_ISSUE_DETAIL: {
     actionId: "OPEN_ISSUE_DETAIL",
+    confirmationRequired: false,
+    riskLevel: "low",
+  },
+  RESET_GLOBE_VIEW: {
+    actionId: "RESET_GLOBE_VIEW",
+    confirmationRequired: false,
+    riskLevel: "low",
+  },
+  CURRENT_TIME_VIEW: {
+    actionId: "CURRENT_TIME_VIEW",
     confirmationRequired: false,
     riskLevel: "low",
   },

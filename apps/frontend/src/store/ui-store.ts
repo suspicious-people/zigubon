@@ -76,6 +76,8 @@ type UiState = {
   pendingCountryFocus: PendingCountryFocus | null;
   pendingMapLocationFocus: PendingMapLocationFocus | null;
   pendingMapDisplayMode: MapDisplayMode | null;
+  globeResetRequestId: number;
+  currentTimeFocusRequestId: number;
   mapDisplayMode: MapDisplayMode;
   rightPanel: RightPanelState;
   mapViewContext: MapViewContext;
@@ -100,6 +102,8 @@ type UiState = {
   clearPendingMapLocationFocus: () => void;
   requestMapDisplayMode: (mode: MapDisplayMode) => void;
   clearPendingMapDisplayMode: () => void;
+  requestGlobeReset: () => void;
+  requestCurrentTimeFocus: () => void;
   setMapDisplayMode: (mode: MapDisplayMode) => void;
   openLoginModal: () => void;
   openMyPageModal: () => void;
@@ -197,6 +201,8 @@ export const useUiStore = create<UiState>((set) => ({
   pendingCountryFocus: null,
   pendingMapLocationFocus: null,
   pendingMapDisplayMode: null,
+  globeResetRequestId: 0,
+  currentTimeFocusRequestId: 0,
   mapDisplayMode: "globe",
   rightPanel: initialRightPanel,
   mapViewContext: initialMapViewContext,
@@ -309,6 +315,15 @@ export const useUiStore = create<UiState>((set) => ({
         pendingMapDisplayMode: null,
       };
     }),
+  requestGlobeReset: () =>
+    set((state) => ({
+      globeResetRequestId: state.globeResetRequestId + 1,
+      pendingMapDisplayMode: "globe",
+    })),
+  requestCurrentTimeFocus: () =>
+    set((state) => ({
+      currentTimeFocusRequestId: state.currentTimeFocusRequestId + 1,
+    })),
   setMapDisplayMode: (mode) =>
     set((state) => {
       if (state.mapDisplayMode === mode) {

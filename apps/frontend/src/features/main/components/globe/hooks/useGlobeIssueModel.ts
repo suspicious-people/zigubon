@@ -30,6 +30,17 @@ type UseGlobeIssueModelParams = {
 
 const COUNTRY_ISSUE_CACHE_TTL_MS = 10 * 60 * 1000;
 
+function getCountryIssueCacheTtl(countryIssueData: CountryIssueData) {
+  if (
+    countryIssueData.issueFeedStatus?.kind === "ready" &&
+    countryIssueData.issues.length > 0
+  ) {
+    return COUNTRY_ISSUE_CACHE_TTL_MS;
+  }
+
+  return 0;
+}
+
 function parseApiError(error: unknown): { code?: string; message?: string } {
   if (!(error instanceof Error)) {
     return {};
@@ -94,9 +105,11 @@ export function useGlobeIssueModel({
     } = useIssueStore.getState();
     const cachedCountryIssue = countryIssueByIso[normalizedCountryCode];
     const fetchedAt = countryIssueFetchedAtByIso[normalizedCountryCode] ?? 0;
+    const cacheTtl = cachedCountryIssue
+      ? getCountryIssueCacheTtl(cachedCountryIssue)
+      : COUNTRY_ISSUE_CACHE_TTL_MS;
     const isFreshCache =
-      cachedCountryIssue &&
-      Date.now() - fetchedAt < COUNTRY_ISSUE_CACHE_TTL_MS;
+      cachedCountryIssue && Date.now() - fetchedAt < cacheTtl;
 
     if (countryIssueRequestStatusByIso[normalizedCountryCode] === "loading") {
       return;

@@ -35,15 +35,21 @@ export function canHandleIntentDeterministically(intent: ChatIntent) {
     intent.type === "GREETING" ||
     intent.type === "THANKS" ||
     intent.type === "CLOSE_MODAL" ||
+    intent.type === "CLOSE_CHATBOT_PANEL" ||
+    intent.type === "MINIMIZE_CHATBOT_PANEL" ||
     intent.type === "LOGOUT" ||
     intent.type === "ENABLE_VOICE_MODE" ||
     intent.type === "DISABLE_VOICE_MODE" ||
     intent.type === "ENABLE_SPEECH_ANSWER" ||
     intent.type === "DISABLE_SPEECH_ANSWER" ||
+    intent.type === "REQUEST_MICROPHONE_PERMISSION" ||
+    intent.type === "REQUEST_NOTIFICATION_PERMISSION" ||
     intent.type === "READ_TEXT_ALOUD" ||
     intent.type === "CLEAR_CHAT_MESSAGES" ||
     intent.type === "MAP_VIEW" ||
     intent.type === "GLOBE_VIEW" ||
+    intent.type === "RESET_GLOBE_VIEW" ||
+    intent.type === "CURRENT_TIME_VIEW" ||
     intent.type === "SCREEN_CONTEXT"
   ) {
     return true;

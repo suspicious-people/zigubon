@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/overlay/dialog";
+import { surfaceSize } from "@/lib/surface-size";
 import { cn } from "@/lib/utils";
 
 type InfoModalLayoutProps = {
@@ -63,11 +64,12 @@ export function InfoModalLayout({
         className={cn(
           isWeatherVariant
             ? "top-4 right-4 left-auto max-h-[calc(100vh-2rem)] translate-x-0 translate-y-0 gap-0 overflow-hidden rounded-2xl border border-white/15 bg-[#0d1a2f]/95 p-0 text-white shadow-[0_20px_56px_rgba(2,8,22,0.62)] backdrop-blur-xl transition-[width,max-height,box-shadow] duration-300 ease-out sm:top-5 sm:right-6 sm:max-w-none"
-            : "w-[min(56rem,calc(100%-1.5rem))] max-h-[calc(100vh-1.5rem)] gap-0 overflow-hidden border border-white/20 bg-[#0d1a2f]/95 p-0 text-white shadow-[0_28px_90px_rgba(2,8,22,0.72)] backdrop-blur-xl",
+            : "max-h-[calc(100vh-1.5rem)] gap-0 overflow-hidden border border-white/20 bg-[#0d1a2f]/95 p-0 text-white shadow-[0_28px_90px_rgba(2,8,22,0.72)] backdrop-blur-xl",
+          !isWeatherVariant && surfaceSize.modalLg,
           isWeatherVariant &&
             (isMinimized
               ? "!w-max !max-w-[calc(100vw-1rem)]"
-              : "w-[min(24rem,calc(100%-1rem))]"),
+              : "w-[min(44rem,calc(100%-1rem))]"),
         )}
         style={
           isWeatherVariant && isMinimized

@@ -138,6 +138,9 @@ export default function GlobeVisualization({
   const pendingMapLocationFocus = useUiStore(
     (state) => state.pendingMapLocationFocus,
   );
+  const globeResetRequestId = useUiStore(
+    (state) => state.globeResetRequestId,
+  );
   const mapDisplayMode = useUiStore((state) => state.mapDisplayMode);
   const clearPendingCountryFocus = useUiStore(
     (state) => state.clearPendingCountryFocus,
@@ -532,6 +535,27 @@ export default function GlobeVisualization({
     },
     [applyAutoRotateByAltitude, clearInteractiveLabelHover],
   );
+  const resetGlobeView = useCallback(() => {
+    setSelectedCountry(null);
+    setSelectedIssueId(null);
+    setSelectedSubIssueId(null);
+    setDismissedIssuePanelCountryId(null);
+    setRequestedIssuePanelCountryId(null);
+    setZoomAnchorIssueId(null);
+    setSubIssueViewMode(null);
+    setSelectedPlace(null);
+    setSelectedPlaceId(null);
+    setHoverD(null);
+    closeRightPanel();
+    focusOnCoordinates(25, 0, 2.0, 900);
+  }, [closeRightPanel, focusOnCoordinates]);
+
+  useEffect(() => {
+    if (!globeResetRequestId || !isLoaded || isLanding) return;
+
+    resetGlobeView();
+  }, [globeResetRequestId, isLanding, isLoaded, resetGlobeView]);
+
   const handlePlaceSearch = useCallback(async () => {
     const query = placeQuery.trim();
     if (!query) {
@@ -647,6 +671,51 @@ export default function GlobeVisualization({
     selectedSubIssueId,
     getLocalizedCountryName,
   });
+  useEffect(() => {
+    if (
+      !selectedCountry ||
+      !selectedCountryIssue ||
+      !rightPanel.open ||
+      rightPanel.mode !== "subissue" ||
+      !rightPanel.issueId ||
+      !rightPanel.subIssueId ||
+      rightPanel.countryId !== selectedCountry.properties.ISO_A3
+    ) {
+      return;
+    }
+
+    const targetIssue = selectedCountryIssue.issues.find(
+      (issue) => issue.id === rightPanel.issueId,
+    );
+    const hasTargetSubIssue = targetIssue?.subIssues.some(
+      (subIssue) => subIssue.id === rightPanel.subIssueId,
+    );
+
+    if (!targetIssue || !hasTargetSubIssue) {
+      return;
+    }
+
+    if (
+      selectedIssueId === rightPanel.issueId &&
+      selectedSubIssueId === rightPanel.subIssueId
+    ) {
+      return;
+    }
+
+    setSelectedIssueId(rightPanel.issueId);
+    setSelectedSubIssueId(rightPanel.subIssueId);
+    setZoomAnchorIssueId(rightPanel.issueId);
+  }, [
+    rightPanel.countryId,
+    rightPanel.issueId,
+    rightPanel.mode,
+    rightPanel.open,
+    rightPanel.subIssueId,
+    selectedCountry,
+    selectedCountryIssue,
+    selectedIssueId,
+    selectedSubIssueId,
+  ]);
   useEffect(() => {
     if (!selectedCountry || selectedIssueId) return;
 

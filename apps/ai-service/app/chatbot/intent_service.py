@@ -21,6 +21,15 @@ logger = logging.getLogger("ai_service.chatbot")
 
 IntentType = Literal[
     "GREETING",
+    "THANKS",
+    "CLOSE_CHATBOT_PANEL",
+    "MINIMIZE_CHATBOT_PANEL",
+    "ENABLE_VOICE_MODE",
+    "DISABLE_VOICE_MODE",
+    "ENABLE_SPEECH_ANSWER",
+    "DISABLE_SPEECH_ANSWER",
+    "REQUEST_MICROPHONE_PERMISSION",
+    "REQUEST_NOTIFICATION_PERMISSION",
     "PERSONAL_ISSUE",
     "WORLD_TOP_ISSUE",
     "WEATHER",
@@ -31,6 +40,8 @@ IntentType = Literal[
     "COUNTRY_ISSUE_DETAIL",
     "SUB_ISSUE_LIST",
     "SUB_ISSUE_DETAIL",
+    "RESET_GLOBE_VIEW",
+    "CURRENT_TIME_VIEW",
     "UNKNOWN",
 ]
 
@@ -160,6 +171,15 @@ INTENT_PARSE_RESPONSE_SCHEMA = {
                             "type": "string",
                             "enum": [
                                 "GREETING",
+                                "THANKS",
+                                "CLOSE_CHATBOT_PANEL",
+                                "MINIMIZE_CHATBOT_PANEL",
+                                "ENABLE_VOICE_MODE",
+                                "DISABLE_VOICE_MODE",
+                                "ENABLE_SPEECH_ANSWER",
+                                "DISABLE_SPEECH_ANSWER",
+                                "REQUEST_MICROPHONE_PERMISSION",
+                                "REQUEST_NOTIFICATION_PERMISSION",
                                 "PERSONAL_ISSUE",
                                 "WORLD_TOP_ISSUE",
                                 "WEATHER",
@@ -170,6 +190,8 @@ INTENT_PARSE_RESPONSE_SCHEMA = {
                                 "COUNTRY_ISSUE_DETAIL",
                                 "SUB_ISSUE_LIST",
                                 "SUB_ISSUE_DETAIL",
+                                "RESET_GLOBE_VIEW",
+                                "CURRENT_TIME_VIEW",
                                 "UNKNOWN",
                             ],
                         },
@@ -498,6 +520,15 @@ Return valid JSON that matches the provided JSON schema exactly.
 
 Supported intents:
 - GREETING
+- THANKS
+- CLOSE_CHATBOT_PANEL
+- MINIMIZE_CHATBOT_PANEL
+- ENABLE_VOICE_MODE
+- DISABLE_VOICE_MODE
+- ENABLE_SPEECH_ANSWER
+- DISABLE_SPEECH_ANSWER
+- REQUEST_MICROPHONE_PERMISSION
+- REQUEST_NOTIFICATION_PERMISSION
 - PERSONAL_ISSUE
 - WORLD_TOP_ISSUE
 - WEATHER
@@ -508,11 +539,22 @@ Supported intents:
 - COUNTRY_ISSUE_DETAIL
 - SUB_ISSUE_LIST
 - SUB_ISSUE_DETAIL
+- RESET_GLOBE_VIEW
+- CURRENT_TIME_VIEW
 - UNKNOWN
 
 Important rules:
 - Return at most 2 actions.
 - Use GREETING for simple greetings like 'ㅎㅇ', '안녕', '하이', 'hello'.
+- Use THANKS for simple gratitude like '고마워', '감사합니다', 'thanks'.
+- Use CLOSE_CHATBOT_PANEL when the user asks to close or hide the chatbot/helper/chat window itself.
+- Use MINIMIZE_CHATBOT_PANEL when the user asks to minimize, fold, shrink, or iconize the chatbot/helper/chat window.
+- Use ENABLE_VOICE_MODE or DISABLE_VOICE_MODE when the user asks to turn voice recognition/microphone voice mode on or off.
+- Use ENABLE_SPEECH_ANSWER or DISABLE_SPEECH_ANSWER when the user asks to turn spoken/TTS answers on or off.
+- Use REQUEST_MICROPHONE_PERMISSION when the user asks to check, request, or open microphone permission.
+- Use REQUEST_NOTIFICATION_PERMISSION when the user asks to check, request, or enable notification permission.
+- Use RESET_GLOBE_VIEW when the user asks to reset the globe/map view, return to the initial view, or show the whole globe.
+- Use CURRENT_TIME_VIEW when the user asks to move the time/date timeline back to now/current time.
 - Use WEATHER when the user is asking about temperature, rain, snow, or weather conditions.
 - Use WEATHER_QA when the user asks why/reason/background/difference/comparison/explanation questions about weather, temperature, climate, rain, snow, wind, heat, cold, or a previously viewed weather result. Korean colloquial forms like "왤캐 추워", "왤케 더워", and "여기 왜 추워" are WEATHER_QA. Do not put those questions into WEATHER location search.
 - Do not use WEATHER for political/current-affairs words such as "정세", "국제정세", "정치", "외교", "안보", or "경제 동향"; those are issue/current-affairs requests.

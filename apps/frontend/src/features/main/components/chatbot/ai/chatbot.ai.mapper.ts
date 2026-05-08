@@ -102,6 +102,20 @@ export function toChatIntentFromLlmAction(
     };
   }
 
+  if (action.intent === "CLOSE_CHATBOT_PANEL") {
+    return {
+      type: "CLOSE_CHATBOT_PANEL",
+      rawInput,
+    };
+  }
+
+  if (action.intent === "MINIMIZE_CHATBOT_PANEL") {
+    return {
+      type: "MINIMIZE_CHATBOT_PANEL",
+      rawInput,
+    };
+  }
+
   if (action.intent === "ENABLE_VOICE_MODE") {
     return {
       type: "ENABLE_VOICE_MODE",
@@ -126,6 +140,20 @@ export function toChatIntentFromLlmAction(
   if (action.intent === "DISABLE_SPEECH_ANSWER") {
     return {
       type: "DISABLE_SPEECH_ANSWER",
+      rawInput,
+    };
+  }
+
+  if (action.intent === "REQUEST_MICROPHONE_PERMISSION") {
+    return {
+      type: "REQUEST_MICROPHONE_PERMISSION",
+      rawInput,
+    };
+  }
+
+  if (action.intent === "REQUEST_NOTIFICATION_PERMISSION") {
+    return {
+      type: "REQUEST_NOTIFICATION_PERMISSION",
       rawInput,
     };
   }
@@ -283,6 +311,20 @@ export function toChatIntentFromLlmAction(
         action.params.sub_issue_id || action.params.sub_issue_number
           ? "number"
           : "none",
+    };
+  }
+
+  if (action.intent === "RESET_GLOBE_VIEW") {
+    return {
+      type: "RESET_GLOBE_VIEW",
+      rawInput,
+    };
+  }
+
+  if (action.intent === "CURRENT_TIME_VIEW") {
+    return {
+      type: "CURRENT_TIME_VIEW",
+      rawInput,
     };
   }
 

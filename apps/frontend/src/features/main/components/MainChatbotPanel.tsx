@@ -46,8 +46,12 @@ import { normalizeCompact } from "@/features/main/components/chatbot/intent/chat
 import { useChatbotActionHandler } from "@/features/main/components/chatbot/hooks/useChatbotActionHandler";
 import { useChatbotCountryCatalog } from "@/features/main/components/chatbot/hooks/useChatbotCountryCatalog";
 import { useChatbotSpeech } from "@/features/main/components/chatbot/hooks/useChatbotSpeech";
-import { useChatbotIntentRunner } from "@/features/main/components/chatbot/hooks/useChatbotIntentRunner";
+import {
+  useChatbotIntentRunner,
+  type PermissionRequestResult,
+} from "@/features/main/components/chatbot/hooks/useChatbotIntentRunner";
 import { useChatbotVoiceBridge } from "@/features/main/components/chatbot/hooks/useChatbotVoiceBridge";
+import { surfaceSize } from "@/lib/surface-size";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth-store";
 import { useUiStore } from "@/store/ui-store";
@@ -308,6 +312,10 @@ export function MainChatbotPanel() {
   const requestMapDisplayMode = useUiStore(
     (state) => state.requestMapDisplayMode,
   );
+  const requestGlobeReset = useUiStore((state) => state.requestGlobeReset);
+  const requestCurrentTimeFocus = useUiStore(
+    (state) => state.requestCurrentTimeFocus,
+  );
   const mapDisplayMode = useUiStore((state) => state.mapDisplayMode);
   const mapViewContext = useUiStore((state) => state.mapViewContext);
   const selectedDateIso = useUiStore((state) => state.selectedDateIso);
@@ -447,6 +455,51 @@ export function MainChatbotPanel() {
     );
   };
 
+  const closeChatbotPanelFromIntent = () => {
+    setIsMinimized(false);
+    setChatbotPanelOpen(false);
+  };
+
+  const minimizeChatbotPanelFromIntent = () => {
+    setIsMinimized(true);
+    setChatbotPanelOpen(false);
+  };
+
+  const requestMicrophonePermission =
+    async (): Promise<PermissionRequestResult> => {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        return "unsupported";
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+        });
+        stream.getTracks().forEach((track) => track.stop());
+        return "granted";
+      } catch {
+        return "denied";
+      }
+    };
+
+  const requestNotificationPermission =
+    async (): Promise<PermissionRequestResult> => {
+      if (!("Notification" in window)) {
+        return "unsupported";
+      }
+
+      if (Notification.permission === "granted") {
+        return "granted";
+      }
+
+      if (Notification.permission === "denied") {
+        return "denied";
+      }
+
+      const permission = await Notification.requestPermission();
+      return permission === "granted" ? "granted" : "denied";
+    };
+
   useEffect(() => {
     if (!isOpen || !messageListRef.current) {
       return;
@@ -538,6 +591,7 @@ export function MainChatbotPanel() {
 
   const { runIntent } = useChatbotIntentRunner({
     activeModal,
+    closeChatbotPanel: closeChatbotPanelFromIntent,
     closeInfoModal,
     closeModal,
     closeRightPanel,
@@ -549,14 +603,19 @@ export function MainChatbotPanel() {
     logout,
     mapViewContext,
     mapDisplayMode,
+    minimizeChatbotPanel: minimizeChatbotPanelFromIntent,
     openInfoModal,
     openSubIssueRightPanel,
     recentWeatherHistory,
     rememberExecutedAction,
     rememberWeatherContext,
     rememberIntentContext,
+    requestCurrentTimeFocus,
+    requestGlobeReset,
     requestMapDisplayMode,
     requestSpeechAnswerPreview,
+    requestMicrophonePermission,
+    requestNotificationPermission,
     requestCountryFocus,
     requestIssueFocus,
     requestMapLocationFocus,
@@ -1139,7 +1198,8 @@ export function MainChatbotPanel() {
       <section
         id="main-chatbot-panel"
         className={cn(
-          "pointer-events-auto fixed left-[4.75rem] top-4 bottom-4 z-40 flex w-[calc(100%-5.5rem)] max-w-sm flex-col overflow-hidden rounded-[1.5rem] border border-white/15 bg-slate-950/78 text-white shadow-[0_24px_70px_rgba(3,8,20,0.52)] backdrop-blur-xl transition-all duration-200 sm:left-24 sm:top-6 sm:bottom-6 sm:w-[24rem]",
+          "pointer-events-auto fixed left-[4.125rem] top-4 bottom-4 z-20 flex flex-col overflow-hidden rounded-[1.5rem] border border-white/15 bg-slate-950/78 text-white shadow-[0_24px_70px_rgba(3,8,20,0.52)] backdrop-blur-xl transition-all duration-200 sm:left-[5.375rem] sm:top-6 sm:bottom-6",
+          surfaceSize.chatPanel,
           isOpen
             ? "translate-y-0 opacity-100"
             : "pointer-events-none translate-y-4 opacity-0",

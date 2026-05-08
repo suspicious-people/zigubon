@@ -262,6 +262,14 @@ export function summarizeIntent(intent: ChatIntent) {
     return "창 닫기";
   }
 
+  if (intent.type === "CLOSE_CHATBOT_PANEL") {
+    return "챗봇 닫기";
+  }
+
+  if (intent.type === "MINIMIZE_CHATBOT_PANEL") {
+    return "챗봇 최소화";
+  }
+
   if (intent.type === "LOGOUT") {
     return "로그아웃";
   }
@@ -282,6 +290,14 @@ export function summarizeIntent(intent: ChatIntent) {
     return "음성답변 끄기";
   }
 
+  if (intent.type === "REQUEST_MICROPHONE_PERMISSION") {
+    return "마이크 권한 확인";
+  }
+
+  if (intent.type === "REQUEST_NOTIFICATION_PERMISSION") {
+    return "알림 권한 확인";
+  }
+
   if (intent.type === "READ_TEXT_ALOUD") {
     return "문장 읽기";
   }
@@ -296,6 +312,14 @@ export function summarizeIntent(intent: ChatIntent) {
 
   if (intent.type === "GLOBE_VIEW") {
     return "지구본 보기";
+  }
+
+  if (intent.type === "RESET_GLOBE_VIEW") {
+    return "지구본 초기화";
+  }
+
+  if (intent.type === "CURRENT_TIME_VIEW") {
+    return "현재 시간";
   }
 
   if (intent.type === "SCREEN_CONTEXT") {
@@ -421,6 +445,20 @@ export function buildModalReply(
     };
   }
 
+  if (intent.type === "CLOSE_CHATBOT_PANEL") {
+    return {
+      text: "도우미 창을 닫았습니다.",
+      speechText: "도우미 창을 닫았습니다.",
+    };
+  }
+
+  if (intent.type === "MINIMIZE_CHATBOT_PANEL") {
+    return {
+      text: "도우미 창을 아이콘으로 접었습니다.",
+      speechText: "도우미 창을 아이콘으로 접었습니다.",
+    };
+  }
+
   if (intent.type === "LOGOUT") {
     return {
       text: "로그아웃 요청을 확인했습니다.",
@@ -456,6 +494,20 @@ export function buildModalReply(
     };
   }
 
+  if (intent.type === "REQUEST_MICROPHONE_PERMISSION") {
+    return {
+      text: "마이크 권한 상태를 확인했습니다.",
+      speechText: "마이크 권한 상태를 확인했습니다.",
+    };
+  }
+
+  if (intent.type === "REQUEST_NOTIFICATION_PERMISSION") {
+    return {
+      text: "알림 권한 상태를 확인했습니다.",
+      speechText: "알림 권한 상태를 확인했습니다.",
+    };
+  }
+
   if (intent.type === "READ_TEXT_ALOUD") {
     return {
       text: `요청한 문장을 읽었습니다.\n\n"${intent.textToRead}"`,
@@ -481,6 +533,20 @@ export function buildModalReply(
     return {
       text: "3D 지구본 화면으로 전환했습니다.",
       speechText: "3D 지구본 화면으로 전환했습니다.",
+    };
+  }
+
+  if (intent.type === "RESET_GLOBE_VIEW") {
+    return {
+      text: "지구본 화면을 초기 위치로 되돌렸습니다.",
+      speechText: "지구본 화면을 초기 위치로 되돌렸습니다.",
+    };
+  }
+
+  if (intent.type === "CURRENT_TIME_VIEW") {
+    return {
+      text: "시간 선택을 현재 시간으로 맞췄습니다.",
+      speechText: "시간 선택을 현재 시간으로 맞췄습니다.",
     };
   }
 

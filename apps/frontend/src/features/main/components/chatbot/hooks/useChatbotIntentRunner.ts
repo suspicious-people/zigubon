@@ -70,6 +70,7 @@ export type ChatbotTimingLogger = (
 
 export type UseChatbotIntentRunnerOptions = {
   activeModal: ActiveModal;
+  closeChatbotPanel: () => void;
   closeInfoModal: () => void;
   closeModal: () => void;
   closeRightPanel: () => void;
@@ -80,6 +81,7 @@ export type UseChatbotIntentRunnerOptions = {
   logout: () => void;
   mapDisplayMode: MapDisplayMode;
   mapViewContext: MapViewContext;
+  minimizeChatbotPanel: () => void;
   openInfoModal: (type: InfoModalType, payload?: InfoModalPayload) => void;
   openSubIssueRightPanel: (payload: {
     countryId: string;
@@ -94,6 +96,8 @@ export type UseChatbotIntentRunnerOptions = {
   ) => void;
   rememberWeatherContext: (context: ChatbotRecentWeatherContext) => void;
   rememberIntentContext: (intent: ChatIntent) => void;
+  requestCurrentTimeFocus: () => void;
+  requestGlobeReset: () => void;
   requestMapDisplayMode: (mode: "map" | "globe") => void;
   requestCountryFocus: (payload: PendingCountryFocus) => void;
   requestIssueFocus: (payload: PendingIssueFocus) => void;
@@ -106,13 +110,49 @@ export type UseChatbotIntentRunnerOptions = {
   setSpeechAnswerEnabled: (enabled: boolean) => void;
   setVoiceModeEnabled: (enabled: boolean) => void;
   requestSpeechAnswerPreview: () => void;
+  requestMicrophonePermission: () => Promise<PermissionRequestResult>;
+  requestNotificationPermission: () => Promise<PermissionRequestResult>;
   speechAnswerEnabled: boolean;
   voiceModeEnabled: boolean;
 };
 
+export type PermissionRequestResult = "granted" | "denied" | "unsupported";
+
 type RunIntentOptions = {
   skipConfirmation?: boolean;
 };
+
+function buildPermissionReply(
+  kind: "microphone" | "notification",
+  result: PermissionRequestResult,
+): ChatbotReply {
+  const subject = kind === "microphone" ? "마이크" : "알림";
+
+  if (result === "granted") {
+    const text = `${subject} 권한이 허용되어 있습니다.`;
+    return {
+      text,
+      speechText: text,
+    };
+  }
+
+  if (result === "denied") {
+    const text = `${subject} 권한이 차단되어 있습니다. 브라우저 주소창의 사이트 설정에서 권한을 허용해 주세요.`;
+    return {
+      text,
+      speechText: `${subject} 권한이 차단되어 있습니다. 브라우저 사이트 설정에서 권한을 허용해 주세요.`,
+    };
+  }
+
+  const text =
+    kind === "microphone"
+      ? "현재 브라우저는 마이크 권한 요청을 지원하지 않습니다."
+      : "현재 브라우저는 알림 권한 요청을 지원하지 않습니다.";
+  return {
+    text,
+    speechText: text,
+  };
+}
 
 export function useChatbotIntentRunner(options: UseChatbotIntentRunnerOptions) {
   const runIntent = (
@@ -230,6 +270,22 @@ export function useChatbotIntentRunner(options: UseChatbotIntentRunnerOptions) {
       if (handled) {
         options.rememberExecutedAction("CLOSE_ACTIVE_SURFACE");
       }
+    } else if (intent.type === "CLOSE_CHATBOT_PANEL") {
+      options.closeChatbotPanel();
+      botReply = {
+        text: "도우미 창을 닫았습니다.",
+        speechText: "도우미 창을 닫았습니다.",
+      };
+      handled = true;
+      options.rememberExecutedAction("CLOSE_CHATBOT_PANEL");
+    } else if (intent.type === "MINIMIZE_CHATBOT_PANEL") {
+      options.minimizeChatbotPanel();
+      botReply = {
+        text: "도우미 창을 아이콘으로 접었습니다.",
+        speechText: "도우미 창을 아이콘으로 접었습니다.",
+      };
+      handled = true;
+      options.rememberExecutedAction("MINIMIZE_CHATBOT_PANEL");
     } else if (intent.type === "LOGOUT") {
       if (!options.isLoggedIn) {
         botReply = {
@@ -312,6 +368,20 @@ export function useChatbotIntentRunner(options: UseChatbotIntentRunnerOptions) {
         handled = true;
         options.rememberExecutedAction("DISABLE_SPEECH_ANSWER");
       }
+    } else if (intent.type === "REQUEST_MICROPHONE_PERMISSION") {
+      const result = await options.requestMicrophonePermission();
+      botReply = buildPermissionReply("microphone", result);
+      handled = true;
+      options.rememberExecutedAction("REQUEST_MICROPHONE_PERMISSION", {
+        result,
+      });
+    } else if (intent.type === "REQUEST_NOTIFICATION_PERMISSION") {
+      const result = await options.requestNotificationPermission();
+      botReply = buildPermissionReply("notification", result);
+      handled = true;
+      options.rememberExecutedAction("REQUEST_NOTIFICATION_PERMISSION", {
+        result,
+      });
     } else if (intent.type === "READ_TEXT_ALOUD") {
       botReply = buildModalReply(intent);
       handled = true;
@@ -344,6 +414,22 @@ export function useChatbotIntentRunner(options: UseChatbotIntentRunnerOptions) {
       options.rememberExecutedAction("SWITCH_MAP_DISPLAY_MODE", {
         mode: "globe",
       });
+    } else if (intent.type === "RESET_GLOBE_VIEW") {
+      options.requestGlobeReset();
+      botReply = {
+        text: "지구본 화면을 초기 위치로 되돌렸습니다.",
+        speechText: "지구본 화면을 초기 위치로 되돌렸습니다.",
+      };
+      handled = true;
+      options.rememberExecutedAction("RESET_GLOBE_VIEW");
+    } else if (intent.type === "CURRENT_TIME_VIEW") {
+      options.requestCurrentTimeFocus();
+      botReply = {
+        text: "시간 선택을 현재 시간으로 맞췄습니다.",
+        speechText: "시간 선택을 현재 시간으로 맞췄습니다.",
+      };
+      handled = true;
+      options.rememberExecutedAction("CURRENT_TIME_VIEW");
     } else if (intent.type === "SCREEN_CONTEXT") {
       botReply = buildScreenContextReply(options);
       handled = true;
