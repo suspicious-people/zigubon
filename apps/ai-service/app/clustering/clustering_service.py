@@ -108,7 +108,7 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
 
         try:
             with conn.cursor() as cur:
-                from app.db.repos.issue_repo import create_pipeline_run, update_pipeline_status
+                from app.db.repos.issue_repo import create_pipeline_run
                 if run_id is None:
                     run_id = create_pipeline_run(cur)
                 total_article_count = 0
@@ -237,7 +237,6 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
                                        article_update_data)
 
                     total_article_count += len(article_update_data)
-                    update_pipeline_status(cur, run_id, total_article_count)
                     conn.commit()
                     logger.info(
                         "[6단계] [%s] 2차 클러스터링 + DB 저장 완료 — ROOT %d개 / SUB %d개 / 기사 %d건 (소요: %s)",

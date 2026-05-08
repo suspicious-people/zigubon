@@ -123,6 +123,15 @@ class Settings:
         "OPENAI_NEWS_SUMMARY_REASONING_EFFORT",
         "minimal",
     )
+    openai_news_summary_timeout_seconds: float = float(
+        os.getenv("OPENAI_NEWS_SUMMARY_TIMEOUT_SECONDS", "20")
+    )
+    news_summary_generation_enabled: bool = (
+        os.getenv("NEWS_SUMMARY_GENERATION_ENABLED", "true").lower() == "true"
+    )
+    news_summary_root_limit_per_country: int = int(
+        os.getenv("NEWS_SUMMARY_ROOT_LIMIT_PER_COUNTRY", "10")
+    )
     openai_weather_qa_model: str = os.getenv(
         "OPENAI_WEATHER_QA_MODEL",
         os.getenv("OPENAI_EXPLANATION_MODEL", os.getenv("OPENAI_MODEL", "gpt-5-mini")),

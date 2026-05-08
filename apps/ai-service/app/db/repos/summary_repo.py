@@ -1,0 +1,321 @@
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from psycopg2.extras import execute_values
+
+from app.db.postgres import get_connection
+
+
+SUMMARY_SOURCE_ARTICLE_LIMIT = 8
+
+
+def find_display_issue_summary_candidates(
+    pipeline_run_id: int,
+    root_limit_per_country: int,
+) -> list[dict[str, Any]]:
+    sql = """
+        WITH ranked_roots AS (
+            SELECT
+                issues.id,
+                issues.issue_type,
+                issues.title_ko,
+                issues.article_count,
+                issues.hot_score,
+                countries.iso3 AS country_code,
+                countries.name_ko AS country_name,
+                ROW_NUMBER() OVER (
+                    PARTITION BY issues.representative_country_id
+                    ORDER BY issues.hot_score DESC
+                ) AS country_rank
+            FROM issues
+            JOIN countries ON countries.id = issues.representative_country_id
+            WHERE issues.pipeline_run_id = %s
+              AND issues.issue_type = 'ROOT'
+              AND countries.is_active = TRUE
+        )
+        SELECT
+            id,
+            issue_type,
+            title_ko,
+            article_count,
+            hot_score,
+            country_code,
+            country_name
+        FROM ranked_roots
+        WHERE country_rank <= %s
+        ORDER BY country_code, country_rank, hot_score DESC
+    """
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(sql, (pipeline_run_id, root_limit_per_country))
+            return [
+                {
+                    "id": row[0],
+                    "issue_type": row[1],
+                    "title": row[2],
+                    "article_count": row[3],
+                    "hot_score": float(row[4]) if row[4] is not None else None,
+                    "country_code": row[5],
+                    "country_name": row[6],
+                }
+                for row in cur.fetchall()
+            ]
+
+
+def find_issue_keywords(issue_id: str) -> list[str]:
+    sql = """
+        SELECT COALESCE(topics.name_ko, topics.name_en) AS keyword
+        FROM issue_topics
+        JOIN topics ON topics.id = issue_topics.topic_id
+        WHERE issue_topics.issue_id = %s
+        ORDER BY issue_topics.score DESC, topics.sort_order, topics.name_ko
+        LIMIT 12
+    """
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(sql, (issue_id,))
+            return [row[0] for row in cur.fetchall() if row[0]]
+
+
+def find_current_issue_summary_source_articles(
+    issue_id: str,
+    limit: int = SUMMARY_SOURCE_ARTICLE_LIMIT,
+) -> list[dict[str, Any]]:
+    summary_articles = _find_issue_summary_articles(issue_id, limit)
+    if summary_articles:
+        return summary_articles
+    return _find_issue_cluster_articles(issue_id, limit)
+
+
+def find_issue_summary_article_ids(
+    issue_id: str,
+    limit: int = SUMMARY_SOURCE_ARTICLE_LIMIT,
+) -> list[str]:
+    sql = """
+        SELECT issue_summary_articles.article_id
+        FROM issue_summary_articles
+        WHERE issue_summary_articles.issue_id = %s
+        ORDER BY issue_summary_articles.source_rank
+        LIMIT %s
+    """
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(sql, (issue_id, limit))
+            return [str(row[0]) for row in cur.fetchall()]
+
+
+def find_issue_summary_state(issue_id: str) -> dict[str, Any] | None:
+    sql = """
+        SELECT
+            status,
+            summary_ko,
+            background_ko,
+            prompt_version,
+            model,
+            source_article_ids_hash,
+            updated_at
+        FROM issue_summaries
+        WHERE issue_id = %s
+    """
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(sql, (issue_id,))
+            row = cur.fetchone()
+            if row is None:
+                return None
+            return {
+                "status": row[0],
+                "has_summary": bool(row[1] and str(row[1]).strip()),
+                "has_background": bool(row[2] and str(row[2]).strip()),
+                "prompt_version": row[3],
+                "model": row[4],
+                "source_article_ids_hash": row[5],
+                "updated_at": row[6],
+            }
+
+
+def upsert_issue_summary(
+    issue_id: str,
+    summary: str,
+    background: str,
+    prompt_version: str,
+    model: str,
+    source_article_ids_hash: str,
+) -> None:
+    sql = """
+        INSERT INTO issue_summaries (
+            issue_id,
+            summary_ko,
+            background_ko,
+            prompt_version,
+            model,
+            source_article_ids_hash,
+            status,
+            created_at,
+            updated_at
+        )
+        VALUES (%s, %s, %s, %s, %s, %s, 'READY', NOW(), NOW())
+        ON CONFLICT (issue_id) DO UPDATE
+        SET
+            summary_ko = EXCLUDED.summary_ko,
+            background_ko = EXCLUDED.background_ko,
+            prompt_version = EXCLUDED.prompt_version,
+            model = EXCLUDED.model,
+            source_article_ids_hash = EXCLUDED.source_article_ids_hash,
+            status = EXCLUDED.status,
+            updated_at = NOW()
+        WHERE issue_summaries.status <> 'READY'
+           OR issue_summaries.summary_ko IS NULL
+           OR issue_summaries.background_ko IS NULL
+           OR issue_summaries.prompt_version IS DISTINCT FROM EXCLUDED.prompt_version
+           OR issue_summaries.source_article_ids_hash IS DISTINCT FROM EXCLUDED.source_article_ids_hash
+    """
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                sql,
+                (
+                    issue_id,
+                    summary,
+                    background,
+                    prompt_version,
+                    model,
+                    source_article_ids_hash,
+                ),
+            )
+
+
+def replace_issue_summary_articles(issue_id: str, article_ids: list[str]) -> None:
+    unique_article_ids = list(dict.fromkeys(article_ids))
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "DELETE FROM issue_summary_articles WHERE issue_id = %s",
+                (issue_id,),
+            )
+
+            if not unique_article_ids:
+                return
+
+            rows = [
+                (issue_id, article_id, index + 1)
+                for index, article_id in enumerate(unique_article_ids)
+            ]
+            execute_values(
+                cur,
+                """
+                INSERT INTO issue_summary_articles (
+                    issue_id,
+                    article_id,
+                    source_rank,
+                    created_at
+                )
+                VALUES %s
+                """,
+                rows,
+                template="(%s::uuid, %s::uuid, %s, NOW())",
+            )
+
+
+def mark_issue_summary_failed(issue_id: str) -> None:
+    sql = """
+        INSERT INTO issue_summaries (
+            issue_id,
+            status,
+            created_at,
+            updated_at
+        )
+        VALUES (%s, 'FAILED', NOW(), NOW())
+        ON CONFLICT (issue_id) DO UPDATE
+        SET status = 'FAILED', updated_at = NOW()
+    """
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(sql, (issue_id,))
+
+
+def _find_issue_summary_articles(issue_id: str, limit: int) -> list[dict[str, Any]]:
+    sql = """
+        SELECT
+            articles.id,
+            COALESCE(articles.translated_title_ko, articles.original_title) AS title,
+            COALESCE(
+                NULLIF(articles.original_content, ''),
+                articles.translated_title_ko,
+                articles.original_title
+            ) AS content,
+            articles.url,
+            news_sources.name AS source_name,
+            articles.published_at,
+            articles.original_language,
+            articles.category
+        FROM issue_summary_articles
+        JOIN articles ON articles.id = issue_summary_articles.article_id
+        JOIN news_sources ON news_sources.id = articles.source_id
+        WHERE issue_summary_articles.issue_id = %s
+        ORDER BY issue_summary_articles.source_rank
+        LIMIT %s
+    """
+    return _find_summary_source_articles(sql, issue_id, limit)
+
+
+def _find_issue_cluster_articles(issue_id: str, limit: int) -> list[dict[str, Any]]:
+    sql = """
+        SELECT
+            articles.id,
+            COALESCE(articles.translated_title_ko, articles.original_title) AS title,
+            COALESCE(
+                NULLIF(articles.original_content, ''),
+                articles.translated_title_ko,
+                articles.original_title
+            ) AS content,
+            articles.url,
+            news_sources.name AS source_name,
+            articles.published_at,
+            articles.original_language,
+            articles.category
+        FROM articles
+        JOIN news_sources ON news_sources.id = articles.source_id
+        WHERE articles.issue_id = %s
+        ORDER BY articles.cluster_score DESC, articles.published_at DESC NULLS LAST
+        LIMIT %s
+    """
+    return _find_summary_source_articles(sql, issue_id, limit)
+
+
+def _find_summary_source_articles(
+    sql: str,
+    issue_id: str,
+    limit: int,
+) -> list[dict[str, Any]]:
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(sql, (issue_id, limit))
+            return [
+                {
+                    "id": str(row[0]),
+                    "title": row[1],
+                    "content": row[2],
+                    "url": row[3],
+                    "source_name": row[4],
+                    "published_at": _format_datetime(row[5]),
+                    "language": row[6],
+                    "category": row[7],
+                }
+                for row in cur.fetchall()
+            ]
+
+
+def _format_datetime(value: datetime | None) -> str | None:
+    if value is None:
+        return None
+    return value.isoformat()

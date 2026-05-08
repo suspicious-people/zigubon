@@ -50,6 +50,26 @@ public class CountryIssueFeedRepository {
       .findFirst();
   }
 
+  public List<ActiveCountryRow> findActiveCountries() {
+    String sql = """
+      SELECT iso3, iso2, name_ko, name_en
+      FROM countries
+      WHERE is_active = TRUE
+      ORDER BY iso3
+      """;
+
+    return jdbcTemplate.query(
+      sql,
+      Map.of(),
+      (rs, rowNum) -> new ActiveCountryRow(
+        rs.getString("iso3"),
+        rs.getString("iso2"),
+        rs.getString("name_ko"),
+        rs.getString("name_en")
+      )
+    );
+  }
+
   public Optional<PipelineRunRow> findLatestPipelineRun() {
     String sql = """
       SELECT id, run_at
@@ -76,7 +96,7 @@ public class CountryIssueFeedRepository {
     String sql = """
       SELECT id, run_at
       FROM pipeline_runs
-      WHERE run_at <= :asOf
+      WHERE DATE_TRUNC('hour', run_at) <= DATE_TRUNC('hour', CAST(:asOf AS TIMESTAMPTZ))
         AND status = 'COMPLETED'
       ORDER BY run_at DESC
       LIMIT 1
@@ -85,7 +105,11 @@ public class CountryIssueFeedRepository {
     return findPipelineRun(sql, Map.of("asOf", asOf));
   }
 
-  public List<IssueRow> findTopIssues(long countryId, long pipelineRunId) {
+  public List<IssueRow> findTopIssues(
+    long countryId,
+    long pipelineRunId,
+    String promptVersion
+  ) {
     String sql = """
       SELECT
         issues.id,
@@ -97,6 +121,7 @@ public class CountryIssueFeedRepository {
       LEFT JOIN issue_summaries
         ON issue_summaries.issue_id = issues.id
        AND issue_summaries.status = 'READY'
+       AND issue_summaries.prompt_version = :promptVersion
       WHERE issues.representative_country_id = :countryId
         AND issues.pipeline_run_id = :pipelineRunId
         AND issues.issue_type = 'ROOT'
@@ -106,7 +131,14 @@ public class CountryIssueFeedRepository {
 
     return jdbcTemplate.query(
       sql,
-      Map.of("countryId", countryId, "pipelineRunId", pipelineRunId),
+      Map.of(
+        "countryId",
+        countryId,
+        "pipelineRunId",
+        pipelineRunId,
+        "promptVersion",
+        promptVersion
+      ),
       (rs, rowNum) -> new IssueRow(
         rs.getObject("id", UUID.class),
         rs.getString("title_ko"),
@@ -117,7 +149,10 @@ public class CountryIssueFeedRepository {
     );
   }
 
-  public List<SubIssueRow> findSubIssues(Collection<UUID> issueIds) {
+  public List<SubIssueRow> findSubIssues(
+    Collection<UUID> issueIds,
+    String promptVersion
+  ) {
     if (issueIds.isEmpty()) {
       return List.of();
     }
@@ -134,6 +169,7 @@ public class CountryIssueFeedRepository {
       LEFT JOIN issue_summaries
         ON issue_summaries.issue_id = child_issues.id
        AND issue_summaries.status = 'READY'
+       AND issue_summaries.prompt_version = :promptVersion
       WHERE child_issues.parent_id IN (:issueIds)
         AND child_issues.issue_type = 'SUB'
       ORDER BY child_issues.parent_id, child_issues.hot_score DESC
@@ -141,7 +177,8 @@ public class CountryIssueFeedRepository {
 
     return jdbcTemplate.query(
       sql,
-      new MapSqlParameterSource("issueIds", issueIds),
+      new MapSqlParameterSource("issueIds", issueIds)
+        .addValue("promptVersion", promptVersion),
       (rs, rowNum) -> new SubIssueRow(
         rs.getObject("id", UUID.class),
         rs.getObject("issue_id", UUID.class),
@@ -419,7 +456,13 @@ public class CountryIssueFeedRepository {
 
   public Optional<IssueSummaryStateRow> findIssueSummaryState(UUID issueId) {
     String sql = """
-      SELECT status, summary_ko, background_ko, updated_at
+      SELECT
+        status,
+        summary_ko,
+        background_ko,
+        prompt_version,
+        source_article_ids_hash,
+        updated_at
       FROM issue_summaries
       WHERE issue_id = :issueId
       """;
@@ -432,6 +475,8 @@ public class CountryIssueFeedRepository {
           rs.getString("status"),
           hasText(rs.getString("summary_ko")),
           hasText(rs.getString("background_ko")),
+          rs.getString("prompt_version"),
+          rs.getString("source_article_ids_hash"),
           getOffsetDateTime(rs, "updated_at")
         )
       )
@@ -474,13 +519,19 @@ public class CountryIssueFeedRepository {
   public void upsertIssueSummary(
     UUID issueId,
     String summary,
-    String background
+    String background,
+    String promptVersion,
+    String model,
+    String sourceArticleIdsHash
   ) {
     String sql = """
       INSERT INTO issue_summaries (
         issue_id,
         summary_ko,
         background_ko,
+        prompt_version,
+        model,
+        source_article_ids_hash,
         status,
         created_at,
         updated_at
@@ -489,6 +540,9 @@ public class CountryIssueFeedRepository {
         :issueId,
         :summary,
         :background,
+        :promptVersion,
+        :model,
+        :sourceArticleIdsHash,
         'READY',
         NOW(),
         NOW()
@@ -497,8 +551,16 @@ public class CountryIssueFeedRepository {
       SET
         summary_ko = EXCLUDED.summary_ko,
         background_ko = EXCLUDED.background_ko,
+        prompt_version = EXCLUDED.prompt_version,
+        model = EXCLUDED.model,
+        source_article_ids_hash = EXCLUDED.source_article_ids_hash,
         status = EXCLUDED.status,
         updated_at = NOW()
+      WHERE issue_summaries.status <> 'READY'
+         OR issue_summaries.summary_ko IS NULL
+         OR issue_summaries.background_ko IS NULL
+         OR issue_summaries.prompt_version IS DISTINCT FROM EXCLUDED.prompt_version
+         OR issue_summaries.source_article_ids_hash IS DISTINCT FROM EXCLUDED.source_article_ids_hash
       """;
 
     jdbcTemplate.update(
@@ -507,6 +569,9 @@ public class CountryIssueFeedRepository {
         .addValue("issueId", issueId)
         .addValue("summary", summary)
         .addValue("background", background)
+        .addValue("promptVersion", promptVersion)
+        .addValue("model", model)
+        .addValue("sourceArticleIdsHash", sourceArticleIdsHash)
     );
   }
 
@@ -631,6 +696,13 @@ public class CountryIssueFeedRepository {
 
   public record CountryRow(long id, String countryCode) {}
 
+  public record ActiveCountryRow(
+    String countryCode,
+    String iso2,
+    String name,
+    String nameEn
+  ) {}
+
   public record PipelineRunRow(long id, OffsetDateTime runAt) {}
 
   public record IssueRow(
@@ -672,6 +744,8 @@ public class CountryIssueFeedRepository {
     String status,
     boolean hasSummary,
     boolean hasBackground,
+    String promptVersion,
+    String sourceArticleIdsHash,
     OffsetDateTime updatedAt
   ) {}
 

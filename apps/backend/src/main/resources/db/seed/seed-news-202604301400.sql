@@ -146,13 +146,20 @@ SET
     pipeline_run_id = EXCLUDED.pipeline_run_id,
     updated_at = NOW();
 
-INSERT INTO issue_summaries (issue_id, summary_ko, background_ko, status)
-SELECT id, summary_ko, background_ko, 'READY'
+INSERT INTO issue_summaries (
+    issue_id,
+    summary_ko,
+    background_ko,
+    prompt_version,
+    status
+)
+SELECT id, summary_ko, background_ko, 'legacy', 'READY'
 FROM seed_root_issues
 ON CONFLICT (issue_id) DO UPDATE
 SET
     summary_ko = EXCLUDED.summary_ko,
     background_ko = EXCLUDED.background_ko,
+    prompt_version = EXCLUDED.prompt_version,
     status = EXCLUDED.status,
     updated_at = NOW();
 
@@ -281,13 +288,20 @@ SET
     pipeline_run_id = EXCLUDED.pipeline_run_id,
     updated_at = NOW();
 
-INSERT INTO issue_summaries (issue_id, summary_ko, background_ko, status)
-SELECT id, summary_ko, background_ko, 'READY'
+INSERT INTO issue_summaries (
+    issue_id,
+    summary_ko,
+    background_ko,
+    prompt_version,
+    status
+)
+SELECT id, summary_ko, background_ko, 'legacy', 'READY'
 FROM seed_sub_issues
 ON CONFLICT (issue_id) DO UPDATE
 SET
     summary_ko = EXCLUDED.summary_ko,
     background_ko = EXCLUDED.background_ko,
+    prompt_version = EXCLUDED.prompt_version,
     status = EXCLUDED.status,
     updated_at = NOW();
 

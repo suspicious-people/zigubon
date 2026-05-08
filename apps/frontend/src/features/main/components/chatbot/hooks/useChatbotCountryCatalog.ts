@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { getActiveCountries } from "@/features/country/service";
+import type { ActiveCountry } from "@/features/country/types";
 import { getCountryIssueFeed } from "@/features/issue/service";
 import { buildCountryCatalog } from "@/features/main/components/chatbot/intent/chatbot.intent.country";
 import type { CountryCatalogItem } from "@/features/main/components/chatbot/intent/chatbot.intent.types";
@@ -7,7 +9,13 @@ import { mapCountryIssueFeedToCountryIssueData } from "@/features/main/component
 type CountryIssueCatalogById = Record<string, CountryCatalogItem["issues"]>;
 
 export function useChatbotCountryCatalog() {
-  const baseCountryCatalog = useMemo(() => buildCountryCatalog(), []);
+  const [activeCountries, setActiveCountries] = useState<
+    ActiveCountry[] | undefined
+  >(undefined);
+  const baseCountryCatalog = useMemo(
+    () => buildCountryCatalog(activeCountries),
+    [activeCountries],
+  );
   const [apiIssueCatalogByCountryId, setApiIssueCatalogByCountryId] =
     useState<CountryIssueCatalogById>({});
 
@@ -27,6 +35,24 @@ export function useChatbotCountryCatalog() {
       ),
     [countryCatalog],
   );
+
+  useEffect(() => {
+    let cancelled = false;
+
+    getActiveCountries()
+      .then((countries) => {
+        if (cancelled) return;
+        setActiveCountries(countries);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setActiveCountries(undefined);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;

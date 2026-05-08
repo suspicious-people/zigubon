@@ -3,3 +3,10 @@ export type CountryDetail = {
   name: string;
   issueCount: number;
 };
+
+export type ActiveCountry = {
+  countryCode: string;
+  iso2: string;
+  name: string;
+  nameEn: string;
+};

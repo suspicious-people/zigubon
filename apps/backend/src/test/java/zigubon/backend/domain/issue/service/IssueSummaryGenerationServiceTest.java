@@ -29,13 +29,18 @@ import zigubon.backend.global.exception.BusinessException;
 class IssueSummaryGenerationServiceTest {
 
   private static final int SOURCE_ARTICLE_LIMIT = 8;
+  private static final String PROMPT_VERSION = "news-summary-v6";
 
   private final CountryIssueFeedRepository repository = mock(
     CountryIssueFeedRepository.class
   );
   private final AiGatewayService aiGatewayService = mock(AiGatewayService.class);
   private final IssueSummaryGenerationService service =
-    new IssueSummaryGenerationService(repository, aiGatewayService);
+    new IssueSummaryGenerationService(
+      repository,
+      aiGatewayService,
+      PROMPT_VERSION
+    );
 
   @Test
   void ensureIssueSummarySkipsReadySummaryWhenSourceArticlesAreUnchanged() {
@@ -66,7 +71,69 @@ class IssueSummaryGenerationServiceTest {
     assertThat(result.reason()).isEqualTo("READY_SUMMARY_SOURCE_UNCHANGED");
     verify(aiGatewayService, never())
       .summarizeNewsIssue(any(AiNewsSummaryRequest.class), any(), any(), any());
-    verify(repository, never()).upsertIssueSummary(any(), any(), any());
+    verify(repository, never())
+      .upsertIssueSummary(any(), any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void ensureIssueSummaryRegeneratesReadySummaryWhenPromptVersionChanged() {
+    UUID issueId = UUID.randomUUID();
+    IssueSummarySourceArticleRow article = article(UUID.randomUUID(), "기존 기사");
+    IssueSummaryStateRow legacyState = readyState("legacy");
+
+    when(repository.findIssueSummaryTarget(issueId))
+      .thenReturn(Optional.of(target(issueId)));
+    when(
+      repository.findCurrentIssueSummarySourceArticles(
+        issueId,
+        SOURCE_ARTICLE_LIMIT
+      )
+    )
+      .thenReturn(List.of(article));
+    when(repository.findIssueSummaryState(issueId))
+      .thenReturn(Optional.of(legacyState));
+    when(
+      repository.existsIssueArticleChangedAfter(issueId, legacyState.updatedAt())
+    )
+      .thenReturn(false);
+    when(repository.findIssueKeywords(issueId)).thenReturn(List.of("반도체"));
+    when(
+      aiGatewayService.summarizeNewsIssue(
+        any(AiNewsSummaryRequest.class),
+        eq("request-version"),
+        eq("trace-version"),
+        isNull()
+      )
+    )
+      .thenReturn(
+        new AiNewsSummaryResponse(
+          issueId.toString(),
+          "ROOT",
+          "새 요약",
+          "새 배경",
+          PROMPT_VERSION,
+          "test-model",
+          List.of(article.id().toString()),
+          List.of()
+        )
+      );
+
+    IssueSummaryGenerationService.IssueSummaryEnsureResult result =
+      service.ensureIssueSummary(issueId, "request-version", "trace-version", null);
+
+    assertThat(result.status()).isEqualTo("GENERATED");
+    assertThat(result.reason()).isEqualTo("MISSING_OR_SOURCE_CHANGED");
+    verify(repository, never())
+      .findIssueSummaryArticleIds(issueId, SOURCE_ARTICLE_LIMIT);
+    verify(repository)
+      .upsertIssueSummary(
+        eq(issueId),
+        eq("새 요약"),
+        eq("새 배경"),
+        eq(PROMPT_VERSION),
+        eq("test-model"),
+        any()
+      );
   }
 
   @Test
@@ -111,7 +178,7 @@ class IssueSummaryGenerationServiceTest {
           "ROOT",
           "새 요약",
           "새 배경",
-          "v1",
+          PROMPT_VERSION,
           "test-model",
           List.of(latestArticleId.toString()),
           List.of()
@@ -138,7 +205,15 @@ class IssueSummaryGenerationServiceTest {
     assertThat(requestCaptor.getValue().articles())
       .extracting(AiNewsSummaryRequest.AiNewsSummaryArticleRequest::id)
       .containsExactly(latestArticleId.toString());
-    verify(repository).upsertIssueSummary(issueId, "새 요약", "새 배경");
+    verify(repository)
+      .upsertIssueSummary(
+        eq(issueId),
+        eq("새 요약"),
+        eq("새 배경"),
+        eq(PROMPT_VERSION),
+        eq("test-model"),
+        any()
+      );
     verify(repository).replaceIssueSummaryArticles(
       issueId,
       List.of(latestArticleId)
@@ -182,10 +257,16 @@ class IssueSummaryGenerationServiceTest {
   }
 
   private IssueSummaryStateRow readyState() {
+    return readyState(PROMPT_VERSION);
+  }
+
+  private IssueSummaryStateRow readyState(String promptVersion) {
     return new IssueSummaryStateRow(
       "READY",
       true,
       true,
+      promptVersion,
+      null,
       OffsetDateTime.parse("2026-05-07T12:00:00+09:00")
     );
   }

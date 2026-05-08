@@ -31,12 +31,19 @@ class GNewsFetcher:
         # 검색어 조합 (제목에서 뽑은 키워드를 활용)
         raw_query = " ".join(keywords)
         query = self._clean_query(raw_query)
-        logger.info(f"[GNews] '{query}' 키워드로 추가 보강 수집 시작 (lang: {lang}, country: {country})")
+        normalized_lang = lang.lower()
+        normalized_country = country.lower()
+        logger.info(
+            "[GNews] '%s' 키워드로 추가 보강 수집 시작 (lang: %s, country: %s)",
+            query,
+            normalized_lang,
+            normalized_country,
+        )
 
         params = {
             "q": query,
-            "lang": lang,
-            "country": country,
+            "lang": normalized_lang,
+            "country": normalized_country,
             "max": self.max_results,
             "apikey": self.api_key,
         }
@@ -65,9 +72,9 @@ class GNewsFetcher:
                         published_at=item.get("publishedAt", collected_at.isoformat()),
                         collected_at=collected_at.isoformat(),
                         source_name=item.get("source", {}).get("name", "Unknown"),
-                        country=country,
-                        country_code=country,
-                        lang=lang
+                        country=normalized_country,
+                        country_code=normalized_country,
+                        lang=normalized_lang
                     ))
 
             logger.info(f"[GNews] '{query}' 관련 기사 {len(articles)}건 추가 수집 완료")

@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { getActiveCountries } from "@/features/country/service";
+import type { ActiveCountry } from "@/features/country/types";
 import { ISSUE_ENABLED_COUNTRY_CODES } from "@/features/main/components/globe/lib/globe.constants";
 import { getPolygonCenter } from "@/features/main/components/globe/lib/globe.helpers";
 import type {
@@ -17,6 +19,7 @@ import {
 } from "@/features/main/components/globe/lib/globeVisualization.shared";
 import { getCountryIssueFeed } from "@/features/issue/service";
 import { useIssueStore } from "@/store/issue-store";
+import { useUiStore } from "@/store/ui-store";
 
 type UseGlobeIssueModelParams = {
   countries: CountryFeature[];
@@ -88,10 +91,44 @@ export function useGlobeIssueModel({
   selectedSubIssueId,
   getLocalizedCountryName,
 }: UseGlobeIssueModelParams) {
+  const [activeCountries, setActiveCountries] = useState<
+    ActiveCountry[] | null
+  >(null);
+  const [activeCountryCatalogFailed, setActiveCountryCatalogFailed] =
+    useState(false);
+  const isMountedRef = useRef(true);
+  const requestedCountryCodeSetRef = useRef(new Set<string>());
   const apiCountryIssueByIso = useIssueStore(
     (state) => state.countryIssueByIso,
   );
   const selectedCountryIso = selectedCountry?.properties.ISO_A3 ?? null;
+  const selectedDateTimeIso = useUiStore((state) => state.selectedDateTimeIso);
+
+  useEffect(() => {
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    getActiveCountries()
+      .then((countries) => {
+        if (cancelled || !isMountedRef.current) return;
+        setActiveCountries(countries);
+        setActiveCountryCatalogFailed(false);
+      })
+      .catch(() => {
+        if (cancelled || !isMountedRef.current) return;
+        setActiveCountries(null);
+        setActiveCountryCatalogFailed(true);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const requestCountryIssueFeed = useCallback((countryCode: string) => {
     const normalizedCountryCode = countryCode.toUpperCase();
@@ -120,8 +157,13 @@ export function useGlobeIssueModel({
     }
 
     markCountryIssueLoading(normalizedCountryCode);
+    const requestKey = `${normalizedCountryCode}:${selectedDateTimeIso ?? "latest"}`;
+    if (requestedCountryCodeSetRef.current.has(requestKey)) return;
+    requestedCountryCodeSetRef.current.add(requestKey);
 
-    getCountryIssueFeed(normalizedCountryCode)
+    getCountryIssueFeed(normalizedCountryCode, {
+      asOf: selectedDateTimeIso,
+    })
       .then((feed) => {
         setCountryIssueData(
           normalizedCountryCode,
@@ -160,13 +202,25 @@ export function useGlobeIssueModel({
           "error",
         );
       });
-  }, []);
+  }, [selectedDateTimeIso]);
+
+  const issuePrefetchCountryCodes = useMemo(() => {
+    if (activeCountries !== null) {
+      return activeCountries.map((country) => country.countryCode);
+    }
+
+    if (activeCountryCatalogFailed) {
+      return [...ISSUE_ENABLED_COUNTRY_CODES];
+    }
+
+    return [];
+  }, [activeCountries, activeCountryCatalogFailed]);
 
   useEffect(() => {
-    for (const countryCode of ISSUE_ENABLED_COUNTRY_CODES) {
+    for (const countryCode of issuePrefetchCountryCodes) {
       requestCountryIssueFeed(countryCode);
     }
-  }, [requestCountryIssueFeed]);
+  }, [issuePrefetchCountryCodes, requestCountryIssueFeed]);
 
   const labelCenterByIso = useMemo(() => {
     const centerMap = new Map<string, { lat: number; lng: number }>();
@@ -210,11 +264,17 @@ export function useGlobeIssueModel({
 
   const countryNameByIso = useMemo(() => {
     const nameMap = new Map<string, string>();
+    for (const country of activeCountries ?? []) {
+      nameMap.set(country.countryCode, country.name);
+    }
     for (const country of countries) {
-      nameMap.set(country.properties.ISO_A3, getLocalizedCountryName(country));
+      const iso = country.properties.ISO_A3;
+      if (!nameMap.has(iso)) {
+        nameMap.set(iso, getLocalizedCountryName(country));
+      }
     }
     return nameMap;
-  }, [countries, getLocalizedCountryName]);
+  }, [activeCountries, countries, getLocalizedCountryName]);
 
   const countryIssueByIso = useMemo(() => {
     const issueMap = new Map<string, CountryIssueData>();
@@ -316,14 +376,10 @@ export function useGlobeIssueModel({
 
   const panelBackgroundKnowledge = useMemo(() => {
     if (!selectedIssue) return "";
-    const context = getIssueRelationContext(selectedIssue.title);
     if (selectedSubIssue) {
       return "";
     }
-    return (
-      selectedIssue.background ||
-      `"${selectedIssue.title}"은(는) ${context} 축에서 움직이는 이슈입니다. 글로벌 정책, 주요국 현장 신호, 산업 체인 변화를 함께 봐야 변화의 원인을 더 정확히 해석할 수 있습니다.`
-    );
+    return selectedIssue.background ?? "";
   }, [selectedIssue, selectedSubIssue]);
 
   const panelPersonalizedImpact = useMemo(() => {

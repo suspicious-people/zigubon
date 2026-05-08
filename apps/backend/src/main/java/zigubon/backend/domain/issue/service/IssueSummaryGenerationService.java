@@ -2,6 +2,10 @@ package zigubon.backend.domain.issue.service;
 
 import java.util.List;
 import java.util.UUID;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import zigubon.backend.domain.ai.dto.request.AiNewsSummaryRequest;
@@ -20,16 +24,24 @@ import zigubon.backend.global.exception.BusinessException;
 public class IssueSummaryGenerationService {
 
   private static final int SUMMARY_SOURCE_ARTICLE_LIMIT = 8;
+  private static final String DEFAULT_NEWS_SUMMARY_PROMPT_VERSION =
+    "news-summary-v6";
 
   private final CountryIssueFeedRepository countryIssueFeedRepository;
   private final AiGatewayService aiGatewayService;
+  private final String newsSummaryPromptVersion;
 
   public IssueSummaryGenerationService(
     CountryIssueFeedRepository countryIssueFeedRepository,
-    AiGatewayService aiGatewayService
+    AiGatewayService aiGatewayService,
+    @Value("${app.issue-summary.prompt-version:news-summary-v6}")
+    String newsSummaryPromptVersion
   ) {
     this.countryIssueFeedRepository = countryIssueFeedRepository;
     this.aiGatewayService = aiGatewayService;
+    this.newsSummaryPromptVersion = normalizePromptVersion(
+      newsSummaryPromptVersion
+    );
   }
 
   @Transactional(noRollbackFor = BusinessException.class)
@@ -165,14 +177,18 @@ public class IssueSummaryGenerationService {
       throw exception;
     }
 
+    List<UUID> usedArticleIds = resolveUsedArticleIds(aiResponse, sourceArticles);
     countryIssueFeedRepository.upsertIssueSummary(
       issue.id(),
       aiResponse.summary_ko(),
-      aiResponse.background_ko()
+      aiResponse.background_ko(),
+      normalizePromptVersion(aiResponse.prompt_version()),
+      aiResponse.model(),
+      sourceArticleIdsHash(usedArticleIds)
     );
     countryIssueFeedRepository.replaceIssueSummaryArticles(
       issue.id(),
-      sourceArticles.stream().map(IssueSummarySourceArticleRow::id).toList()
+      usedArticleIds
     );
 
     return new IssueSummaryGenerationResponse(
@@ -186,6 +202,26 @@ public class IssueSummaryGenerationService {
       sourceArticles.size(),
       aiResponse.warnings() == null ? List.of() : aiResponse.warnings()
     );
+  }
+
+  private List<UUID> resolveUsedArticleIds(
+    AiNewsSummaryResponse aiResponse,
+    List<IssueSummarySourceArticleRow> sourceArticles
+  ) {
+    if (aiResponse.used_article_ids() == null || aiResponse.used_article_ids().isEmpty()) {
+      return toArticleIds(sourceArticles);
+    }
+
+    try {
+      List<UUID> usedArticleIds = aiResponse
+        .used_article_ids()
+        .stream()
+        .map(UUID::fromString)
+        .toList();
+      return usedArticleIds.isEmpty() ? toArticleIds(sourceArticles) : usedArticleIds;
+    } catch (IllegalArgumentException exception) {
+      return toArticleIds(sourceArticles);
+    }
   }
 
   private boolean hasIssueArticlesChangedAfterSummary(
@@ -226,6 +262,9 @@ public class IssueSummaryGenerationService {
     if (!isReady(summaryState)) {
       return false;
     }
+    if (!newsSummaryPromptVersion.equals(summaryState.promptVersion())) {
+      return false;
+    }
 
     // issue_summary_articles를 현재 요약이 사용한 근거 기사 지문처럼 본다.
     // 향후 1시간 뉴스 파이프라인에서는 별도 source hash/updatedAt 기준으로 확장한다.
@@ -245,6 +284,31 @@ public class IssueSummaryGenerationService {
       summaryState.hasSummary() &&
       summaryState.hasBackground()
     );
+  }
+
+  private String normalizePromptVersion(String promptVersion) {
+    if (promptVersion == null || promptVersion.isBlank()) {
+      return DEFAULT_NEWS_SUMMARY_PROMPT_VERSION;
+    }
+    return promptVersion.trim();
+  }
+
+  private String sourceArticleIdsHash(List<UUID> articleIds) {
+    try {
+      MessageDigest digest = MessageDigest.getInstance("SHA-256");
+      String joined = String.join(
+        "\n",
+        articleIds.stream().map(UUID::toString).toList()
+      );
+      byte[] hash = digest.digest(joined.getBytes(StandardCharsets.UTF_8));
+      StringBuilder builder = new StringBuilder(hash.length * 2);
+      for (byte item : hash) {
+        builder.append("%02x".formatted(item));
+      }
+      return builder.toString();
+    } catch (NoSuchAlgorithmException exception) {
+      throw new IllegalStateException("SHA-256 is not available.", exception);
+    }
   }
 
   private List<UUID> toArticleIds(

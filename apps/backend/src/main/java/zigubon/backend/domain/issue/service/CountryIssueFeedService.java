@@ -6,9 +6,11 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import zigubon.backend.domain.issue.dto.response.ArticleSummaryResponse;
+import zigubon.backend.domain.issue.dto.response.CountryCatalogResponse;
 import zigubon.backend.domain.issue.dto.response.CountryIssueFeedResponse;
 import zigubon.backend.domain.issue.dto.response.IssueFeedItemResponse;
 import zigubon.backend.domain.issue.dto.response.PipelineRunResponse;
@@ -16,6 +18,7 @@ import zigubon.backend.domain.issue.dto.response.SubIssueFeedItemResponse;
 import zigubon.backend.domain.issue.exception.IssueFeedErrorCode;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.ArticleRow;
+import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.ActiveCountryRow;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.CountryRow;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueArticleRow;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueRow;
@@ -29,11 +32,15 @@ import zigubon.backend.global.exception.BusinessException;
 public class CountryIssueFeedService {
 
   private final CountryIssueFeedRepository countryIssueFeedRepository;
+  private final String newsSummaryPromptVersion;
 
   public CountryIssueFeedService(
-    CountryIssueFeedRepository countryIssueFeedRepository
+    CountryIssueFeedRepository countryIssueFeedRepository,
+    @Value("${app.issue-summary.prompt-version:news-summary-v6}")
+    String newsSummaryPromptVersion
   ) {
     this.countryIssueFeedRepository = countryIssueFeedRepository;
+    this.newsSummaryPromptVersion = newsSummaryPromptVersion;
   }
 
   public CountryIssueFeedResponse getCountryIssueFeed(
@@ -56,7 +63,8 @@ public class CountryIssueFeedService {
 
     List<IssueRow> issues = countryIssueFeedRepository.findTopIssues(
       country.id(),
-      pipelineRun.id()
+      pipelineRun.id(),
+      newsSummaryPromptVersion
     );
 
     if (issues.isEmpty()) {
@@ -72,6 +80,14 @@ public class CountryIssueFeedService {
       toPipelineRunResponse(pipelineRun),
       buildIssueResponses(issues)
     );
+  }
+
+  public List<CountryCatalogResponse> getActiveCountries() {
+    return countryIssueFeedRepository
+      .findActiveCountries()
+      .stream()
+      .map(this::toCountryCatalogResponse)
+      .toList();
   }
 
   private PipelineRunRow resolvePipelineRun(Long pipelineRunId, OffsetDateTime asOf) {
@@ -92,7 +108,10 @@ public class CountryIssueFeedService {
 
   private List<IssueFeedItemResponse> buildIssueResponses(List<IssueRow> issues) {
     List<UUID> issueIds = issues.stream().map(IssueRow::id).toList();
-    List<SubIssueRow> subIssues = countryIssueFeedRepository.findSubIssues(issueIds);
+    List<SubIssueRow> subIssues = countryIssueFeedRepository.findSubIssues(
+      issueIds,
+      newsSummaryPromptVersion
+    );
     List<UUID> subIssueIds = subIssues.stream().map(SubIssueRow::id).toList();
 
     Map<UUID, List<SubIssueRow>> subIssuesByIssueId = subIssues
@@ -171,6 +190,17 @@ public class CountryIssueFeedService {
       article.url(),
       article.sourceName(),
       article.publishedAt()
+    );
+  }
+
+  private CountryCatalogResponse toCountryCatalogResponse(
+    ActiveCountryRow country
+  ) {
+    return new CountryCatalogResponse(
+      country.countryCode(),
+      country.iso2(),
+      country.name(),
+      country.nameEn()
     );
   }
 }

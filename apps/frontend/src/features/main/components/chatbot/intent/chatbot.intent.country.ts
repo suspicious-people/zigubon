@@ -2,6 +2,7 @@ import {
   COUNTRY_ISSUES,
   COUNTRY_NAME_KO,
 } from "@/features/main/components/globe.constants";
+import type { ActiveCountry } from "@/features/country/types";
 import {
   fuzzyBestMatch,
   type FuzzyCandidate,
@@ -28,9 +29,30 @@ function normalizeText(value: string) {
   return normalizeCompact(value);
 }
 
-export function buildCountryCatalog(): CountryCatalogItem[] {
-  return Object.entries(COUNTRY_ISSUES).map(([countryId, countryIssueData]) => {
-    const countryName = COUNTRY_NAME_KO[countryId] ?? countryId;
+export function buildCountryCatalog(
+  activeCountries?: ActiveCountry[],
+): CountryCatalogItem[] {
+  const countries =
+    activeCountries !== undefined
+      ? activeCountries.map((country) => ({
+          countryId: country.countryCode,
+          countryName: country.name,
+          iso2: country.iso2,
+          nameEn: country.nameEn,
+        }))
+      : Object.keys(COUNTRY_ISSUES).map((countryId) => ({
+          countryId,
+          countryName: COUNTRY_NAME_KO[countryId] ?? countryId,
+          iso2: undefined,
+          nameEn: undefined,
+        }));
+
+  return countries.map((country) => {
+    const { countryId, countryName } = country;
+    const countryIssueData = COUNTRY_ISSUES[countryId] ?? {
+      countryOverview: "",
+      issues: [],
+    };
     const normalizedName = countryName.replace(/\s+/g, "");
     const aliases = Array.from(
       new Set([
@@ -38,8 +60,14 @@ export function buildCountryCatalog(): CountryCatalogItem[] {
         normalizedName,
         countryId,
         countryId.toLowerCase(),
+        country.iso2,
+        country.iso2?.toLowerCase(),
+        country.nameEn,
+        country.nameEn?.replace(/\s+/g, ""),
+        country.nameEn?.toLowerCase(),
+        country.nameEn?.toLowerCase().replace(/\s+/g, ""),
         ...(COUNTRY_ALIAS_OVERRIDES[countryId] ?? []),
-      ]),
+      ].filter((alias): alias is string => Boolean(alias))),
     );
 
     return {

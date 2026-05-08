@@ -80,8 +80,16 @@ function formatLocalDateIso(date: Date) {
 
 function formatLocalDateTimeIso(date: Date) {
   const hours = String(date.getHours()).padStart(2, "0");
+  const offsetMinutes = -date.getTimezoneOffset();
+  const offsetSign = offsetMinutes >= 0 ? "+" : "-";
+  const absoluteOffsetMinutes = Math.abs(offsetMinutes);
+  const offsetHours = String(Math.floor(absoluteOffsetMinutes / 60)).padStart(
+    2,
+    "0",
+  );
+  const offsetMinuteText = String(absoluteOffsetMinutes % 60).padStart(2, "0");
 
-  return `${formatLocalDateIso(date)}T${hours}:00:00`;
+  return `${formatLocalDateIso(date)}T${hours}:00:00${offsetSign}${offsetHours}:${offsetMinuteText}`;
 }
 
 type GlobeVisualizationViewProps = {

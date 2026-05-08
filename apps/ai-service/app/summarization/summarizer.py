@@ -23,6 +23,21 @@ MAX_ARTICLE_CONTENT_CHARS = 2200
 MAX_TITLE_CHARS = 260
 MAX_SUMMARY_CHARS = 420
 MAX_BACKGROUND_CHARS = 1300
+BACKGROUND_STAGE_NAMES = (
+    "기본 배경",
+    "발단",
+    "갈등/문제 발생",
+    "상황 확대",
+    "최근 전개",
+)
+BACKGROUND_HEADER_PATTERN = re.compile(
+    r"^(.+?)\s+-\s+(" + "|".join(re.escape(stage) for stage in BACKGROUND_STAGE_NAMES) + r")$"
+)
+BACKGROUND_CRITICAL_WARNINGS = {
+    "summary_not_korean",
+    "background_not_korean",
+    "background_format_invalid",
+}
 
 
 class NewsSummaryArticlePayload(BaseModel):
@@ -195,11 +210,19 @@ def summarize_news_issue(
         summary_text,
         background_text,
     )
-    if not summary_text or not background_text:
+    critical_warnings = [
+        warning for warning in warnings if warning in BACKGROUND_CRITICAL_WARNINGS
+    ]
+    if not summary_text or not background_text or critical_warnings:
+        rejection_warning = (
+            "empty_llm_result"
+            if not summary_text or not background_text
+            else "llm_output_rejected"
+        )
         return _build_fallback_summary(
             request_payload,
             used_article_ids,
-            warnings=[*warnings, "empty_llm_result"],
+            warnings=[*warnings, rejection_warning],
         )
 
     result = NewsSummaryResponse(
@@ -243,7 +266,7 @@ def _request_chat_completion(
     started_at = time.perf_counter()
     try:
         with httpx.Client(
-            timeout=settings.openai_timeout_seconds,
+            timeout=settings.openai_news_summary_timeout_seconds,
             follow_redirects=True,
         ) as client:
             response = client.post(
@@ -504,11 +527,63 @@ def _inspect_summary_quality(
         warnings.append("summary_not_korean")
     if background_ko and not _contains_hangul(background_ko):
         warnings.append("background_not_korean")
+    if summary_ko and not _has_valid_summary_sentence_count(summary_ko):
+        warnings.append("summary_sentence_count_invalid")
+    if background_ko and not _has_valid_background_format(background_ko):
+        warnings.append("background_format_invalid")
     if len(summary_ko) > MAX_SUMMARY_CHARS:
         warnings.append("summary_too_long")
     if len(background_ko) > MAX_BACKGROUND_CHARS:
         warnings.append("background_too_long")
     return warnings
+
+
+def _has_valid_summary_sentence_count(value: str) -> bool:
+    sentences = re.findall(r"[^.!?。！？]+[.!?。！？]", value.strip())
+    if not sentences:
+        return False
+    return 2 <= len(sentences) <= 3
+
+
+def _has_valid_background_format(value: str) -> bool:
+    lines = [
+        line.strip()
+        for line in value.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        if line.strip()
+    ]
+    if len(lines) < 4 or len(lines) > 10 or len(lines) % 2 != 0:
+        return False
+
+    block_count = len(lines) // 2
+    if block_count < 2 or block_count > 5:
+        return False
+
+    previous_stage_index = -1
+    for index in range(0, len(lines), 2):
+        header = lines[index]
+        body = lines[index + 1]
+        match = BACKGROUND_HEADER_PATTERN.match(header)
+        if not match:
+            return False
+
+        title = match.group(1).strip()
+        stage = match.group(2).strip()
+        if not title or title in BACKGROUND_STAGE_NAMES:
+            return False
+
+        stage_index = BACKGROUND_STAGE_NAMES.index(stage)
+        if stage_index < previous_stage_index:
+            return False
+        previous_stage_index = stage_index
+
+        if not _contains_hangul(body):
+            return False
+        if re.search(r"https?://|^\s*[-*#]|\d+\.\s", body):
+            return False
+        if re.search(r"\((기본 배경|발단|갈등/문제 발생|상황 확대|최근 전개)\)\s*$", body):
+            return False
+
+    return True
 
 
 def _build_fallback_summary(

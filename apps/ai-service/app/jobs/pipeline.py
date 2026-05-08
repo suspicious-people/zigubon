@@ -5,9 +5,15 @@ pipeline_runs 레코드를 하나만 생성해서 전 과정을 단일 레코드
 import asyncio
 import logging
 
-from app.db.repos.pipeline_run_repo import create_pipeline_run, complete_pipeline_run, fail_pipeline_run
+from app.db.repos.pipeline_run_repo import (
+    complete_pipeline_run,
+    count_clustered_articles_for_run,
+    create_pipeline_run,
+    fail_pipeline_run,
+)
 from app.jobs.collect_articles import run as collect_run
 from app.clustering.clustering_service import run_clustering_pipeline
+from app.jobs.generate_issue_summaries import generate_pipeline_summaries
 
 logger = logging.getLogger("ai_service")
 
@@ -33,10 +39,21 @@ async def run_pipeline() -> None:
         logger.info("[pipeline] 수집 완료 (%s)", _fmt(asyncio.get_event_loop().time() - collect_start))
 
         cluster_start = asyncio.get_event_loop().time()
-        result = await run_clustering_pipeline(run_id=run_id)
+        await run_clustering_pipeline(run_id=run_id)
         logger.info("[pipeline] 클러스터링 완료 (%s)", _fmt(asyncio.get_event_loop().time() - cluster_start))
 
-        total = sum(len(d["results"]) for d in result.values()) if result else 0
+        summary_start = asyncio.get_event_loop().time()
+        summary_report = await asyncio.to_thread(generate_pipeline_summaries, run_id)
+        logger.info(
+            "[pipeline] 요약 생성 완료 (%s) — total=%d generated=%d skipped=%d failed=%d",
+            _fmt(asyncio.get_event_loop().time() - summary_start),
+            summary_report.total,
+            summary_report.generated,
+            summary_report.skipped,
+            summary_report.failed,
+        )
+
+        total = await asyncio.to_thread(count_clustered_articles_for_run, run_id)
         await asyncio.to_thread(complete_pipeline_run, run_id, total)
         logger.info("[pipeline] 전체 완료 — pipeline_run_id=%d (총 %s)", run_id, _fmt(asyncio.get_event_loop().time() - pipeline_start))
 
