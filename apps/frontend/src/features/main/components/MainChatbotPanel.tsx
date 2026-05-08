@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Sparkles, X } from "lucide-react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { Globe2, Minus, Sparkles, X } from "lucide-react";
 import { parseChatIntentWithAi } from "@/features/main/components/chatbot/ai/chatbot.ai.api";
 import {
   isIssueOverrideNeeded,
@@ -54,6 +54,7 @@ import { useUiStore } from "@/store/ui-store";
 
 const AI_INTENT_CONFIDENCE_THRESHOLD = 0.6;
 const WEATHER_HISTORY_LIMIT = 10;
+const MINIMIZED_CHATBOT_SIZE = 64;
 
 type ChatLlmContext = {
   previousIntent: IntentType | null;
@@ -66,6 +67,15 @@ type PendingCountryChoice = {
     ChatIntent,
     { type: "COUNTRY_ISSUE_DETAIL" | "COUNTRY_ISSUE_LIST" }
   >;
+};
+
+type MinimizedChatbotDragState = {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  originX: number;
+  originY: number;
+  hasMoved: boolean;
 };
 
 function createChatbotTraceId() {
@@ -230,8 +240,14 @@ export function MainChatbotPanel() {
   const [pendingCountryChoice, setPendingCountryChoice] =
     useState<PendingCountryChoice | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
+  const [isMinimized, setIsMinimized] = useState(false);
+  const [minimizedPosition, setMinimizedPosition] = useState({
+    x: 96,
+    y: 96,
+  });
   const messageListRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const minimizedDragStateRef = useRef<MinimizedChatbotDragState | null>(null);
   const pendingBotMessageIdRef = useRef<string | null>(null);
   const submitChatRequestRef = useRef<
     (request: ChatbotRequest) => Promise<void>
@@ -315,6 +331,29 @@ export function MainChatbotPanel() {
       window.clearTimeout(timeoutId);
     };
   }, [isOpen]);
+
+  useEffect(() => {
+    if (isOpen) {
+      setIsMinimized(false);
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isMinimized) {
+      return;
+    }
+
+    const handleResize = () => {
+      setMinimizedPosition((current) =>
+        clampMinimizedPosition(current.x, current.y),
+      );
+    };
+
+    window.addEventListener("resize", handleResize);
+    return () => {
+      window.removeEventListener("resize", handleResize);
+    };
+  }, [isMinimized]);
 
   const detectIntent = (
     rawInput: string,
@@ -817,7 +856,100 @@ export function MainChatbotPanel() {
   };
 
   const handleClosePanel = () => {
+    setIsMinimized(false);
     setChatbotPanelOpen(false);
+  };
+
+  function clampMinimizedPosition(x: number, y: number) {
+    if (typeof window === "undefined") {
+      return { x, y };
+    }
+
+    const margin = 12;
+    return {
+      x: Math.min(
+        Math.max(margin, x),
+        window.innerWidth - MINIMIZED_CHATBOT_SIZE - margin,
+      ),
+      y: Math.min(
+        Math.max(margin, y),
+        window.innerHeight - MINIMIZED_CHATBOT_SIZE - margin,
+      ),
+    };
+  }
+
+  const handleMinimizePanel = () => {
+    setIsMinimized(true);
+    setChatbotPanelOpen(false);
+  };
+
+  const handleRestorePanel = () => {
+    setIsMinimized(false);
+    setChatbotPanelOpen(true);
+  };
+
+  const handleMinimizedPointerDown = (
+    event: PointerEvent<HTMLButtonElement>,
+  ) => {
+    event.currentTarget.setPointerCapture(event.pointerId);
+    minimizedDragStateRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: minimizedPosition.x,
+      originY: minimizedPosition.y,
+      hasMoved: false,
+    };
+  };
+
+  const handleMinimizedPointerMove = (
+    event: PointerEvent<HTMLButtonElement>,
+  ) => {
+    const dragState = minimizedDragStateRef.current;
+
+    if (!dragState || dragState.pointerId !== event.pointerId) {
+      return;
+    }
+
+    const deltaX = event.clientX - dragState.startX;
+    const deltaY = event.clientY - dragState.startY;
+
+    if (Math.abs(deltaX) > 3 || Math.abs(deltaY) > 3) {
+      dragState.hasMoved = true;
+    }
+
+    setMinimizedPosition(
+      clampMinimizedPosition(
+        dragState.originX + deltaX,
+        dragState.originY + deltaY,
+      ),
+    );
+  };
+
+  const handleMinimizedPointerUp = (
+    event: PointerEvent<HTMLButtonElement>,
+  ) => {
+    const dragState = minimizedDragStateRef.current;
+
+    if (!dragState || dragState.pointerId !== event.pointerId) {
+      return;
+    }
+
+    event.currentTarget.releasePointerCapture(event.pointerId);
+    minimizedDragStateRef.current = null;
+
+    if (!dragState.hasMoved) {
+      handleRestorePanel();
+    }
+  };
+
+  const handleMinimizedPointerCancel = (
+    event: PointerEvent<HTMLButtonElement>,
+  ) => {
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    minimizedDragStateRef.current = null;
   };
 
   const handleActionClick = useChatbotActionHandler({
@@ -839,6 +971,24 @@ export function MainChatbotPanel() {
 
   return (
     <>
+      {isMinimized && !isOpen ? (
+        <button
+          type="button"
+          aria-label="챗봇 열기"
+          onPointerDown={handleMinimizedPointerDown}
+          onPointerMove={handleMinimizedPointerMove}
+          onPointerUp={handleMinimizedPointerUp}
+          onPointerCancel={handleMinimizedPointerCancel}
+          style={{
+            left: minimizedPosition.x,
+            top: minimizedPosition.y,
+          }}
+          className="pointer-events-auto fixed z-50 flex h-16 w-16 touch-none items-center justify-center rounded-full border border-sky-100/30 bg-slate-950/85 text-sky-100 shadow-[0_16px_42px_rgba(2,8,22,0.48)] backdrop-blur-xl transition-colors hover:bg-slate-900 active:cursor-grabbing"
+        >
+          <Globe2 className="h-8 w-8" />
+        </button>
+      ) : null}
+
       <section
         id="main-chatbot-panel"
         className={cn(
@@ -863,14 +1013,24 @@ export function MainChatbotPanel() {
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={handleClosePanel}
-              className="rounded-full border border-white/10 bg-white/5 p-2 text-white/75 transition-colors hover:bg-white/10 hover:text-white"
-              aria-label="도우미 닫기"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={handleMinimizePanel}
+                className="rounded-full border border-white/10 bg-white/5 p-2 text-white/75 transition-colors hover:bg-white/10 hover:text-white"
+                aria-label="챗봇 최소화"
+              >
+                <Minus className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handleClosePanel}
+                className="rounded-full border border-white/10 bg-white/5 p-2 text-white/75 transition-colors hover:bg-white/10 hover:text-white"
+                aria-label="도우미 닫기"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
           </div>
         </div>
 

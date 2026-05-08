@@ -276,7 +276,7 @@ export function GlobeMiddleIssueList({
         className={
           shouldShowSubIssueList
             ? "pointer-events-auto relative flex max-h-[76vh] flex-col overflow-visible bg-transparent p-0"
-            : "pointer-events-auto flex max-h-[72vh] flex-col gap-3 overflow-y-auto pr-1"
+            : "themed-scrollbar pointer-events-auto flex max-h-[72vh] flex-col gap-3 overflow-y-auto pr-1"
         }
       >
         {shouldShowSubIssueList && activeIssue ? (

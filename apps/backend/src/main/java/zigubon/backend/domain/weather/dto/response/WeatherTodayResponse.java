@@ -10,11 +10,17 @@ public record WeatherTodayResponse(
   double precipitationProbability,
   double humidity,
   double precipitation,
+  double uvIndex,
+  double visibility,
   double windSpeed,
   SunTimes sunTimes,
   List<HourlyForecast> hourlyForecast
 ) {
-  public record CurrentWeather(double temperature, double apparentTemperature, String observedAt) {}
+  public record CurrentWeather(
+    double temperature,
+    double apparentTemperature,
+    String observedAt
+  ) {}
 
   public record TodayTemperature(double max, double min) {}
 

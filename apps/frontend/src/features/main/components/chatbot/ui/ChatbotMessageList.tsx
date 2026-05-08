@@ -75,7 +75,7 @@ export function ChatbotMessageList({
   return (
     <div
       ref={messageListRef}
-      className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4"
+      className="themed-scrollbar flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4"
     >
       {messages.map((message) => {
         const parsedMessage =

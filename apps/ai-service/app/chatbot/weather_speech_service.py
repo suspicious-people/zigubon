@@ -64,6 +64,8 @@ class WeatherTodayPayload(BaseModel):
     precipitationProbability: float
     humidity: float
     precipitation: float
+    uvIndex: float = 0
+    visibility: float = 0
     windSpeed: float
     sunTimes: SunTimesPayload | None = None
     hourlyForecast: list[HourlyForecastPayload] = Field(default_factory=list)
@@ -306,6 +308,8 @@ def _compact_weather(weather: WeatherTodayPayload) -> dict[str, object]:
             "min": weather.temperature.min,
             "rainPct": weather.precipitationProbability,
             "rainMm": weather.precipitation,
+            "uv": weather.uvIndex,
+            "visibility": weather.visibility,
             "humidity": weather.humidity,
             "wind": weather.windSpeed,
         },

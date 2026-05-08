@@ -93,3 +93,29 @@
     background-attachment: fixed;
   }
 }
+
+@layer utilities {
+  .themed-scrollbar {
+    scrollbar-color: rgba(125, 211, 252, 0.55) rgba(255, 255, 255, 0.08);
+    scrollbar-width: thin;
+  }
+
+  .themed-scrollbar::-webkit-scrollbar {
+    width: 0.5rem;
+    height: 0.5rem;
+  }
+
+  .themed-scrollbar::-webkit-scrollbar-track {
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.1);
+  }
+
+  .themed-scrollbar::-webkit-scrollbar-thumb {
+    border-radius: 9999px;
+    background: rgba(186, 230, 253, 0.5);
+  }
+
+  .themed-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: rgba(224, 242, 254, 0.7);
+  }
+}

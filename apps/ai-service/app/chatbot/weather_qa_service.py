@@ -181,6 +181,8 @@ def _compact_weather(weather: WeatherTodayPayload | None) -> dict[str, object] |
             "min": weather.temperature.min,
             "rainPct": weather.precipitationProbability,
             "rainMm": weather.precipitation,
+            "uv": weather.uvIndex,
+            "visibility": weather.visibility,
             "humidity": weather.humidity,
             "wind": weather.windSpeed,
             "sunrise": weather.sunTimes.sunrise if weather.sunTimes else None,

@@ -41,6 +41,8 @@ export type WeatherToday = {
   precipitationProbability: number;
   humidity: number;
   precipitation: number;
+  uvIndex: number;
+  visibility: number;
   windSpeed: number;
   sunTimes: {
     sunrise: string | null;

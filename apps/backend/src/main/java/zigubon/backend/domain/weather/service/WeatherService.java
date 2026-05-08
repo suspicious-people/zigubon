@@ -41,8 +41,8 @@ import static org.springframework.http.HttpStatus.NOT_FOUND;
 public class WeatherService {
 
   private static final String GEO_CACHE_KEY_PREFIX = "weather:geo:";
-  private static final String TODAY_CACHE_KEY_PREFIX = "weather:today:";
-  private static final String FORECAST_CACHE_KEY_PREFIX = "weather:forecast:";
+  private static final String TODAY_CACHE_KEY_PREFIX = "weather:today:v2:";
+  private static final String FORECAST_CACHE_KEY_PREFIX = "weather:forecast:v2:";
   private static final String ALIAS_SOURCE_SELECTION = "user_selection";
 
   private final RestClient restClient;
@@ -232,7 +232,7 @@ public class WeatherService {
         .queryParam("longitude", longitude)
         .queryParam(
           "current",
-          "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m"
+          "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,uv_index,visibility,weather_code,wind_speed_10m"
         )
         .queryParam(
           "daily",
@@ -306,6 +306,8 @@ public class WeatherService {
       round(Objects.requireNonNullElse(precipitationProbability, 0.0)),
       round(Objects.requireNonNullElse(response.current().relativeHumidity2m(), 0.0)),
       round(Objects.requireNonNullElse(response.current().precipitation(), 0.0)),
+      round(Objects.requireNonNullElse(response.current().uvIndex(), 0.0)),
+      round(Objects.requireNonNullElse(response.current().visibility(), 0.0)),
       round(Objects.requireNonNullElse(response.current().windSpeed10m(), 0.0)),
       new SunTimes(trimToNull(sunrise), trimToNull(sunset)),
       hourlyForecast
@@ -380,7 +382,7 @@ public class WeatherService {
         .queryParam("longitude", longitude)
         .queryParam(
           "current",
-          "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m"
+          "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,uv_index,visibility,weather_code,wind_speed_10m"
         )
         .queryParam(
           "daily",
@@ -483,6 +485,8 @@ public class WeatherService {
       cached.precipitationProbability(),
       cached.humidity(),
       cached.precipitation(),
+      cached.uvIndex(),
+      cached.visibility(),
       cached.windSpeed(),
       cached.sunTimes(),
       cached.hourlyForecast()
@@ -1130,6 +1134,8 @@ public class WeatherService {
     @JsonProperty("apparent_temperature") Double apparentTemperature,
     @JsonProperty("relative_humidity_2m") Double relativeHumidity2m,
     Double precipitation,
+    @JsonProperty("uv_index") Double uvIndex,
+    Double visibility,
     @JsonProperty("weather_code") Integer weatherCode,
     @JsonProperty("wind_speed_10m") Double windSpeed10m
   ) {}

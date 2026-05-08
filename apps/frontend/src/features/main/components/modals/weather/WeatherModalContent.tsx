@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   Cloud,
   CloudFog,
@@ -8,11 +8,15 @@ import {
   CloudRain,
   CloudSnow,
   Droplets,
+  ArrowDown,
+  ArrowUp,
+  Eye,
   MapPin,
+  Search,
   Sun,
   Sunrise,
   Sunset,
-  Thermometer,
+  Umbrella,
   Wind,
 } from "lucide-react";
 import { Button } from "@/components/ui/action/button";
@@ -23,13 +27,17 @@ import {
   resolveWeatherLocation,
   searchWeatherLocations,
 } from "@/features/weather/service";
-import {
-  HourlyForecast,
+import type {
   WeatherLocation,
+  WeatherStatus,
   WeatherToday,
 } from "@/features/weather/types";
+import { cn } from "@/lib/utils";
 
 const SEARCH_DEBOUNCE_MS = 350;
+const DETAIL_NUMBER_FORMAT = new Intl.NumberFormat("ko-KR", {
+  maximumFractionDigits: 1,
+});
 
 const WEATHER_ICON_MAP = {
   sun: Sun,
@@ -38,6 +46,16 @@ const WEATHER_ICON_MAP = {
   "cloud-rain": CloudRain,
   "cloud-snow": CloudSnow,
   "cloud-lightning": CloudLightning,
+} as const;
+
+const WEATHER_ICON_COLOR_MAP = {
+  sun: "text-amber-300 drop-shadow-[0_0_10px_rgba(252,211,77,0.35)]",
+  cloud: "text-slate-200 drop-shadow-[0_0_10px_rgba(226,232,240,0.22)]",
+  "cloud-fog": "text-cyan-100 drop-shadow-[0_0_10px_rgba(165,243,252,0.25)]",
+  "cloud-rain": "text-sky-300 drop-shadow-[0_0_10px_rgba(125,211,252,0.35)]",
+  "cloud-snow": "text-blue-100 drop-shadow-[0_0_10px_rgba(219,234,254,0.35)]",
+  "cloud-lightning":
+    "text-violet-300 drop-shadow-[0_0_10px_rgba(196,181,253,0.4)]",
 } as const;
 
 function parseApiErrorMessage(raw: unknown, fallback: string) {
@@ -67,51 +85,21 @@ function formatLocationLabel(location: WeatherLocation) {
   return location.name ?? location.country ?? "현재 위치";
 }
 
-function formatTemperature(value: number) {
-  return `${value.toFixed(1)}°C`;
-}
-
-function formatObservedAt(observedAt: string | null, timezone: string | null) {
-  if (!observedAt) {
-    return "관측 시간 정보 없음";
-  }
-
-  const date = new Date(observedAt);
-  if (Number.isNaN(date.getTime())) {
-    return observedAt;
-  }
-
-  try {
-    return new Intl.DateTimeFormat("ko-KR", {
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-      timeZone: timezone ?? undefined,
-    }).format(date);
-  } catch {
-    return new Intl.DateTimeFormat("ko-KR", {
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    }).format(date);
-  }
+function formatTemperature(value: number, digits = 1) {
+  return `${value.toFixed(digits)}°C`;
 }
 
 function formatHourlyTimeLabel(time: string | null) {
   if (!time || !time.includes("T")) {
     return "--";
   }
+
   const hourValue = Number(time.split("T")[1]?.slice(0, 2));
   if (!Number.isFinite(hourValue)) {
     return "--";
   }
-  const period = hourValue < 12 ? "오전" : "오후";
-  const normalized = hourValue % 12 === 0 ? 12 : hourValue % 12;
-  return `${period} ${normalized}시`;
+
+  return `${hourValue.toString().padStart(2, "0")}시`;
 }
 
 function formatSunTime(time: string | null, timezone: string | null) {
@@ -140,41 +128,64 @@ function formatSunTime(time: string | null, timezone: string | null) {
   }
 }
 
-function buildHourlyChartData(items: HourlyForecast[]) {
-  if (items.length === 0) {
-    return {
-      svgWidth: 0,
-      points: "",
-      circles: [] as Array<{ x: number; y: number }>,
-    };
-  }
-
-  const stepX = 74;
-  const offsetX = 20;
-  const topY = 10;
-  const chartHeight = 34;
-
-  const temperatures = items.map((item) => item.temperature);
-  const minTemperature = Math.min(...temperatures);
-  const maxTemperature = Math.max(...temperatures);
-  const range = Math.max(1, maxTemperature - minTemperature);
-
-  const circles = items.map((item, index) => {
-    const x = offsetX + index * stepX;
-    const y =
-      topY + ((maxTemperature - item.temperature) / range) * chartHeight;
-    return { x, y };
-  });
-
-  return {
-    svgWidth: offsetX * 2 + (items.length - 1) * stepX,
-    points: circles.map((point) => `${point.x},${point.y}`).join(" "),
-    circles,
-  };
-}
-
 function resolveWeatherIcon(iconKey: string) {
   return WEATHER_ICON_MAP[iconKey as keyof typeof WEATHER_ICON_MAP] ?? Cloud;
+}
+
+function formatVisibility(value: number) {
+  if (!Number.isFinite(value)) {
+    return "--";
+  }
+
+  return `${DETAIL_NUMBER_FORMAT.format(value / 1000)}km`;
+}
+
+function resolveWeatherIconColor(iconKey: string) {
+  return (
+    WEATHER_ICON_COLOR_MAP[iconKey as keyof typeof WEATHER_ICON_COLOR_MAP] ??
+    WEATHER_ICON_COLOR_MAP.cloud
+  );
+}
+
+function isObservedAtDaytime(weather: WeatherToday) {
+  const observedAt = weather.current.observedAt;
+  const sunrise = weather.sunTimes?.sunrise;
+  const sunset = weather.sunTimes?.sunset;
+
+  if (!observedAt || !sunrise || !sunset) {
+    return true;
+  }
+
+  const observedTime = new Date(observedAt).getTime();
+  const sunriseTime = new Date(sunrise).getTime();
+  const sunsetTime = new Date(sunset).getTime();
+
+  if (
+    Number.isNaN(observedTime) ||
+    Number.isNaN(sunriseTime) ||
+    Number.isNaN(sunsetTime)
+  ) {
+    return true;
+  }
+
+  return observedTime >= sunriseTime && observedTime < sunsetTime;
+}
+
+function getObservedTimeBackgroundClassName(weather: WeatherToday) {
+  return isObservedAtDaytime(weather)
+    ? "border-sky-100/25 bg-[radial-gradient(circle_at_82%_18%,rgba(253,224,71,0.24),transparent_26%),radial-gradient(circle_at_20%_76%,rgba(255,255,255,0.11),transparent_34%),linear-gradient(135deg,rgba(30,64,120,0.72),rgba(14,165,233,0.32)_48%,rgba(125,211,252,0.2))]"
+    : "border-indigo-200/20 bg-[radial-gradient(circle_at_82%_18%,rgba(219,234,254,0.18),transparent_23%),radial-gradient(circle_at_24%_34%,rgba(196,181,253,0.12),transparent_2px),radial-gradient(circle_at_36%_72%,rgba(224,231,255,0.12),transparent_1.5px),linear-gradient(135deg,rgba(8,18,42,0.92),rgba(30,27,75,0.52)_52%,rgba(67,56,202,0.26))]";
+}
+
+function WeatherIconBadge({
+  status,
+  className = "size-5",
+}: {
+  status: WeatherStatus;
+  className?: string;
+}) {
+  const Icon = resolveWeatherIcon(status.icon);
+  return <Icon className={cn(className, resolveWeatherIconColor(status.icon))} />;
 }
 
 type WeatherModalContentProps = {
@@ -365,7 +376,10 @@ export default function WeatherModalContent({
         if (!alive) return;
         setAliasResolvingQuery("");
         setSearchError(
-          parseApiErrorMessage(error, "지역 자동 연결 중 오류가 발생했습니다."),
+          parseApiErrorMessage(
+            error,
+            "지역 자동 연결 중 오류가 발생했습니다.",
+          ),
         );
       })
       .finally(() => {
@@ -383,117 +397,79 @@ export default function WeatherModalContent({
     await loadWeatherForLocation(location);
   };
 
-  const WeatherIcon = useMemo(() => {
-    if (!weather) {
-      return Cloud;
-    }
-    return resolveWeatherIcon(weather.weather.icon);
-  }, [weather]);
-
-  const hourlyForecast = weather?.hourlyForecast ?? [];
-  const hourlySummaryText = useMemo(() => {
-    if (hourlyForecast.length === 0) {
-      return "시간별 강수 예보 정보가 아직 없습니다.";
-    }
-
-    const maxProbability = Math.max(
-      ...hourlyForecast.map(
-        (hourlyItem) => hourlyItem.precipitationProbability,
-      ),
-    );
-    const maxTemperature = Math.max(
-      ...hourlyForecast.map((hourlyItem) => hourlyItem.temperature),
-    );
-    if (maxProbability >= 30) {
-      return `비 소식이 있습니다. 향후 12시간 내 최고 기온은 ${maxTemperature.toFixed(0)}°C, 강수 확률은 최대 ${maxProbability.toFixed(0)}% 입니다.`;
-    }
-    return `당분간 큰 비 소식은 없습니다. 향후 12시간 내 최고 기온은 ${maxTemperature.toFixed(0)}°C 입니다.`;
-  }, [hourlyForecast]);
-
-  const hourlyChart = useMemo(
-    () => buildHourlyChartData(hourlyForecast),
-    [hourlyForecast],
+  const hourlyForecast = useMemo(
+    () => (weather?.hourlyForecast ?? []).slice(0, 6),
+    [weather],
   );
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3 text-white">
       {!hideSearch ? (
-        <section className="space-y-3 rounded-2xl border border-white/10 bg-black/20 p-4">
-          <>
-            <p className="text-sm text-white/80">
-              도시명을 입력한 뒤 검색 결과에서 지역을 선택해 오늘 날씨를 조회해
-              주세요.
-            </p>
+        <section className="space-y-2 rounded-xl border border-sky-100/15 bg-slate-950/35 p-3">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-sky-100/65" />
             <Input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="도시명을 입력하세요. 예) Seoul, Busan, Tokyo"
-              className="h-10 border-white/20 bg-white/5 text-white placeholder:text-white/50"
+              placeholder="도시 검색"
+              className="h-9 border-sky-100/20 bg-white/[0.06] pl-9 text-sm text-white placeholder:text-white/55 focus-visible:ring-sky-200/45"
             />
+          </div>
 
-            {!debouncedQuery ? (
-              <p className="text-sm text-white/65">
-                지역명을 입력하면 검색 결과가 표시됩니다.
-              </p>
-            ) : null}
-            {searchLoading ? (
-              <div className="flex items-center gap-2 text-sm text-white/70">
-                <Spinner className="size-4" />
-                지역을 검색 중입니다.
-              </div>
-            ) : null}
-            {searchError ? (
-              <p className="text-sm text-rose-300">{searchError}</p>
-            ) : null}
-            {debouncedQuery &&
-            !searchLoading &&
-            !searchError &&
-            locations.length === 0 ? (
-              <p className="text-sm text-white/65">
-                검색 결과가 없습니다. 조금 더 구체적인 지역명으로 다시 시도해
-                주세요.
-              </p>
-            ) : null}
+          {searchLoading ? (
+            <div className="flex items-center gap-2 text-xs font-medium text-sky-100/80">
+              <Spinner className="size-3.5" />
+              지역을 찾는 중입니다.
+            </div>
+          ) : null}
+          {searchError ? (
+            <p className="text-xs leading-relaxed text-rose-300">
+              {searchError}
+            </p>
+          ) : null}
+          {debouncedQuery &&
+          !searchLoading &&
+          !searchError &&
+          locations.length === 0 ? (
+            <p className="text-xs leading-relaxed text-white/72">
+              검색 결과가 없습니다. 더 구체적인 지역명으로 다시 시도해 주세요.
+            </p>
+          ) : null}
 
-            {locations.length > 0 ? (
-              <div className="grid gap-2 sm:grid-cols-2">
-                {locations.map((location) => {
-                  const isSelected =
-                    selectedLocation &&
-                    selectedLocation.latitude === location.latitude &&
-                    selectedLocation.longitude === location.longitude;
-                  return (
-                    <Button
-                      key={`${location.latitude}:${location.longitude}:${location.name ?? "unknown"}`}
-                      type="button"
-                      variant={isSelected ? "secondary" : "outline"}
-                      className="h-auto justify-start whitespace-normal border-white/20 bg-white/5 px-3 py-2 text-left text-white hover:bg-white/15"
-                      onClick={() => handleSelectLocation(location)}
-                    >
-                      <span className="inline-flex items-start gap-2">
-                        <MapPin className="mt-0.5 size-4 shrink-0" />
-                        <span className="text-sm">
-                          {formatLocationLabel(location)}
-                        </span>
-                      </span>
-                    </Button>
-                  );
-                })}
-              </div>
-            ) : null}
-          </>
+          {locations.length > 0 ? (
+            <div className="themed-scrollbar max-h-32 space-y-1.5 overflow-y-auto pr-1">
+              {locations.map((location) => {
+                const isSelected =
+                  selectedLocation &&
+                  selectedLocation.latitude === location.latitude &&
+                  selectedLocation.longitude === location.longitude;
+                return (
+                  <Button
+                    key={`${location.latitude}:${location.longitude}:${location.name ?? "unknown"}`}
+                    type="button"
+                    variant={isSelected ? "secondary" : "outline"}
+                    className="h-auto w-full justify-start gap-2 rounded-lg border-sky-100/20 bg-white/[0.06] px-2.5 py-2 text-left text-xs font-medium text-white hover:bg-sky-100/15"
+                    onClick={() => handleSelectLocation(location)}
+                  >
+                    <MapPin className="size-3.5 shrink-0 text-sky-100/75" />
+                    <span className="min-w-0 truncate">
+                      {formatLocationLabel(location)}
+                    </span>
+                  </Button>
+                );
+              })}
+            </div>
+          ) : null}
         </section>
       ) : searchError ? (
-        <section className="space-y-3 rounded-2xl border border-white/10 bg-black/20 p-4">
-          <p className="text-sm text-rose-300">{searchError}</p>
+        <section className="rounded-xl border border-rose-300/20 bg-rose-950/20 p-3">
+          <p className="text-xs leading-relaxed text-rose-200">{searchError}</p>
         </section>
       ) : null}
 
-      <section className="rounded-2xl border border-white/10 bg-white/[0.06] p-4">
+      <section className="rounded-2xl border border-sky-100/15 bg-slate-950/25 p-3 shadow-inner shadow-white/[0.03]">
         {!selectedLocation && !weatherLoading && !weather ? (
-          <p className="text-sm text-white/65">
-            먼저 검색 결과에서 지역을 선택해 주세요.
-          </p>
+          <p className="text-sm text-white/65">지역을 선택해 주세요.</p>
         ) : null}
 
         {weatherLoading ? (
@@ -504,169 +480,170 @@ export default function WeatherModalContent({
         ) : null}
 
         {weatherError ? (
-          <p className="text-sm text-rose-300">{weatherError}</p>
+          <p className="text-sm leading-relaxed text-rose-300">
+            {weatherError}
+          </p>
         ) : null}
 
         {weather ? (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <p className="text-sm text-white/70">지역</p>
-                <p className="text-xl font-semibold text-white">
-                  {formatLocationLabel(weather.location)}
-                </p>
-                <p className="text-xs text-white/60">
-                  관측 시각:{" "}
-                  {formatObservedAt(
-                    weather.current.observedAt,
-                    weather.location.timezone,
-                  )}
-                </p>
+          <div className="space-y-3">
+            <div
+              className={cn(
+                "rounded-2xl border p-3 transition-colors duration-300",
+                getObservedTimeBackgroundClassName(weather),
+              )}
+            >
+              <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-100/85">
+                  <MapPin className="size-3.5" />
+                  <span className="truncate">
+                    {formatLocationLabel(weather.location)}
+                  </span>
+                </div>
+                <div className="mt-1 flex items-end gap-2">
+                  <p className="text-3xl font-semibold leading-none text-white">
+                    {formatTemperature(weather.current.temperature, 0)}
+                  </p>
+                  <p className="pb-1 text-sm font-semibold text-white/80">
+                    체감{" "}
+                    {formatTemperature(weather.current.apparentTemperature, 0)}
+                  </p>
+                </div>
               </div>
-              <div className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2">
-                <WeatherIcon className="size-5 text-white/90" />
-                <span className="text-sm font-medium text-white">
+
+              <div className="shrink-0 rounded-2xl border border-sky-100/20 bg-white/[0.1] px-3 py-1.5 text-center shadow-sm shadow-black/20">
+                <WeatherIconBadge
+                  status={weather.weather}
+                  className="mx-auto size-7 text-sky-50"
+                />
+                <p className="mt-1 max-w-20 truncate text-sm font-bold text-white">
                   {weather.weather.label}
-                </span>
+                </p>
+              </div>
               </div>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="rounded-xl border border-white/10 bg-black/25 p-3">
-                <p className="text-xs text-white/60">현재 기온 / 체감 온도</p>
-                <p className="mt-1 text-lg font-semibold text-white">
-                  {formatTemperature(weather.current.temperature)} /{" "}
-                  {formatTemperature(weather.current.apparentTemperature)}
+            <div className="grid grid-cols-2 gap-2">
+              <div className="flex min-h-16 flex-col justify-center rounded-xl border border-sky-100/15 bg-white/[0.07] p-2 shadow-sm shadow-black/10">
+                <p className="text-[11px] font-semibold text-white/70">
+                  최고 / 최저
                 </p>
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-white">
+                  <span className="inline-flex items-center gap-0.5">
+                    <ArrowUp className="size-3.5 text-rose-200" />
+                    {formatTemperature(weather.temperature.max, 0)}
+                  </span>
+                  <span className="text-white/45">/</span>
+                  <span className="inline-flex items-center gap-0.5">
+                    <ArrowDown className="size-3.5 text-sky-200" />
+                    {formatTemperature(weather.temperature.min, 0)}
+                  </span>
+                </div>
               </div>
-              <div className="rounded-xl border border-white/10 bg-black/25 p-3">
-                <p className="text-xs text-white/60">오늘 최고 / 최저</p>
-                <p className="mt-1 text-lg font-semibold text-white">
-                  {formatTemperature(weather.temperature.max)} /{" "}
-                  {formatTemperature(weather.temperature.min)}
-                </p>
-              </div>
-            </div>
-
-            <div className="grid gap-2 sm:grid-cols-2">
-              <div className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white/85">
-                <Droplets className="size-4" />
-                강수 확률 {weather.precipitationProbability.toFixed(1)}%
-              </div>
-              <div className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white/85">
-                <Droplets className="size-4" />
-                습도 {weather.humidity.toFixed(1)}%
-              </div>
-              <div className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white/85">
-                <Thermometer className="size-4" />
-                강수량 {weather.precipitation.toFixed(1)}mm
-              </div>
-              <div className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white/85">
-                <Wind className="size-4" />
-                풍속 {weather.windSpeed.toFixed(1)}km/h
-              </div>
-              <div className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white/85">
-                <Sunrise className="size-4" />
-                일출{" "}
-                {formatSunTime(
+              <WeatherMetric
+                icon={<Umbrella className="size-4 text-sky-300" />}
+                label="강수량"
+                value={`${DETAIL_NUMBER_FORMAT.format(
+                  weather.precipitation,
+                )}mm`}
+              />
+              <WeatherMetric
+                icon={<Sun className="size-4 text-amber-300" />}
+                label="자외선 강도"
+                value={DETAIL_NUMBER_FORMAT.format(weather.uvIndex)}
+              />
+              <WeatherMetric
+                icon={<Droplets className="size-4 text-cyan-200" />}
+                label="습도"
+                value={`${DETAIL_NUMBER_FORMAT.format(weather.humidity)}%`}
+              />
+              <WeatherMetric
+                icon={<Eye className="size-4 text-sky-200" />}
+                label="가시거리"
+                value={formatVisibility(weather.visibility)}
+              />
+              <WeatherMetric
+                icon={<Wind className="size-4 text-slate-200" />}
+                label="풍속"
+                value={`${DETAIL_NUMBER_FORMAT.format(weather.windSpeed)}km/h`}
+              />
+              <WeatherMetric
+                icon={<Sunrise className="size-4 text-orange-200" />}
+                label="일출"
+                value={formatSunTime(
                   weather.sunTimes?.sunrise ?? null,
                   weather.location.timezone,
                 )}
-              </div>
-              <div className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white/85">
-                <Sunset className="size-4" />
-                일몰{" "}
-                {formatSunTime(
+              />
+              <WeatherMetric
+                icon={<Sunset className="size-4 text-violet-200" />}
+                label="일몰"
+                value={formatSunTime(
                   weather.sunTimes?.sunset ?? null,
                   weather.location.timezone,
                 )}
-              </div>
+              />
             </div>
 
-            <section className="overflow-hidden rounded-[2rem] border border-white/20 bg-[radial-gradient(circle_at_20%_20%,rgba(168,223,255,0.34),transparent_60%),linear-gradient(180deg,rgba(140,197,236,0.35)_0%,rgba(112,175,219,0.2)_42%,rgba(97,175,152,0.35)_100%)] p-4">
-              <p className="text-2xl font-semibold leading-snug text-white/95 sm:text-[2rem]">
-                {hourlySummaryText}
-              </p>
-              <div className="my-4 h-px bg-white/25" />
-
-              {hourlyForecast.length === 0 ? (
-                <p className="text-sm text-white/85">
-                  시간별 예보 데이터가 없어 타임라인을 표시할 수 없습니다. 다시
-                  조회해 주세요.
-                </p>
-              ) : (
-                <div className="overflow-x-auto pb-2">
-                  <div className="min-w-max">
-                    <div className="grid auto-cols-[74px] grid-flow-col text-center">
-                      {hourlyForecast.map((hourlyItem, index) => {
-                        const HourIcon = resolveWeatherIcon(
-                          hourlyItem.weather.icon,
-                        );
-                        return (
-                          <div
-                            key={`${hourlyItem.time ?? "unknown"}:${index}`}
-                            className="space-y-2 px-1"
-                          >
-                            <p className="text-sm font-medium text-white/80">
-                              {formatHourlyTimeLabel(hourlyItem.time)}
-                            </p>
-                            <div className="flex justify-center">
-                              <HourIcon className="size-8 text-white/90" />
-                            </div>
-                            <p className="text-[2rem] font-semibold leading-none text-white">
-                              {hourlyItem.temperature.toFixed(0)}°
-                            </p>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    <div className="mt-2 px-1">
-                      <svg
-                        width={hourlyChart.svgWidth}
-                        height={52}
-                        viewBox={`0 0 ${hourlyChart.svgWidth} 52`}
-                        className="overflow-visible"
-                        aria-hidden
-                      >
-                        <polyline
-                          fill="none"
-                          stroke="rgba(251,237,128,0.92)"
-                          strokeWidth="3"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          points={hourlyChart.points}
-                        />
-                        {hourlyChart.circles.map((point, index) => (
-                          <circle
-                            key={index}
-                            cx={point.x}
-                            cy={point.y}
-                            r="4"
-                            fill="rgba(255,255,255,0.95)"
-                          />
-                        ))}
-                      </svg>
-                    </div>
-
-                    <div className="mt-1 grid auto-cols-[74px] grid-flow-col text-center text-sm text-white/85">
-                      {hourlyForecast.map((hourlyItem, index) => (
-                        <div
-                          key={`${hourlyItem.time ?? "unknown"}:probability:${index}`}
-                          className="inline-flex items-center justify-center gap-1 px-1"
-                        >
-                          <Droplets className="size-4 text-white/75" />
-                          {hourlyItem.precipitationProbability.toFixed(0)}%
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+            {hourlyForecast.length > 0 ? (
+              <section className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-bold text-white">
+                    시간별 예보
+                  </p>
+                  <p className="text-[11px] font-semibold text-white/60">
+                    최대 6시간
+                  </p>
                 </div>
-              )}
-            </section>
+                <div className="themed-scrollbar flex gap-2 overflow-x-auto pb-2">
+                  {hourlyForecast.map((hourlyItem, index) => (
+                    <div
+                      key={`${hourlyItem.time ?? "unknown"}:${index}`}
+                      className="min-w-16 rounded-xl border border-sky-100/15 bg-white/[0.07] px-2 py-1.5 text-center"
+                    >
+                      <p className="text-[11px] font-semibold text-white/72">
+                        {formatHourlyTimeLabel(hourlyItem.time)}
+                      </p>
+                      <WeatherIconBadge
+                        status={hourlyItem.weather}
+                        className="mx-auto mt-1 size-[18px] text-sky-50"
+                      />
+                      <p className="mt-0.5 text-sm font-semibold text-white">
+                        {formatTemperature(hourlyItem.temperature, 0)}
+                      </p>
+                      <div className="mt-0.5 flex items-center justify-center gap-0.5 text-[11px] font-semibold text-sky-100/85">
+                        <Droplets className="size-3" />
+                        {hourlyItem.precipitationProbability.toFixed(0)}%
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ) : null}
           </div>
         ) : null}
       </section>
+    </div>
+  );
+}
+
+function WeatherMetric({
+  icon,
+  label,
+  value,
+}: {
+  icon: ReactNode;
+  label: string;
+  value: string;
+}) {
+  return (
+    <div className="flex min-h-16 items-center gap-2 rounded-xl border border-sky-100/15 bg-white/[0.07] px-2 py-1.5 shadow-sm shadow-black/10">
+      <div className="shrink-0">{icon}</div>
+      <div className="min-w-0">
+        <p className="text-[11px] font-semibold text-white/68">{label}</p>
+        <p className="truncate text-sm font-bold text-white">{value}</p>
+      </div>
     </div>
   );
 }

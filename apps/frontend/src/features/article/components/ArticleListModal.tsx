@@ -55,7 +55,7 @@ export default function ArticleListModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="max-h-[60vh] overflow-y-auto px-8 pb-8 pt-2">
+        <div className="themed-scrollbar max-h-[60vh] overflow-y-auto px-8 pb-8 pt-2">
           {hasArticles ? (
             <div className="grid gap-3">
               {articles.map((article) => (

@@ -31,8 +31,8 @@ const INFO_MODAL_CONTENTS: Record<InfoModalType, InfoModalContent> = {
     body: null,
   },
   weather: {
-    title: "날씨 관련 정보",
-    description: "도시명을 검색하고 선택하면 오늘 날씨를 조회할 수 있습니다.",
+    title: "날씨 정보",
+    description: "",
     body: null,
   },
 };
@@ -66,6 +66,9 @@ export function InfoModalHost() {
   }
 
   const content = INFO_MODAL_CONTENTS[infoModal.type];
+  const isWeatherWithoutSearch =
+    infoModal.type === "weather" &&
+    Boolean(infoModal.payload?.weatherHideSearch);
   const body = (() => {
     if (infoModal.type === "personalized_issues") {
       return (
@@ -99,6 +102,8 @@ export function InfoModalHost() {
       open={infoModal.open}
       title={content.title}
       description={content.description}
+      variant={infoModal.type === "weather" ? "weather" : "default"}
+      bodyScrollable={!isWeatherWithoutSearch}
       onOpenChange={(open) => {
         if (!open) {
           closeInfoModal();
