@@ -2,6 +2,7 @@ import type { ChatIntent } from "@/features/main/components/chatbot/intent/chatb
 import type { InfoModalType } from "@/store/ui-store";
 import type {
   ChatAction,
+  ChatExampleCard,
   ChatInputSource,
   ChatMessage,
 } from "@/features/main/components/chatbot/core/chatbot.types";
@@ -23,6 +24,45 @@ const SUPPORTED_REQUEST_EXAMPLES = [
   '"미국 이슈 알려줘"',
   '"오늘 주요 이슈 보여줘"',
   '"서울 날씨 어때?"',
+];
+
+const CAPABILITY_EXAMPLE_CARDS: ChatExampleCard[] = [
+  {
+    title: "국가별 이슈",
+    description: "지원 국가의 현재 이슈를 열고, 번호나 제목으로 깊게 볼 수 있어요.",
+    examples: [
+      { label: "대한민국 이슈", inputText: "대한민국 이슈 알려줘" },
+      { label: "미국 2번 이슈", inputText: "미국 2번 이슈 보여줘" },
+      { label: "일본 이슈 설명", inputText: "일본 이슈 설명해줘" },
+    ],
+  },
+  {
+    title: "맞춤/글로벌 이슈",
+    description: "나와 관련된 이슈나 전 세계 주요 이슈를 모달로 볼 수 있어요.",
+    examples: [
+      { label: "맞춤 이슈", inputText: "나와 관련된 이슈 보여줘" },
+      { label: "전국적인 이슈", inputText: "전국적인 이슈 알려줘" },
+      { label: "오늘 주요 이슈", inputText: "오늘 주요 이슈 보여줘" },
+    ],
+  },
+  {
+    title: "날씨",
+    description: "도시나 국가 이름으로 날씨를 검색하고 지도 위치까지 이어서 볼 수 있어요.",
+    examples: [
+      { label: "서울 날씨", inputText: "서울 날씨 어때?" },
+      { label: "도쿄 내일 날씨", inputText: "도쿄 내일 날씨 알려줘" },
+      { label: "뉴욕 기온", inputText: "뉴욕 기온 알려줘" },
+    ],
+  },
+  {
+    title: "화면 조작",
+    description: "지구본, 지도, 현재 시간, 창 닫기 같은 화면 명령도 처리해요.",
+    examples: [
+      { label: "지구본으로", inputText: "지구본으로" },
+      { label: "2D 지도로", inputText: "2d로" },
+      { label: "상단 시간 현재로", inputText: "현재 시간으로 맞춰줘" },
+    ],
+  },
 ];
 
 function createInfoModalAction(
@@ -64,6 +104,7 @@ export function createMessage(
   text: string,
   actions?: ChatAction[],
   options?: {
+    exampleCards?: ChatExampleCard[];
     source?: ChatInputSource;
     speechText?: string;
     status?: ChatMessage["status"];
@@ -76,6 +117,7 @@ export function createMessage(
     status: options?.status,
     speechText: options?.speechText,
     actions,
+    exampleCards: options?.exampleCards,
     source: options?.source,
   };
 }
@@ -250,6 +292,14 @@ function formatSupportedRequestExamples() {
 }
 
 export function summarizeIntent(intent: ChatIntent) {
+  if (intent.type === "CAPABILITY_HELP") {
+    return "도움말";
+  }
+
+  if (intent.type === "BOT_IDENTITY") {
+    return "자기소개";
+  }
+
   if (intent.type === "GREETING") {
     return "인사";
   }
@@ -421,7 +471,26 @@ export function buildMultiIntentReply(params: {
 
 export function buildModalReply(
   intent: ChatIntent,
-): Pick<ChatMessage, "text" | "actions" | "speechText"> {
+): Pick<ChatMessage, "text" | "actions" | "exampleCards" | "speechText"> {
+  if (intent.type === "CAPABILITY_HELP") {
+    return {
+      text: "궁금한 내용을 선택하거나, 아래 예시처럼 바로 질문해 주세요.",
+      speechText:
+        "국가별 이슈, 맞춤 이슈, 주요 글로벌 이슈, 날씨, 화면 조작을 도와드릴 수 있어요.",
+      exampleCards: CAPABILITY_EXAMPLE_CARDS,
+      actions: INFO_MODAL_ACTIONS,
+    };
+  }
+
+  if (intent.type === "BOT_IDENTITY") {
+    return {
+      text: "저는 보니에요. 지구본과 지도 위에서 국가별 이슈, 맞춤 이슈, 주요 글로벌 이슈, 날씨를 빠르게 찾아드리는 AI 도우미입니다.\n\n편하게 보니라고 불러주세요.",
+      speechText:
+        "저는 보니에요. 국가별 이슈와 날씨를 도와드리는 AI 도우미입니다.",
+      actions: INFO_MODAL_ACTIONS,
+    };
+  }
+
   if (intent.type === "GREETING") {
     return {
       text: '안녕하세요. 국가별 이슈와 날씨를 빠르게 안내해드릴게요.\n\n"오늘 주요 이슈 보여줘", "서울 날씨 어때?", "나에게 중요한 이슈 보여줘"처럼 입력해 보세요.',

@@ -716,6 +716,8 @@ export function useChatbotIntentRunner(options: UseChatbotIntentRunnerOptions) {
       botReply = buildModalReply(intent);
       handled =
         intent.type === "GREETING" ||
+        intent.type === "BOT_IDENTITY" ||
+        intent.type === "CAPABILITY_HELP" ||
         intent.type === "THANKS" ||
         intent.type === "PERSONAL_ISSUE" ||
         intent.type === "WORLD_TOP_ISSUE" ||

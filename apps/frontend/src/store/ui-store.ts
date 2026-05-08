@@ -69,6 +69,7 @@ type UiState = {
   speechAnswerEnabled: boolean;
   speechAnswerPreviewRequestId: number;
   chatbotPanelOpen: boolean;
+  onboardingModalOpen: boolean;
   selectedDateIso: string | null;
   selectedDateTimeIso: string | null;
   pendingIssueFocus: PendingIssueFocus | null;
@@ -86,6 +87,8 @@ type UiState = {
   setSpeechAnswerEnabled: (enabled: boolean) => void;
   requestSpeechAnswerPreview: () => void;
   setChatbotPanelOpen: (open: boolean) => void;
+  openOnboardingModal: () => void;
+  closeOnboardingModal: () => void;
   setSelectedDateIso: (dateIso: string | null) => void;
   setSelectedDateTimeIso: (dateTimeIso: string | null) => void;
   toggleChatbotPanel: () => void;
@@ -194,6 +197,7 @@ export const useUiStore = create<UiState>((set) => ({
   speechAnswerEnabled: false,
   speechAnswerPreviewRequestId: 0,
   chatbotPanelOpen: false,
+  onboardingModalOpen: false,
   selectedDateIso: null,
   selectedDateTimeIso: null,
   pendingIssueFocus: null,
@@ -214,6 +218,8 @@ export const useUiStore = create<UiState>((set) => ({
       speechAnswerPreviewRequestId: state.speechAnswerPreviewRequestId + 1,
     })),
   setChatbotPanelOpen: (open) => set({ chatbotPanelOpen: open }),
+  openOnboardingModal: () => set({ onboardingModalOpen: true }),
+  closeOnboardingModal: () => set({ onboardingModalOpen: false }),
   setSelectedDateIso: (dateIso) => set({ selectedDateIso: dateIso }),
   setSelectedDateTimeIso: (dateTimeIso) =>
     set({ selectedDateTimeIso: dateTimeIso }),

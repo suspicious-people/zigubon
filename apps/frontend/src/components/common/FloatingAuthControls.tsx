@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
 import {
   Bell,
   ChevronRight,
@@ -217,7 +216,6 @@ function DetailToggle({
 }
 
 export default function FloatingAuthControls() {
-  const router = useRouter();
   const [isMenuVisible, setIsMenuVisible] = useState(false);
   const [activeGroup, setActiveGroup] = useState<MenuGroupKey | null>(null);
   const [microphoneStatus, setMicrophoneStatus] =
@@ -246,6 +244,7 @@ export default function FloatingAuthControls() {
   const openLoginModal = useUiStore((state) => state.openLoginModal);
   const openMyPageModal = useUiStore((state) => state.openMyPageModal);
   const openSignupStepModal = useUiStore((state) => state.openSignupStepModal);
+  const openOnboardingModal = useUiStore((state) => state.openOnboardingModal);
   const closeModal = useUiStore((state) => state.closeModal);
 
   const isLoginModalOpen = activeModal === "login";
@@ -407,7 +406,7 @@ export default function FloatingAuthControls() {
             icon={Compass}
             label="온보딩"
             description="관심사 설정"
-            onClick={runDetailAction(() => router.push("/onboarding-preview"))}
+            onClick={runDetailAction(openOnboardingModal)}
           />
         </DetailPanel>
       );

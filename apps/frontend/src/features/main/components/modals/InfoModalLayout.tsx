@@ -69,7 +69,7 @@ export function InfoModalLayout({
           isWeatherVariant &&
             (isMinimized
               ? "!w-max !max-w-[calc(100vw-1rem)]"
-              : "w-[min(44rem,calc(100%-1rem))]"),
+              : "w-[min(38rem,calc(100%-1rem))]"),
         )}
         style={
           isWeatherVariant && isMinimized

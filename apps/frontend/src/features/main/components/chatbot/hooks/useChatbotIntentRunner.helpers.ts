@@ -38,6 +38,7 @@ export type WeatherHistoryReferenceResult = {
 
 const WEATHER_HISTORY_REFERENCE_CONTEXT_REGEX =
   /(말한|물어본|조회한|검색한|봤던|본|보여준|나라|지역|곳|위치|기록)/;
+const WEATHER_CHATBOT_REPLY_MAX_LENGTH = 100;
 
 export function resolveWeatherHistoryReference(
   input: string,
@@ -281,9 +282,14 @@ export async function buildWeatherQaReply({
     throw new Error(response.error?.message ?? "Weather QA failed");
   }
 
+  const answerText = limitWeatherChatbotReplyText(response.data.answerText);
+  const speechText = limitWeatherChatbotReplyText(
+    response.data.speechText || response.data.answerText,
+  );
+
   return {
-    text: response.data.answerText,
-    speechText: response.data.speechText || response.data.answerText,
+    text: answerText,
+    speechText,
   };
 }
 
@@ -329,11 +335,13 @@ export async function buildWeatherReplyForLocation({
     });
   }
 
-  const speechText = await resolveWeatherSpeechText(
-    location,
-    payload,
-    traceId,
-    logChatbotTiming,
+  const speechText = limitWeatherChatbotReplyText(
+    await resolveWeatherSpeechText(
+      location,
+      payload,
+      traceId,
+      logChatbotTiming,
+    ),
   );
 
   return {
@@ -382,10 +390,8 @@ export async function buildWeatherForecastReplyForLocation({
     ...payload,
     weatherSelectedDateKey: selectedDateKey,
   };
-  const speechText = buildWeatherForecastSpeechText(
-    forecast,
-    selectedDaily,
-    dateLabel,
+  const speechText = limitWeatherChatbotReplyText(
+    buildWeatherForecastSpeechText(forecast, selectedDaily, dateLabel),
   );
 
   return {
@@ -479,6 +485,17 @@ export async function resolveWeatherSpeechText(
     logChatbotTiming(traceId, "weather_speech_summary_failed");
     return fallbackSpeechText;
   }
+}
+
+function limitWeatherChatbotReplyText(text: string) {
+  const normalized = text.replace(/\s+/g, " ").trim();
+  if (normalized.length <= WEATHER_CHATBOT_REPLY_MAX_LENGTH) {
+    return normalized;
+  }
+
+  return `${normalized
+    .slice(0, WEATHER_CHATBOT_REPLY_MAX_LENGTH - 3)
+    .trimEnd()}...`;
 }
 
 export function resolveMapWeatherLocation(mapViewContext: MapViewContext) {

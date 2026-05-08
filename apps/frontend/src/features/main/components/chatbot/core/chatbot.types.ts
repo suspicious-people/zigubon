@@ -55,6 +55,15 @@ export type ChatAction =
       decision: ChatbotConfirmationDecision;
     };
 
+export type ChatExampleCard = {
+  title: string;
+  description: string;
+  examples: Array<{
+    label: string;
+    inputText: string;
+  }>;
+};
+
 export type ChatMessage = {
   id: string;
   role: "bot" | "user";
@@ -62,10 +71,14 @@ export type ChatMessage = {
   status?: "typing";
   speechText?: string;
   actions?: ChatAction[];
+  exampleCards?: ChatExampleCard[];
   source?: ChatInputSource;
 };
 
-export type ChatbotReply = Pick<ChatMessage, "text" | "actions" | "speechText">;
+export type ChatbotReply = Pick<
+  ChatMessage,
+  "text" | "actions" | "exampleCards" | "speechText"
+>;
 
 export type ChatbotRunResult = {
   botReply: ChatbotReply;

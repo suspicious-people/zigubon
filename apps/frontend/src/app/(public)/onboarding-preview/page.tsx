@@ -137,7 +137,15 @@ const toSignupProfile = (onboarding: OnboardingResponse): SignupProfile => {
   };
 };
 
-export default function OnboardingPreviewPage() {
+type OnboardingPreviewExperienceProps = {
+  mode?: "page" | "modal";
+  onRequestClose?: () => void;
+};
+
+export function OnboardingPreviewExperience({
+  mode = "page",
+  onRequestClose,
+}: OnboardingPreviewExperienceProps = {}) {
   const router = useRouter();
   const authStatus = useAuthStore((state) => state.authStatus);
   const linkedProvider = useAuthStore((state) => state.linkedProvider);
@@ -158,6 +166,20 @@ export default function OnboardingPreviewPage() {
   const [isConfirmingLink, setIsConfirmingLink] = useState(false);
   const [linkErrorMessage, setLinkErrorMessage] = useState<string | null>(null);
   const isSignupModalOpen = isSignupModalActive(activeModal);
+
+  const goMain = (navigation: "push" | "replace" = "push") => {
+    if (onRequestClose) {
+      onRequestClose();
+      return;
+    }
+
+    if (navigation === "replace") {
+      router.replace("/main");
+      return;
+    }
+
+    router.push("/main");
+  };
 
   useEffect(() => {
     try {
@@ -356,7 +378,7 @@ export default function OnboardingPreviewPage() {
         title: isSignupPending ? "회원가입 완료" : "온보딩 저장 완료",
         description: "맞춤 이슈 요약에 반영됩니다.",
       });
-      router.push("/main");
+      goMain();
     } catch (error) {
       toast({
         title: "온보딩 저장 실패",
@@ -373,7 +395,7 @@ export default function OnboardingPreviewPage() {
   const handleExit = () => {
     setProfile(initialPreviewProfile);
     setStep(1);
-    router.push("/main");
+    goMain();
   };
 
   const clearLinkConfirmSession = () => {
@@ -443,7 +465,7 @@ export default function OnboardingPreviewPage() {
         title: "계정 연동 완료",
         description: "기존 계정으로 로그인되었습니다.",
       });
-      router.replace("/main");
+      goMain("replace");
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "계정 연동에 실패했습니다.";
@@ -463,8 +485,8 @@ export default function OnboardingPreviewPage() {
     ? SOCIAL_PROVIDER_LABEL[linkConfirmState.targetProvider]
     : "";
 
-  return (
-    <main className="pointer-events-auto min-h-screen text-white">
+  const content = (
+    <>
       <OnboardingCockpitFrame>
         <OnboardingSurvey
           profile={profile}
@@ -631,6 +653,29 @@ export default function OnboardingPreviewPage() {
           )}
         </DialogContent>
       </Dialog>
+    </>
+  );
+
+  if (mode === "modal") {
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="온보딩"
+        className="pointer-events-auto fixed inset-0 z-[80] min-h-screen overflow-hidden bg-[#020711]/74 text-white backdrop-blur-[2px]"
+      >
+        {content}
+      </div>
+    );
+  }
+
+  return (
+    <main className="pointer-events-auto min-h-screen text-white">
+      {content}
     </main>
   );
+}
+
+export default function OnboardingPreviewPage() {
+  return <OnboardingPreviewExperience />;
 }

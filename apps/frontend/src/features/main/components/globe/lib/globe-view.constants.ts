@@ -1,4 +1,5 @@
 export const PLACE_FOCUS_GLOBE_ALTITUDE = 0.34;
+export const MAP_RETURN_GLOBE_ALTITUDE = 1.35;
 export const MAP_GLOBE_CENTER_ENTRY_ZOOM = 6;
 export const MAP_PLACE_ENTRY_ZOOM = 14;
 export const MAP_EXIT_TO_GLOBE_ZOOM = 6;

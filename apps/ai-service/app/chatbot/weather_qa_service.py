@@ -14,6 +14,8 @@ from app.core.config import settings
 
 logger = logging.getLogger("ai_service.chatbot.weather_qa")
 
+MAX_WEATHER_RESPONSE_CHARS = 100
+
 
 class WeatherQaRequest(BaseModel):
     question: str
@@ -143,7 +145,8 @@ Rules:
 - Answer in Korean.
 - Do not hard-code fixed example answers.
 - Do not invent current weather observations that are not in the payload.
-- Keep the answer concise: 2 to 5 short paragraphs.
+- Keep the answer within 100 Korean characters including spaces.
+- Use 1 to 2 short sentences.
 - Mention the basis, such as "현재 관측값 기준" or "일반 기상 지식 기준", when helpful.
 - Do not output JSON, markdown tables, or bullet lists.
 """.strip()
@@ -240,14 +243,24 @@ def _cleanup_answer_text(content: str) -> str:
         if normalized.lower().startswith("text"):
             normalized = normalized[4:]
     normalized = normalized.strip().strip('"').strip("'")
-    return re.sub(r"\n{3,}", "\n\n", normalized)
+    normalized = re.sub(r"\s+", " ", normalized).strip()
+    return _limit_text(normalized, MAX_WEATHER_RESPONSE_CHARS)
 
 
 def _build_speech_text(answer_text: str) -> str:
     compact = re.sub(r"\s+", " ", answer_text).strip()
-    if len(compact) <= 220:
+    if len(compact) <= MAX_WEATHER_RESPONSE_CHARS:
         return compact
-    sentence_match = re.match(r"^(.{1,220}?[.!?。]|.{1,220}?다\.)", compact)
+    sentence_match = re.match(
+        rf"^(.{{1,{MAX_WEATHER_RESPONSE_CHARS}}}?[.!?。]|.{{1,{MAX_WEATHER_RESPONSE_CHARS}}}?다\.)",
+        compact,
+    )
     if sentence_match:
         return sentence_match.group(1).strip()
-    return compact[:220].rstrip() + "..."
+    return _limit_text(compact, MAX_WEATHER_RESPONSE_CHARS)
+
+
+def _limit_text(text: str, max_chars: int) -> str:
+    if len(text) <= max_chars:
+        return text
+    return text[: max_chars - 3].rstrip() + "..."

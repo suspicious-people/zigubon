@@ -1,5 +1,7 @@
 import type { ChatIntent } from "@/features/main/components/chatbot/intent/chatbot.intent.types";
 import {
+  BOT_IDENTITY_REGEX,
+  CAPABILITY_HELP_REGEX,
   CLEAR_CHAT_MESSAGES_REGEX,
   CLOSE_CHATBOT_PANEL_REGEX,
   CLOSE_MODAL_REGEX,
@@ -27,6 +29,8 @@ type CommandIntent = Extract<
   ChatIntent,
   {
     type:
+      | "BOT_IDENTITY"
+      | "CAPABILITY_HELP"
       | "GREETING"
       | "THANKS"
       | "LOGOUT"
@@ -62,6 +66,20 @@ function parseReadTextAloud(input: string) {
 
 export function detectCommandIntent(input: string): CommandIntent | null {
   const trimmedInput = input.trim();
+
+  if (BOT_IDENTITY_REGEX.test(trimmedInput)) {
+    return {
+      type: "BOT_IDENTITY",
+      rawInput: trimmedInput,
+    };
+  }
+
+  if (CAPABILITY_HELP_REGEX.test(trimmedInput)) {
+    return {
+      type: "CAPABILITY_HELP",
+      rawInput: trimmedInput,
+    };
+  }
 
   if (GREETING_REGEX.test(trimmedInput)) {
     return {

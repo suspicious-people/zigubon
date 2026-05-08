@@ -4,6 +4,8 @@ import type {
 } from "@/features/main/components/globe.types";
 
 export type IntentType =
+  | "BOT_IDENTITY"
+  | "CAPABILITY_HELP"
   | "GREETING"
   | "THANKS"
   | "CLOSE_MODAL"
@@ -59,6 +61,14 @@ type BaseIntent = {
 
 export type PersonalIssueIntent = BaseIntent & {
   type: "PERSONAL_ISSUE";
+};
+
+export type BotIdentityIntent = BaseIntent & {
+  type: "BOT_IDENTITY";
+};
+
+export type CapabilityHelpIntent = BaseIntent & {
+  type: "CAPABILITY_HELP";
 };
 
 export type GreetingIntent = BaseIntent & {
@@ -218,6 +228,8 @@ export type UnknownIntent = BaseIntent & {
 };
 
 export type ChatIntent =
+  | BotIdentityIntent
+  | CapabilityHelpIntent
   | GreetingIntent
   | ThanksIntent
   | CloseModalIntent

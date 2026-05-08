@@ -62,6 +62,7 @@ const CHATBOT_SESSION_STORAGE_KEY = "earth:main-chatbot-session:v1";
 const CHATBOT_SESSION_MAX_AGE_MS = 30 * 60 * 1000;
 const CHATBOT_SESSION_MESSAGE_LIMIT = 50;
 const MINIMIZED_CHATBOT_SIZE = 64;
+const CHATBOT_PANEL_WIDTH = 384;
 
 type ChatLlmContext = {
   previousIntent: IntentType | null;
@@ -99,6 +100,8 @@ type MinimizedChatbotDragState = {
   originY: number;
   hasMoved: boolean;
 };
+
+type ChatbotPanelDragState = MinimizedChatbotDragState;
 
 function createChatbotTraceId() {
   return `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -341,12 +344,19 @@ export function MainChatbotPanel() {
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
   const [chatbotSessionReady, setChatbotSessionReady] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
+  const [panelPosition, setPanelPosition] = useState({
+    x: 86,
+    y: 24,
+  });
+  const [panelHeight, setPanelHeight] = useState<number | null>(null);
   const [minimizedPosition, setMinimizedPosition] = useState({
     x: 96,
     y: 96,
   });
+  const panelRef = useRef<HTMLElement | null>(null);
   const messageListRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const panelDragStateRef = useRef<ChatbotPanelDragState | null>(null);
   const minimizedDragStateRef = useRef<MinimizedChatbotDragState | null>(null);
   const pendingBotMessageIdRef = useRef<string | null>(null);
   const submitChatRequestRef = useRef<
@@ -461,6 +471,7 @@ export function MainChatbotPanel() {
   };
 
   const minimizeChatbotPanelFromIntent = () => {
+    setMinimizedPosition(getMinimizedPositionFromPanel());
     setIsMinimized(true);
     setChatbotPanelOpen(false);
   };
@@ -536,21 +547,23 @@ export function MainChatbotPanel() {
   }, [isOpen]);
 
   useEffect(() => {
-    if (!isMinimized) {
-      return;
-    }
-
     const handleResize = () => {
+      const nextPanelHeight = getDefaultPanelHeight();
+      setPanelHeight(nextPanelHeight);
+      setPanelPosition((current) =>
+        clampPanelPosition(current.x, current.y, undefined, nextPanelHeight),
+      );
       setMinimizedPosition((current) =>
         clampMinimizedPosition(current.x, current.y),
       );
     };
 
+    handleResize();
     window.addEventListener("resize", handleResize);
     return () => {
       window.removeEventListener("resize", handleResize);
     };
-  }, [isMinimized]);
+  }, []);
 
   const detectIntent = (
     rawInput: string,
@@ -688,6 +701,7 @@ export function MainChatbotPanel() {
 
   const createBotMessageFromReply = (reply: ChatbotReply) =>
     createMessage("bot", reply.text, reply.actions, {
+      exampleCards: reply.exampleCards,
       speechText: reply.speechText,
     });
 
@@ -1066,6 +1080,43 @@ export function MainChatbotPanel() {
     setChatbotPanelOpen(false);
   };
 
+  function getDefaultPanelMargin() {
+    if (typeof window === "undefined") {
+      return 24;
+    }
+
+    return window.innerWidth >= 640 ? 24 : 16;
+  }
+
+  function getDefaultPanelHeight() {
+    if (typeof window === "undefined") {
+      return 640;
+    }
+
+    const margin = getDefaultPanelMargin();
+    return Math.max(420, window.innerHeight - margin * 2);
+  }
+
+  function clampPanelPosition(
+    x: number,
+    y: number,
+    width = panelRef.current?.offsetWidth ?? CHATBOT_PANEL_WIDTH,
+    height = panelRef.current?.offsetHeight ?? panelHeight ?? 640,
+  ) {
+    if (typeof window === "undefined") {
+      return { x, y };
+    }
+
+    const margin = 12;
+    const maxX = Math.max(margin, window.innerWidth - width - margin);
+    const maxY = Math.max(margin, window.innerHeight - height - margin);
+
+    return {
+      x: Math.min(Math.max(margin, x), maxX),
+      y: Math.min(Math.max(margin, y), maxY),
+    };
+  }
+
   function clampMinimizedPosition(x: number, y: number) {
     if (typeof window === "undefined") {
       return { x, y };
@@ -1084,14 +1135,92 @@ export function MainChatbotPanel() {
     };
   }
 
+  function getMinimizedPositionFromPanel() {
+    return clampMinimizedPosition(panelPosition.x + 16, panelPosition.y + 16);
+  }
+
   const handleMinimizePanel = () => {
+    setMinimizedPosition(getMinimizedPositionFromPanel());
     setIsMinimized(true);
     setChatbotPanelOpen(false);
   };
 
   const handleRestorePanel = () => {
+    setPanelPosition(
+      clampPanelPosition(minimizedPosition.x, minimizedPosition.y),
+    );
     setIsMinimized(false);
     setChatbotPanelOpen(true);
+  };
+
+  const handlePanelHeaderPointerDown = (
+    event: PointerEvent<HTMLDivElement>,
+  ) => {
+    if (event.button !== 0) {
+      return;
+    }
+
+    if (
+      event.target instanceof Element &&
+      event.target.closest("button, a, input, textarea, select")
+    ) {
+      return;
+    }
+
+    event.currentTarget.setPointerCapture(event.pointerId);
+    panelDragStateRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: panelPosition.x,
+      originY: panelPosition.y,
+      hasMoved: false,
+    };
+  };
+
+  const handlePanelHeaderPointerMove = (
+    event: PointerEvent<HTMLDivElement>,
+  ) => {
+    const dragState = panelDragStateRef.current;
+
+    if (!dragState || dragState.pointerId !== event.pointerId) {
+      return;
+    }
+
+    const deltaX = event.clientX - dragState.startX;
+    const deltaY = event.clientY - dragState.startY;
+
+    if (Math.abs(deltaX) > 3 || Math.abs(deltaY) > 3) {
+      dragState.hasMoved = true;
+    }
+
+    setPanelPosition(
+      clampPanelPosition(dragState.originX + deltaX, dragState.originY + deltaY),
+    );
+  };
+
+  const handlePanelHeaderPointerUp = (
+    event: PointerEvent<HTMLDivElement>,
+  ) => {
+    const dragState = panelDragStateRef.current;
+
+    if (!dragState || dragState.pointerId !== event.pointerId) {
+      return;
+    }
+
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    panelDragStateRef.current = null;
+  };
+
+  const handlePanelHeaderPointerCancel = (
+    event: PointerEvent<HTMLDivElement>,
+  ) => {
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    panelDragStateRef.current = null;
   };
 
   const handleMinimizedPointerDown = (
@@ -1196,16 +1325,28 @@ export function MainChatbotPanel() {
       ) : null}
 
       <section
+        ref={panelRef}
         id="main-chatbot-panel"
+        style={{
+          left: panelPosition.x,
+          top: panelPosition.y,
+          height: panelHeight ? `${panelHeight}px` : undefined,
+        }}
         className={cn(
-          "pointer-events-auto fixed left-[4.125rem] top-4 bottom-4 z-20 flex flex-col overflow-hidden rounded-[1.5rem] border border-white/15 bg-slate-950/78 text-white shadow-[0_24px_70px_rgba(3,8,20,0.52)] backdrop-blur-xl transition-all duration-200 sm:left-[5.375rem] sm:top-6 sm:bottom-6",
+          "pointer-events-auto fixed z-20 flex max-h-[calc(100vh-1.5rem)] flex-col overflow-hidden rounded-[1.5rem] border border-white/15 bg-slate-950/78 text-white shadow-[0_24px_70px_rgba(3,8,20,0.52)] backdrop-blur-xl transition-[opacity,transform] duration-200",
           surfaceSize.chatPanel,
           isOpen
             ? "translate-y-0 opacity-100"
             : "pointer-events-none translate-y-4 opacity-0",
         )}
       >
-        <div className="border-b border-white/10 bg-white/5 px-4 py-3">
+        <div
+          onPointerDown={handlePanelHeaderPointerDown}
+          onPointerMove={handlePanelHeaderPointerMove}
+          onPointerUp={handlePanelHeaderPointerUp}
+          onPointerCancel={handlePanelHeaderPointerCancel}
+          className="touch-none cursor-grab select-none border-b border-white/10 bg-white/5 px-4 py-3 active:cursor-grabbing"
+        >
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-sky-400/15 text-sky-100">

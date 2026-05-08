@@ -12,7 +12,6 @@ import {
   type SocialProvider,
   type UserRole,
 } from "@/store/auth-store";
-import { useUiStore } from "@/store/ui-store";
 import {
   SOCIAL_LINK_CONFIRM_STORAGE_KEY,
   SOCIAL_LINK_INTENT_STORAGE_KEY,
@@ -45,7 +44,6 @@ function SocialCallbackContent() {
   const searchParams = useSearchParams();
   const login = useAuthStore((state) => state.login);
   const startSignup = useAuthStore((state) => state.startSignup);
-  const openSignupStepModal = useUiStore((state) => state.openSignupStepModal);
 
   const status = searchParams.get("status");
   const provider = searchParams.get("provider");
@@ -92,7 +90,7 @@ function SocialCallbackContent() {
         userId: linkIntent.sourceUserId,
         provider: linkIntent.sourceProvider,
       });
-      router.replace("/onboarding-preview");
+      router.replace("/main?onboarding=1");
       return;
     }
 
@@ -112,22 +110,20 @@ function SocialCallbackContent() {
         userId: linkIntent.sourceUserId,
         provider: linkIntent.sourceProvider,
       });
-      router.replace("/onboarding-preview");
+      router.replace("/main?onboarding=1");
       return;
     }
 
     if (isNewUser) {
       startSignup({ userId, provider });
-      openSignupStepModal(1);
     } else {
       login({ userId, userRole });
     }
 
-    router.replace(isNewUser ? "/onboarding-preview" : "/main");
+    router.replace(isNewUser ? "/main?signup=1" : "/main");
   }, [
     isNewUser,
     login,
-    openSignupStepModal,
     provider,
     router,
     startSignup,
@@ -147,7 +143,7 @@ function SocialCallbackContent() {
     message ??
     (status === "success"
       ? isNewUser
-        ? "온보딩 화면으로 이동하고 있습니다."
+        ? "회원가입 화면으로 이동하고 있습니다."
         : "서비스 화면으로 이동하고 있습니다."
       : status === "cancel"
         ? "다시 로그인 버튼을 눌러 재시도할 수 있습니다."

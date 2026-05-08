@@ -49,6 +49,7 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
   const chooseSignupLink = useAuthStore((state) => state.chooseSignupLink);
   const resetSignup = useAuthStore((state) => state.resetSignup);
   const closeModal = useUiStore((state) => state.closeModal);
+  const openOnboardingModal = useUiStore((state) => state.openOnboardingModal);
 
   const linkCandidates = getLinkCandidates(pendingSignupProvider);
 
@@ -76,7 +77,12 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
   const handleContinueWithoutLink = () => {
     chooseSignupLink(null);
     closeModal();
-    router.push("/onboarding-preview");
+    if (window.location.pathname === "/main") {
+      openOnboardingModal();
+      return;
+    }
+
+    router.push("/main?onboarding=1");
   };
 
   const handleExit = () => {

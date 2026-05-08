@@ -183,7 +183,7 @@ function SocialLinkConfirmContent() {
         ? "다른 기존 계정을 선택하거나 연결 없이 진행할 수 있습니다."
         : "처음 소셜 계정으로 회원가입을 계속 진행합니다.",
     });
-    router.replace("/onboarding-preview");
+    router.replace("/main?onboarding=1");
   };
 
   const handleResumeOnboardingWithSourceAccount = () => {

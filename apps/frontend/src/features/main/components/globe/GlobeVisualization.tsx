@@ -41,7 +41,10 @@ import {
   SUB_ISSUE_ZOOM_THRESHOLD,
   VISIBILITY_THRESHOLD_BUFFER,
 } from "@/features/main/components/globe/lib/globeVisualization.config";
-import { PLACE_FOCUS_GLOBE_ALTITUDE } from "@/features/main/components/globe/lib/globe-view.constants";
+import {
+  MAP_RETURN_GLOBE_ALTITUDE,
+  PLACE_FOCUS_GLOBE_ALTITUDE,
+} from "@/features/main/components/globe/lib/globe-view.constants";
 import {
   calculateLngOffsetForRightPanel,
   normalizeLongitude,
@@ -613,7 +616,12 @@ export default function GlobeVisualization({
         ? { lat: selectedPlace.lat, lng: selectedPlace.lng }
         : viewCenter;
       const targetCenter = center ?? fallbackCenter;
-      focusOnCoordinates(targetCenter.lat, targetCenter.lng, 0.3, 650);
+      focusOnCoordinates(
+        targetCenter.lat,
+        targetCenter.lng,
+        MAP_RETURN_GLOBE_ALTITUDE,
+        650,
+      );
     },
     [focusOnCoordinates, selectedPlace, viewCenter],
   );

@@ -430,6 +430,7 @@ export function GlobeVisualizationView({
     if (pendingMapDisplayMode === "globe") {
       const currentMapCenter = googleMapRef.current?.getCenter();
       setIsMapView(false);
+      setMapZoom(null);
       if (currentMapCenter) {
         onMapZoomOutToGlobeRef.current({
           lat: currentMapCenter.lat(),
@@ -565,6 +566,7 @@ export function GlobeVisualizationView({
           if (isMapViewRef.current && zoom < MAP_EXIT_TO_GLOBE_ZOOM) {
             const mapCurrentCenter = googleMapRef.current?.getCenter();
             setIsMapView(false);
+            setMapZoom(null);
             if (mapCurrentCenter) {
               onMapZoomOutToGlobeRef.current({
                 lat: mapCurrentCenter.lat(),
@@ -951,21 +953,6 @@ export function GlobeVisualizationView({
                 htmlLng={(d) => (d as LabelData).lng}
                 htmlAltitude={(d) => (d as LabelData).altitude ?? 0.02}
                 htmlElement={renderCountryLabelElement}
-                pointsData={selectedPlace ? [selectedPlace] : []}
-                pointLat={(d) => (d as PlaceSearchResult).lat}
-                pointLng={(d) => (d as PlaceSearchResult).lng}
-                pointAltitude={0.03}
-                pointRadius={0.36}
-                pointColor={() => "#ffcd4d"}
-                labelsData={selectedPlace ? [selectedPlace] : []}
-                labelLat={(d) => (d as PlaceSearchResult).lat}
-                labelLng={(d) => (d as PlaceSearchResult).lng}
-                labelAltitude={0.06}
-                labelText={(d) => (d as PlaceSearchResult).name}
-                labelSize={1.1}
-                labelResolution={3}
-                labelColor={() => "#ffe9a8"}
-                labelDotRadius={0.34}
                 atmosphereColor="#6fa8dc"
                 atmosphereAltitude={0.2}
               />

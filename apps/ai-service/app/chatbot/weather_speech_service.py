@@ -16,6 +16,8 @@ from app.db.redis import get_redis_client
 
 logger = logging.getLogger("ai_service.chatbot.weather_speech")
 
+MAX_WEATHER_SPEECH_CHARS = 100
+
 
 class WeatherLocationPayload(BaseModel):
     name: str | None = None
@@ -96,6 +98,9 @@ def summarize_weather_speech(
 
     cached_result = _get_cached_weather_speech(request_payload, trace_id=trace_id)
     if cached_result:
+        cached_result = WeatherSpeechSummaryResponse(
+            speechText=_limit_text(cached_result.speechText)
+        )
         logger.info(
             "[chatbot][weather-speech][%s] summary_cache_hit total_ms=%.1f length=%s",
             trace_id or "-",
@@ -278,13 +283,12 @@ def _build_messages(
 ) -> list[dict[str, str]]:
     system_prompt = (
         "한국어 음성비서의 짧은 날씨 브리핑만 출력하세요. "
-        "2~3문장으로 자연스럽게 말하세요. "
-        "순서는 날씨 상태, 기온과 체감/강수/바람 중 중요한 정보, 옷차림이나 준비물 조언입니다. "
+        "공백 포함 100자 이내, 1~2문장으로 자연스럽게 말하세요. "
+        "날씨 상태, 기온, 강수나 바람, 준비물 중 중요한 것만 골라 말하세요. "
         "마크다운, JSON, 라벨, 출처, 괄호, 이모지는 쓰지 마세요. "
         "지역명은 첫 문장에만 자연스럽게 쓰고 반복하지 마세요. "
-        "예: 오늘 서울은 구름이 많고 선선한 봄 날씨입니다. "
-        "오후 기온은 약 21도이고, 강수확률은 30퍼센트 정도라 큰비 걱정은 크지 않아 보입니다. "
-        "얇은 겉옷 하나 정도면 무난해요."
+        "예: 오늘 서울은 구름이 많고 21도 안팎입니다. "
+        "강수확률이 낮아 얇은 겉옷이면 충분해요."
     )
 
     user_prompt = json.dumps(_compact_weather(request_payload.weather), ensure_ascii=False)
@@ -367,36 +371,26 @@ def _build_fallback_speech_text(weather: WeatherTodayPayload) -> str:
     status = weather.weather.label or "날씨"
     temperature = round(weather.current.temperature)
     feels_like = round(weather.current.apparentTemperature)
-    max_temperature = round(weather.temperature.max)
-    min_temperature = round(weather.temperature.min)
     rain_probability = round(weather.precipitationProbability)
     wind_speed = round(weather.windSpeed)
 
     if rain_probability >= 50:
-        return (
-            f"오늘 {location}은 {status}이고 기온은 약 {temperature}도입니다. "
-            f"최고 기온은 {max_temperature}도, 최저 기온은 {min_temperature}도이고 강수확률은 {rain_probability}퍼센트입니다. "
-            "외출하신다면 작은 우산을 챙기는 게 좋겠습니다."
+        return _limit_text(
+            f"오늘 {location}은 {status}, 약 {temperature}도입니다. 강수확률 {rain_probability}퍼센트라 우산을 챙기세요."
         )
 
     if abs(temperature - feels_like) >= 3:
-        return (
-            f"오늘 {location}은 {status}이고 기온은 약 {temperature}도입니다. "
-            f"체감온도는 {feels_like}도라 실제로는 조금 다르게 느껴질 수 있고, 강수확률은 {rain_probability}퍼센트 정도입니다. "
-            "얇은 겉옷을 하나 챙기면 무난하겠습니다."
+        return _limit_text(
+            f"오늘 {location}은 {status}, 약 {temperature}도입니다. 체감은 {feels_like}도라 옷차림을 한 번 더 확인하세요."
         )
 
     if wind_speed >= 20:
-        return (
-            f"오늘 {location}은 {status}이고 기온은 약 {temperature}도입니다. "
-            f"강수확률은 {rain_probability}퍼센트 정도지만 바람이 초속 {wind_speed}미터로 다소 강한 편입니다. "
-            "바람을 막을 수 있는 겉옷을 챙기면 좋겠습니다."
+        return _limit_text(
+            f"오늘 {location}은 {status}, 약 {temperature}도입니다. 바람이 초속 {wind_speed}미터라 겉옷을 챙기세요."
         )
 
-    return (
-        f"오늘 {location}은 {status}이고 기온은 약 {temperature}도입니다. "
-        f"최고 기온은 {max_temperature}도, 강수확률은 {rain_probability}퍼센트 정도입니다. "
-        "가벼운 외출에는 큰 불편이 없겠습니다."
+    return _limit_text(
+        f"오늘 {location}은 {status}, 약 {temperature}도입니다. 강수확률은 {rain_probability}퍼센트라 가벼운 외출은 무난해요."
     )
 
 
@@ -408,9 +402,18 @@ def _cleanup_speech_text(content: str) -> str:
             normalized = normalized[4:]
     normalized = normalized.strip().strip('"').strip("'")
     normalized = re.sub(r"\s+", " ", normalized)
-    if len(normalized) <= 180:
+    if len(normalized) <= MAX_WEATHER_SPEECH_CHARS:
         return normalized
-    sentence_match = re.match(r"^(.{1,180}?[.!?。]|.{1,180}?다\.)", normalized)
+    sentence_match = re.match(
+        rf"^(.{{1,{MAX_WEATHER_SPEECH_CHARS}}}?[.!?。]|.{{1,{MAX_WEATHER_SPEECH_CHARS}}}?다\.)",
+        normalized,
+    )
     if sentence_match:
         return sentence_match.group(1).strip()
-    return normalized[:180].rstrip() + "..."
+    return _limit_text(normalized)
+
+
+def _limit_text(text: str, max_chars: int = MAX_WEATHER_SPEECH_CHARS) -> str:
+    if len(text) <= max_chars:
+        return text
+    return text[: max_chars - 3].rstrip() + "..."

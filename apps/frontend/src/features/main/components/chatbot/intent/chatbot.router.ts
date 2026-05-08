@@ -33,6 +33,8 @@ export function canHandleIntentDeterministically(intent: ChatIntent) {
 
   if (
     intent.type === "GREETING" ||
+    intent.type === "BOT_IDENTITY" ||
+    intent.type === "CAPABILITY_HELP" ||
     intent.type === "THANKS" ||
     intent.type === "CLOSE_MODAL" ||
     intent.type === "CLOSE_CHATBOT_PANEL" ||
