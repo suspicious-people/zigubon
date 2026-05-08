@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -17,6 +18,7 @@ import zigubon.backend.domain.auth.dto.request.SocialLinkConfirmRequest;
 import zigubon.backend.domain.auth.dto.request.SocialSignupCompleteRequest;
 import zigubon.backend.domain.auth.dto.request.SignupOnboardingRequest;
 import zigubon.backend.domain.auth.dto.response.OnboardingResponse;
+import zigubon.backend.domain.auth.dto.response.MySocialAccountResponse;
 import zigubon.backend.domain.auth.dto.response.SocialLinkConfirmResponse;
 import zigubon.backend.domain.auth.dto.response.UserSummaryResponse;
 import zigubon.backend.domain.auth.security.AuthCookieService;
@@ -173,6 +175,39 @@ public class AuthAccountController {
     return ApiResponse.success(
       new AuthMeResponse(principal.userId(), "", List.of(principal.role()))
     );
+  }
+
+  @GetMapping("/me/social-accounts")
+  public ApiResponse<List<MySocialAccountResponse>> getMySocialAccounts(
+    @RequestHeader(value = "Authorization", required = false) String authorization,
+    HttpServletRequest request
+  ) {
+    JwtTokenProvider.JwtPrincipal principal = resolveMemberPrincipal(
+      authorization,
+      request
+    );
+
+    return ApiResponse.success(
+      socialAuthService.getMySocialAccounts(parseUuid(principal.userId(), "userId"))
+    );
+  }
+
+  @DeleteMapping("/me/social-accounts/{provider}")
+  public ApiResponse<Void> unlinkMySocialAccount(
+    @PathVariable("provider") String provider,
+    @RequestHeader(value = "Authorization", required = false) String authorization,
+    HttpServletRequest request
+  ) {
+    JwtTokenProvider.JwtPrincipal principal = resolveMemberPrincipal(
+      authorization,
+      request
+    );
+    socialAuthService.unlinkMySocialAccount(
+      parseUuid(principal.userId(), "userId"),
+      provider
+    );
+
+    return ApiResponse.success();
   }
 
   @GetMapping("/me/onboarding")

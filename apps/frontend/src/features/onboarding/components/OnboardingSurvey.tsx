@@ -24,7 +24,6 @@ import {
 import type {
   ExplanationLevel,
   SignupProfile,
-  SignupStep,
 } from "@/store/auth-store";
 import { cn } from "@/lib/utils";
 import {
@@ -40,7 +39,7 @@ import {
 
 type OnboardingSurveyProps = {
   profile: SignupProfile;
-  step: SignupStep;
+  step: OnboardingStep;
   isCompleting: boolean;
   linkedProviderLabel?: string | null;
   variant?: "modal" | "hud";
@@ -53,10 +52,13 @@ type OnboardingSurveyProps = {
   onExit?: () => void;
 };
 
+export type OnboardingStep = 1 | 2 | 3 | 4;
+
 const SURVEY_STEPS = [
   { step: 1 as const, label: "관심 신호", icon: Sparkles },
-  { step: 2 as const, label: "프로필 좌표", icon: BriefcaseBusiness },
-  { step: 3 as const, label: "자산 레이더", icon: WalletCards },
+  { step: 2 as const, label: "기본 프로필", icon: BriefcaseBusiness },
+  { step: 3 as const, label: "산업 관심사", icon: Radar },
+  { step: 4 as const, label: "자산 레이더", icon: WalletCards },
 ];
 
 const toggleValue = (values: string[], value: string) =>
@@ -80,16 +82,13 @@ function OptionChip({
       type="button"
       onClick={onClick}
       className={cn(
-        "inline-flex min-h-10 items-center justify-center gap-2 rounded-full border text-left font-semibold text-white/82 transition",
-        "hover:border-cyan-100/65 hover:bg-cyan-100/12 hover:text-white",
-        "focus:outline-none focus:ring-2 focus:ring-cyan-200/50 focus:ring-offset-0",
+        "inline-flex min-h-10 items-center justify-center rounded-full border bg-transparent text-left font-semibold transition",
         selected
-          ? "border-cyan-200/80 bg-cyan-200/18 text-cyan-50 shadow-[0_0_18px_rgba(103,232,249,0.18)]"
-          : "border-white/18 bg-white/[0.055]",
+          ? "border-cyan-100/78 text-white shadow-[0_0_18px_rgba(103,232,249,0.14)] focus:outline-none focus:ring-2 focus:ring-cyan-200/45"
+          : "border-white/14 text-white/48 shadow-none hover:border-white/24 hover:text-white/68 focus:outline-none focus:ring-0",
         size === "sm" ? "px-3 py-1.5 text-xs" : "px-4 py-2 text-sm",
       )}
     >
-      {selected ? <Check className="size-3.5 shrink-0" /> : null}
       <span className="break-keep leading-snug">{option.label}</span>
     </button>
   );
@@ -119,8 +118,8 @@ function OptionGroup({
             className={cn(
               "rounded-full border px-3 py-1 text-xs font-semibold transition",
               parentSelected
-                ? "border-cyan-200/70 bg-cyan-200/18 text-cyan-50"
-                : "border-white/18 bg-white/[0.05] text-white/65 hover:text-white",
+                ? "border-cyan-100/78 bg-transparent text-white"
+                : "border-white/18 bg-transparent text-white/56 hover:border-white/36 hover:text-white/82",
             )}
           >
             보유
@@ -289,8 +288,8 @@ export function OnboardingSurvey({
         className={cn(
           "relative z-10 grid grid-rows-[auto_auto_1fr_auto] px-6 pb-6 pt-7 sm:px-8 lg:px-10",
           isHud
-            ? "h-[54vh] min-h-[330px] max-h-[520px] px-5 pb-5 pt-4 sm:px-6"
-          : "h-[86vh] min-h-[520px] sm:min-h-[620px]",
+            ? "h-[68vh] min-h-[430px] max-h-[680px] px-5 pb-5 pt-4 sm:px-6"
+            : "h-[90vh] min-h-[620px]",
         )}
       >
         <header className="mx-auto flex w-full max-w-4xl flex-col items-center gap-3 text-center">
@@ -319,7 +318,7 @@ export function OnboardingSurvey({
 
         <nav
           className={cn(
-            "mx-auto grid w-full max-w-3xl grid-cols-3 gap-2",
+            "mx-auto grid w-full max-w-3xl grid-cols-4 gap-2",
             isHud ? "mt-3" : "mt-6",
           )}
         >
@@ -359,7 +358,7 @@ export function OnboardingSurvey({
           <div
             className={cn(
               "overflow-y-auto px-5 py-5 sm:px-6",
-              isHud ? "max-h-[29vh] py-4" : "max-h-[50vh]",
+              isHud ? "max-h-[43vh] py-4" : "max-h-[58vh]",
             )}
           >
             {step === 1 ? (
@@ -460,7 +459,7 @@ export function OnboardingSurvey({
                       활동 / 역할
                     </p>
                     <p className="mt-1 text-xs font-medium text-white/58 sm:text-sm">
-                      여러 개를 선택할 수 있습니다.
+                      지금의 활동과 가까운 역할을 선택해주세요.
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -477,6 +476,11 @@ export function OnboardingSurvey({
                   </div>
                 </section>
 
+              </div>
+            ) : null}
+
+            {step === 3 ? (
+              <div className="space-y-4">
                 <section className="space-y-3">
                   <div>
                     <p
@@ -488,7 +492,7 @@ export function OnboardingSurvey({
                       산업군
                     </p>
                     <p className="mt-1 text-xs font-medium text-white/58 sm:text-sm">
-                      업무나 관심과 가까운 산업을 골라주세요.
+                      업무나 관심사와 가까운 산업을 골라주세요.
                     </p>
                   </div>
                   <div
@@ -510,7 +514,7 @@ export function OnboardingSurvey({
               </div>
             ) : null}
 
-            {step === 3 ? (
+            {step === 4 ? (
               <div className="space-y-4">
                 <div>
                   <p
@@ -566,7 +570,7 @@ export function OnboardingSurvey({
             {step} / {SURVEY_STEPS.length}
           </div>
 
-          {step === 3 ? (
+          {step === SURVEY_STEPS.length ? (
             <button
               type="button"
               onClick={onComplete}

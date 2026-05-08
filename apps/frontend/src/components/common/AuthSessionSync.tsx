@@ -84,6 +84,10 @@ export default function AuthSessionSync() {
           return;
         }
 
+        if (useAuthStore.getState().authStatus === "social_authed_new") {
+          return;
+        }
+
         const userRole = resolveUserRole(payload.data.roles?.[0]);
         if (!userRole) {
           resetToGuestSafely();

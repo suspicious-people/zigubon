@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState, Suspense } from "react";
+import { useEffect, useMemo, useState, Suspense, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/action/button";
-import { Card, CardContent } from "@/components/ui/display/card";
+import GlobeVisualization from "@/features/main/components/globe/GlobeVisualization";
+import { OnboardingCockpitFrame } from "@/features/onboarding/components/OnboardingCockpitFrame";
 import {
   useAuthStore,
   type SocialProvider,
@@ -19,7 +20,6 @@ import {
 } from "@/features/auth/constants";
 
 type UserSummary = {
-  userId: string;
   userRole: UserRole;
   providerEmail: string | null;
   providerNickname: string | null;
@@ -42,6 +42,31 @@ const SOCIAL_PROVIDER_SET = new Set<SocialProvider>([
 
 function isSocialProvider(value: string | null): value is SocialProvider {
   return value !== null && SOCIAL_PROVIDER_SET.has(value as SocialProvider);
+}
+
+function LinkConfirmModalShell({
+  children,
+  maxWidthClassName = "max-w-xl",
+}: {
+  children: ReactNode;
+  maxWidthClassName?: string;
+}) {
+  return (
+    <div className="pointer-events-auto fixed inset-0 z-[90] min-h-screen w-screen overflow-hidden bg-[#0a0f18] text-white">
+      <div className="absolute inset-0 z-0">
+        <GlobeVisualization isLanding />
+      </div>
+      <div className="relative z-10 h-screen w-full">
+        <OnboardingCockpitFrame>
+          <section
+            className={`w-full ${maxWidthClassName} rounded-[28px] border border-cyan-100/20 bg-[#07111f]/92 p-6 shadow-[0_30px_100px_rgba(2,8,23,0.72)] backdrop-blur-xl sm:p-8`}
+          >
+            {children}
+          </section>
+        </OnboardingCockpitFrame>
+      </div>
+    </div>
+  );
 }
 
 function SocialLinkConfirmContent() {
@@ -136,7 +161,7 @@ function SocialLinkConfirmContent() {
   const providerEmail = summary?.providerEmail?.trim() || null;
   const providerNickname = summary?.providerNickname?.trim() || null;
 
-  const handleResumeOnboardingWithSourceAccount = () => {
+  const resumeSignupWithSourceAccount = (openLinkChoices: boolean) => {
     if (!linkIntent?.sourceUserId || !linkIntent.sourceProvider) {
       setErrorMessage(
         "초기 소셜 로그인 정보가 없어 가입을 완료할 수 없습니다.",
@@ -149,12 +174,20 @@ function SocialLinkConfirmContent() {
       provider: linkIntent.sourceProvider,
     });
     window.sessionStorage.removeItem(SOCIAL_LINK_INTENT_STORAGE_KEY);
-    openSignupStepModal(1);
+    if (openLinkChoices) {
+      openSignupStepModal(1);
+    }
     toast({
-      title: "온보딩 재개",
-      description: "처음 소셜 계정으로 회원가입을 계속 진행합니다.",
+      title: openLinkChoices ? "계정 선택으로 돌아가기" : "온보딩 재개",
+      description: openLinkChoices
+        ? "다른 기존 계정을 선택하거나 연결 없이 진행할 수 있습니다."
+        : "처음 소셜 계정으로 회원가입을 계속 진행합니다.",
     });
-    router.replace("/main");
+    router.replace("/onboarding-preview");
+  };
+
+  const handleResumeOnboardingWithSourceAccount = () => {
+    resumeSignupWithSourceAccount(false);
   };
 
   const handleConfirmLink = async () => {
@@ -230,149 +263,139 @@ function SocialLinkConfirmContent() {
   };
 
   const handleCancelLink = () => {
-    window.sessionStorage.removeItem(SOCIAL_LINK_INTENT_STORAGE_KEY);
-    router.replace("/main");
+    resumeSignupWithSourceAccount(true);
   };
 
   if (!isValidParams) {
     return (
-      <div className="pointer-events-auto flex h-full w-full items-center justify-center p-6">
-        <Card className="w-full max-w-md border-border/80 bg-card/88 text-foreground">
-          <CardContent className="space-y-3 pt-6">
-            <h1 className="text-2xl font-semibold">
-              연동 정보를 확인할 수 없습니다.
-            </h1>
-            <p className="text-muted-foreground text-sm">
-              다시 소셜 로그인을 진행해 주세요.
-            </p>
-            <div className="pt-3">
-              <Button asChild>
-                <Link href="/main">메인으로 돌아가기</Link>
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+      <LinkConfirmModalShell maxWidthClassName="max-w-md">
+        <div className="space-y-3">
+          <h1 className="text-2xl font-semibold">
+            연동 정보를 확인할 수 없습니다.
+          </h1>
+          <p className="text-sm text-white/62">
+            다시 소셜 로그인을 진행해 주세요.
+          </p>
+          <div className="pt-3">
+            <Button asChild>
+              <Link href="/main">메인으로 돌아가기</Link>
+            </Button>
+          </div>
+        </div>
+      </LinkConfirmModalShell>
     );
   }
 
   if (isTargetNotExisting) {
     return (
-      <div className="pointer-events-auto flex h-full w-full items-center justify-center p-6">
-        <Card className="w-full max-w-lg border-border/80 bg-card/88 text-foreground shadow-[0_24px_80px_rgba(2,8,22,0.45)]">
-          <CardContent className="space-y-3 pt-6">
-            <h1 className="text-2xl font-semibold tracking-tight">
-              계정 연동 불가
-            </h1>
+      <LinkConfirmModalShell>
+        <div className="space-y-3">
+          <h1 className="text-2xl font-semibold">계정 연동 불가</h1>
+          <p className="mt-3 rounded-lg border border-rose-300/30 bg-rose-300/10 px-3 py-2 text-sm text-rose-100">
+            선택한 계정이 기존 회원이 아니라서 연동할 수 없습니다.
+          </p>
+          <p className="text-sm text-white/62">
+            다른 소셜 계정으로 다시 시도해 주세요.
+          </p>
+          {errorMessage ? (
             <p className="mt-3 rounded-lg border border-rose-300/30 bg-rose-300/10 px-3 py-2 text-sm text-rose-100">
-              선택한 계정이 기존 회원이 아니라서 연동할 수 없습니다.
+              {errorMessage}
             </p>
-            <p className="text-muted-foreground text-sm">
-              다른 소셜 계정으로 다시 시도해 주세요.
-            </p>
-            {errorMessage ? (
-              <p className="mt-3 rounded-lg border border-rose-300/30 bg-rose-300/10 px-3 py-2 text-sm text-rose-100">
-                {errorMessage}
-              </p>
-            ) : null}
-            <div className="mt-6 flex items-center justify-end gap-2">
-              <Button type="button" variant="ghost" onClick={handleCancelLink}>
-                취소
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleResumeOnboardingWithSourceAccount}
-                disabled={submitting}
-              >
-                {submitting ? "이동 중..." : "처음 계정으로 온보딩 계속"}
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+          ) : null}
+          <div className="mt-6 flex items-center justify-end gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={handleCancelLink}
+              className="text-white/78 hover:text-white"
+            >
+              취소
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleResumeOnboardingWithSourceAccount}
+              disabled={submitting}
+              className="border-cyan-100/35 bg-cyan-200/12 text-cyan-50 hover:bg-cyan-200/20"
+            >
+              {submitting ? "이동 중..." : "처음 계정으로 온보딩 계속"}
+            </Button>
+          </div>
+        </div>
+      </LinkConfirmModalShell>
     );
   }
 
   return (
-    <div className="pointer-events-auto flex h-full w-full items-center justify-center p-6">
-      <Card className="w-full max-w-lg border-border/80 bg-card/88 text-foreground shadow-[0_24px_80px_rgba(2,8,22,0.45)]">
-        <CardContent className="space-y-4 pt-6">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight">
-              기존 계정 연동 확인
-            </h1>
-            <p className="text-muted-foreground mt-2 text-sm">
-              기존 계정 정보를 확인한 뒤 맞으면 연동을 완료합니다.
-            </p>
-          </div>
+    <LinkConfirmModalShell maxWidthClassName="max-w-2xl">
+      <div className="space-y-4">
+        <div>
+          <h1 className="text-2xl font-semibold">기존 계정 연동 확인</h1>
+          <p className="mt-2 text-sm text-white/62">
+            기존 계정 정보를 확인한 뒤 맞으면 연동을 완료합니다.
+          </p>
+        </div>
 
-          <div className="rounded-[1.15rem] border border-border/75 bg-background/22 p-4 text-sm backdrop-blur-lg">
-            {loading ? (
-              <p className="text-muted-foreground">
-                기존 계정 정보를 불러오는 중...
-              </p>
-            ) : (
-              <>
+        <div className="rounded-2xl border border-white/12 bg-white/[0.045] p-4 text-sm text-white/86 backdrop-blur-lg">
+          {loading ? (
+            <p className="text-white/58">기존 계정 정보를 불러오는 중...</p>
+          ) : (
+            <>
+              {providerEmail ? (
                 <p>
-                  <span className="text-muted-foreground">계정 ID: </span>
-                  <span className="text-foreground font-medium">
-                    {summary?.userId ?? targetUserId}
+                  <span className="text-white/54">이메일: </span>
+                  <span className="font-medium text-white">
+                    {providerEmail}
                   </span>
                 </p>
-                {providerEmail ? (
-                  <p className="mt-2">
-                    <span className="text-muted-foreground">이메일: </span>
-                    <span className="text-foreground font-medium">
-                      {providerEmail}
-                    </span>
-                  </p>
-                ) : null}
-                {providerNickname ? (
-                  <p className="mt-2">
-                    <span className="text-muted-foreground">닉네임: </span>
-                    <span className="text-foreground font-medium">
-                      {providerNickname}
-                    </span>
-                  </p>
-                ) : null}
-                {!providerEmail && !providerNickname ? (
-                  <p className="text-muted-foreground mt-2">
-                    표시할 계정 정보가 없습니다.
-                  </p>
-                ) : null}
-              </>
-            )}
-          </div>
+              ) : null}
+              {providerNickname ? (
+                <p className="mt-2">
+                  <span className="text-white/54">닉네임: </span>
+                  <span className="font-medium text-white">
+                    {providerNickname}
+                  </span>
+                </p>
+              ) : null}
+              {!providerEmail && !providerNickname ? (
+                <p className="mt-2 text-white/58">표시할 계정 정보가 없습니다.</p>
+              ) : null}
+            </>
+          )}
+        </div>
 
-          <p className="text-sm text-foreground/85">
-            이 계정이 맞나요? 맞다면{" "}
-            <span className="text-accent font-semibold">{sourceProvider}</span>{" "}
-            계정을 현재 계정에 연결합니다.
+        <p className="text-sm text-white/82">
+          이 계정이 맞나요? 맞다면{" "}
+          <span className="font-semibold text-cyan-100">{sourceProvider}</span>{" "}
+          계정을 현재 계정에 연결합니다.
+        </p>
+
+        {errorMessage ? (
+          <p className="rounded-lg border border-rose-300/30 bg-rose-300/10 px-3 py-2 text-sm text-rose-100">
+            {errorMessage}
           </p>
+        ) : null}
 
-          {errorMessage ? (
-            <p className="rounded-lg border border-rose-300/30 bg-rose-300/10 px-3 py-2 text-sm text-rose-100">
-              {errorMessage}
-            </p>
-          ) : null}
-
-          <div className="mt-2 flex items-center justify-between">
-            <Button type="button" variant="ghost" onClick={handleCancelLink}>
-              아니요, 돌아갈게요
-            </Button>
-            <Button
-              type="button"
-              onClick={handleConfirmLink}
-              disabled={loading || submitting}
-              className="min-w-[160px]"
-            >
-              {submitting ? "연동 중..." : "네, 이 계정이 맞아요"}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
+        <div className="mt-2 flex items-center justify-between gap-3">
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={handleCancelLink}
+            className="text-white/78 hover:text-white"
+          >
+            아니요, 돌아갈게요
+          </Button>
+          <Button
+            type="button"
+            onClick={handleConfirmLink}
+            disabled={loading || submitting}
+            className="min-w-[160px] bg-cyan-200/75 text-slate-950 hover:bg-cyan-100"
+          >
+            {submitting ? "연동 중..." : "네, 이 계정이 맞아요"}
+          </Button>
+        </div>
+      </div>
+    </LinkConfirmModalShell>
   );
 }
 

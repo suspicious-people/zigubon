@@ -12,7 +12,7 @@ type RouteContext = {
   }>;
 };
 
-export async function GET(_request: NextRequest, context: RouteContext) {
+export async function GET(request: NextRequest, context: RouteContext) {
   const { provider } = await context.params;
 
   if (provider !== "google" && provider !== "kakao" && provider !== "naver") {
@@ -30,7 +30,7 @@ export async function GET(_request: NextRequest, context: RouteContext) {
   return new NextResponse(null, {
     status: 307,
     headers: {
-      location: backendPath,
+      location: `${backendPath}${request.nextUrl.search}`,
     },
   });
 }

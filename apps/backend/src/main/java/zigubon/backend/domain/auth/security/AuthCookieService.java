@@ -14,6 +14,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class AuthCookieService {
 
+  private static final String SOCIAL_LINK_MODE_COOKIE_NAME = "social_link_mode";
+
   private final String accessTokenCookieName;
   private final String refreshTokenCookieName;
   private final String cookieDomain;
@@ -76,6 +78,18 @@ public class AuthCookieService {
   public void clearAuthCookies(HttpServletResponse response) {
     clearAccessTokenCookie(response);
     clearRefreshTokenCookie(response);
+  }
+
+  public Optional<String> extractSocialLinkMode(HttpServletRequest request) {
+    return extractCookieValue(request, SOCIAL_LINK_MODE_COOKIE_NAME);
+  }
+
+  public void writeSocialLinkModeCookie(HttpServletResponse response) {
+    addCookie(response, SOCIAL_LINK_MODE_COOKIE_NAME, "1", 300);
+  }
+
+  public void clearSocialLinkModeCookie(HttpServletResponse response) {
+    addCookie(response, SOCIAL_LINK_MODE_COOKIE_NAME, "", 0);
   }
 
   private Optional<String> extractCookieValue(

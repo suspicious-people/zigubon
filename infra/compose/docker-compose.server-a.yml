@@ -73,8 +73,10 @@ services:
     env_file:
       - ../../apps/ai-service/.env          # FastAPI 앱 전용 환경변수
     environment:
-      - DB_HOST=postgres                    # 같은 네트워크 내 컨테이너 이름으로 접근
-      - DB_PORT=5432
+      - POSTGRES_HOST=postgres              # 같은 네트워크 내 컨테이너 이름으로 접근
+      - POSTGRES_PORT=5432
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
     ports:
       - "0.0.0.0:8000:8000"                # 서버 B에서 접근 (UFW로 IP 제한됨)
     depends_on:

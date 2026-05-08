@@ -12,8 +12,6 @@ import { API_BASE_URL } from "@/lib/constants";
 export default function Header() {
   const isLoggedIn = useAuthStore((state) => state.isLoggedIn);
   const signupStep = useAuthStore((state) => state.signupStep);
-  const userId = useAuthStore((state) => state.userId);
-  const userRole = useAuthStore((state) => state.userRole);
   const login = useAuthStore((state) => state.login);
   const startSignup = useAuthStore((state) => state.startSignup);
   const logout = useAuthStore((state) => state.logout);
@@ -73,7 +71,7 @@ export default function Header() {
                 className="flex items-center gap-2 rounded-full border border-white/10 bg-white/10 px-4 py-2 text-sm font-medium text-white transition-all hover:bg-white/20"
               >
                 <User className="h-4 w-4" />
-                <span>My Page ({userRole ?? "USER"})</span>
+                <span>My Page</span>
               </button>
               <button
                 type="button"
@@ -87,8 +85,6 @@ export default function Header() {
                 onOpenChange={(open) =>
                   open ? openMyPageModal() : closeModal()
                 }
-                userId={userId}
-                userRole={userRole}
               />
             </div>
           ) : (

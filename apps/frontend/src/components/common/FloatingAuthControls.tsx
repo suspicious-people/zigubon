@@ -227,8 +227,6 @@ export default function FloatingAuthControls() {
 
   const isLoggedIn = useAuthStore((state) => state.isLoggedIn);
   const signupStep = useAuthStore((state) => state.signupStep);
-  const userId = useAuthStore((state) => state.userId);
-  const userRole = useAuthStore((state) => state.userRole);
   const login = useAuthStore((state) => state.login);
   const startSignup = useAuthStore((state) => state.startSignup);
   const logout = useAuthStore((state) => state.logout);
@@ -388,7 +386,7 @@ export default function FloatingAuthControls() {
             <DetailAction
               icon={LogOut}
               label="로그아웃"
-              description={userRole ?? "USER"}
+              description="현재 로그인됨"
               onClick={runDetailAction(handleLogout)}
             />
           ) : (
@@ -590,8 +588,6 @@ export default function FloatingAuthControls() {
       <MyPageModal
         open={isMyPageModalOpen}
         onOpenChange={(open) => (open ? openMyPageModal() : closeModal())}
-        userId={userId}
-        userRole={userRole}
       />
     </>
   );

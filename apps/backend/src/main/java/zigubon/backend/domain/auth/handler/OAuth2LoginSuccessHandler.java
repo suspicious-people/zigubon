@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
@@ -69,6 +70,36 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
 
     OAuth2User oauth2User = oauth2Token.getPrincipal();
     try {
+      boolean shouldPreserveSignupPendingToken = hasSignupPendingAccessToken(
+        request
+      );
+
+      boolean isSocialLinkMode = isSocialLinkMode(request);
+      JwtTokenProvider.JwtPrincipal linkPrincipal = isSocialLinkMode
+        ? resolveSocialLinkPrincipal(request)
+        : null;
+      if (isSocialLinkMode && linkPrincipal == null) {
+        throw new IllegalStateException("Social link session is not valid.");
+      }
+      if (linkPrincipal != null) {
+        var linkedAccount = socialAuthService.linkOAuthAccountToUser(
+          UUID.fromString(linkPrincipal.userId()),
+          registrationId,
+          oauth2User
+        );
+        authCookieService.clearSocialLinkModeCookie(response);
+
+        Map<String, String> query = new LinkedHashMap<>();
+        query.put("provider", linkedAccount.provider());
+        query.put("status", "success");
+        query.put("userId", linkPrincipal.userId());
+        query.put("userRole", linkPrincipal.role());
+        query.put("isNewUser", "false");
+        query.put("linkMode", "true");
+        response.sendRedirect(buildCallbackUrl(query));
+        return;
+      }
+
       SocialLoginResult result = socialAuthService.loginWithProvider(
         registrationId,
         oauth2User
@@ -80,7 +111,9 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
       query.put("userId", result.userId());
       query.put("userRole", result.userRole());
       query.put("isNewUser", String.valueOf(result.isNewUser()));
-      if (result.isNewUser()) {
+      if (shouldPreserveSignupPendingToken) {
+        authCookieService.clearRefreshTokenCookie(response);
+      } else if (result.isNewUser()) {
         String signupPendingToken = jwtTokenProvider.generateSignupPendingToken(
           result.userId(),
           result.userRole(),
@@ -114,6 +147,7 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
 
       response.sendRedirect(buildCallbackUrl(query));
     } catch (Exception e) {
+      authCookieService.clearSocialLinkModeCookie(response);
       redirectWithError(
         response,
         registrationId,
@@ -188,5 +222,35 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
       case "naver" -> "네이버";
       default -> "구글";
     };
+  }
+
+  private boolean hasSignupPendingAccessToken(HttpServletRequest request) {
+    try {
+      return authCookieService
+        .extractAccessToken(request)
+        .map(jwtTokenProvider::parseAccessToken)
+        .map(JwtTokenProvider.JwtPrincipal::signupPending)
+        .orElse(false);
+    } catch (Exception exception) {
+      return false;
+    }
+  }
+
+  private JwtTokenProvider.JwtPrincipal resolveSocialLinkPrincipal(
+    HttpServletRequest request
+  ) {
+    try {
+      return authCookieService
+        .extractAccessToken(request)
+        .map(jwtTokenProvider::parseAccessToken)
+        .filter(principal -> !principal.signupPending())
+        .orElse(null);
+    } catch (Exception exception) {
+      return null;
+    }
+  }
+
+  private boolean isSocialLinkMode(HttpServletRequest request) {
+    return authCookieService.extractSocialLinkMode(request).isPresent();
   }
 }

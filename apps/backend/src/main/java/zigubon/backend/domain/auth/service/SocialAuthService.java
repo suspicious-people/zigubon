@@ -1,5 +1,7 @@
 package zigubon.backend.domain.auth.service;
 
+import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -9,6 +11,7 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import zigubon.backend.domain.auth.dto.request.SignupOnboardingRequest;
+import zigubon.backend.domain.auth.dto.response.MySocialAccountResponse;
 import zigubon.backend.domain.auth.dto.response.SocialLinkConfirmResponse;
 import zigubon.backend.domain.auth.dto.response.SocialLoginResult;
 import zigubon.backend.domain.auth.dto.response.UserSummaryResponse;
@@ -271,7 +274,6 @@ public class SocialAuthService {
     );
 
     return new UserSummaryResponse(
-      user.getId().toString(),
       user.getUserRole().name(),
       socialAccount != null ? socialAccount.getProviderEmail() : null,
       socialAccount != null ? socialAccount.getProviderNickname() : null
@@ -290,6 +292,120 @@ public class SocialAuthService {
     }
 
     return userSocialAccountRepository.findFirstByUserId(userId).orElse(null);
+  }
+
+  @Transactional(readOnly = true)
+  public List<MySocialAccountResponse> getMySocialAccounts(UUID userId) {
+    List<UserSocialAccount> socialAccounts = userSocialAccountRepository.findAllByUserId(
+      userId
+    );
+
+    return Arrays
+      .stream(SocialProvider.values())
+      .map(provider -> {
+        UserSocialAccount account = socialAccounts
+          .stream()
+          .filter(socialAccount -> socialAccount.getProvider() == provider)
+          .findFirst()
+          .orElse(null);
+
+        return new MySocialAccountResponse(
+          providerToClientValue(provider),
+          account != null,
+          account != null ? account.getProviderNickname() : null
+        );
+      })
+      .toList();
+  }
+
+  @Transactional
+  public MySocialAccountResponse linkOAuthAccountToUser(
+    UUID userId,
+    String registrationId,
+    OAuth2User oauth2User
+  ) {
+    User targetUser = userRepository
+      .findById(userId)
+      .orElseThrow(() ->
+        new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found.")
+      );
+    SocialProvider provider = resolveProviderForRequest(registrationId);
+    SocialUserAttributes attributes = extractAttributes(provider, oauth2User);
+
+    UserSocialAccount existingProviderAccount = userSocialAccountRepository
+      .findByProviderAndProviderUserId(provider, attributes.providerUserId())
+      .orElse(null);
+
+    if (existingProviderAccount != null) {
+      if (!existingProviderAccount.getUser().getId().equals(targetUser.getId())) {
+        throw new ResponseStatusException(
+          HttpStatus.CONFLICT,
+          "이미 다른 계정에 연결된 소셜 계정입니다."
+        );
+      }
+      existingProviderAccount.updateProviderProfile(
+        attributes.providerEmail(),
+        attributes.providerNickname()
+      );
+      userSocialAccountRepository.save(existingProviderAccount);
+      return toMySocialAccountResponse(provider, existingProviderAccount);
+    }
+
+    UserSocialAccount existingUserProviderAccount = userSocialAccountRepository
+      .findByUserIdAndProvider(userId, provider)
+      .orElse(null);
+
+    if (existingUserProviderAccount != null) {
+      throw new ResponseStatusException(
+        HttpStatus.CONFLICT,
+        "현재 계정에 이미 같은 소셜 제공자가 연결되어 있습니다."
+      );
+    }
+
+    UserSocialAccount linkedAccount = userSocialAccountRepository.save(
+      UserSocialAccount.create(
+        targetUser,
+        provider,
+        attributes.providerUserId(),
+        attributes.providerEmail(),
+        attributes.providerNickname()
+      )
+    );
+
+    return toMySocialAccountResponse(provider, linkedAccount);
+  }
+
+  @Transactional
+  public void unlinkMySocialAccount(UUID userId, String providerValue) {
+    SocialProvider provider = resolveProviderForRequest(providerValue);
+    UserSocialAccount socialAccount = userSocialAccountRepository
+      .findByUserIdAndProvider(userId, provider)
+      .orElseThrow(() ->
+        new ResponseStatusException(
+          HttpStatus.NOT_FOUND,
+          "연동된 소셜 계정을 찾을 수 없습니다."
+        )
+      );
+
+    if (userSocialAccountRepository.countByUserId(userId) <= 1) {
+      throw new ResponseStatusException(
+        HttpStatus.BAD_REQUEST,
+        "최소 하나의 소셜 계정은 유지해야 합니다."
+      );
+    }
+
+    userSocialAccountRepository.delete(socialAccount);
+  }
+
+  private MySocialAccountResponse toMySocialAccountResponse(
+    SocialProvider provider,
+    UserSocialAccount account
+  ) {
+    return new MySocialAccountResponse(
+      providerToClientValue(provider),
+      true,
+      account.getProviderNickname()
+    );
   }
 
   @Transactional
