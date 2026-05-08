@@ -60,7 +60,7 @@ def build_sub_clusters(articles: list, embeddings: np.ndarray):
     # 예: {0: [0, 1, 4], 1: [2, 5]} -> 0번 그룹에 0,1,4번 기사가 모였다는 뜻
     return clusters
 
-async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000):
+async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000, run_id: int | None = None):
     logger.info("[pipeline] 비동기 통합 파이프라인 시작")
     COUNTRY_MAP = {"ko": "한국", "ja": "일본", "en": "미국", "ar": "사우디아라비아"}
     COUNTRY_ISO_MAP = {"ko": "KR", "ja": "JP", "en": "US", "ar": "SA"}
@@ -71,8 +71,9 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
     with get_connection() as conn:
         raw_data = get_raw_articles_for_clustering(conn, limit=limit)
         if not raw_data or len(raw_data) < min_article_count:
-            logger.info(f"[pipeline] 중단: 기사 수 부족.")
+            logger.info("[pipeline] 중단: 기사 수 부족.")
             return None
+        logger.info("[1단계] RAW 기사 %d건 로드 완료", len(raw_data))
 
         articles = [
             Article(
@@ -86,16 +87,23 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
 
         preprocessed_articles = preprocess_articles(articles)
         grouped_articles = group_by_country(preprocessed_articles)
+
+        logger.info("[2단계] 임베딩 생성 시작 (국가별)")
         embeddings_dict = {c: embed_documents([a.clean_text for a in arts]) for c, arts in grouped_articles.items()}
+        logger.info("[2단계] 임베딩 생성 완료")
+
+        logger.info("[3단계] 1차 클러스터링 시작 (BERTopic + HDBSCAN)")
         cluster_output = build_issue_clusters(grouped_articles, embeddings_dict)
+        logger.info("[3단계] 1차 클러스터링 완료")
 
         try:
             with conn.cursor() as cur:
                 from app.db.repos.issue_repo import create_pipeline_run, update_pipeline_status
-                run_id = create_pipeline_run(cur)
-                article_update_data = []
-
+                if run_id is None:
+                    run_id = create_pipeline_run(cur)
+                total_article_count = 0
                 for country_code, data in cluster_output.items():
+                    article_update_data = []
                     if len(grouped_articles[country_code]) < 10:
                         continue
 
@@ -104,14 +112,16 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
                     res = cur.fetchone()
                     country_id = res[0] if res else None
 
-                    # 1. ROOT 제목 요약 (Gemini)
                     valid_issues_data = [i for i in data['results'] if i.article_count >= 3]
+
+                    logger.info("[4단계] [%s] ROOT 이슈 이름 생성 중 (Gemini) — %d개", country_code, len(valid_issues_data))
                     batch_payload = [{"country": country_code,
                                       "titles": [grouped_articles[country_code][idx].title for idx in
                                                  issue.article_indices[:10]]} for issue in valid_issues_data]
                     summarized_titles = gemini.summarize_all_issues(batch_payload)
+                    logger.info("[4단계] [%s] ROOT 이슈 이름 생성 완료", country_code)
 
-                    # --- [비동기 병렬 수집 구간] ---
+                    logger.info("[5단계] [%s] GNews 보강 수집 시작 (병렬)", country_code)
                     fetch_tasks = []
                     issue_final_titles = []
 
@@ -123,13 +133,16 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
 
                         # 50개 미만인 이슈들만 수집 태스크(Task) 생성
                         if issue_data.article_count < 50:
+                            logger.info("[5단계] [%s] 이슈%d '%s' — 기사 %d건 (50건 미만) → GNews 보강 수집 키워드: '%s'",
+                                        country_code, idx + 1, title, issue_data.article_count, title)
                             fetch_tasks.append(
                                 gnews_fetcher.fetch_by_keywords(keywords=[title], lang=country_code, country=iso2_code))
                         else:
+                            logger.info("[5단계] [%s] 이슈%d '%s' — 기사 %d건 (50건 이상) → 보강 수집 생략",
+                                        country_code, idx + 1, title, issue_data.article_count)
                             fetch_tasks.append(None)
 
-                    # gather를 통해 모든 국가/이슈의 수집을 '동시에' 진행합니다.
-                    logger.info(f"🚀 [{country_code}] 병렬 보강 수집 시작...")
+                    logger.info("[5단계] [%s] GNews 보강 수집 완료 예정 — gather 실행", country_code)
 
                     async def safe_fetch(task):
                         if task is None:
@@ -137,6 +150,14 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
                         return await task
 
                     extra_raw_list = await asyncio.gather(*(safe_fetch(t) for t in fetch_tasks))
+
+                    for idx, extra_raw in enumerate(extra_raw_list):
+                        if fetch_tasks[idx] is not None:
+                            logger.info("[5단계] [%s] 이슈%d GNews 보강 결과: %d건 추가",
+                                        country_code, idx + 1, len(extra_raw))
+
+                    logger.info("[5단계] [%s] GNews 보강 수집 완료", country_code)
+                    logger.info("[6단계] [%s] 2차 클러스터링 + DB 저장 시작 (DBSCAN)", country_code)
 
                     for idx, (issue_data, extra_raw) in enumerate(zip(valid_issues_data, extra_raw_list)):
                         final_title = issue_final_titles[idx]
@@ -185,8 +206,10 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
                                        "UPDATE articles AS a SET issue_id = v.issue_id::uuid, processing_status = v.status, embedding = v.emb::vector, cluster_score = v.score::numeric FROM (VALUES %s) AS v(issue_id, status, emb, score, id) WHERE a.id = v.id::uuid",
                                        article_update_data)
 
-                    update_pipeline_status(cur, run_id, len(article_update_data))
+                    total_article_count += len(article_update_data)
+                    update_pipeline_status(cur, run_id, total_article_count)
                     conn.commit()
+                    logger.info("[6단계] [%s] 2차 클러스터링 + DB 저장 완료 — 기사 %d건 업데이트", country_code, len(article_update_data))
 
         except Exception as e:
             conn.rollback()

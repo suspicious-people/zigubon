@@ -15,11 +15,17 @@ from app.db.repos.article_repo import bulk_insert_articles
 logger = logging.getLogger("ai_service")
 
 
-async def run() -> dict[str, list[Article]]:
+async def run(run_id: int | None = None) -> dict[str, list[Article]]:
+    """run_id가 주어지면 외부(pipeline.py)에서 관리하는 레코드를 사용하고,
+    없으면 독립 실행 모드로 자체 pipeline_run 레코드를 생성한다."""
     logger.info("[job:collect] 시작")
 
-    run_id = await asyncio.to_thread(create_pipeline_run)
-    logger.info("[job:collect] pipeline_run_id=%d 생성", run_id)
+    standalone = run_id is None
+    if standalone:
+        run_id = await asyncio.to_thread(create_pipeline_run)
+        logger.info("[job:collect] pipeline_run_id=%d 생성 (독립 실행)", run_id)
+    else:
+        logger.info("[job:collect] pipeline_run_id=%d 사용 (파이프라인 통합)", run_id)
 
     try:
         raw = await collect_articles()
@@ -33,14 +39,16 @@ async def run() -> dict[str, list[Article]]:
         saved = await asyncio.to_thread(bulk_insert_articles, all_articles, source_id_map)
         logger.info("[job:collect] DB 저장 완료: %d건 신규 / %d건 중복 skip", saved, len(all_articles) - saved)
 
-        await asyncio.to_thread(complete_pipeline_run, run_id, len(all_articles))
+        if standalone:
+            await asyncio.to_thread(complete_pipeline_run, run_id, len(all_articles))
 
         for code, articles in by_country.items():
             logger.info("[job:collect] %s: %d건", code, len(articles))
         return by_country
 
     except Exception:
-        await asyncio.to_thread(fail_pipeline_run, run_id)
+        if standalone:
+            await asyncio.to_thread(fail_pipeline_run, run_id)
         raise
 
 

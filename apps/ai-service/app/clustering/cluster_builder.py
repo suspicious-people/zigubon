@@ -190,6 +190,10 @@ def build_issue_clusters(articles_by_country: dict[str, list[Article]], embeddin
         lang_code = articles[0].lang  # country_code(kr/us/jp/sa) ≠ lang_code(ko/en/ja/ar)
         texts = [a.clean_text for a in articles]
 
+        if len(texts) < 20:
+            logger.warning("[cluster] %s 기사 수 부족 (%d건) — 최소 20건 필요, 건너뜀", country_name, len(texts))
+            continue
+
         # 기사 수에 따른 유연한 min_size 결정
         min_size = 5 if len(texts) >= 300 else (3 if len(texts) >= 150 else 2)
 

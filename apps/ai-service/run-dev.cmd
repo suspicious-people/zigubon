@@ -19,6 +19,6 @@ if exist .env (
 )
 if "%AI_SERVICE_PORT%"=="" set AI_SERVICE_PORT=8000
 
-uvicorn app.main:app --reload --host 0.0.0.0 --port %AI_SERVICE_PORT%
+python start.py
 
 popd

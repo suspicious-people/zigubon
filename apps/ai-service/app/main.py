@@ -1,6 +1,9 @@
+import asyncio
 import logging
 import logging.config
+from contextlib import asynccontextmanager
 
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -12,6 +15,7 @@ from app.api.summaries import router as summaries_router
 from app.core.config import settings
 from app.db.postgres import get_postgres_dsn
 from app.db.redis import get_redis_dsn
+from app.jobs.pipeline import run_pipeline
 
 
 def configure_logging() -> None:
@@ -49,7 +53,19 @@ def configure_logging() -> None:
 configure_logging()
 logger = logging.getLogger("ai_service")
 
-app = FastAPI(title=settings.app_name, version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    scheduler = AsyncIOScheduler()
+    scheduler.add_job(run_pipeline, "cron", minute=0, id="pipeline")
+    scheduler.start()
+    logger.info("[scheduler] 파이프라인 스케줄러 시작 (매 정각 실행)")
+    yield
+    scheduler.shutdown()
+    logger.info("[scheduler] 스케줄러 종료")
+
+
+app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
