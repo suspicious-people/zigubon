@@ -10,6 +10,7 @@ from app.collection.models import Article
 from app.core.llm.gemini_client import GeminiClient
 from app.collection.gnews_fetcher import GNewsFetcher
 import asyncio
+from sklearn.metrics.pairwise import cosine_similarity
 
 logger = logging.getLogger("ai_service")
 
@@ -33,9 +34,9 @@ def build_sub_clusters(articles: list, embeddings: np.ndarray):
         return {}
 
     # 2. DBSCAN 모델 설정
-    # eps: 기사 간의 '코사인 거리'가 0.35 이내면 같은 이슈로 묶음 (값이 작을수록 엄격함)
+    # eps: 기사 간의 '코사인 거리'가 0.32 이내면 같은 이슈로 묶음 (값이 작을수록 엄격함)
     # min_samples: 최소 2개 이상의 기사가 모여야 하나의 'SUB 이슈'로 인정
-    clustering_model = DBSCAN(eps=0.35, min_samples=2, metric="cosine")
+    clustering_model = DBSCAN(eps=0.32, min_samples=2, metric="cosine")
 
     # 3. 군집화 실행
     # labels에는 각 기사별로 소속된 그룹 번호가 매겨짐 (예: [0, 0, 1, -1, 0, 1...])
@@ -126,17 +127,22 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
                     issue_final_titles = []
 
                     for idx, issue_data in enumerate(valid_issues_data):
-                        # 제목 매핑 로직 (생략 방지용 기본값)
-                        title = summarized_titles[idx].get('headline', "이슈 분석 중") if summarized_titles and idx < len(
-                            summarized_titles) else "이슈 분석 중"
+                        # Gemini 응답(summarized_titles)에서 해당 이슈의 결과물 가져오기
+                        res_item = summarized_titles[idx] if summarized_titles and idx < len(summarized_titles) else {}
+
+                        # 1. 화면 및 DB 저장용 한국어 제목
+                        title = res_item.get('headline', "이슈 분석 중")
                         issue_final_titles.append(title)
+
+                        # 2. GNews 검색용 현지어 키워드
+                        search_keyword = res_item.get('search_query', title)
 
                         # 50개 미만인 이슈들만 수집 태스크(Task) 생성
                         if issue_data.article_count < 50:
                             logger.info("[5단계] [%s] 이슈%d '%s' — 기사 %d건 (50건 미만) → GNews 보강 수집 키워드: '%s'",
-                                        country_code, idx + 1, title, issue_data.article_count, title)
+                                        country_code, idx + 1, title, issue_data.article_count, search_keyword)
                             fetch_tasks.append(
-                                gnews_fetcher.fetch_by_keywords(keywords=[title], lang=country_code, country=iso2_code))
+                                gnews_fetcher.fetch_by_keywords(keywords=[search_keyword], lang=country_code, country=iso2_code))
                         else:
                             logger.info("[5단계] [%s] 이슈%d '%s' — 기사 %d건 (50건 이상) → 보강 수집 생략",
                                         country_code, idx + 1, title, issue_data.article_count)
@@ -168,8 +174,24 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
                             pre_extra = preprocess_articles(extra_raw)
                             if pre_extra:
                                 extra_embs = embed_documents([a.clean_text for a in pre_extra])
-                                cur_arts += pre_extra
-                                cur_embs = np.vstack([cur_embs, extra_embs])
+                                # 기존 기사들의 평균 벡터와 추가 기사들과 중심점 사이의 유사도 측정
+                                root_centroid = np.mean(cur_embs, axis=0).reshape(1, -1)
+                                similarities = cosine_similarity(extra_embs, root_centroid).flatten()
+                                threshold = 0.7 # 임계값 (이 점수보다 낮은 기사는 노이즈로 판단)
+                                valid_indices = np.where(similarities >= threshold)[0]
+
+                                if len(valid_indices) > 0:
+                                    logger.info(
+                                        f"    -> [필터링] {len(extra_embs)}개 중 {len(valid_indices)}개 기사 통과 (유사도 >= {threshold})")
+
+                                    # 통과한 기사만 기존 데이터에 병합
+                                    filtered_extra_arts = [pre_extra[i] for i in valid_indices]
+                                    filtered_extra_embs = extra_embs[valid_indices]
+
+                                    cur_arts += filtered_extra_arts
+                                    cur_embs = np.vstack([cur_embs, filtered_extra_embs])
+                                else:
+                                    logger.warning(f"    -> [경고] 보강 수집된 기사가 ROOT 이슈와 연관성이 낮아 모두 제외되었습니다.")
 
                         # 2차 군집화 (SUB)
                         sub_clusters = build_sub_clusters(cur_arts, cur_embs)
