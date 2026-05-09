@@ -123,6 +123,17 @@ class Settings:
         "OPENAI_NEWS_SUMMARY_REASONING_EFFORT",
         "minimal",
     )
+    openai_news_summary_repair_model: str = os.getenv(
+        "OPENAI_NEWS_SUMMARY_REPAIR_MODEL",
+        os.getenv("OPENAI_INTENT_MODEL", os.getenv("OPENAI_MODEL", "gpt-5-nano")),
+    )
+    openai_news_summary_repair_max_completion_tokens: int = int(
+        os.getenv("OPENAI_NEWS_SUMMARY_REPAIR_MAX_COMPLETION_TOKENS", "500")
+    )
+    openai_news_summary_repair_reasoning_effort: str = os.getenv(
+        "OPENAI_NEWS_SUMMARY_REPAIR_REASONING_EFFORT",
+        "minimal",
+    )
     openai_news_summary_timeout_seconds: float = float(
         os.getenv("OPENAI_NEWS_SUMMARY_TIMEOUT_SECONDS", "20")
     )

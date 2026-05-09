@@ -113,16 +113,16 @@ export const useIssueStore = create<IssueState>()(
     }),
     {
       name: "earthprj-issue-store",
-      version: 2,
+      version: 3,
       storage: createJSONStorage(() => localStorage),
       migrate: (persistedState) => {
         const state = (persistedState ?? {}) as Partial<IssueState>;
         return {
           ...initialIssueState,
           selectedIssueId: state.selectedIssueId ?? null,
-          countryIssueByIso: state.countryIssueByIso ?? {},
-          countryIssueFetchedAtByIso: state.countryIssueFetchedAtByIso ?? {},
-          countryIssueQueryKeyByIso: state.countryIssueQueryKeyByIso ?? {},
+          countryIssueByIso: {},
+          countryIssueFetchedAtByIso: {},
+          countryIssueQueryKeyByIso: {},
           countryIssueRequestStatusByIso: {},
         };
       },

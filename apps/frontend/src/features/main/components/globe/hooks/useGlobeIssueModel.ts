@@ -33,6 +33,7 @@ type UseGlobeIssueModelParams = {
 
 const COUNTRY_ISSUE_CACHE_TTL_MS = 10 * 60 * 1000;
 const ANALYZING_PLACEHOLDER_TITLE = "이슈 분석 중";
+const PENDING_SUMMARY_TEXT = "요약 정보가 아직 준비되지 않았습니다.";
 
 function hasPlaceholderIssueTitle(countryIssueData: CountryIssueData) {
   return countryIssueData.issues.some(
@@ -40,11 +41,24 @@ function hasPlaceholderIssueTitle(countryIssueData: CountryIssueData) {
   );
 }
 
+function hasPendingSummaryText(countryIssueData: CountryIssueData) {
+  return countryIssueData.issues.some(
+    (issue) =>
+      issue.summary.trim() === PENDING_SUMMARY_TEXT ||
+      issue.subIssues.some(
+        (subIssue) =>
+          subIssue.summary?.trim() === PENDING_SUMMARY_TEXT ||
+          subIssue.detail?.trim() === PENDING_SUMMARY_TEXT,
+      ),
+  );
+}
+
 function getCountryIssueCacheTtl(countryIssueData: CountryIssueData) {
   if (
     countryIssueData.issueFeedStatus?.kind === "ready" &&
     countryIssueData.issues.length > 0 &&
-    !hasPlaceholderIssueTitle(countryIssueData)
+    !hasPlaceholderIssueTitle(countryIssueData) &&
+    !hasPendingSummaryText(countryIssueData)
   ) {
     return COUNTRY_ISSUE_CACHE_TTL_MS;
   }

@@ -17,6 +17,7 @@ const DEFAULT_SUB_ISSUE_TEMPLATES: Array<{
   detail: (issueTitle, iso) =>
     `${iso}의 "${issueTitle}" 이슈에서 서브이슈 ${index + 1}의 흐름을 점검합니다.`,
 }));
+const SUMMARY_TITLE_FRAGMENT_MAX_LENGTH = 80;
 
 type NormalizeCountryIssueOptions = {
   padSubIssues?: boolean;
@@ -73,13 +74,48 @@ export function normalizeCountryIssueData(
   };
 }
 
-function normalizeSummary(value: string | null | undefined) {
+function normalizeDisplayText(value: string | null | undefined) {
+  const normalized = value?.replace(/\s+/g, " ").trim() ?? "";
+  if (!normalized) return "현재 이슈";
+  if (normalized.length <= SUMMARY_TITLE_FRAGMENT_MAX_LENGTH) return normalized;
+  return `${normalized.slice(0, SUMMARY_TITLE_FRAGMENT_MAX_LENGTH).trim()}...`;
+}
+
+function buildArticleTitleSummary(
+  issueTitle: string,
+  summaryArticles: IssueFeedItem["summaryArticles"],
+) {
+  const title = normalizeDisplayText(issueTitle);
+  const articleTitles = summaryArticles
+    .map((article) => normalizeDisplayText(article.title))
+    .filter((articleTitle) => articleTitle !== "현재 이슈");
+
+  if (articleTitles.length >= 2) {
+    return `"${title}" 이슈는 "${articleTitles[0]}" 흐름을 중심으로 다뤄지고 있어요. 함께 살펴볼 부분은 "${articleTitles[1]}" 쟁점이며, 현재 상황을 이해하려면 두 흐름을 같이 보는 것이 좋아요.`;
+  }
+
+  if (articleTitles.length === 1) {
+    return `"${title}" 이슈는 "${articleTitles[0]}" 흐름을 중심으로 다뤄지고 있어요. 현재는 이 사안의 구체적인 전개와 영향을 차분히 살펴볼 필요가 있어요.`;
+  }
+
+  return `"${title}" 이슈는 현재 주요하게 다뤄지는 사안이에요. 현재는 이 사안의 구체적인 전개와 영향을 차분히 살펴볼 필요가 있어요.`;
+}
+
+function normalizeSummary(
+  value: string | null | undefined,
+  issueTitle: string,
+  summaryArticles: IssueFeedItem["summaryArticles"],
+) {
   const normalized = value?.trim() ?? "";
-  return normalized || "요약 정보가 아직 준비되지 않았습니다.";
+  return normalized || buildArticleTitleSummary(issueTitle, summaryArticles);
 }
 
 function mapSubIssueFeedItem(subIssue: SubIssueFeedItem): SubIssueData {
-  const summary = normalizeSummary(subIssue.summary);
+  const summary = normalizeSummary(
+    subIssue.summary,
+    subIssue.title,
+    subIssue.summaryArticles,
+  );
 
   return {
     id: subIssue.id,
@@ -95,7 +131,7 @@ function mapIssueFeedItem(issue: IssueFeedItem): IssueData {
   return {
     id: issue.id,
     title: issue.title,
-    summary: normalizeSummary(issue.summary),
+    summary: normalizeSummary(issue.summary, issue.title, issue.summaryArticles),
     background: issue.background?.trim() || undefined,
     hotScore: issue.hotScore,
     summaryArticles: issue.summaryArticles,

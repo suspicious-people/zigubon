@@ -4,6 +4,7 @@ import json
 import logging
 import re
 import time
+from dataclasses import dataclass
 from typing import Literal
 from uuid import uuid4
 
@@ -17,27 +18,71 @@ logger = logging.getLogger("ai_service.summarization")
 
 IssueType = Literal["ROOT", "SUB"]
 
-NEWS_SUMMARY_PROMPT_VERSION = "news-summary-v6"
+NEWS_SUMMARY_PROMPT_VERSION = "news-summary-v7"
 MAX_ARTICLES_FOR_PROMPT = 8
 MAX_ARTICLE_CONTENT_CHARS = 2200
 MAX_TITLE_CHARS = 260
 MAX_SUMMARY_CHARS = 420
 MAX_BACKGROUND_CHARS = 1300
+BACKGROUND_BLOCK_COUNT = 3
 BACKGROUND_STAGE_NAMES = (
-    "기본 배경",
-    "발단",
-    "갈등/문제 발생",
-    "상황 확대",
-    "최근 전개",
+    "배경",
+    "전개",
+    "현재 상황",
 )
 BACKGROUND_HEADER_PATTERN = re.compile(
     r"^(.+?)\s+-\s+(" + "|".join(re.escape(stage) for stage in BACKGROUND_STAGE_NAMES) + r")$"
 )
-BACKGROUND_CRITICAL_WARNINGS = {
+BLOCKING_QUALITY_WARNINGS = {
     "summary_not_korean",
     "background_not_korean",
     "background_format_invalid",
+    "summary_sentence_count_invalid",
+    "summary_too_short",
+    "background_too_short",
+    "forbidden_system_phrase",
+    "unsupported_numeric_claim",
 }
+FORBIDDEN_SYSTEM_PHRASE_PATTERNS = (
+    re.compile(r"근거가\s*부족"),
+    re.compile(r"더\s*많은\s*(기사|정보|본문)"),
+    re.compile(r"관련\s*기사\s*\d*\s*건?"),
+    re.compile(r"제공된\s*기사"),
+    re.compile(r"본문이\s*모이면"),
+    re.compile(r"요약할\s*수\s*없"),
+    re.compile(r"정보가\s*제한"),
+    re.compile(r"정보가\s*충분하지"),
+    re.compile(r"아직\s*확인"),
+    re.compile(r"확인하기\s*어렵"),
+    re.compile(r"현재\s*연결된\s*기사"),
+    re.compile(r"우선\s*흐름"),
+    re.compile(r"기사\s*\d+\s*건"),
+    re.compile(r"\d+\s*건의\s*기사"),
+    re.compile(r"수집\s*상태"),
+    re.compile(r"요약\s*실패"),
+)
+STAGE_ALIASES = {
+    "배경": "배경",
+    "기본 배경": "배경",
+    "발단": "전개",
+    "전개": "전개",
+    "갈등/문제 발생": "전개",
+    "갈등": "전개",
+    "문제 발생": "전개",
+    "상황 확대": "전개",
+    "최근 전개": "현재 상황",
+    "최근 상황": "현재 상황",
+    "현재": "현재 상황",
+    "현재상황": "현재 상황",
+    "현재 상황": "현재 상황",
+}
+
+
+@dataclass(frozen=True)
+class BackgroundBlock:
+    title: str
+    stage: str
+    content: str
 
 
 class NewsSummaryArticlePayload(BaseModel):
@@ -171,58 +216,120 @@ def summarize_news_issue(
     used_article_ids = [article.id for article in prompt_articles]
 
     if settings.llm_provider.lower() == "stub":
-        result = _build_fallback_summary(
-            request_payload,
-            used_article_ids,
-            warnings=["stub_provider"],
+        raise NewsSummaryServiceError(
+            "LLM_PROVIDER=stub cannot create displayable news summaries."
         )
-        logger.info(
-            "[summary][%s] fallback_summary_done issue_id=%s issue_type=%s total_ms=%.1f reason=stub_provider",
-            trace_id or "-",
-            request_payload.issue_id,
-            request_payload.issue_type,
-            (time.perf_counter() - started_at) * 1000,
-        )
-        return result
 
     if not settings.gms_key.strip():
         raise NewsSummaryServiceError("GMS_KEY is not configured.")
 
-    response_payload = _request_chat_completion(
-        request_payload,
-        prompt_articles,
-        trace_id=trace_id,
-    )
-    content = _extract_message_content(response_payload)
+    try:
+        response_payload = _request_chat_completion(
+            request_payload,
+            prompt_articles,
+            trace_id=trace_id,
+        )
+        content = _extract_message_content(response_payload)
+    except NewsSummaryServiceError as exc:
+        logger.warning(
+            "[summary][%s] llm_request_failed issue_id=%s reason=%s fallback=extractive",
+            trace_id or "-",
+            request_payload.issue_id,
+            str(exc),
+        )
+        return _build_extractive_fallback_summary(
+            request_payload,
+            used_article_ids,
+            warnings=["llm_request_failed", "extractive_fallback"],
+        )
 
     try:
-        parsed = json.loads(_cleanup_json_text(content))
-        summary_text = _cleanup_generated_text(parsed.get("summary_ko", ""))
-        background_text = _cleanup_generated_text(
-            parsed.get("background_ko", ""),
-            preserve_line_breaks=True,
+        summary_text, background_text = _parse_summary_json(content)
+        warnings: list[str] = []
+    except NewsSummaryServiceError:
+        repaired = _repair_generated_summary(
+            request_payload,
+            raw_output=content,
+            summary_text="",
+            background_text="",
+            reason="json_parse_failed",
+            trace_id=trace_id,
         )
-    except (json.JSONDecodeError, AttributeError) as exc:
-        raise NewsSummaryServiceError("Invalid LLM JSON response.") from exc
+        if repaired is None:
+            return _build_extractive_fallback_summary(
+                request_payload,
+                used_article_ids,
+                warnings=[
+                    "llm_json_invalid",
+                    "repair_failed",
+                    "extractive_fallback",
+                ],
+            )
+        summary_text, background_text = repaired
+        warnings = ["llm_json_invalid", "repair_succeeded"]
 
-    warnings = _inspect_summary_quality(
+    summary_text, background_text, normalization_warnings = _normalize_generated_output(
         request_payload,
         summary_text,
         background_text,
     )
-    critical_warnings = [
-        warning for warning in warnings if warning in BACKGROUND_CRITICAL_WARNINGS
+    warnings.extend(normalization_warnings)
+
+    quality_warnings = _inspect_summary_quality(
+        request_payload,
+        summary_text,
+        background_text,
+    )
+    blocking_warnings = [
+        warning for warning in quality_warnings if warning in BLOCKING_QUALITY_WARNINGS
     ]
-    if not summary_text or not background_text or critical_warnings:
-        rejection_warning = (
-            "empty_llm_result"
-            if not summary_text or not background_text
-            else "llm_output_rejected"
+    if blocking_warnings:
+        warnings.append("repair_attempted")
+        repaired = _repair_generated_summary(
+            request_payload,
+            raw_output="",
+            summary_text=summary_text,
+            background_text=background_text,
+            reason=",".join(blocking_warnings),
+            trace_id=trace_id,
         )
-        return _build_fallback_summary(
+        if repaired is not None:
+            repaired_summary, repaired_background = repaired
+            (
+                summary_text,
+                background_text,
+                repair_normalization_warnings,
+            ) = _normalize_generated_output(
+                request_payload,
+                repaired_summary,
+                repaired_background,
+            )
+            warnings.extend(
+                [
+                    *quality_warnings,
+                    "repair_succeeded",
+                    *repair_normalization_warnings,
+                ]
+            )
+            quality_warnings = _inspect_summary_quality(
+                request_payload,
+                summary_text,
+                background_text,
+            )
+            blocking_warnings = [
+                warning
+                for warning in quality_warnings
+                if warning in BLOCKING_QUALITY_WARNINGS
+            ]
+        else:
+            warnings.append("repair_failed")
+
+    warnings.extend(quality_warnings)
+    if not summary_text or not background_text or blocking_warnings:
+        return _build_extractive_fallback_summary(
             request_payload,
             used_article_ids,
-            warnings=[*warnings, rejection_warning],
+            warnings=[*warnings, "extractive_fallback"],
         )
 
     result = NewsSummaryResponse(
@@ -232,7 +339,7 @@ def summarize_news_issue(
         background_ko=_limit_display_text(background_text, MAX_BACKGROUND_CHARS),
         model=settings.openai_news_summary_model,
         used_article_ids=used_article_ids,
-        warnings=warnings,
+        warnings=list(dict.fromkeys(warnings)),
     )
     logger.info(
         "[summary][%s] summarize_done issue_id=%s issue_type=%s total_ms=%.1f summary_length=%s background_length=%s warnings=%s",
@@ -252,15 +359,57 @@ def _request_chat_completion(
     prompt_articles: list[NewsSummaryArticlePayload],
     trace_id: str | None = None,
 ) -> dict[str, object]:
+    return _post_chat_completion(
+        messages=_build_messages(request_payload, prompt_articles),
+        model=settings.openai_news_summary_model,
+        reasoning_effort=settings.openai_news_summary_reasoning_effort,
+        max_completion_tokens=settings.openai_news_summary_max_completion_tokens,
+        trace_id=trace_id,
+        purpose="summary",
+    )
+
+
+def _request_repair_completion(
+    request_payload: NewsSummaryRequest,
+    raw_output: str,
+    summary_text: str,
+    background_text: str,
+    reason: str,
+    trace_id: str | None = None,
+) -> dict[str, object]:
+    return _post_chat_completion(
+        messages=_build_repair_messages(
+            request_payload,
+            raw_output=raw_output,
+            summary_text=summary_text,
+            background_text=background_text,
+            reason=reason,
+        ),
+        model=settings.openai_news_summary_repair_model,
+        reasoning_effort=settings.openai_news_summary_repair_reasoning_effort,
+        max_completion_tokens=settings.openai_news_summary_repair_max_completion_tokens,
+        trace_id=trace_id,
+        purpose="repair",
+    )
+
+
+def _post_chat_completion(
+    messages: list[dict[str, str]],
+    model: str,
+    reasoning_effort: str,
+    max_completion_tokens: int,
+    trace_id: str | None = None,
+    purpose: str = "summary",
+) -> dict[str, object]:
     payload = {
-        "model": settings.openai_news_summary_model,
-        "reasoning_effort": settings.openai_news_summary_reasoning_effort,
-        "max_completion_tokens": settings.openai_news_summary_max_completion_tokens,
+        "model": model,
+        "reasoning_effort": reasoning_effort,
+        "max_completion_tokens": max_completion_tokens,
         "response_format": {
             "type": "json_schema",
             "json_schema": _news_summary_response_schema(),
         },
-        "messages": _build_messages(request_payload, prompt_articles),
+        "messages": messages,
     }
     client_request_id = trace_id or str(uuid4())
     started_at = time.perf_counter()
@@ -290,12 +439,13 @@ def _request_chat_completion(
                 completion_details = raw_completion_details
 
         logger.info(
-            "[summary][%s] llm_http_done status=%s elapsed_ms=%.1f model=%s reasoning_effort=%s total_tokens=%s reasoning_tokens=%s",
+            "[summary][%s] llm_http_done purpose=%s status=%s elapsed_ms=%.1f model=%s reasoning_effort=%s total_tokens=%s reasoning_tokens=%s",
             trace_id or "-",
+            purpose,
             response.status_code,
             (time.perf_counter() - started_at) * 1000,
-            settings.openai_news_summary_model,
-            settings.openai_news_summary_reasoning_effort,
+            model,
+            reasoning_effort,
             usage.get("total_tokens") if isinstance(usage, dict) else "-",
             completion_details.get("reasoning_tokens", "-"),
         )
@@ -330,6 +480,54 @@ def _build_messages(
     ]
 
 
+def _build_repair_messages(
+    request_payload: NewsSummaryRequest,
+    raw_output: str,
+    summary_text: str,
+    background_text: str,
+    reason: str,
+) -> list[dict[str, str]]:
+    system_prompt = f"""
+당신은 뉴스 요약 결과 형식 보정기입니다.
+이미 생성된 결과의 의미를 최대한 보존하되, 출력 형식과 금지 문구만 고치세요.
+새로운 사실, 원인, 수치, 전망, 평가를 추가하지 마세요.
+기사 개수, 수집 상태, 요약 실패, 근거 부족 같은 시스템 내부 사정은 절대 쓰지 마세요.
+summary_ko는 2~3문장으로 정리하세요.
+background_ko는 정확히 3개의 배경 블록으로 작성하세요.
+사용할 단계명은 "{BACKGROUND_STAGE_NAMES[0]}", "{BACKGROUND_STAGE_NAMES[1]}", "{BACKGROUND_STAGE_NAMES[2]}"입니다.
+단계는 반드시 "{BACKGROUND_STAGE_NAMES[0]} → {BACKGROUND_STAGE_NAMES[1]} → {BACKGROUND_STAGE_NAMES[2]}" 순서로 작성하세요.
+각 블록 첫 줄은 "내용이 드러나는 짧은 소제목 - 단계명" 형식이고, 둘째 줄은 쉬운 설명 1~2문장입니다.
+첫 줄에서 단계명만 단독 소제목으로 쓰지 마세요.
+마크다운, 번호 목록, 출처 URL, 이모지는 쓰지 마세요.
+출력은 JSON만 반환하세요.
+""".strip()
+    user_prompt = json.dumps(
+        {
+            "prompt_version": NEWS_SUMMARY_PROMPT_VERSION,
+            "repair_reason": reason,
+            "issue": {
+                "id": request_payload.issue_id,
+                "type": request_payload.issue_type,
+                "title": _limit_text(request_payload.title, MAX_TITLE_CHARS),
+                "keywords": request_payload.keywords[:8],
+            },
+            "generated": {
+                "raw_output": _limit_text(raw_output, 2500),
+                "summary_ko": _limit_text(summary_text, MAX_SUMMARY_CHARS),
+                "background_ko": _limit_display_text(
+                    background_text,
+                    MAX_BACKGROUND_CHARS,
+                ),
+            },
+        },
+        ensure_ascii=False,
+    )
+    return [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_prompt},
+    ]
+
+
 def _build_system_prompt(issue_type: IssueType) -> str:
     issue_focus = (
         "메인 이슈(ROOT)는 여러 기사와 하위 흐름을 관통하는 핵심 변화, 원인, 파급효과를 묶어 설명하세요."
@@ -341,7 +539,8 @@ def _build_system_prompt(issue_type: IssueType) -> str:
 당신은 한국어 뉴스 서비스의 이슈 요약 편집자이자 쉬운 설명을 쓰는 작성자입니다.
 입력으로 제공된 기사 제목, 본문, 번역문, 키워드, 이슈 메타데이터만 근거로 사용하세요.
 입력에 없는 사실, 수치, 원인, 전망, 인물 평가는 만들지 마세요.
-기사끼리 강조점이 다르거나 아직 확인되지 않은 내용은 딱딱하게 단정하지 마세요. "아직은 어느 쪽이 맞다고 말하기 어려워요", "기사마다 강조하는 지점이 조금 달라요", "현재 기사만 보면 여기까지 확인돼요"처럼 부드럽고 쉬운 말로 설명하세요.
+기사끼리 강조점이 다르거나 아직 확인되지 않은 내용은 딱딱하게 단정하지 마세요. "~로 다뤄지고 있어요", "~가 쟁점으로 언급되고 있어요"처럼 조심스럽게 설명하세요.
+기사 개수, 수집 상태, 요약 실패, 근거 부족, 더 많은 정보가 필요하다는 식의 시스템 내부 사정은 절대 쓰지 마세요.
 {issue_focus}
 
 출력은 JSON만 반환하세요.
@@ -349,35 +548,38 @@ summary_ko는 2~3문장으로, 사용자가 이 이슈의 현재 상황과 왜 �
 summary_ko도 딱딱한 기사체로 쓰지 마세요. 모든 문장이 "~다", "~습니다"로 끝나는 문어체가 되지 않게 하고, "커졌어요", "이어지고 있어요", "지켜볼 부분이에요"처럼 친절한 설명 말투를 섞어 쓰세요.
 summary_ko는 너무 가볍게 말하지 말고, 뉴스 서비스에 어울리는 차분한 말투를 유지하세요.
 background_ko는 기사 내용을 다시 늘어놓는 요약이 아니라, 처음 보는 사람이 "왜 이런 일이 생겼고 지금 어디까지 왔는지" 이해하도록 돕는 배경지식입니다.
-background_ko는 2~5개의 배경 블록으로 쓰세요. 근거가 부족하면 2~3개만 써도 됩니다. 억지로 모든 단계를 채우지 마세요.
+background_ko는 정확히 3개의 배경 블록으로 쓰세요.
 각 배경 블록은 반드시 두 줄로 쓰고, 블록 사이는 빈 줄 하나로 구분하세요.
-첫 줄은 "내용이 드러나는 짧은 소제목 - 단계명" 형식으로 쓰세요. 예: "모두가 반도체를 원해요 - 발단"
-첫 줄에서 "기본 배경", "발단", "갈등/문제 발생", "상황 확대", "최근 전개" 같은 단계명만 단독 소제목으로 쓰지 마세요. 단계명 앞에는 반드시 구체적인 내용형 소제목이 있어야 합니다.
-둘째 줄은 쉬운 설명 1~2문장입니다. 본문 끝에 "(발단)"처럼 단계명을 괄호로 다시 붙이지 마세요.
-사용할 수 있는 단계명은 "기본 배경", "발단", "갈등/문제 발생", "상황 확대", "최근 전개"입니다. 기사 근거가 있는 단계만 시간 순서대로 고르세요.
+첫 줄은 "내용이 드러나는 짧은 소제목 - 단계명" 형식으로 쓰세요. 예: "반도체 수요가 다시 커졌어요 - 배경"
+첫 줄에서 "배경", "전개", "현재 상황" 같은 단계명만 단독 소제목으로 쓰지 마세요. 단계명 앞에는 반드시 구체적인 내용형 소제목이 있어야 합니다.
+둘째 줄은 쉬운 설명 1~2문장입니다. 본문 끝에 "(배경)"처럼 단계명을 괄호로 다시 붙이지 마세요.
+사용할 수 있는 단계명은 "배경", "전개", "현재 상황"입니다. 단계는 반드시 "배경 → 전개 → 현재 상황" 순서로 쓰세요.
 예를 들어 금 가격 이슈라면 기사에 근거가 있을 때 지정학적 불안, 물가 상승, 금리와 달러의 가격 변화, 중앙은행의 매입 같은 요인이 금 가격이나 금 보유 확대와 어떻게 이어졌는지 쉬운 흐름으로 설명하세요.
 짧게 압축한 은유나 비유 표현을 쓰지 마세요. 예를 들어 '함정', '폭탄', '공포', '충격파' 같은 말은 제목에 있더라도 '투자 위험', '불확실성', '가격 하락 가능성', '시장 영향'처럼 구체적인 의미로 풀어 쓰세요.
 문장은 일반 사용자가 쉽게 읽을 수 있는 자연스러운 한국어 설명문으로 쓰세요.
 전문 용어는 필요할 때만 쓰고, 달러 변동은 '달러의 가격 변화', 매매 시점은 '거래 시점을 판단하는 일'처럼 가능한 한 쉽게 풀어 쓰세요.
-근거가 기사 보도라는 점은 필요할 때만 자연스럽게 녹이세요. 같은 표현을 반복하지 마세요.
+근거가 보도라는 점은 필요할 때만 자연스럽게 녹이세요. 같은 표현을 반복하지 마세요.
 마크다운, 번호 목록, 출처 URL, 이모지는 쓰지 마세요.
 
 좋은 background_ko 예시 1:
-오래 쌓인 이민과 정착 문제 - 기본 배경
+오래 쌓인 이민과 정착 문제 - 배경
 전쟁과 경제난을 피해 유럽으로 온 사람들이 늘면서, 여러 나라에서는 이민자 정착과 사회 통합 문제가 계속 쌓여 왔어요.
 
-한 사건이 논쟁의 불씨가 됐어요 - 발단
+한 사건이 논쟁의 불씨가 됐어요 - 전개
 최근 특정 사건이 알려지면서 이민 정책을 더 엄격히 봐야 한다는 목소리와 차별을 경계해야 한다는 목소리가 함께 커졌어요.
 
-서로 다른 해석이 부딪히는 상황 - 갈등/문제 발생
-현재 기사만 보면 한쪽으로 단정하기는 어려워요. 다만 같은 사건을 두고 안전 문제로 보는 시각과 공동체 갈등으로 보는 시각이 함께 나타나고 있어요.
+서로 다른 해석이 부딪히는 상황 - 현재 상황
+현재 상황을 한쪽으로 단정하기는 어려워요. 다만 같은 사건을 두고 안전 문제로 보는 시각과 공동체 갈등으로 보는 시각이 함께 나타나고 있어요.
 
 좋은 background_ko 예시 2:
-모두가 반도체를 원해요 - 발단
+모두가 반도체를 원해요 - 배경
 AI 서버와 고성능 메모리 수요가 늘면서 한국 수출에서 반도체가 다시 중요한 역할을 하고 있어요.
 
-수출 지표가 기대를 키웠어요 - 최근 전개
+수출 지표가 기대를 키웠어요 - 전개
 최근 수출액이 크게 늘었다는 기사들이 나오면서 기업 실적과 경기 회복에 대한 기대도 같이 커졌어요.
+
+수요가 이어질지가 쟁점이에요 - 현재 상황
+현재는 반도체 수요가 얼마나 지속될지와 특정 품목 의존이 커지는 흐름을 함께 살펴볼 필요가 있어요.
 """.strip()
 
 
@@ -433,7 +635,7 @@ def _news_summary_response_schema() -> dict[str, object]:
                 },
                 "background_ko": {
                     "type": "string",
-                    "description": "'내용형 소제목 - 단계명'과 쉬운 설명을 두 줄 블록으로 구성한 배경지식. 근거 있는 단계만 시간 순서로 작성.",
+                    "description": "'내용형 소제목 - 단계명'과 쉬운 설명을 두 줄 블록으로 구성한 배경지식. 배경, 전개, 현재 상황 3단계 순서로 작성.",
                 },
             },
         },
@@ -515,6 +717,295 @@ def _cleanup_generated_text(
     return normalized.strip()
 
 
+def _parse_summary_json(content: str) -> tuple[str, str]:
+    try:
+        parsed = json.loads(_cleanup_json_text(content))
+    except json.JSONDecodeError as exc:
+        raise NewsSummaryServiceError("Invalid LLM JSON response.") from exc
+
+    if not isinstance(parsed, dict):
+        raise NewsSummaryServiceError("Invalid LLM JSON response.")
+
+    summary_text = _cleanup_generated_text(parsed.get("summary_ko", ""))
+    background_text = _cleanup_generated_text(
+        parsed.get("background_ko", ""),
+        preserve_line_breaks=True,
+    )
+    if not summary_text or not background_text:
+        raise NewsSummaryServiceError("LLM JSON response is missing summary fields.")
+    return summary_text, background_text
+
+
+def _repair_generated_summary(
+    request_payload: NewsSummaryRequest,
+    raw_output: str,
+    summary_text: str,
+    background_text: str,
+    reason: str,
+    trace_id: str | None = None,
+) -> tuple[str, str] | None:
+    try:
+        response_payload = _request_repair_completion(
+            request_payload,
+            raw_output=raw_output,
+            summary_text=summary_text,
+            background_text=background_text,
+            reason=reason,
+            trace_id=trace_id,
+        )
+        return _parse_summary_json(_extract_message_content(response_payload))
+    except NewsSummaryServiceError as exc:
+        logger.warning(
+            "[summary][%s] repair_failed issue_id=%s reason=%s error=%s",
+            trace_id or "-",
+            request_payload.issue_id,
+            reason,
+            str(exc),
+        )
+        return None
+
+
+def _normalize_generated_output(
+    request_payload: NewsSummaryRequest,
+    summary_text: str,
+    background_text: str,
+) -> tuple[str, str, list[str]]:
+    warnings: list[str] = []
+    summary_text = _normalize_summary_text(summary_text)
+    if _contains_forbidden_system_phrase(summary_text):
+        cleaned_summary = _remove_forbidden_sentences(summary_text)
+        if cleaned_summary != summary_text:
+            summary_text = cleaned_summary
+            warnings.append("forbidden_system_phrase_removed")
+
+    normalized_background = _normalize_background_ko(background_text, request_payload)
+    if normalized_background and normalized_background != background_text:
+        background_text = normalized_background
+        warnings.append("background_format_normalized")
+
+    if _contains_forbidden_system_phrase(background_text):
+        cleaned_background = _remove_forbidden_background_sentences(
+            background_text,
+            request_payload,
+        )
+        if cleaned_background != background_text:
+            background_text = cleaned_background
+            warnings.append("forbidden_system_phrase_removed")
+
+    return summary_text, background_text, warnings
+
+
+def _normalize_summary_text(value: str) -> str:
+    normalized = _cleanup_generated_text(value)
+    sentences = _split_sentences(normalized)
+    if len(sentences) > 3:
+        normalized = " ".join(sentences[:3])
+    return normalized.strip()
+
+
+def _normalize_background_ko(
+    value: str,
+    request_payload: NewsSummaryRequest,
+) -> str | None:
+    blocks = _parse_background_blocks(value, request_payload)
+    if not blocks:
+        return None
+    return _render_background_blocks(blocks)
+
+
+def _parse_background_blocks(
+    value: str,
+    request_payload: NewsSummaryRequest,
+) -> list[BackgroundBlock] | None:
+    lines = _background_lines(value)
+    if not lines:
+        return None
+
+    parsed_blocks: list[BackgroundBlock] = []
+    current_title: str | None = None
+    current_stage: str | None = None
+    current_body: list[str] = []
+
+    for line in lines:
+        header = _parse_background_header(line)
+        if header:
+            if current_stage is not None:
+                parsed_blocks.append(
+                    _build_background_block(
+                        current_title or "",
+                        current_stage,
+                        current_body,
+                        request_payload,
+                    )
+                )
+            current_title, current_stage = header
+            current_body = []
+            continue
+
+        stage = _normalize_stage_name(line)
+        if stage is not None:
+            if current_stage is not None:
+                parsed_blocks.append(
+                    _build_background_block(
+                        current_title or "",
+                        current_stage,
+                        current_body,
+                        request_payload,
+                    )
+                )
+            current_title = ""
+            current_stage = stage
+            current_body = []
+            continue
+
+        current_body.append(line)
+
+    if current_stage is not None:
+        parsed_blocks.append(
+            _build_background_block(
+                current_title or "",
+                current_stage,
+                current_body,
+                request_payload,
+            )
+        )
+
+    return _select_stage_ordered_blocks(parsed_blocks)
+
+
+def _background_lines(value: str) -> list[str]:
+    normalized = (
+        str(value or "")
+        .replace("\r\n", "\n")
+        .replace("\r", "\n")
+        .replace("—", "-")
+        .replace("–", "-")
+        .replace("：", ":")
+    )
+    lines: list[str] = []
+    for raw_line in normalized.split("\n"):
+        line = re.sub(r"[ \t]+", " ", raw_line).strip()
+        line = re.sub(r"^\s*(?:[-*#]+|\d+[.)])\s*", "", line)
+        if line:
+            lines.append(line)
+    return lines
+
+
+def _parse_background_header(line: str) -> tuple[str, str] | None:
+    normalized = line.replace("—", "-").replace("–", "-").replace("：", ":")
+    match = re.match(r"^(.+?)\s*[-:]\s*(.+?)$", normalized)
+    if not match:
+        return None
+
+    left = match.group(1).strip()
+    right = match.group(2).strip()
+    right_stage = _normalize_stage_name(right)
+    if right_stage:
+        return left, right_stage
+
+    left_stage = _normalize_stage_name(left)
+    if left_stage:
+        return right, left_stage
+    return None
+
+
+def _normalize_stage_name(value: str) -> str | None:
+    normalized = re.sub(r"[\[\](){}]", "", str(value or "")).strip()
+    normalized = re.sub(r"\s+", " ", normalized)
+    return STAGE_ALIASES.get(normalized)
+
+
+def _build_background_block(
+    title: str,
+    stage: str,
+    body_lines: list[str],
+    request_payload: NewsSummaryRequest,
+) -> BackgroundBlock:
+    content = _limit_sentences(" ".join(body_lines), 2)
+    if not content:
+        content = _issue_topic_sentence(request_payload, stage)
+
+    normalized_title = re.sub(r"\s+", " ", title).strip(" -:：")
+    if not normalized_title or _normalize_stage_name(normalized_title):
+        normalized_title = _fallback_background_title(request_payload, stage)
+
+    return BackgroundBlock(
+        title=_limit_title_fragment(normalized_title),
+        stage=stage,
+        content=content,
+    )
+
+
+def _select_stage_ordered_blocks(
+    blocks: list[BackgroundBlock],
+) -> list[BackgroundBlock] | None:
+    by_stage: dict[str, BackgroundBlock] = {}
+    for block in blocks:
+        if block.stage not in BACKGROUND_STAGE_NAMES:
+            continue
+        if block.stage in by_stage:
+            previous = by_stage[block.stage]
+            merged_content = _limit_sentences(
+                f"{previous.content} {block.content}",
+                2,
+            )
+            by_stage[block.stage] = BackgroundBlock(
+                title=previous.title,
+                stage=previous.stage,
+                content=merged_content,
+            )
+            continue
+        by_stage[block.stage] = block
+
+    if not all(stage in by_stage for stage in BACKGROUND_STAGE_NAMES):
+        return None
+    return [by_stage[stage] for stage in BACKGROUND_STAGE_NAMES]
+
+
+def _render_background_blocks(blocks: list[BackgroundBlock]) -> str:
+    return "\n\n".join(
+        f"{block.title} - {block.stage}\n{block.content}"
+        for block in blocks
+    )
+
+
+def _remove_forbidden_sentences(value: str) -> str:
+    sentences = _split_sentences(value)
+    if not sentences:
+        return "" if _contains_forbidden_system_phrase(value) else value.strip()
+    kept = [
+        sentence
+        for sentence in sentences
+        if not _contains_forbidden_system_phrase(sentence)
+    ]
+    return " ".join(kept).strip()
+
+
+def _remove_forbidden_background_sentences(
+    value: str,
+    request_payload: NewsSummaryRequest,
+) -> str:
+    blocks = _parse_background_blocks(value, request_payload)
+    if not blocks:
+        return value
+
+    cleaned_blocks: list[BackgroundBlock] = []
+    for block in blocks:
+        content = _remove_forbidden_sentences(block.content)
+        if not content:
+            content = _issue_topic_sentence(request_payload, block.stage)
+        cleaned_blocks.append(
+            BackgroundBlock(
+                title=block.title
+                if not _contains_forbidden_system_phrase(block.title)
+                else _fallback_background_title(request_payload, block.stage),
+                stage=block.stage,
+                content=content,
+            )
+        )
+    return _render_background_blocks(cleaned_blocks)
+
+
 def _inspect_summary_quality(
     request_payload: NewsSummaryRequest,
     summary_ko: str,
@@ -531,6 +1022,19 @@ def _inspect_summary_quality(
         warnings.append("summary_sentence_count_invalid")
     if background_ko and not _has_valid_background_format(background_ko):
         warnings.append("background_format_invalid")
+    if summary_ko and len(summary_ko) < 35:
+        warnings.append("summary_too_short")
+    if background_ko and len(background_ko) < 150:
+        warnings.append("background_too_short")
+    if _contains_forbidden_system_phrase(summary_ko) or _contains_forbidden_system_phrase(
+        background_ko
+    ):
+        warnings.append("forbidden_system_phrase")
+    if _has_unsupported_numeric_claim(
+        request_payload,
+        f"{summary_ko}\n{background_ko}",
+    ):
+        warnings.append("unsupported_numeric_claim")
     if len(summary_ko) > MAX_SUMMARY_CHARS:
         warnings.append("summary_too_long")
     if len(background_ko) > MAX_BACKGROUND_CHARS:
@@ -539,7 +1043,7 @@ def _inspect_summary_quality(
 
 
 def _has_valid_summary_sentence_count(value: str) -> bool:
-    sentences = re.findall(r"[^.!?。！？]+[.!?。！？]", value.strip())
+    sentences = _split_sentences(value)
     if not sentences:
         return False
     return 2 <= len(sentences) <= 3
@@ -551,14 +1055,14 @@ def _has_valid_background_format(value: str) -> bool:
         for line in value.replace("\r\n", "\n").replace("\r", "\n").split("\n")
         if line.strip()
     ]
-    if len(lines) < 4 or len(lines) > 10 or len(lines) % 2 != 0:
+    if len(lines) != BACKGROUND_BLOCK_COUNT * 2:
         return False
 
     block_count = len(lines) // 2
-    if block_count < 2 or block_count > 5:
+    if block_count != BACKGROUND_BLOCK_COUNT:
         return False
 
-    previous_stage_index = -1
+    expected_stages = list(BACKGROUND_STAGE_NAMES)
     for index in range(0, len(lines), 2):
         header = lines[index]
         body = lines[index + 1]
@@ -571,68 +1075,32 @@ def _has_valid_background_format(value: str) -> bool:
         if not title or title in BACKGROUND_STAGE_NAMES:
             return False
 
-        stage_index = BACKGROUND_STAGE_NAMES.index(stage)
-        if stage_index < previous_stage_index:
+        if stage != expected_stages[index // 2]:
             return False
-        previous_stage_index = stage_index
 
         if not _contains_hangul(body):
             return False
         if re.search(r"https?://|^\s*[-*#]|\d+\.\s", body):
             return False
-        if re.search(r"\((기본 배경|발단|갈등/문제 발생|상황 확대|최근 전개)\)\s*$", body):
+        if _contains_forbidden_system_phrase(header) or _contains_forbidden_system_phrase(body):
+            return False
+        if re.search(r"\((배경|전개|현재 상황)\)\s*$", body):
             return False
 
     return True
 
 
-def _build_fallback_summary(
+def _build_extractive_fallback_summary(
     request_payload: NewsSummaryRequest,
     used_article_ids: list[str],
     warnings: list[str],
 ) -> NewsSummaryResponse:
-    keywords = ", ".join(request_payload.keywords[:4])
-    keyword_phrase = f" 주요 키워드는 {keywords}이다." if keywords else ""
-    article_total = request_payload.article_count or len(request_payload.articles)
-    source_names = [
-        article.source_name
-        for article in request_payload.articles
-        if article.source_name
-    ]
-    source_sentence = ""
-    if source_names:
-        source_sentence = (
-            "근거 기사는 "
-            + ", ".join(dict.fromkeys(source_names[:3]))
-            + " 등의 보도예요."
-        )
-
-    if request_payload.issue_type == "ROOT":
-        summary = (
-            f"{request_payload.title} 이슈가 관련 기사 {article_total}건을 중심으로 주요 흐름으로 묶였다."
-            f"{keyword_phrase}"
-        )
-        background = (
-            "근거가 아직 적어요 - 기본 배경\n"
-            f"현재 연결된 기사 {article_total}건과 이슈 정보만으로 먼저 정리한 설명이에요. "
-            "더 많은 기사 본문이 모이면 왜 이런 흐름이 생겼는지 다시 자세히 다듬을 수 있어요."
-        )
-    else:
-        summary = (
-            f"{request_payload.title} 세부 이슈가 관련 기사 {article_total}건에서 확인됐다."
-            f"{keyword_phrase}"
-        )
-        background = (
-            "상위 이슈 안에서 확인된 세부 흐름 - 기본 배경\n"
-            f"현재 연결된 기사 {article_total}건으로 이 세부 이슈를 먼저 정리했어요. "
-            "추가 본문이 확보되면 어떤 사건에서 시작됐는지 더 자연스럽게 보완할 수 있어요."
-        )
-
-    if source_sentence:
-        background += (
-            "\n\n지금 확인한 근거 기사 - 최근 전개\n"
-            f"{source_sentence} 이 내용을 바탕으로 우선 흐름만 잡아둔 상태예요."
-        )
+    evidence_sentences = _collect_evidence_sentences(request_payload.articles)
+    summary = _build_extractive_summary_text(request_payload, evidence_sentences)
+    background = _build_extractive_background_text(
+        request_payload,
+        evidence_sentences,
+    )
 
     deduped_warnings = list(dict.fromkeys(warnings))
     return NewsSummaryResponse(
@@ -640,10 +1108,222 @@ def _build_fallback_summary(
         issue_type=request_payload.issue_type,
         summary_ko=_limit_text(summary, MAX_SUMMARY_CHARS),
         background_ko=_limit_display_text(background, MAX_BACKGROUND_CHARS),
-        model="stub" if settings.llm_provider.lower() == "stub" else settings.openai_news_summary_model,
+        model="extractive-fallback",
         used_article_ids=used_article_ids,
         warnings=deduped_warnings,
     )
+
+
+def _collect_evidence_sentences(
+    articles: list[NewsSummaryArticlePayload],
+) -> list[str]:
+    collected: list[str] = []
+    seen: set[str] = set()
+
+    for article in _select_prompt_articles(articles):
+        candidates: list[str] = []
+        if article.title:
+            candidates.append(article.title)
+        if article.content:
+            candidates.extend(_split_sentences(article.content)[:3])
+
+        for candidate in candidates:
+            normalized = _cleanup_generated_text(candidate)
+            normalized = re.sub(r"https?://\S+", "", normalized).strip()
+            if not normalized or _contains_forbidden_system_phrase(normalized):
+                continue
+            if not _contains_hangul(normalized):
+                continue
+            key = normalized.lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            collected.append(_limit_text(normalized, 180))
+            if len(collected) >= 8:
+                return collected
+
+    return collected
+
+
+def _build_extractive_summary_text(
+    request_payload: NewsSummaryRequest,
+    evidence_sentences: list[str],
+) -> str:
+    topic = _issue_topic(request_payload)
+    first = _evidence_clause(evidence_sentences, 0, topic)
+    second = _evidence_clause(evidence_sentences, 1, _keyword_clause(request_payload))
+    third = _evidence_clause(evidence_sentences, 2, second)
+
+    sentences = [
+        f"{topic} 사안은 {first}라는 내용으로 다뤄지고 있어요.",
+        f"현재 쟁점은 {second} 부분으로 언급되고 있어요.",
+    ]
+    if third and third != second:
+        sentences.append(f"함께 살펴볼 부분은 {third} 흐름이에요.")
+
+    return _remove_forbidden_sentences(" ".join(sentences)) or " ".join(sentences[:2])
+
+
+def _build_extractive_background_text(
+    request_payload: NewsSummaryRequest,
+    evidence_sentences: list[str],
+) -> str:
+    topic = _issue_topic(request_payload)
+    first = _evidence_clause(evidence_sentences, 0, topic)
+    second = _evidence_clause(evidence_sentences, 1, _keyword_clause(request_payload))
+    third = _evidence_clause(evidence_sentences, 2, second)
+
+    blocks = [
+        BackgroundBlock(
+            title=_fallback_background_title(request_payload, "배경"),
+            stage="배경",
+            content=f"{first}라는 점이 이 사안을 이해하는 출발점으로 다뤄지고 있어요.",
+        ),
+        BackgroundBlock(
+            title=_fallback_background_title(request_payload, "전개"),
+            stage="전개",
+            content=f"이후 흐름에서는 {second} 부분이 주요 쟁점으로 언급되고 있어요.",
+        ),
+        BackgroundBlock(
+            title=_fallback_background_title(request_payload, "현재 상황"),
+            stage="현재 상황",
+            content=f"현재는 {third} 부분을 중심으로 상황을 살펴볼 필요가 있어요.",
+        ),
+    ]
+    return _render_background_blocks(blocks)
+
+
+def _evidence_clause(
+    evidence_sentences: list[str],
+    index: int,
+    fallback: str,
+) -> str:
+    if index < len(evidence_sentences):
+        return _sentence_to_clause(evidence_sentences[index])
+    return _sentence_to_clause(fallback)
+
+
+def _sentence_to_clause(value: str) -> str:
+    normalized = re.sub(r"\s+", " ", str(value or "")).strip()
+    normalized = normalized.strip("\"'“”‘’[]()")
+    normalized = re.sub(r"[.!?。！？]+$", "", normalized).strip()
+    if len(normalized) > 90:
+        clipped = normalized[:90].rstrip()
+        boundary = max(clipped.rfind(" "), clipped.rfind(","), clipped.rfind("·"))
+        if boundary >= 35:
+            clipped = clipped[:boundary]
+        normalized = clipped.rstrip(" ,.;:") + "..."
+    return normalized or "현재 상황"
+
+
+def _issue_topic(request_payload: NewsSummaryRequest) -> str:
+    title = _cleanup_generated_text(request_payload.title)
+    title = re.sub(r"\s*이슈\s*$", "", title).strip()
+    if title:
+        return _limit_title_fragment(title)
+    keywords = [keyword for keyword in request_payload.keywords[:3] if keyword]
+    if keywords:
+        return _limit_title_fragment(", ".join(keywords))
+    return "현재 사안"
+
+
+def _keyword_clause(request_payload: NewsSummaryRequest) -> str:
+    keywords = [keyword for keyword in request_payload.keywords[:3] if keyword]
+    if keywords:
+        return ", ".join(keywords)
+    return _issue_topic_sentence(request_payload, "현재 상황")
+
+
+def _fallback_background_title(
+    request_payload: NewsSummaryRequest,
+    stage: str,
+) -> str:
+    topic = _issue_topic(request_payload)
+    suffix_by_stage = {
+        "배경": "이 주목받은 배경",
+        "전개": "을 둘러싼 전개",
+        "현재 상황": "의 현재 쟁점",
+    }
+    return _limit_title_fragment(f"{topic}{suffix_by_stage.get(stage, '의 흐름')}")
+
+
+def _issue_topic_sentence(
+    request_payload: NewsSummaryRequest,
+    stage: str,
+) -> str:
+    topic = _issue_topic(request_payload)
+    if stage == "배경":
+        return f"{topic}이 이 사안을 이해하는 출발점으로 다뤄지고 있어요."
+    if stage == "전개":
+        return f"{topic}을 둘러싼 흐름이 주요 쟁점으로 언급되고 있어요."
+    return f"현재는 {topic}과 관련된 상황을 차분히 살펴볼 필요가 있어요."
+
+
+def _limit_title_fragment(value: str) -> str:
+    normalized = re.sub(r"\s+", " ", str(value or "")).strip(" -:：")
+    if len(normalized) <= 32:
+        return normalized
+    return normalized[:32].rstrip(" ,.;:") + "..."
+
+
+def _split_sentences(value: str) -> list[str]:
+    normalized = re.sub(r"\s+", " ", str(value or "")).strip()
+    if not normalized:
+        return []
+    matches = list(re.finditer(r"[^.!?。！？]+[.!?。！？]", normalized))
+    sentences = [match.group(0).strip() for match in matches if match.group(0).strip()]
+    if matches:
+        remainder = normalized[matches[-1].end() :].strip()
+        if remainder:
+            sentences.append(remainder)
+    if sentences:
+        return sentences
+    return [normalized]
+
+
+def _limit_sentences(value: str, max_sentences: int) -> str:
+    normalized = _cleanup_generated_text(value)
+    sentences = _split_sentences(normalized)
+    if not sentences:
+        return ""
+    limited = " ".join(sentences[:max_sentences]).strip()
+    if re.search(r"[.!?。！？]$", limited):
+        return limited
+    return limited + "."
+
+
+def _contains_forbidden_system_phrase(value: str) -> bool:
+    return any(
+        pattern.search(str(value or ""))
+        for pattern in FORBIDDEN_SYSTEM_PHRASE_PATTERNS
+    )
+
+
+def _has_unsupported_numeric_claim(
+    request_payload: NewsSummaryRequest,
+    generated_text: str,
+) -> bool:
+    generated_numbers = _extract_numeric_tokens(generated_text)
+    if not generated_numbers:
+        return False
+
+    source_parts: list[str] = [
+        request_payload.title,
+        " ".join(request_payload.keywords),
+    ]
+    for article in request_payload.articles:
+        source_parts.extend([article.title, article.content or ""])
+    source_numbers = _extract_numeric_tokens("\n".join(source_parts))
+    return any(number not in source_numbers for number in generated_numbers)
+
+
+def _extract_numeric_tokens(value: str) -> set[str]:
+    tokens = re.findall(
+        r"\d+(?:[.,]\d+)?\s*(?:%|퍼센트|명|건|원|달러|엔|위안|년|월|일|시간|개|차|위|배|km|㎞)?",
+        str(value or ""),
+        flags=re.IGNORECASE,
+    )
+    return {re.sub(r"\s+", "", token).lower() for token in tokens if token.strip()}
 
 
 def _contains_hangul(value: str) -> bool:

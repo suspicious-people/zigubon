@@ -31,12 +31,16 @@ import zigubon.backend.global.exception.BusinessException;
 @Transactional(readOnly = true)
 public class CountryIssueFeedService {
 
+  private static final String PENDING_SUMMARY_TEXT =
+    "요약 정보가 아직 준비되지 않았습니다.";
+  private static final int SUMMARY_TITLE_FRAGMENT_MAX_LENGTH = 80;
+
   private final CountryIssueFeedRepository countryIssueFeedRepository;
   private final String newsSummaryPromptVersion;
 
   public CountryIssueFeedService(
     CountryIssueFeedRepository countryIssueFeedRepository,
-    @Value("${app.issue-summary.prompt-version:news-summary-v6}")
+    @Value("${app.issue-summary.prompt-version:news-summary-v7}")
     String newsSummaryPromptVersion
   ) {
     this.countryIssueFeedRepository = countryIssueFeedRepository;
@@ -154,34 +158,98 @@ public class CountryIssueFeedService {
           )
         );
 
-    Function<SubIssueRow, SubIssueFeedItemResponse> subIssueMapper = subIssue ->
-      new SubIssueFeedItemResponse(
+    Function<SubIssueRow, SubIssueFeedItemResponse> subIssueMapper = subIssue -> {
+      List<ArticleSummaryResponse> summaryArticles =
+        subIssueArticlesBySubIssueId.getOrDefault(subIssue.id(), List.of());
+      return new SubIssueFeedItemResponse(
         subIssue.id().toString(),
         subIssue.title(),
-        subIssue.summary(),
+        resolveDisplaySummary(subIssue.title(), subIssue.summary(), summaryArticles),
         null,
         subIssue.hotScore(),
-        subIssueArticlesBySubIssueId.getOrDefault(subIssue.id(), List.of())
+        summaryArticles
       );
+    };
 
     return issues
       .stream()
-      .map(issue ->
-        new IssueFeedItemResponse(
+      .map(issue -> {
+        List<ArticleSummaryResponse> summaryArticles =
+          issueArticlesByIssueId.getOrDefault(issue.id(), List.of());
+        return new IssueFeedItemResponse(
           issue.id().toString(),
           issue.title(),
-          issue.summary(),
+          resolveDisplaySummary(issue.title(), issue.summary(), summaryArticles),
           issue.background(),
           issue.hotScore(),
-          issueArticlesByIssueId.getOrDefault(issue.id(), List.of()),
+          summaryArticles,
           subIssuesByIssueId
             .getOrDefault(issue.id(), List.of())
             .stream()
             .map(subIssueMapper)
             .toList()
-        )
-      )
+        );
+      })
       .toList();
+  }
+
+  private String resolveDisplaySummary(
+    String issueTitle,
+    String storedSummary,
+    List<ArticleSummaryResponse> summaryArticles
+  ) {
+    if (hasDisplayableSummary(storedSummary)) {
+      return storedSummary.trim();
+    }
+
+    String normalizedTitle = normalizeDisplayText(issueTitle);
+    String firstArticleTitle = firstArticleTitle(summaryArticles, 0);
+    String secondArticleTitle = firstArticleTitle(summaryArticles, 1);
+
+    if (hasText(firstArticleTitle) && hasText(secondArticleTitle)) {
+      return "\"%s\" 이슈는 \"%s\" 흐름을 중심으로 다뤄지고 있어요. 함께 살펴볼 부분은 \"%s\" 쟁점이며, 현재 상황을 이해하려면 두 흐름을 같이 보는 것이 좋아요."
+        .formatted(normalizedTitle, firstArticleTitle, secondArticleTitle);
+    }
+
+    if (hasText(firstArticleTitle)) {
+      return "\"%s\" 이슈는 \"%s\" 흐름을 중심으로 다뤄지고 있어요. 현재는 이 사안의 구체적인 전개와 영향을 차분히 살펴볼 필요가 있어요."
+        .formatted(normalizedTitle, firstArticleTitle);
+    }
+
+    return "\"%s\" 이슈는 현재 주요하게 다뤄지는 사안이에요. 현재는 이 사안의 구체적인 전개와 영향을 차분히 살펴볼 필요가 있어요."
+      .formatted(normalizedTitle);
+  }
+
+  private String firstArticleTitle(
+    List<ArticleSummaryResponse> summaryArticles,
+    int index
+  ) {
+    if (summaryArticles.size() <= index) {
+      return "";
+    }
+
+    return normalizeDisplayText(summaryArticles.get(index).title());
+  }
+
+  private String normalizeDisplayText(String value) {
+    if (!hasText(value)) {
+      return "현재 이슈";
+    }
+
+    String normalized = value.replaceAll("\\s+", " ").trim();
+    if (normalized.length() <= SUMMARY_TITLE_FRAGMENT_MAX_LENGTH) {
+      return normalized;
+    }
+
+    return normalized.substring(0, SUMMARY_TITLE_FRAGMENT_MAX_LENGTH).strip() + "...";
+  }
+
+  private boolean hasText(String value) {
+    return value != null && !value.isBlank();
+  }
+
+  private boolean hasDisplayableSummary(String value) {
+    return hasText(value) && !PENDING_SUMMARY_TEXT.equals(value.trim());
   }
 
   private PipelineRunResponse toPipelineRunResponse(PipelineRunRow pipelineRun) {

@@ -25,7 +25,7 @@ public class IssueSummaryGenerationService {
 
   private static final int SUMMARY_SOURCE_ARTICLE_LIMIT = 8;
   private static final String DEFAULT_NEWS_SUMMARY_PROMPT_VERSION =
-    "news-summary-v6";
+    "news-summary-v7";
 
   private final CountryIssueFeedRepository countryIssueFeedRepository;
   private final AiGatewayService aiGatewayService;
@@ -34,7 +34,7 @@ public class IssueSummaryGenerationService {
   public IssueSummaryGenerationService(
     CountryIssueFeedRepository countryIssueFeedRepository,
     AiGatewayService aiGatewayService,
-    @Value("${app.issue-summary.prompt-version:news-summary-v6}")
+    @Value("${app.issue-summary.prompt-version:news-summary-v7}")
     String newsSummaryPromptVersion
   ) {
     this.countryIssueFeedRepository = countryIssueFeedRepository;
