@@ -52,7 +52,7 @@ public class CountryIssueFeedService {
       .findCountryByIso3(countryCode)
       .orElseThrow(() -> new BusinessException(IssueFeedErrorCode.COUNTRY_NOT_FOUND));
 
-    PipelineRunRow pipelineRun = resolvePipelineRun(pipelineRunId, asOf);
+    PipelineRunRow pipelineRun = resolvePipelineRun(country, pipelineRunId, asOf);
     if (pipelineRun == null) {
       return new CountryIssueFeedResponse(
         country.countryCode(),
@@ -90,7 +90,11 @@ public class CountryIssueFeedService {
       .toList();
   }
 
-  private PipelineRunRow resolvePipelineRun(Long pipelineRunId, OffsetDateTime asOf) {
+  private PipelineRunRow resolvePipelineRun(
+    CountryRow country,
+    Long pipelineRunId,
+    OffsetDateTime asOf
+  ) {
     if (pipelineRunId != null) {
       return countryIssueFeedRepository
         .findPipelineRunById(pipelineRunId)
@@ -100,10 +104,14 @@ public class CountryIssueFeedService {
     }
 
     if (asOf != null) {
-      return countryIssueFeedRepository.findLatestPipelineRunAsOf(asOf).orElse(null);
+      return countryIssueFeedRepository
+        .findLatestDisplayablePipelineRunForCountryAsOf(country.id(), asOf)
+        .orElse(null);
     }
 
-    return countryIssueFeedRepository.findLatestPipelineRun().orElse(null);
+    return countryIssueFeedRepository
+      .findLatestDisplayablePipelineRunForCountry(country.id())
+      .orElse(null);
   }
 
   private List<IssueFeedItemResponse> buildIssueResponses(List<IssueRow> issues) {

@@ -1,6 +1,7 @@
 import logging
 import time
 import numpy as np
+import re
 from app.db.postgres import get_connection
 from psycopg2.extras import execute_values
 from app.db.repos.article_repo import get_raw_articles_for_clustering
@@ -15,10 +16,122 @@ from sklearn.metrics.pairwise import cosine_similarity
 
 logger = logging.getLogger("ai_service")
 
+ANALYZING_PLACEHOLDER_TITLE = "이슈 분석 중"
+COUNTRY_NAME_BY_LANGUAGE = {
+    "ko": "한국",
+    "ja": "일본",
+    "en": "미국",
+    "ar": "사우디아라비아",
+}
+FALLBACK_CATEGORY_TITLE = {
+    "business": "경제 이슈",
+    "economy": "경제 이슈",
+    "politics": "정치 이슈",
+    "world": "국제 이슈",
+    "technology": "기술 이슈",
+    "tech": "기술 이슈",
+    "science": "과학 이슈",
+    "health": "보건 이슈",
+    "sports": "스포츠 이슈",
+    "entertainment": "문화 이슈",
+    "culture": "문화 이슈",
+    "lifestyle": "생활 이슈",
+}
+
 
 def _fmt(seconds: float) -> str:
     m, s = divmod(int(seconds), 60)
     return f"{m}분 {s}초" if m else f"{s}초"
+
+
+def _normalize_generated_text(value: str | None) -> str:
+    return re.sub(r"\s+", " ", str(value or "").strip().strip("\"'“”‘’"))
+
+
+def _has_korean(value: str) -> bool:
+    return bool(re.search(r"[가-힣]", value))
+
+
+def _is_placeholder_title(value: str) -> bool:
+    normalized = _normalize_generated_text(value)
+    return not normalized or normalized == ANALYZING_PLACEHOLDER_TITLE
+
+
+def _resolve_generated_headline(value: str | None) -> str | None:
+    headline = _normalize_generated_text(value)
+    if _is_placeholder_title(headline) or not _has_korean(headline):
+        return None
+    return headline[:60]
+
+
+def _dominant_category(articles: list[Article]) -> str:
+    category_counts: dict[str, int] = {}
+    for article in articles:
+        category = _normalize_generated_text(getattr(article, "category", ""))
+        if not category:
+            continue
+        category_counts[category.lower()] = category_counts.get(category.lower(), 0) + 1
+
+    if not category_counts:
+        return "주요 이슈"
+
+    category = max(category_counts.items(), key=lambda item: item[1])[0]
+    return FALLBACK_CATEGORY_TITLE.get(category, "주요 이슈")
+
+
+def _make_fallback_issue_title(
+    country_code: str,
+    issue_articles: list[Article],
+    used_titles: set[str],
+) -> str:
+    country_name = COUNTRY_NAME_BY_LANGUAGE.get(country_code, country_code.upper())
+    base_title = f"{country_name} {_dominant_category(issue_articles)}"
+    title = base_title
+    suffix = 2
+
+    while title in used_titles:
+        title = f"{base_title} {suffix}"
+        suffix += 1
+
+    return title
+
+
+def _resolve_issue_title(
+    res_item: dict,
+    country_code: str,
+    issue_articles: list[Article],
+    used_titles: set[str],
+) -> str:
+    headline = _resolve_generated_headline(res_item.get("headline"))
+    if headline:
+        if headline in used_titles:
+            return _make_fallback_issue_title(country_code, issue_articles, used_titles)
+        return headline
+
+    fallback_title = _make_fallback_issue_title(country_code, issue_articles, used_titles)
+    logger.warning(
+        "[clustering] [%s] Gemini 제목 생성 실패 또는 검증 실패 — fallback_title='%s'",
+        country_code,
+        fallback_title,
+    )
+    return fallback_title
+
+
+def _resolve_search_query(
+    res_item: dict,
+    issue_articles: list[Article],
+    fallback_title: str,
+) -> str:
+    search_query = _normalize_generated_text(res_item.get("search_query"))
+    if search_query and not _is_placeholder_title(search_query):
+        return search_query
+
+    for article in issue_articles:
+        title = _normalize_generated_text(getattr(article, "title", ""))
+        if title:
+            return " ".join(title.split()[:8])
+
+    return fallback_title
 
 
 def build_sub_clusters(articles: list, embeddings: np.ndarray):
@@ -70,7 +183,7 @@ def build_sub_clusters(articles: list, embeddings: np.ndarray):
 async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000, run_id: int | None = None):
     pipeline_start = time.perf_counter()
     logger.info("[pipeline] 비동기 통합 파이프라인 시작")
-    COUNTRY_MAP = {"ko": "한국", "ja": "일본", "en": "미국", "ar": "사우디아라비아"}
+    COUNTRY_MAP = COUNTRY_NAME_BY_LANGUAGE
     COUNTRY_ISO_MAP = {"ko": "KR", "ja": "JP", "en": "US", "ar": "SA"}
 
     gemini = GeminiClient()
@@ -137,17 +250,32 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
                     logger.info("[5단계] [%s] GNews 보강 수집 시작 (병렬)", country_code)
                     fetch_tasks = []
                     issue_final_titles = []
+                    used_issue_titles: set[str] = set()
 
                     for idx, issue_data in enumerate(valid_issues_data):
                         # Gemini 응답(summarized_titles)에서 해당 이슈의 결과물 가져오기
                         res_item = summarized_titles[idx] if summarized_titles and idx < len(summarized_titles) else {}
+                        issue_articles = [
+                            grouped_articles[country_code][article_idx]
+                            for article_idx in issue_data.article_indices
+                        ]
 
                         # 1. 화면 및 DB 저장용 한국어 제목
-                        title = res_item.get('headline', "이슈 분석 중")
+                        title = _resolve_issue_title(
+                            res_item,
+                            country_code,
+                            issue_articles,
+                            used_issue_titles,
+                        )
                         issue_final_titles.append(title)
+                        used_issue_titles.add(title)
 
                         # 2. GNews 검색용 현지어 키워드
-                        search_keyword = res_item.get('search_query', title)
+                        search_keyword = _resolve_search_query(
+                            res_item,
+                            issue_articles,
+                            title,
+                        )
 
                         if issue_data.article_count < 50:
                             logger.info("[5단계] [%s] 이슈%d '%s' — 기사 %d건 (50건 미만) → GNews 보강 수집 키워드: '%s'",

@@ -32,11 +32,19 @@ type UseGlobeIssueModelParams = {
 };
 
 const COUNTRY_ISSUE_CACHE_TTL_MS = 10 * 60 * 1000;
+const ANALYZING_PLACEHOLDER_TITLE = "이슈 분석 중";
+
+function hasPlaceholderIssueTitle(countryIssueData: CountryIssueData) {
+  return countryIssueData.issues.some(
+    (issue) => issue.title.trim() === ANALYZING_PLACEHOLDER_TITLE,
+  );
+}
 
 function getCountryIssueCacheTtl(countryIssueData: CountryIssueData) {
   if (
     countryIssueData.issueFeedStatus?.kind === "ready" &&
-    countryIssueData.issues.length > 0
+    countryIssueData.issues.length > 0 &&
+    !hasPlaceholderIssueTitle(countryIssueData)
   ) {
     return COUNTRY_ISSUE_CACHE_TTL_MS;
   }
@@ -130,79 +138,97 @@ export function useGlobeIssueModel({
     };
   }, []);
 
-  const requestCountryIssueFeed = useCallback((countryCode: string) => {
-    const normalizedCountryCode = countryCode.toUpperCase();
-    const {
-      countryIssueByIso,
-      countryIssueFetchedAtByIso,
-      countryIssueRequestStatusByIso,
-      markCountryIssueError,
-      markCountryIssueLoading,
-      setCountryIssueData,
-    } = useIssueStore.getState();
-    const cachedCountryIssue = countryIssueByIso[normalizedCountryCode];
-    const fetchedAt = countryIssueFetchedAtByIso[normalizedCountryCode] ?? 0;
-    const cacheTtl = cachedCountryIssue
-      ? getCountryIssueCacheTtl(cachedCountryIssue)
-      : COUNTRY_ISSUE_CACHE_TTL_MS;
-    const isFreshCache =
-      cachedCountryIssue && Date.now() - fetchedAt < cacheTtl;
+  const requestCountryIssueFeed = useCallback(
+    (countryCode: string) => {
+      const normalizedCountryCode = countryCode.toUpperCase();
+      const {
+        countryIssueByIso,
+        countryIssueFetchedAtByIso,
+        countryIssueQueryKeyByIso,
+        countryIssueRequestStatusByIso,
+        markCountryIssueError,
+        markCountryIssueLoading,
+        setCountryIssueData,
+      } = useIssueStore.getState();
+      const requestKey = `${normalizedCountryCode}:${selectedDateTimeIso ?? "latest"}`;
+      const cachedCountryIssue = countryIssueByIso[normalizedCountryCode];
+      const fetchedAt = countryIssueFetchedAtByIso[normalizedCountryCode] ?? 0;
+      const cachedQueryKey = countryIssueQueryKeyByIso[normalizedCountryCode];
+      const cacheTtl = cachedCountryIssue
+        ? getCountryIssueCacheTtl(cachedCountryIssue)
+        : COUNTRY_ISSUE_CACHE_TTL_MS;
+      const isFreshCache =
+        cachedCountryIssue &&
+        cachedQueryKey === requestKey &&
+        Date.now() - fetchedAt < cacheTtl;
 
-    if (countryIssueRequestStatusByIso[normalizedCountryCode] === "loading") {
-      return;
-    }
+      if (isFreshCache) {
+        return;
+      }
 
-    if (isFreshCache) {
-      return;
-    }
+      if (requestedCountryCodeSetRef.current.has(requestKey)) {
+        return;
+      }
 
-    markCountryIssueLoading(normalizedCountryCode);
-    const requestKey = `${normalizedCountryCode}:${selectedDateTimeIso ?? "latest"}`;
-    if (requestedCountryCodeSetRef.current.has(requestKey)) return;
-    requestedCountryCodeSetRef.current.add(requestKey);
+      if (countryIssueRequestStatusByIso[normalizedCountryCode] === "loading") {
+        return;
+      }
 
-    getCountryIssueFeed(normalizedCountryCode, {
-      asOf: selectedDateTimeIso,
-    })
-      .then((feed) => {
-        setCountryIssueData(
-          normalizedCountryCode,
-          mapCountryIssueFeedToCountryIssueData(feed),
-        );
+      requestedCountryCodeSetRef.current.add(requestKey);
+      markCountryIssueLoading(normalizedCountryCode);
+
+      getCountryIssueFeed(normalizedCountryCode, {
+        asOf: selectedDateTimeIso,
       })
-      .catch((error) => {
-        const apiError = parseApiError(error);
-        const isNotFound =
-          apiError.code === "COUNTRY_NOT_FOUND" ||
-          apiError.code === "HTTP-404" ||
-          apiError.message?.includes("404");
-        const issueFeedStatus: CountryIssueFeedStatus = isNotFound
-          ? {
-              kind: "not-found",
-              code: apiError.code ?? "HTTP-404",
-              message:
-                "백엔드 국가 테이블에 이 국가가 없어 이슈 API가 404를 반환했습니다.",
-            }
-          : {
-              kind: "error",
-              code: apiError.code,
-              message:
-                apiError.message ??
-                "국가 이슈 API 호출 중 오류가 발생했습니다.",
-            };
+        .then((feed) => {
+          setCountryIssueData(
+            normalizedCountryCode,
+            mapCountryIssueFeedToCountryIssueData(feed),
+            "success",
+            requestKey,
+          );
+        })
+        .catch((error) => {
+          const apiError = parseApiError(error);
+          const isNotFound =
+            apiError.code === "COUNTRY_NOT_FOUND" ||
+            apiError.code === "HTTP-404" ||
+            apiError.message?.includes("404");
+          const issueFeedStatus: CountryIssueFeedStatus = isNotFound
+            ? {
+                kind: "not-found",
+                code: apiError.code ?? "HTTP-404",
+                message:
+                  "백엔드 국가 테이블에 이 국가가 없어 이슈 API가 404를 반환했습니다.",
+              }
+            : {
+                kind: "error",
+                code: apiError.code,
+                message:
+                  apiError.message ??
+                  "국가 이슈 API 호출 중 오류가 발생했습니다.",
+              };
 
-        if (useIssueStore.getState().countryIssueByIso[normalizedCountryCode]) {
-          markCountryIssueError(normalizedCountryCode);
-          return;
-        }
+          if (
+            useIssueStore.getState().countryIssueByIso[normalizedCountryCode]
+          ) {
+            markCountryIssueError(normalizedCountryCode);
+            return;
+          }
 
-        setCountryIssueData(
-          normalizedCountryCode,
-          createUnavailableCountryIssueData(issueFeedStatus),
-          "error",
-        );
-      });
-  }, [selectedDateTimeIso]);
+          setCountryIssueData(
+            normalizedCountryCode,
+            createUnavailableCountryIssueData(issueFeedStatus),
+            "error",
+            requestKey,
+          );
+        })
+        .finally(() => {
+          requestedCountryCodeSetRef.current.delete(requestKey);
+        });
+    },
+    [selectedDateTimeIso],
+  );
 
   const issuePrefetchCountryCodes = useMemo(() => {
     if (activeCountries !== null) {

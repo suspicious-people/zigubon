@@ -19,6 +19,8 @@ import org.springframework.stereotype.Repository;
 public class CountryIssueFeedRepository {
 
   private static final ZoneId RESPONSE_ZONE = ZoneId.of("Asia/Seoul");
+  private static final String ISSUE_TITLE_PLACEHOLDER = "이슈 분석 중";
+  private static final int DISPLAY_ROOT_TARGET_COUNT = 10;
 
   private final NamedParameterJdbcTemplate jdbcTemplate;
 
@@ -105,6 +107,88 @@ public class CountryIssueFeedRepository {
     return findPipelineRun(sql, Map.of("asOf", asOf));
   }
 
+  public Optional<PipelineRunRow> findLatestDisplayablePipelineRunForCountry(
+    long countryId
+  ) {
+    String sql = """
+      WITH displayable_runs AS (
+        SELECT issues.pipeline_run_id, COUNT(*) AS valid_root_count
+        FROM issues
+        WHERE issues.representative_country_id = :countryId
+          AND issues.issue_type = 'ROOT'
+          AND NULLIF(BTRIM(issues.title_ko), '') IS NOT NULL
+          AND BTRIM(issues.title_ko) <> :placeholderTitle
+        GROUP BY issues.pipeline_run_id
+      )
+      SELECT pipeline_runs.id, pipeline_runs.run_at
+      FROM pipeline_runs
+      JOIN displayable_runs ON displayable_runs.pipeline_run_id = pipeline_runs.id
+      WHERE pipeline_runs.status = 'COMPLETED'
+      ORDER BY
+        CASE
+          WHEN displayable_runs.valid_root_count >= :targetCount THEN 0
+          ELSE 1
+        END,
+        pipeline_runs.run_at DESC
+      LIMIT 1
+      """;
+
+    return findPipelineRun(
+      sql,
+      Map.of(
+        "countryId",
+        countryId,
+        "placeholderTitle",
+        ISSUE_TITLE_PLACEHOLDER,
+        "targetCount",
+        DISPLAY_ROOT_TARGET_COUNT
+      )
+    );
+  }
+
+  public Optional<PipelineRunRow> findLatestDisplayablePipelineRunForCountryAsOf(
+    long countryId,
+    OffsetDateTime asOf
+  ) {
+    String sql = """
+      WITH displayable_runs AS (
+        SELECT issues.pipeline_run_id, COUNT(*) AS valid_root_count
+        FROM issues
+        WHERE issues.representative_country_id = :countryId
+          AND issues.issue_type = 'ROOT'
+          AND NULLIF(BTRIM(issues.title_ko), '') IS NOT NULL
+          AND BTRIM(issues.title_ko) <> :placeholderTitle
+        GROUP BY issues.pipeline_run_id
+      )
+      SELECT pipeline_runs.id, pipeline_runs.run_at
+      FROM pipeline_runs
+      JOIN displayable_runs ON displayable_runs.pipeline_run_id = pipeline_runs.id
+      WHERE DATE_TRUNC('hour', pipeline_runs.run_at) <= DATE_TRUNC('hour', CAST(:asOf AS TIMESTAMPTZ))
+        AND pipeline_runs.status = 'COMPLETED'
+      ORDER BY
+        CASE
+          WHEN displayable_runs.valid_root_count >= :targetCount THEN 0
+          ELSE 1
+        END,
+        pipeline_runs.run_at DESC
+      LIMIT 1
+      """;
+
+    return findPipelineRun(
+      sql,
+      Map.of(
+        "countryId",
+        countryId,
+        "asOf",
+        asOf,
+        "placeholderTitle",
+        ISSUE_TITLE_PLACEHOLDER,
+        "targetCount",
+        DISPLAY_ROOT_TARGET_COUNT
+      )
+    );
+  }
+
   public List<IssueRow> findTopIssues(
     long countryId,
     long pipelineRunId,
@@ -125,6 +209,8 @@ public class CountryIssueFeedRepository {
       WHERE issues.representative_country_id = :countryId
         AND issues.pipeline_run_id = :pipelineRunId
         AND issues.issue_type = 'ROOT'
+        AND NULLIF(BTRIM(issues.title_ko), '') IS NOT NULL
+        AND BTRIM(issues.title_ko) <> :placeholderTitle
       ORDER BY issues.hot_score DESC
       LIMIT 10
       """;
@@ -137,7 +223,9 @@ public class CountryIssueFeedRepository {
         "pipelineRunId",
         pipelineRunId,
         "promptVersion",
-        promptVersion
+        promptVersion,
+        "placeholderTitle",
+        ISSUE_TITLE_PLACEHOLDER
       ),
       (rs, rowNum) -> new IssueRow(
         rs.getObject("id", UUID.class),

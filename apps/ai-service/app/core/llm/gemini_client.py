@@ -84,12 +84,43 @@ class GeminiClient:
 
             logger.info(f"--- Gemini Raw Response ---\n{raw_text}\n---------------------------")
 
-            # JSON 리스트 부분만 추출
-            json_match = re.search(r'\[.*\]', raw_text, re.DOTALL)
-            if json_match:
-                return json.loads(json_match.group())
-            return []
+            return self._parse_issue_summary_response(raw_text)
 
         except Exception as e:
             logger.error(f"[GeminiClient] [{current_country}] 배칭 호출 에러: {e}")
             return []
+
+    def _parse_issue_summary_response(self, raw_text: str) -> list[dict]:
+        normalized_text = raw_text.strip()
+        code_block_match = re.search(
+            r"```(?:json)?\s*(.*?)\s*```",
+            normalized_text,
+            re.DOTALL | re.IGNORECASE,
+        )
+        if code_block_match:
+            normalized_text = code_block_match.group(1).strip()
+
+        try:
+            parsed = json.loads(normalized_text)
+        except json.JSONDecodeError:
+            json_match = re.search(r'\[.*\]', normalized_text, re.DOTALL)
+            if not json_match:
+                object_match = re.search(r'\{.*\}', normalized_text, re.DOTALL)
+                if not object_match:
+                    return []
+                parsed = json.loads(object_match.group())
+            else:
+                parsed = json.loads(json_match.group())
+
+        if isinstance(parsed, list):
+            return [item for item in parsed if isinstance(item, dict)]
+
+        if isinstance(parsed, dict):
+            for key in ("issues", "results", "headlines"):
+                value = parsed.get(key)
+                if isinstance(value, list):
+                    return [item for item in value if isinstance(item, dict)]
+
+            return []
+
+        return []
