@@ -77,6 +77,7 @@ export function GlobeIssuePanelSection({
       <CountryIssueRightPanel
         countryName={getLocalizedCountryName(selectedCountry)}
         countryCode={selectedCountry.properties.ISO_A3}
+        countryIso2={selectedCountry.properties.ISO_A2}
         issues={selectedCountryIssue.issues}
         selectedIssueId={panelSelectedIssueId}
         selectedSubIssueId={panelSelectedSubIssueId}

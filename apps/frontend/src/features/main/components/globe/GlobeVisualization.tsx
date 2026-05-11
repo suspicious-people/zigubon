@@ -1196,8 +1196,13 @@ export default function GlobeVisualization({
     selectedCountryIssue,
   ]);
 
-  const { hoverCountryTopIssue, hoverLayer, hoverSubtitle, hoverTitle } =
-    useGlobeHoverContent({
+  const {
+    hoverCountryIso2,
+    hoverCountryTopIssue,
+    hoverLayer,
+    hoverSubtitle,
+    hoverTitle,
+  } = useGlobeHoverContent({
       countryIssueByIso,
       countryTopIssueByIso,
       getLocalizedCountryName,
@@ -1287,6 +1292,7 @@ export default function GlobeVisualization({
     <GlobeVisualizationView
       isLanding={isLanding}
       hoverD={hoverD}
+      hoverCountryIso2={hoverCountryIso2}
       hoverLayer={hoverLayer}
       hoverTitle={hoverTitle}
       hoverSubtitle={hoverSubtitle}

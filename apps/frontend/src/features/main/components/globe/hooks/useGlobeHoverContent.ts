@@ -89,7 +89,11 @@ export function useGlobeHoverContent({
       ? `ISO: ${hoverD?.properties.ISO_A3 ?? ""}`
       : "클릭 시 상세/분할 전환";
 
+  const hoverCountryIso2 =
+    hoverLayer === "country" ? (hoverD?.properties.ISO_A2 ?? null) : null;
+
   return {
+    hoverCountryIso2,
     hoverCountryTopIssue,
     hoverLayer,
     hoverSubtitle,

@@ -95,6 +95,7 @@ function formatLocalDateTimeIso(date: Date) {
 type GlobeVisualizationViewProps = {
   isLanding: boolean;
   hoverD: RenderPolygonFeature | null;
+  hoverCountryIso2: string | null;
   hoverLayer: "country" | "issue" | "subIssue";
   hoverTitle: string;
   hoverSubtitle: string;
@@ -167,6 +168,7 @@ type GlobeVisualizationViewProps = {
 export function GlobeVisualizationView({
   isLanding,
   hoverD,
+  hoverCountryIso2,
   hoverLayer,
   hoverTitle,
   hoverSubtitle,
@@ -875,6 +877,7 @@ export function GlobeVisualizationView({
       <GlobeHoverInfoCard
         visible={!isLanding && Boolean(hoverD)}
         kind={hoverLayer}
+        countryIso2={hoverCountryIso2}
         title={hoverTitle}
         subtitle={hoverSubtitle}
         topIssue={hoverLayer === "country" ? hoverCountryTopIssue : null}

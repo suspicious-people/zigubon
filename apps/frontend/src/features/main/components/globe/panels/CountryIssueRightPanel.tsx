@@ -19,6 +19,7 @@ type RelatedCountryInfo = {
 type CountryIssueRightPanelProps = {
   countryName: string;
   countryCode: string;
+  countryIso2?: string | null;
   issues: IssueData[];
   selectedIssueId: string | null;
   selectedSubIssueId: string | null;
@@ -183,6 +184,7 @@ function formatArticleDate(value: string | null | undefined) {
 export default function CountryIssueRightPanel({
   countryName,
   countryCode,
+  countryIso2,
   issues,
   selectedIssueId,
   selectedSubIssueId,
@@ -324,6 +326,15 @@ export default function CountryIssueRightPanel({
     "rounded-[1.15rem] bg-white/[0.04] p-4 shadow-[0_16px_40px_rgba(2,6,23,0.12)]";
   const sectionLabelClassName =
     "text-accent text-xs font-semibold uppercase tracking-[0.16em]";
+  const normalizedCountryIso2 =
+    countryIso2 && /^[a-z]{2}$/i.test(countryIso2)
+      ? countryIso2.toLowerCase()
+      : null;
+  const flagImageUrl = normalizedCountryIso2
+    ? `/api/flags/${normalizedCountryIso2}.png`
+    : null;
+  const flagFadeMask =
+    "linear-gradient(to right, transparent 0%, rgba(0,0,0,0.28) 12%, rgba(0,0,0,0.7) 36%, black 72%)";
 
   useEffect(() => {
     setIsArticleListOpen(false);
@@ -336,8 +347,32 @@ export default function CountryIssueRightPanel({
       onClick={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}
     >
-      <div className="mb-4 flex items-start justify-between gap-3 border-b border-indigo-200/30 pb-4">
-        <div>
+      <div className="relative -mx-4 -mt-4 mb-4 flex items-start justify-between gap-3 overflow-hidden border-b border-indigo-200/30 px-4 pb-4 pt-4">
+        {flagImageUrl && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-y-0 right-0 w-[82%] opacity-42"
+            style={{
+              backgroundImage: `url(${flagImageUrl})`,
+              backgroundPosition: "center",
+              backgroundRepeat: "no-repeat",
+              backgroundSize: "100% 100%",
+              WebkitMaskImage: flagFadeMask,
+              maskImage: flagFadeMask,
+            }}
+          />
+        )}
+        {flagImageUrl && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-y-0 right-0 w-[72%] bg-background/20"
+            style={{
+              WebkitMaskImage: flagFadeMask,
+              maskImage: flagFadeMask,
+            }}
+          />
+        )}
+        <div className="relative z-10">
           <p className="text-muted-foreground text-xs uppercase tracking-[0.16em]">
             Country
           </p>
@@ -355,7 +390,7 @@ export default function CountryIssueRightPanel({
           }}
           variant="ghost"
           size="icon-sm"
-          className="rounded-full border border-indigo-200/30 bg-card/55 text-muted-foreground hover:bg-card/75 hover:text-foreground"
+          className="relative z-10 rounded-full border border-indigo-200/30 bg-card/55 text-muted-foreground hover:bg-card/75 hover:text-foreground"
           aria-label="상세 패널 닫기"
         >
           <X className="h-4 w-4" />
