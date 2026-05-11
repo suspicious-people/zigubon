@@ -23,6 +23,7 @@ import zigubon.backend.domain.auth.dto.response.OnboardingResponse.UserProfileRe
 @Service
 public class OnboardingService {
 
+  private static final String USER_ID_PARAM = "userId";
   private static final Set<String> CAREER_STATUSES = Set.of(
     "STUDENT",
     "JOB_SEEKER",
@@ -121,7 +122,7 @@ public class OnboardingService {
 
     List<UserProfileResponse> profiles = jdbcTemplate.query(
       sql,
-      Map.of("userId", userId),
+      Map.of(USER_ID_PARAM, userId),
       (rs, rowNum) -> new UserProfileResponse(
         rs.getString("career_status"),
         rs.getString("explanation_level")
@@ -155,7 +156,7 @@ public class OnboardingService {
     return jdbcTemplate.query(
       sql,
       new MapSqlParameterSource()
-        .addValue("userId", userId)
+        .addValue(USER_ID_PARAM, userId)
         .addValue("categoryType", categoryType),
       (rs, rowNum) -> new SelectedOptionResponse(
         rs.getString("code"),
@@ -182,7 +183,7 @@ public class OnboardingService {
     return jdbcTemplate.query(
       sql,
       new MapSqlParameterSource()
-        .addValue("userId", userId)
+        .addValue(USER_ID_PARAM, userId)
         .addValue("category", category),
       (rs, rowNum) -> new SelectedOptionResponse(
         rs.getString("code"),
@@ -221,7 +222,7 @@ public class OnboardingService {
     jdbcTemplate.update(
       sql,
       new MapSqlParameterSource()
-        .addValue("userId", userId)
+        .addValue(USER_ID_PARAM, userId)
         .addValue("careerStatus", careerStatus)
         .addValue("explanationLevel", explanationLevel)
     );
@@ -246,7 +247,7 @@ public class OnboardingService {
   private void deleteUserJobCategories(UUID userId) {
     jdbcTemplate.update(
       "DELETE FROM user_job_categories WHERE user_id = :userId",
-      Map.of("userId", userId)
+      Map.of(USER_ID_PARAM, userId)
     );
   }
 
@@ -267,7 +268,7 @@ public class OnboardingService {
           ON CONFLICT (user_id, job_category_id) DO NOTHING
           """,
         new MapSqlParameterSource()
-          .addValue("userId", userId)
+          .addValue(USER_ID_PARAM, userId)
           .addValue("categoryId", categoryId)
       );
     }
@@ -280,7 +281,7 @@ public class OnboardingService {
   ) {
     jdbcTemplate.update(
       "DELETE FROM " + tableName + " WHERE user_id = :userId",
-      Map.of("userId", userId)
+      Map.of(USER_ID_PARAM, userId)
     );
 
     for (Long topicId : topicIds) {
@@ -299,7 +300,7 @@ public class OnboardingService {
           ON CONFLICT (user_id, topic_id) DO NOTHING
           """.formatted(tableName),
         new MapSqlParameterSource()
-          .addValue("userId", userId)
+          .addValue(USER_ID_PARAM, userId)
           .addValue("topicId", topicId)
       );
     }

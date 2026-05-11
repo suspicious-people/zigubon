@@ -26,6 +26,7 @@ public class IssueSummaryGenerationService {
   private static final int SUMMARY_SOURCE_ARTICLE_LIMIT = 8;
   private static final String DEFAULT_NEWS_SUMMARY_PROMPT_VERSION =
     "news-summary-v7";
+  private static final String STATUS_SKIPPED = "SKIPPED";
 
   private final CountryIssueFeedRepository countryIssueFeedRepository;
   private final AiGatewayService aiGatewayService;
@@ -109,7 +110,7 @@ public class IssueSummaryGenerationService {
       if (isReady(summaryState)) {
         return new IssueSummaryEnsureResult(
           issueId,
-          "SKIPPED",
+          STATUS_SKIPPED,
           "READY_SUMMARY_WITHOUT_SOURCE_ARTICLES",
           0
         );
@@ -118,7 +119,7 @@ public class IssueSummaryGenerationService {
       countryIssueFeedRepository.markIssueSummaryFailed(issueId);
       return new IssueSummaryEnsureResult(
         issueId,
-        "SKIPPED",
+        STATUS_SKIPPED,
         "SOURCE_ARTICLES_NOT_FOUND",
         0
       );
@@ -130,7 +131,7 @@ public class IssueSummaryGenerationService {
     ) {
       return new IssueSummaryEnsureResult(
         issueId,
-        "SKIPPED",
+        STATUS_SKIPPED,
         "READY_SUMMARY_SOURCE_UNCHANGED",
         sourceArticles.size()
       );

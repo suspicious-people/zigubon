@@ -30,8 +30,8 @@ public class IssueSummaryStartupRunner {
 
   @EventListener(ApplicationReadyEvent.class)
   public void ensureIssueSummariesOnStartup() {
-    // TODO: 뉴스 파이프라인이 1시간 단위로 안정화되면 서버 기동 훅이 아니라
-    // 파이프라인 완료 이벤트나 스케줄러에서 같은 보강 로직을 호출하도록 옮긴다.
+    // Startup summary bootstrap is best-effort: failures are logged but must
+    // not block the application from becoming ready.
     try {
       issueSummaryBootstrapService.ensureLatestPipelineSummaries();
     } catch (RuntimeException exception) {

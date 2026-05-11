@@ -33,6 +33,8 @@ import java.util.List;
 @RequestMapping("/api/auth")
 public class AuthAccountController {
 
+  private static final String USER_ID_FIELD = "userId";
+
   private final SocialAuthService socialAuthService;
   private final JwtTokenProvider jwtTokenProvider;
   private final AuthCookieService authCookieService;
@@ -55,11 +57,11 @@ public class AuthAccountController {
 
   @GetMapping("/users/{userId}/summary")
   public ApiResponse<UserSummaryResponse> getUserSummary(
-    @PathVariable("userId") String userId,
+    @PathVariable(USER_ID_FIELD) String userId,
     @RequestParam(value = "provider", required = false) String provider
   ) {
     return ApiResponse.success(
-      socialAuthService.getUserSummary(parseUuid(userId, "userId"), provider)
+      socialAuthService.getUserSummary(parseUuid(userId, USER_ID_FIELD), provider)
     );
   }
 
@@ -188,7 +190,7 @@ public class AuthAccountController {
     );
 
     return ApiResponse.success(
-      socialAuthService.getMySocialAccounts(parseUuid(principal.userId(), "userId"))
+      socialAuthService.getMySocialAccounts(parseUuid(principal.userId(), USER_ID_FIELD))
     );
   }
 
@@ -203,7 +205,7 @@ public class AuthAccountController {
       request
     );
     socialAuthService.unlinkMySocialAccount(
-      parseUuid(principal.userId(), "userId"),
+      parseUuid(principal.userId(), USER_ID_FIELD),
       provider
     );
 
@@ -221,7 +223,7 @@ public class AuthAccountController {
     );
 
     return ApiResponse.success(
-      onboardingService.getUserOnboarding(parseUuid(principal.userId(), "userId"))
+      onboardingService.getUserOnboarding(parseUuid(principal.userId(), USER_ID_FIELD))
     );
   }
 
@@ -235,7 +237,7 @@ public class AuthAccountController {
       authorization,
       request
     );
-    UUID userId = parseUuid(principal.userId(), "userId");
+    UUID userId = parseUuid(principal.userId(), USER_ID_FIELD);
     onboardingService.saveSignupOnboarding(userId, onboarding);
 
     return ApiResponse.success(onboardingService.getUserOnboarding(userId));

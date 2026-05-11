@@ -26,6 +26,9 @@ import zigubon.backend.domain.auth.service.SocialAuthService;
 public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
 
   private static final String DEFAULT_PROVIDER = "google";
+  private static final String QUERY_PROVIDER = "provider";
+  private static final String QUERY_STATUS = "status";
+  private static final String STATUS_SUCCESS = "success";
 
   private final SocialAuthService socialAuthService;
   private final JwtTokenProvider jwtTokenProvider;
@@ -90,8 +93,8 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
         authCookieService.clearSocialLinkModeCookie(response);
 
         Map<String, String> query = new LinkedHashMap<>();
-        query.put("provider", linkedAccount.provider());
-        query.put("status", "success");
+        query.put(QUERY_PROVIDER, linkedAccount.provider());
+        query.put(QUERY_STATUS, STATUS_SUCCESS);
         query.put("userId", linkPrincipal.userId());
         query.put("userRole", linkPrincipal.role());
         query.put("isNewUser", "false");
@@ -106,8 +109,8 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
       );
 
       Map<String, String> query = new LinkedHashMap<>();
-      query.put("provider", result.provider());
-      query.put("status", "success");
+      query.put(QUERY_PROVIDER, result.provider());
+      query.put(QUERY_STATUS, STATUS_SUCCESS);
       query.put("userId", result.userId());
       query.put("userRole", result.userRole());
       query.put("isNewUser", String.valueOf(result.isNewUser()));
@@ -164,8 +167,8 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
     String message
   ) throws IOException {
     Map<String, String> query = new LinkedHashMap<>();
-    query.put("provider", normalizeProvider(provider));
-    query.put("status", status);
+    query.put(QUERY_PROVIDER, normalizeProvider(provider));
+    query.put(QUERY_STATUS, status);
     query.put("message", message);
     response.sendRedirect(buildCallbackUrl(query));
   }

@@ -10,6 +10,8 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class PersonalizedIssueSummaryRepository {
 
+  private static final String PARAM_ISSUE_ID = "issueId";
+
   private final NamedParameterJdbcTemplate jdbcTemplate;
 
   public PersonalizedIssueSummaryRepository(
@@ -35,7 +37,7 @@ public class PersonalizedIssueSummaryRepository {
       .query(
         sql,
         new MapSqlParameterSource()
-          .addValue("issueId", issueId)
+          .addValue(PARAM_ISSUE_ID, issueId)
           .addValue("onboardingHash", onboardingHash)
           .addValue("promptVersion", promptVersion),
         (rs, rowNum) -> rs.getString("content")
@@ -62,7 +64,7 @@ public class PersonalizedIssueSummaryRepository {
     return jdbcTemplate
       .query(
         sql,
-        Map.of("issueId", issueId),
+        Map.of(PARAM_ISSUE_ID, issueId),
         (rs, rowNum) -> new IssueSummaryContextRow(
           rs.getObject("id", UUID.class),
           rs.getString("issue_type"),
@@ -107,7 +109,7 @@ public class PersonalizedIssueSummaryRepository {
     jdbcTemplate.update(
       sql,
       new MapSqlParameterSource()
-        .addValue("issueId", issueId)
+        .addValue(PARAM_ISSUE_ID, issueId)
         .addValue("onboardingHash", onboardingHash)
         .addValue("content", content)
         .addValue("promptVersion", promptVersion)

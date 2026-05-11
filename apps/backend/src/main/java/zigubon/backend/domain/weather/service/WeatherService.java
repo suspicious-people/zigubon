@@ -44,6 +44,7 @@ public class WeatherService {
   private static final String TODAY_CACHE_KEY_PREFIX = "weather:today:v2:";
   private static final String FORECAST_CACHE_KEY_PREFIX = "weather:forecast:v2:";
   private static final String ALIAS_SOURCE_SELECTION = "user_selection";
+  private static final String QUERY_API_KEY = "apikey";
 
   private final RestClient restClient;
   private final ObjectMapper objectMapper;
@@ -110,7 +111,7 @@ public class WeatherService {
         .queryParam("language", "ko")
         .queryParam("format", "json");
       if (!openMeteoApiKey.isBlank()) {
-        geocodingUriBuilder.queryParam("apikey", openMeteoApiKey);
+        geocodingUriBuilder.queryParam(QUERY_API_KEY, openMeteoApiKey);
       }
 
       response = restClient
@@ -245,7 +246,7 @@ public class WeatherService {
         .queryParam("forecast_days", 2)
         .queryParam("timezone", "auto");
       if (!openMeteoApiKey.isBlank()) {
-        forecastUriBuilder.queryParam("apikey", openMeteoApiKey);
+        forecastUriBuilder.queryParam(QUERY_API_KEY, openMeteoApiKey);
       }
 
       response = restClient
@@ -396,7 +397,7 @@ public class WeatherService {
         .queryParam("end_date", dateRange.endDate())
         .queryParam("timezone", "auto");
       if (!openMeteoApiKey.isBlank()) {
-        forecastUriBuilder.queryParam("apikey", openMeteoApiKey);
+        forecastUriBuilder.queryParam(QUERY_API_KEY, openMeteoApiKey);
       }
 
       response = restClient

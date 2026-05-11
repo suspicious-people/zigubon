@@ -357,14 +357,55 @@ public class PersonalizedIssueSummaryService {
   }
 
   private String limitContent(String value) {
-    String normalized = value.trim().replaceAll("\\s+", " ");
+    String normalized = normalizeWhitespace(value);
     if (normalized.length() <= MAX_GENERATED_CONTENT_CHARS) {
       return normalized;
     }
-    return normalized
-      .substring(0, MAX_GENERATED_CONTENT_CHARS)
-      .replaceAll("[ ,.;:]+$", "") +
+    return trimTrailingSummarySeparators(
+      normalized.substring(0, MAX_GENERATED_CONTENT_CHARS)
+    ) +
     "...";
+  }
+
+  private String trimTrailingSummarySeparators(String value) {
+    int endExclusive = value.length();
+    while (
+      endExclusive > 0 &&
+      isSummarySeparator(value.charAt(endExclusive - 1))
+    ) {
+      endExclusive--;
+    }
+    return value.substring(0, endExclusive);
+  }
+
+  private boolean isSummarySeparator(char value) {
+    return value == ' ' ||
+      value == ',' ||
+      value == '.' ||
+      value == ';' ||
+      value == ':';
+  }
+
+  private String normalizeWhitespace(String value) {
+    String trimmed = value.trim();
+    StringBuilder builder = new StringBuilder(trimmed.length());
+    boolean previousWasWhitespace = false;
+
+    for (int index = 0; index < trimmed.length(); index++) {
+      char current = trimmed.charAt(index);
+      if (Character.isWhitespace(current)) {
+        if (!previousWasWhitespace) {
+          builder.append(' ');
+          previousWasWhitespace = true;
+        }
+        continue;
+      }
+
+      builder.append(current);
+      previousWasWhitespace = false;
+    }
+
+    return builder.toString();
   }
 
   private String value(String value) {

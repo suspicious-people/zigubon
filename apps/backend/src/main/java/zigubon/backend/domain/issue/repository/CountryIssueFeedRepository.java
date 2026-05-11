@@ -20,6 +20,12 @@ public class CountryIssueFeedRepository {
 
   private static final ZoneId RESPONSE_ZONE = ZoneId.of("Asia/Seoul");
   private static final String ISSUE_TITLE_PLACEHOLDER = "이슈 분석 중";
+  private static final String PARAM_PIPELINE_RUN_ID = "pipelineRunId";
+  private static final String PARAM_ISSUE_ID = "issueId";
+  private static final String COLUMN_TITLE_KO = "title_ko";
+  private static final String COLUMN_SUMMARY_KO = "summary_ko";
+  private static final String COLUMN_BACKGROUND_KO = "background_ko";
+  private static final String COLUMN_HOT_SCORE = "hot_score";
   private static final int DISPLAY_ROOT_TARGET_COUNT = 10;
 
   private final NamedParameterJdbcTemplate jdbcTemplate;
@@ -91,7 +97,7 @@ public class CountryIssueFeedRepository {
       WHERE id = :pipelineRunId
       """;
 
-    return findPipelineRun(sql, Map.of("pipelineRunId", pipelineRunId));
+    return findPipelineRun(sql, Map.of(PARAM_PIPELINE_RUN_ID, pipelineRunId));
   }
 
   public Optional<PipelineRunRow> findLatestPipelineRunAsOf(OffsetDateTime asOf) {
@@ -220,7 +226,7 @@ public class CountryIssueFeedRepository {
       Map.of(
         "countryId",
         countryId,
-        "pipelineRunId",
+        PARAM_PIPELINE_RUN_ID,
         pipelineRunId,
         "promptVersion",
         promptVersion,
@@ -229,10 +235,10 @@ public class CountryIssueFeedRepository {
       ),
       (rs, rowNum) -> new IssueRow(
         rs.getObject("id", UUID.class),
-        rs.getString("title_ko"),
-        rs.getString("summary_ko"),
-        rs.getString("background_ko"),
-        rs.getBigDecimal("hot_score")
+        rs.getString(COLUMN_TITLE_KO),
+        rs.getString(COLUMN_SUMMARY_KO),
+        rs.getString(COLUMN_BACKGROUND_KO),
+        rs.getBigDecimal(COLUMN_HOT_SCORE)
       )
     );
   }
@@ -270,10 +276,10 @@ public class CountryIssueFeedRepository {
       (rs, rowNum) -> new SubIssueRow(
         rs.getObject("id", UUID.class),
         rs.getObject("issue_id", UUID.class),
-        rs.getString("title_ko"),
-        rs.getString("summary_ko"),
-        rs.getString("background_ko"),
-        rs.getBigDecimal("hot_score")
+        rs.getString(COLUMN_TITLE_KO),
+        rs.getString(COLUMN_SUMMARY_KO),
+        rs.getString(COLUMN_BACKGROUND_KO),
+        rs.getBigDecimal(COLUMN_HOT_SCORE)
       )
     );
   }
@@ -310,12 +316,12 @@ public class CountryIssueFeedRepository {
     return jdbcTemplate.query(
       sql,
       new MapSqlParameterSource()
-        .addValue("pipelineRunId", pipelineRunId)
+        .addValue(PARAM_PIPELINE_RUN_ID, pipelineRunId)
         .addValue("rootLimitPerCountry", rootLimitPerCountry),
       (rs, rowNum) -> new IssueSummaryCandidateRow(
         rs.getObject("id", UUID.class),
         rs.getString("issue_type"),
-        rs.getString("title_ko")
+        rs.getString(COLUMN_TITLE_KO)
       )
     );
   }
@@ -418,13 +424,13 @@ public class CountryIssueFeedRepository {
     return jdbcTemplate
       .query(
         sql,
-        Map.of("issueId", issueId),
+        Map.of(PARAM_ISSUE_ID, issueId),
         (rs, rowNum) -> new IssueSummaryTargetRow(
           rs.getObject("id", UUID.class),
           rs.getString("issue_type"),
-          rs.getString("title_ko"),
+          rs.getString(COLUMN_TITLE_KO),
           rs.getInt("article_count"),
-          rs.getBigDecimal("hot_score"),
+          rs.getBigDecimal(COLUMN_HOT_SCORE),
           rs.getString("country_code"),
           rs.getString("country_name")
         )
@@ -445,7 +451,7 @@ public class CountryIssueFeedRepository {
 
     return jdbcTemplate.query(
       sql,
-      Map.of("issueId", issueId),
+      Map.of(PARAM_ISSUE_ID, issueId),
       (rs, rowNum) -> rs.getString("keyword")
     );
   }
@@ -491,7 +497,7 @@ public class CountryIssueFeedRepository {
     return jdbcTemplate.query(
       sql,
       new MapSqlParameterSource()
-        .addValue("issueId", issueId)
+        .addValue(PARAM_ISSUE_ID, issueId)
         .addValue("limit", limit),
       (rs, rowNum) -> rs.getObject("article_id", UUID.class)
     );
@@ -535,11 +541,7 @@ public class CountryIssueFeedRepository {
       return summaryArticles;
     }
 
-    List<IssueSummarySourceArticleRow> clusterArticles = findIssueClusterArticles(
-      issueId,
-      limit
-    );
-    return clusterArticles;
+    return findIssueClusterArticles(issueId, limit);
   }
 
   public Optional<IssueSummaryStateRow> findIssueSummaryState(UUID issueId) {
@@ -558,11 +560,11 @@ public class CountryIssueFeedRepository {
     return jdbcTemplate
       .query(
         sql,
-        Map.of("issueId", issueId),
+        Map.of(PARAM_ISSUE_ID, issueId),
         (rs, rowNum) -> new IssueSummaryStateRow(
           rs.getString("status"),
-          hasText(rs.getString("summary_ko")),
-          hasText(rs.getString("background_ko")),
+          hasText(rs.getString(COLUMN_SUMMARY_KO)),
+          hasText(rs.getString(COLUMN_BACKGROUND_KO)),
           rs.getString("prompt_version"),
           rs.getString("source_article_ids_hash"),
           getOffsetDateTime(rs, "updated_at")
@@ -596,7 +598,7 @@ public class CountryIssueFeedRepository {
     Boolean exists = jdbcTemplate.queryForObject(
       sql,
       new MapSqlParameterSource()
-        .addValue("issueId", issueId)
+        .addValue(PARAM_ISSUE_ID, issueId)
         .addValue("changedAfter", changedAfter),
       Boolean.class
     );
@@ -654,7 +656,7 @@ public class CountryIssueFeedRepository {
     jdbcTemplate.update(
       sql,
       new MapSqlParameterSource()
-        .addValue("issueId", issueId)
+        .addValue(PARAM_ISSUE_ID, issueId)
         .addValue("summary", summary)
         .addValue("background", background)
         .addValue("promptVersion", promptVersion)
@@ -672,7 +674,7 @@ public class CountryIssueFeedRepository {
       WHERE issue_id = :issueId
       """;
 
-    jdbcTemplate.update(deleteSql, Map.of("issueId", issueId));
+    jdbcTemplate.update(deleteSql, Map.of(PARAM_ISSUE_ID, issueId));
 
     if (articleIds.isEmpty()) {
       return;
@@ -697,7 +699,7 @@ public class CountryIssueFeedRepository {
       jdbcTemplate.update(
         insertSql,
         new MapSqlParameterSource()
-          .addValue("issueId", issueId)
+          .addValue(PARAM_ISSUE_ID, issueId)
           .addValue("articleId", articleIds.get(index))
           .addValue("sourceRank", index + 1)
       );
@@ -724,7 +726,7 @@ public class CountryIssueFeedRepository {
         updated_at = NOW()
       """;
 
-    jdbcTemplate.update(sql, Map.of("issueId", issueId));
+    jdbcTemplate.update(sql, Map.of(PARAM_ISSUE_ID, issueId));
   }
 
   private List<IssueSummarySourceArticleRow> findSummarySourceArticles(
@@ -735,7 +737,7 @@ public class CountryIssueFeedRepository {
     return jdbcTemplate.query(
       sql,
       new MapSqlParameterSource()
-        .addValue("issueId", issueId)
+        .addValue(PARAM_ISSUE_ID, issueId)
         .addValue("limit", limit),
       (rs, rowNum) -> new IssueSummarySourceArticleRow(
         rs.getObject("id", UUID.class),

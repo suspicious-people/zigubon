@@ -3,6 +3,7 @@ package zigubon.backend.domain.weather.controller;
 import java.time.LocalDate;
 import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -51,80 +52,26 @@ public class WeatherController {
 
   @GetMapping("/today")
   public ApiResponse<WeatherTodayResponse> getTodayWeather(
-    @RequestParam(value = "city", required = false) String city,
-    @RequestParam(value = "latitude", required = false) Double latitude,
-    @RequestParam(value = "longitude", required = false) Double longitude,
-    @RequestParam(value = "searchQuery", required = false) String searchQuery,
-    @RequestParam(value = "locationName", required = false) String locationName,
-    @RequestParam(value = "country", required = false) String country,
-    @RequestParam(value = "timezone", required = false) String timezone
+    @ModelAttribute WeatherLocationQuery query
   ) {
-    return ApiResponse.success(
-      resolveTodayWeather(
-        city,
-        latitude,
-        longitude,
-        searchQuery,
-        locationName,
-        country,
-        timezone
-      )
-    );
+    return ApiResponse.success(resolveTodayWeather(query));
   }
 
   @GetMapping("/forecast")
   public ApiResponse<WeatherForecastResponse> getWeatherForecast(
-    @RequestParam(value = "city", required = false) String city,
-    @RequestParam(value = "latitude", required = false) Double latitude,
-    @RequestParam(value = "longitude", required = false) Double longitude,
-    @RequestParam(value = "searchQuery", required = false) String searchQuery,
-    @RequestParam(value = "locationName", required = false) String locationName,
-    @RequestParam(value = "country", required = false) String country,
-    @RequestParam(value = "timezone", required = false) String timezone,
-    @RequestParam(value = "startDate", required = false)
-    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
-    LocalDate startDate,
-    @RequestParam(value = "endDate", required = false)
-    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
-    LocalDate endDate
+    @ModelAttribute WeatherForecastQuery query
   ) {
-    return ApiResponse.success(
-      resolveWeatherForecast(
-        city,
-        latitude,
-        longitude,
-        searchQuery,
-        locationName,
-        country,
-        timezone,
-        startDate,
-        endDate
-      )
-    );
+    return ApiResponse.success(resolveWeatherForecast(query));
   }
 
   @GetMapping("/speech-summary")
   public ApiResponse<WeatherSpeechSummaryResponse> getWeatherSpeechSummary(
-    @RequestParam(value = "city", required = false) String city,
-    @RequestParam(value = "latitude", required = false) Double latitude,
-    @RequestParam(value = "longitude", required = false) Double longitude,
-    @RequestParam(value = "searchQuery", required = false) String searchQuery,
-    @RequestParam(value = "locationName", required = false) String locationName,
-    @RequestParam(value = "country", required = false) String country,
-    @RequestParam(value = "timezone", required = false) String timezone,
+    @ModelAttribute WeatherLocationQuery query,
     @RequestHeader(value = "x-request-id", required = false) String requestId,
     @RequestHeader(value = "x-chatbot-trace-id", required = false) String traceId,
     @RequestHeader(value = "x-user-id", required = false) String userId
   ) {
-    WeatherTodayResponse weather = resolveTodayWeather(
-      city,
-      latitude,
-      longitude,
-      searchQuery,
-      locationName,
-      country,
-      timezone
-    );
+    WeatherTodayResponse weather = resolveTodayWeather(query);
 
     String fallbackSpeechText = buildFallbackWeatherSpeechText(weather);
     String speechText = fallbackSpeechText;
@@ -144,20 +91,12 @@ public class WeatherController {
     );
   }
 
-  private WeatherTodayResponse resolveTodayWeather(
-    String city,
-    Double latitude,
-    Double longitude,
-    String searchQuery,
-    String locationName,
-    String country,
-    String timezone
-  ) {
-    if (city != null && !city.isBlank()) {
-      return weatherService.getTodayWeatherByCity(city);
+  private WeatherTodayResponse resolveTodayWeather(WeatherLocationQuery query) {
+    if (query.city() != null && !query.city().isBlank()) {
+      return weatherService.getTodayWeatherByCity(query.city());
     }
 
-    if (latitude == null || longitude == null) {
+    if (query.latitude() == null || query.longitude() == null) {
       throw new ResponseStatusException(
         BAD_REQUEST,
         "city 또는 latitude/longitude 파라미터를 제공해 주세요."
@@ -165,40 +104,34 @@ public class WeatherController {
     }
 
     WeatherTodayResponse response = weatherService.getTodayWeatherByCoordinates(
-      latitude,
-      longitude,
-      locationName,
-      country,
-      timezone
+      query.latitude(),
+      query.longitude(),
+      query.locationName(),
+      query.country(),
+      query.timezone()
     );
 
     weatherService.registerLocationAlias(
-      searchQuery,
-      locationName,
-      country,
-      latitude,
-      longitude,
-      timezone
+      query.searchQuery(),
+      query.locationName(),
+      query.country(),
+      query.latitude(),
+      query.longitude(),
+      query.timezone()
     );
     return response;
   }
 
-  private WeatherForecastResponse resolveWeatherForecast(
-    String city,
-    Double latitude,
-    Double longitude,
-    String searchQuery,
-    String locationName,
-    String country,
-    String timezone,
-    LocalDate startDate,
-    LocalDate endDate
-  ) {
-    if (city != null && !city.isBlank()) {
-      return weatherService.getForecastWeatherByCity(city, startDate, endDate);
+  private WeatherForecastResponse resolveWeatherForecast(WeatherForecastQuery query) {
+    if (query.city() != null && !query.city().isBlank()) {
+      return weatherService.getForecastWeatherByCity(
+        query.city(),
+        query.startDate(),
+        query.endDate()
+      );
     }
 
-    if (latitude == null || longitude == null) {
+    if (query.latitude() == null || query.longitude() == null) {
       throw new ResponseStatusException(
         BAD_REQUEST,
         "city 또는 latitude/longitude 파라미터를 제공해 주세요."
@@ -206,22 +139,22 @@ public class WeatherController {
     }
 
     WeatherForecastResponse response = weatherService.getForecastWeatherByCoordinates(
-      latitude,
-      longitude,
-      locationName,
-      country,
-      timezone,
-      startDate,
-      endDate
+      query.latitude(),
+      query.longitude(),
+      query.locationName(),
+      query.country(),
+      query.timezone(),
+      query.startDate(),
+      query.endDate()
     );
 
     weatherService.registerLocationAlias(
-      searchQuery,
-      locationName,
-      country,
-      latitude,
-      longitude,
-      timezone
+      query.searchQuery(),
+      query.locationName(),
+      query.country(),
+      query.latitude(),
+      query.longitude(),
+      query.timezone()
     );
     return response;
   }
@@ -240,5 +173,96 @@ public class WeatherController {
     }
 
     return "%s의 오늘 날씨 정보를 확인했습니다.".formatted(location);
+  }
+
+  public static class WeatherLocationQuery {
+
+    private String city;
+    private Double latitude;
+    private Double longitude;
+    private String searchQuery;
+    private String locationName;
+    private String country;
+    private String timezone;
+
+    public String city() {
+      return city;
+    }
+
+    public void setCity(String city) {
+      this.city = city;
+    }
+
+    public Double latitude() {
+      return latitude;
+    }
+
+    public void setLatitude(Double latitude) {
+      this.latitude = latitude;
+    }
+
+    public Double longitude() {
+      return longitude;
+    }
+
+    public void setLongitude(Double longitude) {
+      this.longitude = longitude;
+    }
+
+    public String searchQuery() {
+      return searchQuery;
+    }
+
+    public void setSearchQuery(String searchQuery) {
+      this.searchQuery = searchQuery;
+    }
+
+    public String locationName() {
+      return locationName;
+    }
+
+    public void setLocationName(String locationName) {
+      this.locationName = locationName;
+    }
+
+    public String country() {
+      return country;
+    }
+
+    public void setCountry(String country) {
+      this.country = country;
+    }
+
+    public String timezone() {
+      return timezone;
+    }
+
+    public void setTimezone(String timezone) {
+      this.timezone = timezone;
+    }
+  }
+
+  public static class WeatherForecastQuery extends WeatherLocationQuery {
+
+    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+    private LocalDate startDate;
+    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+    private LocalDate endDate;
+
+    public LocalDate startDate() {
+      return startDate;
+    }
+
+    public void setStartDate(LocalDate startDate) {
+      this.startDate = startDate;
+    }
+
+    public LocalDate endDate() {
+      return endDate;
+    }
+
+    public void setEndDate(LocalDate endDate) {
+      this.endDate = endDate;
+    }
   }
 }

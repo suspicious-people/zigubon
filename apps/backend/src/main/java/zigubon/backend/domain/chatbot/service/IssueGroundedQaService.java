@@ -17,6 +17,7 @@ import zigubon.backend.global.exception.BusinessException;
 public class IssueGroundedQaService {
 
   private static final String RESPONSE_SOURCE = "issue-feed-grounded-v1";
+  private static final String SUMMARY_NOT_READY_MESSAGE = "요약 정보가 아직 준비되지 않았습니다.";
 
   private final CountryIssueFeedService countryIssueFeedService;
 
@@ -215,7 +216,7 @@ public class IssueGroundedQaService {
     }
 
     return joinAvailableText(
-      "요약 정보가 아직 준비되지 않았습니다.",
+      SUMMARY_NOT_READY_MESSAGE,
       summary,
       background
     );
@@ -257,7 +258,7 @@ public class IssueGroundedQaService {
 
       파급 경로: %s
       """.formatted(
-        defaultText(summary, "요약 정보가 아직 준비되지 않았습니다."),
+        defaultText(summary, SUMMARY_NOT_READY_MESSAGE),
         defaultText(background, "구체적인 영향 경로는 아직 정리되지 않았습니다.")
       ).trim();
   }
@@ -270,7 +271,7 @@ public class IssueGroundedQaService {
 
       관찰 포인트: %s
       """.formatted(
-        defaultText(summary, "요약 정보가 아직 준비되지 않았습니다."),
+        defaultText(summary, SUMMARY_NOT_READY_MESSAGE),
         defaultText(background, "추가로 확인할 배경 정보는 아직 준비되지 않았습니다.")
       ).trim();
   }

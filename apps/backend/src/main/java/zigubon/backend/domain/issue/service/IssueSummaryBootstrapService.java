@@ -50,11 +50,13 @@ public class IssueSummaryBootstrapService {
     int skipped = 0;
     int failed = 0;
 
-    log.info(
-      "[issue-summary-bootstrap] started pipelineRunId={} candidates={}",
-      pipelineRun.id(),
-      candidates.size()
-    );
+    if (log.isInfoEnabled()) {
+      log.info(
+        "[issue-summary-bootstrap] started pipelineRunId={} candidates={}",
+        pipelineRun.id(),
+        candidates.size()
+      );
+    }
 
     for (IssueSummaryCandidateRow candidate : candidates) {
       try {
@@ -72,35 +74,41 @@ public class IssueSummaryBootstrapService {
           skipped++;
         }
 
-        log.info(
-          "[issue-summary-bootstrap] issueId={} issueType={} title=\"{}\" status={} reason={} sourceArticles={}",
-          candidate.id(),
-          candidate.issueType(),
-          candidate.title(),
-          result.status(),
-          result.reason(),
-          result.sourceArticleCount()
-        );
+        if (log.isInfoEnabled()) {
+          log.info(
+            "[issue-summary-bootstrap] issueId={} issueType={} title=\"{}\" status={} reason={} sourceArticles={}",
+            candidate.id(),
+            candidate.issueType(),
+            candidate.title(),
+            result.status(),
+            result.reason(),
+            result.sourceArticleCount()
+          );
+        }
       } catch (RuntimeException exception) {
         failed++;
-        log.warn(
-          "[issue-summary-bootstrap] failed issueId={} issueType={} title=\"{}\" error={}",
-          candidate.id(),
-          candidate.issueType(),
-          candidate.title(),
-          exception.getMessage()
-        );
+        if (log.isWarnEnabled()) {
+          log.warn(
+            "[issue-summary-bootstrap] failed issueId={} issueType={} title=\"{}\" error={}",
+            candidate.id(),
+            candidate.issueType(),
+            candidate.title(),
+            exception.getMessage()
+          );
+        }
       }
     }
 
-    log.info(
-      "[issue-summary-bootstrap] completed pipelineRunId={} total={} generated={} skipped={} failed={}",
-      pipelineRun.id(),
-      candidates.size(),
-      generated,
-      skipped,
-      failed
-    );
+    if (log.isInfoEnabled()) {
+      log.info(
+        "[issue-summary-bootstrap] completed pipelineRunId={} total={} generated={} skipped={} failed={}",
+        pipelineRun.id(),
+        candidates.size(),
+        generated,
+        skipped,
+        failed
+      );
+    }
 
     return new IssueSummaryBootstrapReport(
       candidates.size(),
