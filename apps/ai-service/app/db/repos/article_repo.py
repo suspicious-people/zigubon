@@ -2,7 +2,7 @@
 import logging
 from app.collection.models import Article
 from app.db.postgres import get_connection
-
+from psycopg2.extras import execute_values
 logger = logging.getLogger("ai_service")
 
 
@@ -53,25 +53,35 @@ def bulk_insert_articles(
 
 def get_raw_articles_for_clustering(conn, limit=2000):
     """
-    상태가 'RAW'인 모든 기사를 최신순으로 가져옵니다.
-    시간 제한을 두지 않아 데이터가 쌓일 때까지 유연하게 대기할 수 있습니다.
+    최근 완료된(COMPLETED) 파이프라인 6개의 시간 범위를 계산하여
+    그 이후에 수집된 RAW 기사들을 가져옵니다.
     """
-
+    # 쿼리 설명:
+    # 1. target_time: pipeline_runs 테이블에서 성공한 최근 6번째 실행의 시각을 찾음
+    # 2. COALESCE: 만약 실행 기록이 6개보다 적으면 아주 옛날 시각('1970-01-01')을 사용
     query = """
-            SELECT id, \
-                   original_title, \
-                   original_content, \
-                   url,
-                   category, \
-                   published_at, \
-                   collected_at,
-                   source_id, \
-                   original_language
-            FROM articles
-            WHERE processing_status = 'RAW'
-            ORDER BY published_at DESC
-                LIMIT %s \
-            """
+        WITH target_time AS (
+            SELECT created_at 
+            FROM pipeline_runs 
+            WHERE status = 'COMPLETED' 
+            ORDER BY created_at DESC 
+            OFFSET 5 LIMIT 1
+        )
+        SELECT id, 
+               original_title, 
+               original_content, 
+               url,
+               category, 
+               published_at, 
+               collected_at,
+               source_id, 
+               original_language
+        FROM articles
+        WHERE processing_status = 'RAW'
+          AND collected_at >= COALESCE((SELECT created_at FROM target_time), '1970-01-01'::timestamp)
+        ORDER BY published_at DESC
+        LIMIT %s
+    """
 
     articles_data = []
     with conn.cursor() as cur:
@@ -91,7 +101,7 @@ def get_raw_articles_for_clustering(conn, limit=2000):
                 "lang": row[8]
             })
 
-    logger.info("[article_repo] RAW 기사 %d건 로드 완료", len(articles_data))
+    logger.info("[article_repo] 파이프라인 6회차 범위 내 RAW 기사 %d건 로드 완료", len(articles_data))
     return articles_data
 
 
@@ -122,3 +132,66 @@ def get_articles_by_issue_id(conn, issue_id: str):
             results.append(d)
 
         return results
+
+
+def save_extra_articles_to_db(cur, articles: list[Article], country_id: int, category: str):
+    """
+    보강 수집된 기사들을 DB에 저장하고, 생성/조회된 article_id 리스트를 반환합니다.
+    """
+    if not articles:
+        return []
+
+    cur.execute("SELECT id FROM news_sources WHERE name = 'GNews' LIMIT 1")
+    res = cur.fetchone()
+
+    if res:
+        gnews_source_id = res[0]
+    else:
+        # DB에 없다면 새로 만들거나, 시스템 공통 source_id를 사용하는 로직
+        logger.warning("[save_extra] 'GNews' source가 DB에 없습니다. 기본값 1을 시도합니다.")
+        gnews_source_id = 1
+
+    # 1. 기사 정보 추출 및 스키마 매핑
+    # 여기서는 보강 기사를 구분하기 위해 카테고리를 'EXTRA'로 지정합니다.
+    insert_data = [
+        (
+            article.url,
+            category,
+            article.lang,
+            article.title,
+            article.content,
+            article.published_at,
+            article.collected_at,
+            'CLUSTERED',  # 보강 기사는 저장과 동시에 군집 완료 상태
+            gnews_source_id  # GNews 전용 source_id (DB 상황에 맞춰 조정 필요)
+        ) for article in articles
+    ]
+
+    # 2. Bulk Upsert 수행 (스키마 컬럼명: original_title, original_content 반영)
+    # RETURNING id를 통해 생성된 UUID 확보
+    query = """
+        INSERT INTO articles (
+            url, category, original_language, 
+            original_title, original_content, 
+            published_at, collected_at, 
+            processing_status, source_id
+        )
+        VALUES %s
+        ON CONFLICT (url) DO UPDATE 
+        SET processing_status = EXCLUDED.processing_status
+        RETURNING id;
+    """
+
+    execute_values(cur, query, insert_data)
+    article_ids = [row[0] for row in cur.fetchall()]
+
+    # 3. article_countries 매핑
+    # 이 기사가 어느 국가 검색을 통해 들어왔는지 정보를 저장합니다.
+    mapping_data = [(str(aid), country_id) for aid in article_ids]
+    execute_values(
+        cur,
+        "INSERT INTO article_countries (article_id, country_id) VALUES %s ON CONFLICT DO NOTHING",
+        mapping_data
+    )
+
+    return article_ids

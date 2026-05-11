@@ -327,6 +327,23 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
                                     filtered_extra_arts = [pre_extra[i] for i in valid_indices]
                                     filtered_extra_embs = extra_embs[valid_indices]
 
+                                    try:
+                                        from app.db.repos.article_repo import save_extra_articles_to_db
+
+                                        root_category = cur_arts[0].category if cur_arts else "미분류"
+
+                                        # 1. DB 저장 및 신규 ID 리스트 확보 (article_countries 매핑 포함)
+                                        new_article_ids = save_extra_articles_to_db(cur, filtered_extra_arts,
+                                                                                    country_id, root_category)
+
+                                        # 2. Article 객체들의 id 필드를 None에서 실제 UUID로 업데이트
+                                        for art, new_id in zip(filtered_extra_arts, new_article_ids):
+                                            art.id = new_id
+
+                                        logger.info(f"    -> [영속화 성공] 보강 기사 {len(new_article_ids)}건 DB 등록 완료")
+                                    except Exception as e:
+                                        logger.error(f"    -> [영속화 에러] 보강 기사 저장 중 오류 발생 (무시하고 진행): {e}")
+
                                     cur_arts += filtered_extra_arts
                                     cur_embs = np.vstack([cur_embs, filtered_extra_embs])
                                 else:
@@ -341,6 +358,8 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
                              np.mean(cur_embs, axis=0).tolist()))
                         root_id = cur.fetchone()[0]
 
+                        art_to_issue_map = {i: root_id for i in range(len(cur_arts))}
+
                         if sub_clusters:
                             sub_payload = [{"country": country_code, "titles": [cur_arts[i].title for i in indices[:5]]}
                                            for _, indices in sub_clusters.items()]
@@ -351,13 +370,19 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
                                     :50]) if sub_titles_res and s_idx < len(sub_titles_res) else cur_arts[
                                     sub_indices[0]].title[:50]
                                 cur.execute(
-                                    "INSERT INTO issues (issue_type, title_ko, parent_id, representative_country_id, pipeline_run_id, article_count, embedding) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                                    "INSERT INTO issues (issue_type, title_ko, parent_id, representative_country_id, pipeline_run_id, article_count, embedding) VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
                                     ('SUB', sub_t, root_id, country_id, run_id, len(sub_indices),
                                      np.mean(cur_embs[sub_indices], axis=0).tolist()))
+                                sub_id = cur.fetchone()[0]
+                                for art_idx in sub_indices:
+                                    art_to_issue_map[art_idx] = sub_id
 
                         for i, art in enumerate(cur_arts):
-                            if art.id: article_update_data.append(
-                                (str(root_id), 'CLUSTERED', cur_embs[i].tolist(), 1.0, str(art.id)))
+                            if art.id:
+                                assigned_id = art_to_issue_map[i]
+                                article_update_data.append(
+                                    (str(assigned_id), 'CLUSTERED', cur_embs[i].tolist(), 1.0, str(art.id))
+                                )
 
                     if article_update_data:
                         execute_values(cur,
@@ -378,7 +403,7 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
             raise e
 
     logger.info("[pipeline] 전체 파이프라인 완료 (총 소요: %s)", _fmt(time.perf_counter() - pipeline_start))
-    return cluster_output
+    return cluster_output, run_id
 
 
 if __name__ == "__main__":
@@ -389,43 +414,38 @@ if __name__ == "__main__":
 
     try:
         # asyncio.run을 사용하여 최상위에서 한 번만 호출
-        result = asyncio.run(run_clustering_pipeline(limit=2000, min_article_count=50))
+        result, actual_run_id = asyncio.run(run_clustering_pipeline(limit=3000, min_article_count=50))
 
         if result:
-            from app.db.postgres import get_connection
-
             with get_connection() as conn:
                 with conn.cursor() as cur:
-                    # 이번 실행에서 생성된 가장 최신 pipeline_run_id 조회
-                    cur.execute("SELECT id FROM pipeline_runs ORDER BY created_at DESC LIMIT 1")
-                    run_id = cur.fetchone()[0]
+                    run_id = actual_run_id
+
+                    cur.execute("SELECT count(*) FROM issues WHERE pipeline_run_id = %s", (run_id,))
+                    total_issues = cur.fetchone()[0]
+                    print(f"\n📊 [DB 확인] 이번 실행({run_id})으로 총 {total_issues}개의 이슈가 저장되었습니다.")
 
                     for lang_code in result.keys():
                         target_iso2 = ISO2_MAP.get(lang_code, lang_code.upper())
-
-                        # 해당 국가의 ROOT 이슈들과 그 아래 딸린 SUB 개수 매핑
                         cur.execute("""
-                                    SELECT r.id, COUNT(s.id) as sub_cnt
+                                    SELECT r.title_ko, (SELECT COUNT(*) FROM issues s WHERE s.parent_id = r.id)
                                     FROM issues r
-                                             LEFT JOIN issues s ON s.parent_id = r.id AND s.issue_type = 'SUB'
                                              JOIN countries c ON r.representative_country_id = c.id
-                                    WHERE r.issue_type = 'ROOT'
+                                    WHERE r.pipeline_run_id = %s
+                                      AND r.issue_type = 'ROOT'
                                       AND c.iso2 = %s
-                                      AND r.pipeline_run_id = %s
-                                    GROUP BY r.id
                                     ORDER BY r.id ASC
-                                    """, (target_iso2, run_id))
+                                    """, (run_id, target_iso2))
 
                         rows = cur.fetchall()
-
-                        print(f"\n📍 국가: {lang_code.upper()}")
+                        print(f"\n📍 국가: {lang_code.upper()} ({target_iso2})")
                         print("-" * 35)
 
                         if not rows:
                             print("생성된 이슈가 없습니다.")
                         else:
-                            for i, (_, sub_cnt) in enumerate(rows, 1):
-                                print(f"이슈 {i:<2} : SUB {sub_cnt:>2}개")
+                            for i, (title, sub_cnt) in enumerate(rows, 1):
+                                print(f"이슈 {i:<2} : {title[:20]}... [SUB {sub_cnt:>2}개]")
 
                         print("-" * 35)
         else:
