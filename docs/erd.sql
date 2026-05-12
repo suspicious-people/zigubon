@@ -66,6 +66,8 @@ CREATE TABLE user_profiles ( -- 사용자 1:1 프로필 테이블
             'UNEMPLOYED', -- 무직
             'ON_LEAVE', -- 휴직
             'CAREER_TRANSITION', -- 이직/커리어 전환 준비 중
+            'CAREGIVING_HOMEMAKER', -- 돌봄/가사 중심 상태
+            'RETIRED', -- 은퇴
             'OTHER' -- 기타
         )
     ), -- 현재 커리어 상태
@@ -124,7 +126,7 @@ CREATE TABLE news_sources ( -- 뉴스 출처/언론사 마스터 테이블
 -- issues 테이블이 pipeline_run_id의 FK로 이 테이블을 참조
 CREATE TABLE pipeline_runs (
     id             BIGSERIAL PRIMARY KEY,
-    run_at         TIMESTAMPTZ NOT NULL UNIQUE, -- 배치 시작 정시각 (예: 2026-04-30 03:00:00+00)
+    run_at         TIMESTAMPTZ NOT NULL UNIQUE, -- 배치 시작 정시각, 최신 마이그레이션에서 시간 단위로 정규화됨
     status         VARCHAR(20) NOT NULL DEFAULT 'RUNNING'
                    CHECK (status IN ('RUNNING', 'COMPLETED', 'FAILED')),
     total_articles INT,                          -- 이번 배치에서 수집된 전체 기사 수
@@ -142,7 +144,7 @@ CREATE TABLE issues ( -- 상위 이슈와 서브이슈를 함께 저장하는 �
     hot_score NUMERIC(10, 4) NOT NULL DEFAULT 0, -- 이슈 화제성 점수
     article_count INT NOT NULL DEFAULT 0, -- 연결된 기사 수 캐시
     embedding VECTOR(384), -- 이슈 임베딩 벡터, 사용하는 모델 차원에 맞춰 조정 필요
-    pipeline_run_id BIGINT,
+    pipeline_run_id BIGINT, -- 이 이슈가 생성/갱신된 뉴스 수집 파이프라인 실행
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 이슈 생성 시각
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 이슈 마지막 수정 시각
     CONSTRAINT fk_issues_parent_id
@@ -164,6 +166,9 @@ CREATE TABLE issue_summaries ( -- 이슈 요약 생성 결과와 생성 상태�
     background_ko TEXT, -- 이슈 배경/맥락 설명
     status VARCHAR(20) NOT NULL DEFAULT 'PENDING'
         CHECK (status IN ('PENDING', 'READY', 'FAILED')), -- 요약 생성 상태
+    prompt_version VARCHAR(50) NOT NULL DEFAULT 'legacy', -- 요약 생성에 사용한 프롬프트 버전, 기존 이관 데이터 기본값
+    model VARCHAR(100), -- 요약 생성에 사용한 AI 모델명
+    source_article_ids_hash VARCHAR(64), -- 요약 근거 기사 ID 목록의 변경 감지용 해시
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 요약 레코드 생성 시각
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW() -- 요약 마지막 수정 시각
 );
@@ -306,7 +311,7 @@ CREATE INDEX idx_issues_representative_country_id
     ON issues (representative_country_id, hot_score DESC); -- 대표 국가별 이슈 화제성 순위 조회 최적화
 
 CREATE INDEX idx_issues_pipeline_run_id
-    ON issues (pipeline_run_id, representative_country_id, hot_score DESC);
+    ON issues (pipeline_run_id, representative_country_id, hot_score DESC); -- 배치/국가별 이슈 화제성 순위 조회 최적화
 
 CREATE INDEX idx_issues_parent_id
     ON issues (parent_id, hot_score DESC); -- 상위 이슈 기준 세부 이슈 화제성 순위 조회 최적화
@@ -317,11 +322,17 @@ CREATE INDEX idx_issues_issue_type
 CREATE INDEX idx_issue_summaries_status
     ON issue_summaries (status); -- 요약 생성 상태별 조회 최적화
 
+CREATE INDEX idx_issue_summaries_prompt_status
+    ON issue_summaries (prompt_version, status); -- 프롬프트 버전과 생성 상태 기준 요약 조회 최적화
+
+CREATE INDEX idx_issue_summaries_prompt_source_hash
+    ON issue_summaries (prompt_version, source_article_ids_hash); -- 프롬프트 버전별 근거 기사 변경 여부 조회 최적화
+
 CREATE INDEX idx_articles_source_id
     ON articles (source_id); -- 출처 기준 기사 조회 최적화
 
 CREATE INDEX idx_articles_issue_id
-    ON articles (issue_id);
+    ON articles (issue_id); -- 이슈 상세에서 연결 기사 조회 최적화
 
 CREATE INDEX idx_articles_published_at
     ON articles (published_at DESC); -- 최신 기사 정렬/조회 최적화
@@ -342,7 +353,7 @@ CREATE INDEX idx_issue_summary_articles_article_id
     ON issue_summary_articles (article_id); -- 기사 기준 이슈 요약 근거 조회 최적화
 
 CREATE INDEX idx_pipeline_runs_run_at
-    ON pipeline_runs (run_at DESC);
+    ON pipeline_runs (run_at DESC); -- 최신 완료 배치 조회 최적화
 
 CREATE UNIQUE INDEX ux_weather_location_alias_unique
     ON weather_location_aliases (normalized_alias, latitude, longitude); -- 동일 정규화 별칭과 좌표 조합 중복 방지
