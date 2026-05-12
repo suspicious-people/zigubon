@@ -17,15 +17,15 @@ from app.summarization.translator import translate_text
 logger = logging.getLogger("ai_service.summarization")
 
 IssueType = Literal["ROOT", "SUB"]
+RelevanceDecision = Literal["include", "exclude", "uncertain"]
 
 NEWS_SUMMARY_PROMPT_VERSION = "news-summary-v8"
-# Relevance checks a wider pool because noisy clusters may contain off-topic
-# articles; the final summary stays capped so the generation prompt remains focused.
-MAX_RELEVANCE_CANDIDATE_ARTICLES = 40
+MAX_RELEVANCE_CANDIDATE_ARTICLES = 100
 MAX_RELEVANCE_BATCH_ARTICLES = 12
 MAX_SUMMARY_ARTICLES_FOR_PROMPT = 8
 MAX_ARTICLE_CONTENT_CHARS = 2200
 MAX_RELEVANCE_ARTICLE_CONTENT_CHARS = 900
+MAX_SUMMARY_SNIPPET_CHARS = 1200
 MAX_TITLE_CHARS = 260
 MAX_SUMMARY_CHARS = 420
 MAX_BACKGROUND_CHARS = 1300
@@ -88,6 +88,23 @@ class BackgroundBlock:
     title: str
     stage: str
     content: str
+
+
+@dataclass(frozen=True)
+class ArticleRelevanceResult:
+    article_id: str
+    decision: RelevanceDecision
+    connection_type: str
+    confidence: float
+    reason: str
+
+
+@dataclass(frozen=True)
+class RelevantArticleCandidate:
+    article: "NewsSummaryArticlePayload"
+    confidence: float
+    connection_type: str
+    reason: str
 
 
 class NewsSummaryArticlePayload(BaseModel):
@@ -229,15 +246,11 @@ def summarize_news_issue(
     if not settings.gms_key.strip():
         raise NewsSummaryServiceError("GMS_KEY is not configured.")
 
-    relevant_articles, relevance_warnings = _filter_relevant_prompt_articles(
+    prompt_articles, relevance_warnings = _filter_relevant_prompt_articles(
         request_payload,
         candidate_articles,
         trace_id=trace_id,
     )
-    prompt_articles, limit_warnings = _select_summary_prompt_articles(
-        relevant_articles
-    )
-    relevance_warnings.extend(limit_warnings)
     validated_request_payload = request_payload.model_copy(
         update={"articles": prompt_articles}
     )
@@ -414,6 +427,25 @@ def _request_article_relevance_completion(
     )
 
 
+def _request_article_relevance_review_completion(
+    request_payload: NewsSummaryRequest,
+    prompt_articles: list[NewsSummaryArticlePayload],
+    trace_id: str | None = None,
+) -> dict[str, object]:
+    return _post_chat_completion(
+        messages=_build_article_relevance_review_messages(
+            request_payload,
+            prompt_articles,
+        ),
+        model=settings.openai_news_summary_relevance_review_model,
+        reasoning_effort=settings.openai_news_summary_relevance_review_reasoning_effort,
+        max_completion_tokens=settings.openai_news_summary_relevance_review_max_completion_tokens,
+        trace_id=trace_id,
+        purpose="relevance_review",
+        response_schema=_article_relevance_response_schema(),
+    )
+
+
 def _request_repair_completion(
     request_payload: NewsSummaryRequest,
     raw_output: str,
@@ -581,13 +613,38 @@ def _build_article_relevance_messages(
     system_prompt = """
 당신은 뉴스 이슈 요약에 사용할 기사 관련성 판별기입니다.
 목표는 완전히 관계없는 기사만 제외하고, 이슈 핵심과 연결되는 후보 기사는 요약 근거로 유지하는 것입니다.
-입력된 이슈 제목, 키워드, 국가, 기사 제목과 본문을 비교해 이슈 요약의 근거로 사용할 수 있는 기사 id를 고르세요.
-제목이나 본문 중 하나라도 이슈 제목, 키워드, 주요 주체, 사건, 정책, 시장 흐름, 원인 또는 파급효과와 명확히 연결되면 포함하세요.
-본문이 짧거나 번역이 어색해도 제목이 이슈 핵심과 명확히 연결되면 포함하세요.
+입력된 이슈 제목, 키워드, 국가, 기사 제목과 본문을 비교해 이슈 요약의 근거로 사용할 수 있는지 판단하세요.
+제목이나 본문 중 하나라도 이슈 제목, 키워드, 주요 주체, 사건, 정책, 시장 흐름, 원인 또는 파급효과와 명확히 연결되면 include로 판단하세요.
+본문이 짧거나 번역이 어색해도 제목이 이슈 핵심과 명확히 연결되면 include로 판단하세요.
 확실한 연결 고리는 같은 고유명사, 같은 사건명, 같은 정책/제도, 같은 시장 지표, 직접적인 원인, 직접적인 결과, 같은 논쟁의 당사자 중 하나 이상이 확인되는 경우입니다.
-같은 국가나 같은 카테고리라는 이유만으로는 관련 기사로 보지 마세요.
-연예, 스포츠, 생활 정보, 인터뷰, 광고성 기사처럼 이슈 핵심과 명백히 다른 주제는 제외하세요.
-최소 개수를 맞추려고 완전히 관계없는 기사를 포함하지 마세요.
+같은 국가나 같은 카테고리라는 이유만으로는 include로 판단하지 마세요.
+연예, 스포츠, 생활 정보, 인터뷰, 광고성 기사처럼 이슈 핵심과 명백히 다른 주제는 exclude로 판단하세요.
+판단 근거가 부족하지만 연결 가능성이 완전히 사라지지 않은 경우만 uncertain으로 두세요.
+최소 개수를 맞추려고 완전히 관계없는 기사를 include로 판단하지 마세요.
+반드시 입력에 있는 article id만 반환하세요.
+출력은 JSON만 반환하세요.
+""".strip()
+    user_prompt = json.dumps(
+        _compact_relevance_payload(request_payload, prompt_articles),
+        ensure_ascii=False,
+    )
+    return [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_prompt},
+    ]
+
+
+def _build_article_relevance_review_messages(
+    request_payload: NewsSummaryRequest,
+    prompt_articles: list[NewsSummaryArticlePayload],
+) -> list[dict[str, str]]:
+    system_prompt = """
+당신은 뉴스 이슈 요약에 사용할 기사 관련성 최종 판별기입니다.
+앞선 판별에서 uncertain으로 남은 기사만 입력됩니다.
+각 기사를 include 또는 exclude 중 하나로 최종 판단하세요.
+이슈 핵심과 확인 가능한 연결 고리가 하나라도 있으면 include, 같은 국가/분야 정도의 약한 공통점뿐이면 exclude입니다.
+완전히 관계없는 기사가 요약 근거에 들어가지 않도록 하되, 원인·결과·파급효과로 연결되는 보조 기사는 include로 유지하세요.
+uncertain은 사용하지 마세요.
 반드시 입력에 있는 article id만 반환하세요.
 출력은 JSON만 반환하세요.
 """.strip()
@@ -699,7 +756,7 @@ def _compact_relevance_payload(
 ) -> dict[str, object]:
     return {
         "prompt_version": NEWS_SUMMARY_PROMPT_VERSION,
-        "task": "Return only article ids that are directly relevant to this issue.",
+        "task": "Judge whether each article can be used as evidence for this issue summary.",
         "issue": {
             "id": request_payload.issue_id,
             "type": request_payload.issue_type,
@@ -758,12 +815,48 @@ def _article_relevance_response_schema() -> dict[str, object]:
         "schema": {
             "type": "object",
             "additionalProperties": False,
-            "required": ["relevant_article_ids"],
+            "required": ["article_relevance_results"],
             "properties": {
-                "relevant_article_ids": {
+                "article_relevance_results": {
                     "type": "array",
-                    "items": {"type": "string"},
-                    "description": "이슈 요약 근거로 직접 사용할 수 있는 article id 목록.",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "required": [
+                            "article_id",
+                            "decision",
+                            "connection_type",
+                            "confidence",
+                            "reason",
+                        ],
+                        "properties": {
+                            "article_id": {"type": "string"},
+                            "decision": {
+                                "type": "string",
+                                "enum": ["include", "exclude", "uncertain"],
+                            },
+                            "connection_type": {
+                                "type": "string",
+                                "enum": [
+                                    "same_entity",
+                                    "same_event",
+                                    "policy_or_regulation",
+                                    "market_indicator",
+                                    "direct_cause",
+                                    "direct_consequence",
+                                    "same_dispute_party",
+                                    "background_context",
+                                    "none",
+                                ],
+                            },
+                            "confidence": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1,
+                            },
+                            "reason": {"type": "string"},
+                        },
+                    },
                 },
             },
         },
@@ -781,85 +874,259 @@ def _select_relevance_candidate_articles(
     return with_content[:MAX_RELEVANCE_CANDIDATE_ARTICLES]
 
 
-def _select_summary_prompt_articles(
-    articles: list[NewsSummaryArticlePayload],
-) -> tuple[list[NewsSummaryArticlePayload], list[str]]:
-    selected_articles = articles[:MAX_SUMMARY_ARTICLES_FOR_PROMPT]
-    if len(selected_articles) < len(articles):
-        return selected_articles, ["summary_article_limit_applied"]
-    return selected_articles, []
-
-
 def _filter_relevant_prompt_articles(
     request_payload: NewsSummaryRequest,
-    prompt_articles: list[NewsSummaryArticlePayload],
+    candidate_articles: list[NewsSummaryArticlePayload],
     trace_id: str | None = None,
 ) -> tuple[list[NewsSummaryArticlePayload], list[str]]:
-    if not prompt_articles:
+    if not candidate_articles:
         raise NewsSummaryServiceError("No prompt articles are available.")
 
-    relevant_articles: list[NewsSummaryArticlePayload] = []
-    seen_article_ids: set[str] = set()
+    warnings = ["article_relevance_llm_checked"]
+    relevant_candidates: list[RelevantArticleCandidate] = []
     checked_count = 0
     rejected_checked_count = 0
+    uncertain_reviewed_count = 0
 
     for batch_articles in _chunk_articles(
-        prompt_articles,
+        candidate_articles,
         MAX_RELEVANCE_BATCH_ARTICLES,
     ):
-        try:
-            response_payload = _request_article_relevance_completion(
+        decisions = _request_article_relevance_decisions(
+            request_payload,
+            batch_articles,
+            trace_id=trace_id,
+        )
+        uncertain_decisions = [
+            decision for decision in decisions if decision.decision == "uncertain"
+        ]
+        if uncertain_decisions:
+            review_articles = [
+                article
+                for article in batch_articles
+                if article.id in {decision.article_id for decision in uncertain_decisions}
+            ]
+            reviewed_decisions = _request_article_relevance_decisions(
                 request_payload,
-                batch_articles,
+                review_articles,
                 trace_id=trace_id,
+                final_review=True,
             )
-            content = _extract_message_content(response_payload)
-            relevant_article_ids = _parse_article_relevance_json(
-                content,
-                allowed_article_ids=[article.id for article in batch_articles],
-            )
-        except NewsSummaryServiceError as exc:
-            logger.warning(
-                "[summary][%s] relevance_validation_failed issue_id=%s reason=%s",
-                trace_id or "-",
-                request_payload.issue_id,
-                str(exc),
-            )
-            raise
+            review_by_id = {
+                decision.article_id: decision for decision in reviewed_decisions
+            }
+            decisions = [
+                review_by_id.get(decision.article_id, decision)
+                if decision.decision == "uncertain"
+                else decision
+                for decision in decisions
+            ]
+            uncertain_reviewed_count += len(uncertain_decisions)
 
         checked_count += len(batch_articles)
-        relevant_id_set = set(relevant_article_ids)
-        rejected_checked_count += len(batch_articles) - len(relevant_id_set)
+        decision_by_id = {decision.article_id: decision for decision in decisions}
         for article in batch_articles:
-            if article.id not in relevant_id_set or article.id in seen_article_ids:
+            decision = decision_by_id.get(article.id)
+            if decision is None or decision.decision != "include":
+                rejected_checked_count += 1
                 continue
-            seen_article_ids.add(article.id)
-            relevant_articles.append(article)
+            relevant_candidates.append(
+                RelevantArticleCandidate(
+                    article=article,
+                    confidence=decision.confidence,
+                    connection_type=decision.connection_type,
+                    reason=decision.reason,
+                )
+            )
 
-        if len(relevant_articles) >= MAX_SUMMARY_ARTICLES_FOR_PROMPT:
+        if len(relevant_candidates) >= MAX_SUMMARY_ARTICLES_FOR_PROMPT:
             break
 
-    if not relevant_articles:
+    if not relevant_candidates:
         raise NewsSummaryServiceError(
             "LLM relevance validation rejected all source articles."
         )
 
-    warnings = ["article_relevance_llm_checked"]
     if rejected_checked_count > 0:
         warnings.append("irrelevant_articles_removed")
-    if checked_count < len(prompt_articles):
+    if uncertain_reviewed_count > 0:
+        warnings.append("uncertain_articles_reviewed")
+    if checked_count < len(candidate_articles):
         warnings.append("relevance_scan_stopped_after_target")
 
+    selected_candidates = _select_diverse_relevant_articles(relevant_candidates)
+    if len(selected_candidates) < len(relevant_candidates):
+        warnings.append("summary_article_limit_applied")
+
+    summary_articles = [
+        candidate.article.model_copy(
+            update={
+                "content": _extract_issue_relevant_snippet(
+                    request_payload,
+                    candidate.article,
+                )
+            }
+        )
+        for candidate in selected_candidates
+    ]
+
     logger.info(
-        "[summary][%s] relevance_validation_done issue_id=%s candidates=%s checked=%s relevant=%s rejected_checked=%s",
+        "[summary][%s] relevance_validation_done issue_id=%s candidates=%s checked=%s relevant=%s selected=%s rejected_checked=%s reviewed_uncertain=%s",
         trace_id or "-",
         request_payload.issue_id,
-        len(prompt_articles),
+        len(candidate_articles),
         checked_count,
-        len(relevant_articles),
+        len(relevant_candidates),
+        len(summary_articles),
         rejected_checked_count,
+        uncertain_reviewed_count,
     )
-    return relevant_articles, warnings
+    return summary_articles, warnings
+
+
+def _request_article_relevance_decisions(
+    request_payload: NewsSummaryRequest,
+    prompt_articles: list[NewsSummaryArticlePayload],
+    trace_id: str | None = None,
+    final_review: bool = False,
+) -> list[ArticleRelevanceResult]:
+    try:
+        response_payload = (
+            _request_article_relevance_review_completion(
+                request_payload,
+                prompt_articles,
+                trace_id=trace_id,
+            )
+            if final_review
+            else _request_article_relevance_completion(
+                request_payload,
+                prompt_articles,
+                trace_id=trace_id,
+            )
+        )
+        content = _extract_message_content(response_payload)
+        return _parse_article_relevance_json(
+            content,
+            allowed_article_ids=[article.id for article in prompt_articles],
+            force_final_decision=final_review,
+        )
+    except NewsSummaryServiceError as exc:
+        logger.warning(
+            "[summary][%s] relevance_validation_failed issue_id=%s reason=%s",
+            trace_id or "-",
+            request_payload.issue_id,
+            str(exc),
+        )
+        raise
+
+
+def _select_diverse_relevant_articles(
+    candidates: list[RelevantArticleCandidate],
+) -> list[RelevantArticleCandidate]:
+    if len(candidates) <= MAX_SUMMARY_ARTICLES_FOR_PROMPT:
+        return candidates
+
+    selected: list[RelevantArticleCandidate] = []
+    remaining = candidates[:]
+    token_cache = {
+        candidate.article.id: _article_similarity_tokens(candidate.article)
+        for candidate in candidates
+    }
+    while remaining and len(selected) < MAX_SUMMARY_ARTICLES_FOR_PROMPT:
+        best_candidate = max(
+            remaining,
+            key=lambda candidate: _mmr_score(candidate, selected, token_cache),
+        )
+        selected.append(best_candidate)
+        remaining.remove(best_candidate)
+    return selected
+
+
+def _mmr_score(
+    candidate: RelevantArticleCandidate,
+    selected: list[RelevantArticleCandidate],
+    token_cache: dict[str, set[str]],
+) -> float:
+    relevance_score = max(0.0, min(candidate.confidence, 1.0))
+    if not selected:
+        return relevance_score
+
+    candidate_tokens = token_cache.get(candidate.article.id, set())
+    similarity_penalty = max(
+        _jaccard_similarity(
+            candidate_tokens,
+            token_cache.get(selected_candidate.article.id, set()),
+        )
+        for selected_candidate in selected
+    )
+    return 0.72 * relevance_score - 0.28 * similarity_penalty
+
+
+def _article_similarity_tokens(article: NewsSummaryArticlePayload) -> set[str]:
+    text = f"{article.title} {article.content or ''}".lower()
+    return {
+        token
+        for token in re.findall(r"[0-9a-zA-Z가-힣]{2,}", text)
+        if token not in {"기사", "관련", "대한", "있다", "했다", "한다"}
+    }
+
+
+def _jaccard_similarity(left: set[str], right: set[str]) -> float:
+    if not left or not right:
+        return 0.0
+    return len(left & right) / len(left | right)
+
+
+def _extract_issue_relevant_snippet(
+    request_payload: NewsSummaryRequest,
+    article: NewsSummaryArticlePayload,
+) -> str:
+    content = article.content or article.title
+    issue_tokens = _article_similarity_tokens(
+        NewsSummaryArticlePayload(
+            id="issue",
+            title=request_payload.title,
+            content=" ".join(request_payload.keywords),
+        )
+    )
+    sentences = _split_sentences(content)
+    if not sentences:
+        return _limit_text(content, MAX_SUMMARY_SNIPPET_CHARS)
+
+    ranked_sentences = sorted(
+        sentences,
+        key=lambda sentence: (
+            _snippet_overlap_score(sentence, issue_tokens),
+            len(sentence),
+        ),
+        reverse=True,
+    )
+    selected_sentences: list[str] = []
+    for sentence in ranked_sentences:
+        normalized = _cleanup_generated_text(sentence)
+        if not normalized:
+            continue
+        if normalized in selected_sentences:
+            continue
+        selected_sentences.append(normalized)
+        if len(" ".join(selected_sentences)) >= MAX_SUMMARY_SNIPPET_CHARS:
+            break
+        if len(selected_sentences) >= 4:
+            break
+
+    if not selected_sentences:
+        selected_sentences = [_cleanup_generated_text(sentence) for sentence in sentences[:3]]
+
+    snippet = " ".join(selected_sentences)
+    return _limit_text(snippet or article.title, MAX_SUMMARY_SNIPPET_CHARS)
+
+
+def _snippet_overlap_score(sentence: str, issue_tokens: set[str]) -> int:
+    sentence_tokens = {
+        token
+        for token in re.findall(r"[0-9a-zA-Z가-힣]{2,}", sentence.lower())
+    }
+    return len(sentence_tokens & issue_tokens)
 
 
 def _chunk_articles(
@@ -872,7 +1139,8 @@ def _chunk_articles(
 def _parse_article_relevance_json(
     content: str,
     allowed_article_ids: list[str],
-) -> list[str]:
+    force_final_decision: bool = False,
+) -> list[ArticleRelevanceResult]:
     try:
         parsed = json.loads(_cleanup_json_text(content))
     except json.JSONDecodeError as exc:
@@ -881,23 +1149,51 @@ def _parse_article_relevance_json(
     if not isinstance(parsed, dict):
         raise NewsSummaryServiceError("Invalid article relevance JSON response.")
 
-    raw_article_ids = parsed.get("relevant_article_ids")
-    if not isinstance(raw_article_ids, list):
+    raw_results = parsed.get("article_relevance_results")
+    if not isinstance(raw_results, list):
         raise NewsSummaryServiceError(
-            "Article relevance response is missing relevant_article_ids."
+            "Article relevance response is missing article_relevance_results."
         )
 
     allowed_id_set = set(allowed_article_ids)
-    relevant_article_ids: list[str] = []
+    results: list[ArticleRelevanceResult] = []
     seen: set[str] = set()
-    for raw_article_id in raw_article_ids:
-        article_id = str(raw_article_id or "").strip()
+    for raw_result in raw_results:
+        if not isinstance(raw_result, dict):
+            continue
+        article_id = str(raw_result.get("article_id") or "").strip()
         if article_id not in allowed_id_set or article_id in seen:
             continue
         seen.add(article_id)
-        relevant_article_ids.append(article_id)
 
-    return relevant_article_ids
+        decision = str(raw_result.get("decision") or "").strip().lower()
+        if decision not in {"include", "exclude", "uncertain"}:
+            decision = "exclude"
+        if force_final_decision and decision == "uncertain":
+            decision = "exclude"
+
+        connection_type = str(raw_result.get("connection_type") or "none").strip()
+        confidence = _normalize_confidence(raw_result.get("confidence"))
+        reason = _limit_text(str(raw_result.get("reason") or ""), 220)
+        results.append(
+            ArticleRelevanceResult(
+                article_id=article_id,
+                decision=decision,  # type: ignore[arg-type]
+                connection_type=connection_type or "none",
+                confidence=confidence,
+                reason=reason,
+            )
+        )
+
+    return results
+
+
+def _normalize_confidence(value: object) -> float:
+    try:
+        confidence = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    return max(0.0, min(confidence, 1.0))
 
 
 def _extract_message_content(response_payload: dict[str, object]) -> str:
@@ -1368,8 +1664,7 @@ def _collect_evidence_sentences(
     seen: set[str] = set()
 
     candidate_articles = _select_relevance_candidate_articles(articles)
-    prompt_articles, _ = _select_summary_prompt_articles(candidate_articles)
-    for article in prompt_articles:
+    for article in candidate_articles[:MAX_SUMMARY_ARTICLES_FOR_PROMPT]:
         candidates: list[str] = []
         if article.title:
             candidates.append(article.title)

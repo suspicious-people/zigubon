@@ -1,12 +1,12 @@
 package zigubon.backend.domain.issue.service;
 
-import java.util.List;
-import java.util.LinkedHashSet;
-import java.util.Set;
-import java.util.UUID;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,8 +25,7 @@ import zigubon.backend.global.exception.BusinessException;
 @Service
 public class IssueSummaryGenerationService {
 
-  // AI service reviews a wider candidate pool, then caps final summary evidence.
-  private static final int SUMMARY_SOURCE_ARTICLE_LIMIT = 40;
+  private static final int SUMMARY_SOURCE_ARTICLE_LIMIT = 100;
   private static final String DEFAULT_NEWS_SUMMARY_PROMPT_VERSION =
     "news-summary-v8";
   private static final String STATUS_SKIPPED = "SKIPPED";
@@ -291,7 +290,6 @@ public class IssueSummaryGenerationService {
         .equals(sourceArticleIdsHash(currentArticleIds));
     }
 
-    // issue_summary_articles를 현재 요약이 사용한 근거 기사 지문처럼 본다.
     // source_article_ids_hash가 없는 기존 데이터에 대해서만 이전 기준을 사용한다.
     List<UUID> previousArticleIds =
       countryIssueFeedRepository.findIssueSummaryArticleIds(

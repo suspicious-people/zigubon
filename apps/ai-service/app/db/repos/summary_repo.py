@@ -8,7 +8,9 @@ from psycopg2.extras import execute_values
 from app.db.postgres import get_connection
 
 
-SUMMARY_SOURCE_ARTICLE_LIMIT = 40
+SUMMARY_SOURCE_ARTICLE_SCAN_LIMIT = 100
+SUMMARY_SOURCE_ARTICLE_PAGE_SIZE = 20
+SUMMARY_SOURCE_ARTICLE_LIMIT = SUMMARY_SOURCE_ARTICLE_SCAN_LIMIT
 
 
 def find_display_issue_summary_candidates(
@@ -85,10 +87,10 @@ def find_current_issue_summary_source_articles(
     issue_id: str,
     limit: int = SUMMARY_SOURCE_ARTICLE_LIMIT,
 ) -> list[dict[str, Any]]:
-    cluster_articles = _find_issue_cluster_articles(issue_id, limit)
+    cluster_articles = _find_issue_cluster_articles_paginated(issue_id, limit)
     if cluster_articles:
         return cluster_articles
-    return _find_issue_summary_articles(issue_id, limit)
+    return _find_issue_summary_articles_paginated(issue_id, limit)
 
 
 def find_issue_summary_article_ids(
@@ -243,7 +245,45 @@ def mark_issue_summary_failed(issue_id: str) -> None:
             cur.execute(sql, (issue_id,))
 
 
-def _find_issue_summary_articles(issue_id: str, limit: int) -> list[dict[str, Any]]:
+def _find_issue_summary_articles_paginated(
+    issue_id: str,
+    limit: int,
+) -> list[dict[str, Any]]:
+    return _find_paginated_source_articles(_find_issue_summary_articles, issue_id, limit)
+
+
+def _find_issue_cluster_articles_paginated(
+    issue_id: str,
+    limit: int,
+) -> list[dict[str, Any]]:
+    return _find_paginated_source_articles(_find_issue_cluster_articles, issue_id, limit)
+
+
+def _find_paginated_source_articles(
+    finder: Any,
+    issue_id: str,
+    limit: int,
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    offset = 0
+    page_size = min(SUMMARY_SOURCE_ARTICLE_PAGE_SIZE, limit)
+    while len(rows) < limit:
+        current_limit = min(page_size, limit - len(rows))
+        page = finder(issue_id, current_limit, offset)
+        if not page:
+            break
+        rows.extend(page)
+        if len(page) < current_limit:
+            break
+        offset += len(page)
+    return rows
+
+
+def _find_issue_summary_articles(
+    issue_id: str,
+    limit: int,
+    offset: int,
+) -> list[dict[str, Any]]:
     sql = """
         SELECT
             articles.id,
@@ -264,11 +304,16 @@ def _find_issue_summary_articles(issue_id: str, limit: int) -> list[dict[str, An
         WHERE issue_summary_articles.issue_id = %s
         ORDER BY issue_summary_articles.source_rank
         LIMIT %s
+        OFFSET %s
     """
-    return _find_summary_source_articles(sql, issue_id, limit)
+    return _find_summary_source_articles(sql, issue_id, limit, offset)
 
 
-def _find_issue_cluster_articles(issue_id: str, limit: int) -> list[dict[str, Any]]:
+def _find_issue_cluster_articles(
+    issue_id: str,
+    limit: int,
+    offset: int,
+) -> list[dict[str, Any]]:
     sql = """
         SELECT
             articles.id,
@@ -288,18 +333,20 @@ def _find_issue_cluster_articles(issue_id: str, limit: int) -> list[dict[str, An
         WHERE articles.issue_id = %s
         ORDER BY articles.cluster_score DESC, articles.published_at DESC NULLS LAST
         LIMIT %s
+        OFFSET %s
     """
-    return _find_summary_source_articles(sql, issue_id, limit)
+    return _find_summary_source_articles(sql, issue_id, limit, offset)
 
 
 def _find_summary_source_articles(
     sql: str,
     issue_id: str,
     limit: int,
+    offset: int,
 ) -> list[dict[str, Any]]:
     with get_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute(sql, (issue_id, limit))
+            cur.execute(sql, (issue_id, limit, offset))
             return [
                 {
                     "id": str(row[0]),

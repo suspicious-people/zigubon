@@ -50,6 +50,20 @@ export type PersonalizedIssueSummary = {
   cached: boolean;
 };
 
+export type IssueSummaryGeneration = {
+  issueId: string;
+  issueType: string;
+  summary: string;
+  background: string;
+  status: string;
+  promptVersion: string;
+  model: string;
+  sourceArticleCount: number;
+  warnings: string[];
+};
+
 export type CountryIssueFeedApiResponse = ApiResponse<CountryIssueFeed>;
+export type IssueSummaryGenerationApiResponse =
+  ApiResponse<IssueSummaryGeneration>;
 export type PersonalizedIssueSummaryApiResponse =
   ApiResponse<PersonalizedIssueSummary>;

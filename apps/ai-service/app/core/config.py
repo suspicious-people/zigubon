@@ -142,10 +142,24 @@ class Settings:
         ),
     )
     openai_news_summary_relevance_max_completion_tokens: int = int(
-        os.getenv("OPENAI_NEWS_SUMMARY_RELEVANCE_MAX_COMPLETION_TOKENS", "500")
+        os.getenv("OPENAI_NEWS_SUMMARY_RELEVANCE_MAX_COMPLETION_TOKENS", "900")
     )
     openai_news_summary_relevance_reasoning_effort: str = os.getenv(
         "OPENAI_NEWS_SUMMARY_RELEVANCE_REASONING_EFFORT",
+        "minimal",
+    )
+    openai_news_summary_relevance_review_model: str = os.getenv(
+        "OPENAI_NEWS_SUMMARY_RELEVANCE_REVIEW_MODEL",
+        os.getenv(
+            "OPENAI_NEWS_SUMMARY_MODEL",
+            os.getenv("OPENAI_EXPLANATION_MODEL", os.getenv("OPENAI_MODEL", "gpt-5-mini")),
+        ),
+    )
+    openai_news_summary_relevance_review_max_completion_tokens: int = int(
+        os.getenv("OPENAI_NEWS_SUMMARY_RELEVANCE_REVIEW_MAX_COMPLETION_TOKENS", "600")
+    )
+    openai_news_summary_relevance_review_reasoning_effort: str = os.getenv(
+        "OPENAI_NEWS_SUMMARY_RELEVANCE_REVIEW_REASONING_EFFORT",
         "minimal",
     )
     openai_news_summary_timeout_seconds: float = float(

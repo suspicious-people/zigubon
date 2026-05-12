@@ -27,6 +27,7 @@ public class CountryIssueFeedRepository {
   private static final String COLUMN_BACKGROUND_KO = "background_ko";
   private static final String COLUMN_HOT_SCORE = "hot_score";
   private static final int DISPLAY_ROOT_TARGET_COUNT = 10;
+  private static final int SUMMARY_SOURCE_ARTICLE_PAGE_SIZE = 20;
 
   private final NamedParameterJdbcTemplate jdbcTemplate;
 
@@ -480,6 +481,7 @@ public class CountryIssueFeedRepository {
       WHERE issue_summary_articles.issue_id = :issueId
       ORDER BY issue_summary_articles.source_rank
       LIMIT :limit
+      OFFSET :offset
       """;
 
     return findSummarySourceArticles(sql, issueId, limit);
@@ -526,6 +528,7 @@ public class CountryIssueFeedRepository {
       WHERE articles.issue_id = :issueId
       ORDER BY articles.cluster_score DESC, articles.published_at DESC NULLS LAST
       LIMIT :limit
+      OFFSET :offset
       """;
 
     return findSummarySourceArticles(sql, issueId, limit);
@@ -734,22 +737,40 @@ public class CountryIssueFeedRepository {
     UUID issueId,
     int limit
   ) {
-    return jdbcTemplate.query(
-      sql,
-      new MapSqlParameterSource()
-        .addValue(PARAM_ISSUE_ID, issueId)
-        .addValue("limit", limit),
-      (rs, rowNum) -> new IssueSummarySourceArticleRow(
-        rs.getObject("id", UUID.class),
-        rs.getString("title"),
-        rs.getString("content"),
-        rs.getString("url"),
-        rs.getString("source_name"),
-        getOffsetDateTime(rs, "published_at"),
-        rs.getString("original_language"),
-        rs.getString("category")
-      )
-    );
+    List<IssueSummarySourceArticleRow> rows = new java.util.ArrayList<>();
+    int offset = 0;
+    while (rows.size() < limit) {
+      int currentLimit = Math.min(
+        SUMMARY_SOURCE_ARTICLE_PAGE_SIZE,
+        limit - rows.size()
+      );
+      List<IssueSummarySourceArticleRow> page = jdbcTemplate.query(
+        sql,
+        new MapSqlParameterSource()
+          .addValue(PARAM_ISSUE_ID, issueId)
+          .addValue("limit", currentLimit)
+          .addValue("offset", offset),
+        (rs, rowNum) -> new IssueSummarySourceArticleRow(
+          rs.getObject("id", UUID.class),
+          rs.getString("title"),
+          rs.getString("content"),
+          rs.getString("url"),
+          rs.getString("source_name"),
+          getOffsetDateTime(rs, "published_at"),
+          rs.getString("original_language"),
+          rs.getString("category")
+        )
+      );
+      if (page.isEmpty()) {
+        break;
+      }
+      rows.addAll(page);
+      if (page.size() < currentLimit) {
+        break;
+      }
+      offset += page.size();
+    }
+    return rows;
   }
 
   private static boolean hasText(String value) {

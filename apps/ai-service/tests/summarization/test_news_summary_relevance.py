@@ -33,7 +33,14 @@ def test_summarize_news_issue_uses_only_relevance_approved_articles(monkeypatch)
         prompt_articles: list[summarizer.NewsSummaryArticlePayload],
         trace_id: str | None = None,
     ) -> dict[str, object]:
-        return _llm_response({"relevant_article_ids": ["article-1"]})
+        return _llm_response(
+            {
+                "article_relevance_results": [
+                    _decision("article-1", "include"),
+                    _decision("article-2", "exclude"),
+                ]
+            }
+        )
 
     def fake_summary_completion(
         request_payload: NewsSummaryRequest,
@@ -41,23 +48,14 @@ def test_summarize_news_issue_uses_only_relevance_approved_articles(monkeypatch)
         trace_id: str | None = None,
     ) -> dict[str, object]:
         captured_summary_article_ids.extend(article.id for article in prompt_articles)
-        return _llm_response(
-            {
-                "summary_ko": SUMMARY_TEXT,
-                "background_ko": BACKGROUND_TEXT,
-            }
-        )
+        return _summary_response()
 
     monkeypatch.setattr(
         summarizer,
         "_request_article_relevance_completion",
         fake_relevance_completion,
     )
-    monkeypatch.setattr(
-        summarizer,
-        "_request_chat_completion",
-        fake_summary_completion,
-    )
+    monkeypatch.setattr(summarizer, "_request_chat_completion", fake_summary_completion)
 
     result = summarize_news_issue(_request(), trace_id="test-relevance")
 
@@ -65,6 +63,72 @@ def test_summarize_news_issue_uses_only_relevance_approved_articles(monkeypatch)
     assert result.used_article_ids == ["article-1"]
     assert "article_relevance_llm_checked" in result.warnings
     assert "irrelevant_articles_removed" in result.warnings
+
+
+def test_relevance_continues_until_summary_article_target_is_filled(monkeypatch):
+    _enable_llm(monkeypatch)
+    request_payload = _request_with_articles(16)
+    captured_relevance_batches: list[list[str]] = []
+    captured_summary_article_ids: list[str] = []
+
+    def fake_relevance_completion(
+        request_payload: NewsSummaryRequest,
+        prompt_articles: list[summarizer.NewsSummaryArticlePayload],
+        trace_id: str | None = None,
+    ) -> dict[str, object]:
+        batch_ids = [article.id for article in prompt_articles]
+        captured_relevance_batches.append(batch_ids)
+        if batch_ids[0] == "article-1":
+            return _llm_response(
+                {
+                    "article_relevance_results": [
+                        _decision(f"article-{index}", "include")
+                        for index in range(1, 8)
+                    ]
+                    + [
+                        _decision(f"article-{index}", "exclude")
+                        for index in range(8, 13)
+                    ]
+                }
+            )
+        return _llm_response(
+            {
+                "article_relevance_results": [
+                    _decision("article-13", "include"),
+                    *[
+                        _decision(f"article-{index}", "exclude")
+                        for index in range(14, 17)
+                    ],
+                ]
+            }
+        )
+
+    def fake_summary_completion(
+        request_payload: NewsSummaryRequest,
+        prompt_articles: list[summarizer.NewsSummaryArticlePayload],
+        trace_id: str | None = None,
+    ) -> dict[str, object]:
+        captured_summary_article_ids.extend(article.id for article in prompt_articles)
+        return _summary_response()
+
+    monkeypatch.setattr(
+        summarizer,
+        "_request_article_relevance_completion",
+        fake_relevance_completion,
+    )
+    monkeypatch.setattr(summarizer, "_request_chat_completion", fake_summary_completion)
+
+    result = summarize_news_issue(request_payload, trace_id="test-relevance-fill")
+
+    assert captured_relevance_batches == [
+        [f"article-{index}" for index in range(1, 13)],
+        [f"article-{index}" for index in range(13, 17)],
+    ]
+    assert captured_summary_article_ids == [
+        *[f"article-{index}" for index in range(1, 8)],
+        "article-13",
+    ]
+    assert result.used_article_ids == captured_summary_article_ids
 
 
 def test_relevance_reviews_wider_pool_but_summary_uses_capped_articles(
@@ -85,8 +149,8 @@ def test_relevance_reviews_wider_pool_but_summary_uses_capped_articles(
         )
         return _llm_response(
             {
-                "relevant_article_ids": [
-                    f"article-{index}" for index in range(1, 13)
+                "article_relevance_results": [
+                    _decision(article.id, "include") for article in prompt_articles
                 ]
             }
         )
@@ -97,43 +161,32 @@ def test_relevance_reviews_wider_pool_but_summary_uses_capped_articles(
         trace_id: str | None = None,
     ) -> dict[str, object]:
         captured_summary_article_ids.extend(article.id for article in prompt_articles)
-        return _llm_response(
-            {
-                "summary_ko": SUMMARY_TEXT,
-                "background_ko": BACKGROUND_TEXT,
-            }
-        )
+        return _summary_response()
 
     monkeypatch.setattr(
         summarizer,
         "_request_article_relevance_completion",
         fake_relevance_completion,
     )
-    monkeypatch.setattr(
-        summarizer,
-        "_request_chat_completion",
-        fake_summary_completion,
-    )
+    monkeypatch.setattr(summarizer, "_request_chat_completion", fake_summary_completion)
 
     result = summarize_news_issue(request_payload, trace_id="test-relevance-limit")
 
     assert captured_relevance_article_ids == [
         f"article-{index}" for index in range(1, 13)
     ]
-    assert captured_summary_article_ids == [
-        f"article-{index}" for index in range(1, 9)
-    ]
-    assert result.used_article_ids == [f"article-{index}" for index in range(1, 9)]
+    assert len(captured_summary_article_ids) == 8
+    assert set(captured_summary_article_ids).issubset(
+        {f"article-{index}" for index in range(1, 13)}
+    )
+    assert result.used_article_ids == captured_summary_article_ids
     assert "summary_article_limit_applied" in result.warnings
     assert "relevance_scan_stopped_after_target" in result.warnings
 
 
-def test_relevance_continues_until_summary_article_target_is_filled(
-    monkeypatch,
-):
+def test_uncertain_articles_are_reviewed_before_summary(monkeypatch):
     _enable_llm(monkeypatch)
-    request_payload = _request_with_articles(16)
-    captured_relevance_batches: list[list[str]] = []
+    reviewed_article_ids: list[str] = []
     captured_summary_article_ids: list[str] = []
 
     def fake_relevance_completion(
@@ -141,17 +194,28 @@ def test_relevance_continues_until_summary_article_target_is_filled(
         prompt_articles: list[summarizer.NewsSummaryArticlePayload],
         trace_id: str | None = None,
     ) -> dict[str, object]:
-        batch_ids = [article.id for article in prompt_articles]
-        captured_relevance_batches.append(batch_ids)
-        if batch_ids[0] == "article-1":
-            return _llm_response(
-                {
-                    "relevant_article_ids": [
-                        f"article-{index}" for index in range(1, 8)
-                    ]
-                }
-            )
-        return _llm_response({"relevant_article_ids": ["article-13"]})
+        return _llm_response(
+            {
+                "article_relevance_results": [
+                    _decision("article-1", "uncertain"),
+                    _decision("article-2", "exclude"),
+                ]
+            }
+        )
+
+    def fake_relevance_review_completion(
+        request_payload: NewsSummaryRequest,
+        prompt_articles: list[summarizer.NewsSummaryArticlePayload],
+        trace_id: str | None = None,
+    ) -> dict[str, object]:
+        reviewed_article_ids.extend(article.id for article in prompt_articles)
+        return _llm_response(
+            {
+                "article_relevance_results": [
+                    _decision("article-1", "include"),
+                ]
+            }
+        )
 
     def fake_summary_completion(
         request_payload: NewsSummaryRequest,
@@ -159,12 +223,7 @@ def test_relevance_continues_until_summary_article_target_is_filled(
         trace_id: str | None = None,
     ) -> dict[str, object]:
         captured_summary_article_ids.extend(article.id for article in prompt_articles)
-        return _llm_response(
-            {
-                "summary_ko": SUMMARY_TEXT,
-                "background_ko": BACKGROUND_TEXT,
-            }
-        )
+        return _summary_response()
 
     monkeypatch.setattr(
         summarizer,
@@ -173,21 +232,16 @@ def test_relevance_continues_until_summary_article_target_is_filled(
     )
     monkeypatch.setattr(
         summarizer,
-        "_request_chat_completion",
-        fake_summary_completion,
+        "_request_article_relevance_review_completion",
+        fake_relevance_review_completion,
     )
+    monkeypatch.setattr(summarizer, "_request_chat_completion", fake_summary_completion)
 
-    result = summarize_news_issue(request_payload, trace_id="test-relevance-fill")
+    result = summarize_news_issue(_request(), trace_id="test-relevance-review")
 
-    assert captured_relevance_batches == [
-        [f"article-{index}" for index in range(1, 13)],
-        [f"article-{index}" for index in range(13, 17)],
-    ]
-    assert captured_summary_article_ids == [
-        *[f"article-{index}" for index in range(1, 8)],
-        "article-13",
-    ]
-    assert result.used_article_ids == captured_summary_article_ids
+    assert reviewed_article_ids == ["article-1"]
+    assert captured_summary_article_ids == ["article-1"]
+    assert "uncertain_articles_reviewed" in result.warnings
 
 
 def test_summarize_news_issue_fails_when_relevance_rejects_every_article(
@@ -201,7 +255,14 @@ def test_summarize_news_issue_fails_when_relevance_rejects_every_article(
         prompt_articles: list[summarizer.NewsSummaryArticlePayload],
         trace_id: str | None = None,
     ) -> dict[str, object]:
-        return _llm_response({"relevant_article_ids": []})
+        return _llm_response(
+            {
+                "article_relevance_results": [
+                    _decision(article.id, "exclude")
+                    for article in prompt_articles
+                ]
+            }
+        )
 
     def fake_summary_completion(
         request_payload: NewsSummaryRequest,
@@ -210,23 +271,14 @@ def test_summarize_news_issue_fails_when_relevance_rejects_every_article(
     ) -> dict[str, object]:
         nonlocal summary_called
         summary_called = True
-        return _llm_response(
-            {
-                "summary_ko": SUMMARY_TEXT,
-                "background_ko": BACKGROUND_TEXT,
-            }
-        )
+        return _summary_response()
 
     monkeypatch.setattr(
         summarizer,
         "_request_article_relevance_completion",
         fake_relevance_completion,
     )
-    monkeypatch.setattr(
-        summarizer,
-        "_request_chat_completion",
-        fake_summary_completion,
-    )
+    monkeypatch.setattr(summarizer, "_request_chat_completion", fake_summary_completion)
 
     with pytest.raises(NewsSummaryServiceError, match="rejected all"):
         summarize_news_issue(_request(), trace_id="test-relevance-empty")
@@ -242,7 +294,14 @@ def test_extractive_fallback_uses_only_relevance_approved_articles(monkeypatch):
         prompt_articles: list[summarizer.NewsSummaryArticlePayload],
         trace_id: str | None = None,
     ) -> dict[str, object]:
-        return _llm_response({"relevant_article_ids": ["article-1"]})
+        return _llm_response(
+            {
+                "article_relevance_results": [
+                    _decision("article-1", "include"),
+                    _decision("article-2", "exclude"),
+                ]
+            }
+        )
 
     def fake_summary_completion(
         request_payload: NewsSummaryRequest,
@@ -256,11 +315,7 @@ def test_extractive_fallback_uses_only_relevance_approved_articles(monkeypatch):
         "_request_article_relevance_completion",
         fake_relevance_completion,
     )
-    monkeypatch.setattr(
-        summarizer,
-        "_request_chat_completion",
-        fake_summary_completion,
-    )
+    monkeypatch.setattr(summarizer, "_request_chat_completion", fake_summary_completion)
 
     result = summarize_news_issue(_request(), trace_id="test-relevance-fallback")
     generated_text = f"{result.summary_ko}\n{result.background_ko}"
@@ -347,6 +402,29 @@ def _request_with_articles(article_count: int) -> NewsSummaryRequest:
             }
             for index in range(1, article_count + 1)
         ],
+    )
+
+
+def _decision(
+    article_id: str,
+    decision: str,
+    confidence: float = 0.9,
+) -> dict[str, object]:
+    return {
+        "article_id": article_id,
+        "decision": decision,
+        "connection_type": "same_entity" if decision != "exclude" else "none",
+        "confidence": confidence,
+        "reason": "테스트 판별",
+    }
+
+
+def _summary_response() -> dict[str, object]:
+    return _llm_response(
+        {
+            "summary_ko": SUMMARY_TEXT,
+            "background_ko": BACKGROUND_TEXT,
+        }
     )
 
 

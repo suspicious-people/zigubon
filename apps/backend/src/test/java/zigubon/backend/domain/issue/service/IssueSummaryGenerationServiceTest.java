@@ -31,7 +31,7 @@ import zigubon.backend.global.exception.BusinessException;
 
 class IssueSummaryGenerationServiceTest {
 
-  private static final int SOURCE_ARTICLE_LIMIT = 40;
+  private static final int SOURCE_ARTICLE_LIMIT = 100;
   private static final String PROMPT_VERSION = "news-summary-v8";
 
   private final CountryIssueFeedRepository repository = mock(

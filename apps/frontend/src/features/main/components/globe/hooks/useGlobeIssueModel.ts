@@ -17,6 +17,7 @@ import {
   getRelatedCountryCandidates,
   type RelatedCountryInfo,
 } from "@/features/main/components/globe/lib/globeVisualization.shared";
+import { fetchIssueSummaryGeneration } from "@/features/issue/api.client";
 import { getCountryIssueFeed } from "@/features/issue/service";
 import { useIssueStore } from "@/store/issue-store";
 import { useUiStore } from "@/store/ui-store";
@@ -34,6 +35,8 @@ type UseGlobeIssueModelParams = {
 const COUNTRY_ISSUE_CACHE_TTL_MS = 10 * 60 * 1000;
 const ANALYZING_PLACEHOLDER_TITLE = "이슈 분석 중";
 const PENDING_SUMMARY_TEXT = "요약 정보가 아직 준비되지 않았습니다.";
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function hasPlaceholderIssueTitle(countryIssueData: CountryIssueData) {
   return countryIssueData.issues.some(
@@ -64,6 +67,18 @@ function getCountryIssueCacheTtl(countryIssueData: CountryIssueData) {
   }
 
   return 0;
+}
+
+function isUuid(value: string | null | undefined) {
+  return Boolean(value && UUID_PATTERN.test(value));
+}
+
+function hasReadyStoredSummary(issue: IssueData) {
+  return (
+    issue.summary.trim() !== PENDING_SUMMARY_TEXT &&
+    Boolean(issue.background?.trim()) &&
+    Boolean(issue.summaryArticles?.length)
+  );
 }
 
 function parseApiError(error: unknown): { code?: string; message?: string } {
@@ -120,6 +135,7 @@ export function useGlobeIssueModel({
     useState(false);
   const isMountedRef = useRef(true);
   const requestedCountryCodeSetRef = useRef(new Set<string>());
+  const requestedSummaryIssueIdSetRef = useRef(new Set<string>());
   const apiCountryIssueByIso = useIssueStore(
     (state) => state.countryIssueByIso,
   );
@@ -153,7 +169,7 @@ export function useGlobeIssueModel({
   }, []);
 
   const requestCountryIssueFeed = useCallback(
-    (countryCode: string) => {
+    (countryCode: string, options?: { force?: boolean }) => {
       const normalizedCountryCode = countryCode.toUpperCase();
       const {
         countryIssueByIso,
@@ -176,7 +192,7 @@ export function useGlobeIssueModel({
         cachedQueryKey === requestKey &&
         Date.now() - fetchedAt < cacheTtl;
 
-      if (isFreshCache) {
+      if (!options?.force && isFreshCache) {
         return;
       }
 
@@ -184,7 +200,10 @@ export function useGlobeIssueModel({
         return;
       }
 
-      if (countryIssueRequestStatusByIso[normalizedCountryCode] === "loading") {
+      if (
+        !options?.force &&
+        countryIssueRequestStatusByIso[normalizedCountryCode] === "loading"
+      ) {
         return;
       }
 
@@ -357,6 +376,42 @@ export function useGlobeIssueModel({
       ) ?? null
     );
   }, [selectedIssue, selectedSubIssueId]);
+
+  useEffect(() => {
+    if (
+      !selectedCountryIso ||
+      !selectedIssue ||
+      selectedSubIssue ||
+      !isUuid(selectedIssue.id) ||
+      hasReadyStoredSummary(selectedIssue)
+    ) {
+      return;
+    }
+
+    const requestKey = `${selectedCountryIso}:${selectedIssue.id}:${selectedDateTimeIso ?? "latest"}`;
+    if (requestedSummaryIssueIdSetRef.current.has(requestKey)) {
+      return;
+    }
+
+    requestedSummaryIssueIdSetRef.current.add(requestKey);
+    fetchIssueSummaryGeneration(selectedIssue.id)
+      .then((response) => {
+        if (!isMountedRef.current || !response.success) return;
+        requestCountryIssueFeed(selectedCountryIso, { force: true });
+      })
+      .catch(() => {
+        // 화면에는 기존 fallback 요약을 유지하고, 다음 선택/재조회 때 다시 시도한다.
+      })
+      .finally(() => {
+        requestedSummaryIssueIdSetRef.current.delete(requestKey);
+      });
+  }, [
+    requestCountryIssueFeed,
+    selectedCountryIso,
+    selectedDateTimeIso,
+    selectedIssue,
+    selectedSubIssue,
+  ]);
 
   const relatedCountries = useMemo<RelatedCountryInfo[]>(() => {
     if (!selectedCountry || !selectedIssue || !selectedIssueId) return [];

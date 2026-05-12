@@ -3,6 +3,7 @@ import { requestBackend, requestBff } from "@/lib/api-client";
 import {
   CountryIssueFeedApiResponse,
   CountryIssueFeedQuery,
+  IssueSummaryGenerationApiResponse,
   IssueDetail,
   PersonalizedIssueSummaryApiResponse,
 } from "@/features/issue/types";
@@ -29,6 +30,15 @@ export function getCountryIssueFeedFromApi(
 export function fetchPersonalizedIssueSummary(issueId: string) {
   return requestBff<PersonalizedIssueSummaryApiResponse>(
     `/issues/${issueId}/personalized-summary/generate`,
+    {
+      method: "POST",
+    },
+  );
+}
+
+export function fetchIssueSummaryGeneration(issueId: string) {
+  return requestBff<IssueSummaryGenerationApiResponse>(
+    `/issues/${issueId}/summary/generate`,
     {
       method: "POST",
     },
