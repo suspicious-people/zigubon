@@ -102,7 +102,7 @@ backend-validate:
       variables:
         BACKEND_CACHE_POLICY: pull-push
   script:
-    - ./gradlew clean test --parallel
+    - ./gradlew test --parallel
   cache:
     key:
       files:
