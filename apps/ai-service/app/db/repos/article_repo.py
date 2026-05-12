@@ -3,6 +3,7 @@ import logging
 from app.collection.models import Article
 from app.db.postgres import get_connection
 from psycopg2.extras import execute_values
+from app.summarization.translator import TitleTranslationItem, translate_titles_to_ko
 logger = logging.getLogger("ai_service")
 
 
@@ -17,22 +18,25 @@ def bulk_insert_articles(
     if not articles:
         return 0
 
+    translated_title_map = _translate_article_titles(articles)
     saved = 0
     with get_connection() as conn:
         with conn.cursor() as cur:
-            for article in articles:
+            for index, article in enumerate(articles):
                 source_id = source_id_map.get(article.country_code)
                 if source_id is None:
                     logger.warning("[article_repo] source_id 없음: %s", article.country_code)
                     continue
 
+                translated_title_ko = translated_title_map.get(index)
                 cur.execute(
                     """
                     INSERT INTO articles (
                         source_id, url, category,
-                        original_language, original_title, original_content,
+                        original_language, original_title, translated_title_ko,
+                        original_content,
                         published_at, collected_at
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT (url) DO NOTHING
                     """,
                     (
@@ -41,12 +45,24 @@ def bulk_insert_articles(
                         article.category,
                         article.lang,
                         article.title,
+                        translated_title_ko,
                         article.content,
                         article.published_at,
                         article.collected_at,
                     ),
                 )
                 saved += cur.rowcount
+                if cur.rowcount == 0 and translated_title_ko:
+                    cur.execute(
+                        """
+                        UPDATE articles
+                        SET translated_title_ko = %s,
+                            updated_at = NOW()
+                        WHERE url = %s
+                          AND NULLIF(BTRIM(translated_title_ko), '') IS NULL
+                        """,
+                        (translated_title_ko, article.url),
+                    )
 
     return saved
 
@@ -180,28 +196,36 @@ def save_extra_articles_to_db(cur, articles: list[Article], country_id: int, cat
 
     # 1. 기사 정보 추출 및 스키마 매핑
     # 여기서는 보강 기사를 구분하기 위해 카테고리를 'EXTRA'로 지정합니다.
+    translated_title_map = _translate_article_titles(articles)
     insert_data = [
         (
             article.url,
             category,
             article.lang,
             article.title,
+            translated_title_map.get(index),
             article.content,
             article.published_at,
             article.collected_at,
             gnews_source_id
-        ) for article in articles
+        ) for index, article in enumerate(articles)
     ]
 
     # 2. Bulk Upsert 수행 (스키마 컬럼명: original_title, original_content 반영)
     # RETURNING id를 통해 생성된 UUID 확보
     query = """
             INSERT INTO articles (url, category, original_language, \
-                                  original_title, original_content, \
+                                  original_title, translated_title_ko, original_content, \
                                   published_at, collected_at, source_id)
             VALUES %s ON CONFLICT (url) DO \
             UPDATE \
-                SET collected_at = EXCLUDED.collected_at \
+                SET collected_at = EXCLUDED.collected_at, \
+                    translated_title_ko = COALESCE(NULLIF(BTRIM(articles.translated_title_ko), ''), EXCLUDED.translated_title_ko), \
+                    updated_at = CASE \
+                        WHEN NULLIF(BTRIM(articles.translated_title_ko), '') IS NULL \
+                         AND EXCLUDED.translated_title_ko IS NOT NULL THEN NOW() \
+                        ELSE articles.updated_at \
+                    END \
                 RETURNING id; \
             """
 
@@ -218,3 +242,73 @@ def save_extra_articles_to_db(cur, articles: list[Article], country_id: int, cat
     )
 
     return article_ids
+
+
+def find_articles_missing_translated_titles(limit: int = 500) -> list[dict[str, object]]:
+    query = """
+        SELECT id,
+               original_title,
+               original_language
+        FROM articles
+        WHERE NULLIF(BTRIM(translated_title_ko), '') IS NULL
+          AND NULLIF(BTRIM(original_title), '') IS NOT NULL
+          AND COALESCE(LOWER(original_language), '') <> 'ko'
+          AND original_title !~ '[가-힣]'
+        ORDER BY collected_at DESC, created_at DESC
+        LIMIT %s
+    """
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(query, (limit,))
+            return [
+                {
+                    "id": str(row[0]),
+                    "title": row[1],
+                    "language": row[2],
+                }
+                for row in cur.fetchall()
+            ]
+
+
+def update_article_translated_titles(translations: dict[str, str]) -> int:
+    rows = [
+        (article_id, translated_title)
+        for article_id, translated_title in translations.items()
+        if article_id and translated_title
+    ]
+    if not rows:
+        return 0
+
+    query = """
+        UPDATE articles AS a
+        SET translated_title_ko = v.translated_title_ko,
+            updated_at = NOW()
+        FROM (VALUES %s) AS v(id, translated_title_ko)
+        WHERE a.id = v.id::uuid
+          AND NULLIF(BTRIM(a.translated_title_ko), '') IS NULL
+    """
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            execute_values(
+                cur,
+                query,
+                rows,
+                template="(%s, %s)",
+                page_size=len(rows),
+            )
+            return cur.rowcount
+
+
+def _translate_article_titles(articles: list[Article]) -> dict[int, str]:
+    items = [
+        TitleTranslationItem(index=index, title=article.title, language=article.lang)
+        for index, article in enumerate(articles)
+    ]
+    translated_title_map = translate_titles_to_ko(items)
+    if translated_title_map:
+        logger.info(
+            "[article_repo] translated_title_ko 생성: %d/%d건",
+            len(translated_title_map),
+            len(articles),
+        )
+    return translated_title_map

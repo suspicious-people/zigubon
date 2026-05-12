@@ -14,7 +14,9 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import zigubon.backend.domain.issue.dto.response.CountryIssueFeedResponse;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository;
+import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.ArticleRow;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.CountryRow;
+import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueArticleRow;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueRow;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.PipelineRunRow;
 
@@ -92,5 +94,135 @@ class CountryIssueFeedServiceTest {
     assertThat(response.pipelineRun().id()).isEqualTo("9");
     assertThat(response.issues()).isEmpty();
     verify(repository, never()).findLatestPipelineRunAsOf(asOf);
+  }
+
+  @Test
+  void summaryFallbackDoesNotExposeNonKoreanArticleTitles() {
+    UUID issueId = UUID.randomUUID();
+    UUID firstArticleId = UUID.randomUUID();
+    UUID secondArticleId = UUID.randomUUID();
+    OffsetDateTime runAt = OffsetDateTime.parse("2026-05-12T16:00:00+09:00");
+
+    when(repository.findCountryByIso3("JPN"))
+      .thenReturn(Optional.of(new CountryRow(4L, "JPN")));
+    when(repository.findLatestDisplayablePipelineRunForCountry(4L))
+      .thenReturn(Optional.of(new PipelineRunRow(22L, runAt)));
+    when(repository.findTopIssues(4L, 22L, PROMPT_VERSION))
+      .thenReturn(
+        List.of(
+          new IssueRow(
+            issueId,
+            "인기 게임 '포피 플레이타임' 굿즈 신규 출시",
+            null,
+            null,
+            BigDecimal.valueOf(80)
+          )
+        )
+      );
+    when(repository.findSubIssues(List.of(issueId), PROMPT_VERSION))
+      .thenReturn(List.of());
+    when(repository.findIssueSummaryArticles(List.of(issueId)))
+      .thenReturn(
+        List.of(
+          new IssueArticleRow(
+            issueId,
+            new ArticleRow(
+              firstArticleId,
+              "『Poppy Playtime』アパレル第2弾が登場",
+              "https://example.com/1",
+              "야후재팬",
+              runAt
+            )
+          ),
+          new IssueArticleRow(
+            issueId,
+            new ArticleRow(
+              secondArticleId,
+              "「生活が豊かになった」ニトリで人気の洗濯用品",
+              "https://example.com/2",
+              "야후재팬",
+              runAt
+            )
+          )
+        )
+      );
+    when(repository.findSubIssueSummaryArticles(List.of())).thenReturn(List.of());
+
+    CountryIssueFeedResponse response = service.getCountryIssueFeed(
+      "JPN",
+      null,
+      null
+    );
+
+    String summary = response.issues().getFirst().summary();
+    assertThat(summary)
+      .isEqualTo(
+        "\"인기 게임 '포피 플레이타임' 굿즈 신규 출시\" 이슈는 현재 주요하게 다뤄지는 사안이에요. 현재는 이 사안의 구체적인 전개와 영향을 차분히 살펴볼 필요가 있어요."
+      );
+    assertThat(summary).doesNotContain("『Poppy Playtime』");
+    assertThat(summary).doesNotContain("ニトリ");
+  }
+
+  @Test
+  void summaryFallbackUsesTranslatedTitlesForForeignCountryArticles() {
+    UUID issueId = UUID.randomUUID();
+    UUID firstArticleId = UUID.randomUUID();
+    UUID secondArticleId = UUID.randomUUID();
+    OffsetDateTime runAt = OffsetDateTime.parse("2026-05-12T17:00:00+09:00");
+
+    when(repository.findCountryByIso3("SAU"))
+      .thenReturn(Optional.of(new CountryRow(5L, "SAU")));
+    when(repository.findLatestDisplayablePipelineRunForCountry(5L))
+      .thenReturn(Optional.of(new PipelineRunRow(23L, runAt)));
+    when(repository.findTopIssues(5L, 23L, PROMPT_VERSION))
+      .thenReturn(
+        List.of(
+          new IssueRow(
+            issueId,
+            "사우디 에너지 시장 변화",
+            null,
+            null,
+            BigDecimal.valueOf(75)
+          )
+        )
+      );
+    when(repository.findSubIssues(List.of(issueId), PROMPT_VERSION))
+      .thenReturn(List.of());
+    when(repository.findIssueSummaryArticles(List.of(issueId)))
+      .thenReturn(
+        List.of(
+          new IssueArticleRow(
+            issueId,
+            new ArticleRow(
+              firstArticleId,
+              "국제 유가 상승세",
+              "https://example.com/oil",
+              "GNews",
+              runAt
+            )
+          ),
+          new IssueArticleRow(
+            issueId,
+            new ArticleRow(
+              secondArticleId,
+              "원유 수요 확대 전망",
+              "https://example.com/demand",
+              "GNews",
+              runAt
+            )
+          )
+        )
+      );
+    when(repository.findSubIssueSummaryArticles(List.of())).thenReturn(List.of());
+
+    CountryIssueFeedResponse response = service.getCountryIssueFeed(
+      "SAU",
+      null,
+      null
+    );
+
+    String summary = response.issues().getFirst().summary();
+    assertThat(summary).contains("국제 유가 상승세");
+    assertThat(summary).contains("원유 수요 확대 전망");
   }
 }

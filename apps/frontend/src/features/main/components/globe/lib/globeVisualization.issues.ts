@@ -18,6 +18,7 @@ const DEFAULT_SUB_ISSUE_TEMPLATES: Array<{
     `${iso}의 "${issueTitle}" 이슈에서 서브이슈 ${index + 1}의 흐름을 점검합니다.`,
 }));
 const SUMMARY_TITLE_FRAGMENT_MAX_LENGTH = 80;
+const HANGUL_PATTERN = /[가-힣]/;
 
 type NormalizeCountryIssueOptions = {
   padSubIssues?: boolean;
@@ -88,7 +89,10 @@ function buildArticleTitleSummary(
   const title = normalizeDisplayText(issueTitle);
   const articleTitles = summaryArticles
     .map((article) => normalizeDisplayText(article.title))
-    .filter((articleTitle) => articleTitle !== "현재 이슈");
+    .filter(
+      (articleTitle) =>
+        articleTitle !== "현재 이슈" && HANGUL_PATTERN.test(articleTitle),
+    );
 
   if (articleTitles.length >= 2) {
     return `"${title}" 이슈는 "${articleTitles[0]}" 흐름을 중심으로 다뤄지고 있어요. 함께 살펴볼 부분은 "${articleTitles[1]}" 쟁점이며, 현재 상황을 이해하려면 두 흐름을 같이 보는 것이 좋아요.`;

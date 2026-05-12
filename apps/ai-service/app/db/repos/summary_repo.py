@@ -287,10 +287,13 @@ def _find_issue_summary_articles(
     sql = """
         SELECT
             articles.id,
-            COALESCE(articles.translated_title_ko, articles.original_title) AS title,
+            COALESCE(
+                NULLIF(BTRIM(articles.translated_title_ko), ''),
+                articles.original_title
+            ) AS title,
             COALESCE(
                 NULLIF(articles.original_content, ''),
-                articles.translated_title_ko,
+                NULLIF(BTRIM(articles.translated_title_ko), ''),
                 articles.original_title
             ) AS content,
             articles.url,
@@ -317,10 +320,13 @@ def _find_issue_cluster_articles(
     sql = """
         SELECT
             articles.id,
-            COALESCE(articles.translated_title_ko, articles.original_title) AS title,
+            COALESCE(
+                NULLIF(BTRIM(articles.translated_title_ko), ''),
+                articles.original_title
+            ) AS title,
             COALESCE(
                 NULLIF(articles.original_content, ''),
-                articles.translated_title_ko,
+                NULLIF(BTRIM(articles.translated_title_ko), ''),
                 articles.original_title
             ) AS content,
             articles.url,
@@ -328,10 +334,11 @@ def _find_issue_cluster_articles(
             articles.published_at,
             articles.original_language,
             articles.category
-        FROM articles
+        FROM issue_articles
+        JOIN articles ON articles.id = issue_articles.article_id
         JOIN news_sources ON news_sources.id = articles.source_id
-        WHERE articles.issue_id = %s
-        ORDER BY articles.cluster_score DESC, articles.published_at DESC NULLS LAST
+        WHERE issue_articles.issue_id = %s
+        ORDER BY issue_articles.cluster_score DESC, articles.published_at DESC NULLS LAST
         LIMIT %s
         OFFSET %s
     """

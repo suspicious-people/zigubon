@@ -224,11 +224,18 @@ public class CountryIssueFeedService {
     List<ArticleSummaryResponse> summaryArticles,
     int index
   ) {
-    if (summaryArticles.size() <= index) {
-      return "";
+    int koreanTitleIndex = 0;
+    for (ArticleSummaryResponse article : summaryArticles) {
+      String title = normalizeDisplayText(article.title());
+      if (!hasText(title) || "현재 이슈".equals(title) || !containsHangul(title)) {
+        continue;
+      }
+      if (koreanTitleIndex == index) {
+        return title;
+      }
+      koreanTitleIndex++;
     }
-
-    return normalizeDisplayText(summaryArticles.get(index).title());
+    return "";
   }
 
   private String normalizeDisplayText(String value) {
@@ -246,6 +253,10 @@ public class CountryIssueFeedService {
 
   private boolean hasText(String value) {
     return value != null && !value.isBlank();
+  }
+
+  private boolean containsHangul(String value) {
+    return value != null && value.matches(".*[가-힣].*");
   }
 
   private boolean hasDisplayableSummary(String value) {

@@ -43,11 +43,10 @@ def count_clustered_articles_for_run(run_id: int) -> int:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT COUNT(*)
-                FROM articles
-                JOIN issues ON issues.id = articles.issue_id
+                SELECT COUNT(DISTINCT issue_articles.article_id)
+                FROM issue_articles
+                JOIN issues ON issues.id = issue_articles.issue_id
                 WHERE issues.pipeline_run_id = %s
-                  AND articles.processing_status = 'CLUSTERED'
                 """,
                 (run_id,),
             )

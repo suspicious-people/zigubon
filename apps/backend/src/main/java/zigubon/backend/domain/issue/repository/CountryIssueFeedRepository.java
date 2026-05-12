@@ -336,7 +336,10 @@ public class CountryIssueFeedRepository {
       SELECT
         issue_summary_articles.issue_id,
         articles.id,
-        COALESCE(articles.translated_title_ko, articles.original_title) AS title,
+        COALESCE(
+          NULLIF(BTRIM(articles.translated_title_ko), ''),
+          articles.original_title
+        ) AS title,
         articles.url,
         news_sources.name AS source_name,
         articles.published_at
@@ -368,7 +371,10 @@ public class CountryIssueFeedRepository {
       SELECT
         issue_summary_articles.issue_id AS child_issue_id,
         articles.id,
-        COALESCE(articles.translated_title_ko, articles.original_title) AS title,
+        COALESCE(
+          NULLIF(BTRIM(articles.translated_title_ko), ''),
+          articles.original_title
+        ) AS title,
         articles.url,
         news_sources.name AS source_name,
         articles.published_at
@@ -464,10 +470,13 @@ public class CountryIssueFeedRepository {
     String sql = """
       SELECT
         articles.id,
-        COALESCE(articles.translated_title_ko, articles.original_title) AS title,
+        COALESCE(
+          NULLIF(BTRIM(articles.translated_title_ko), ''),
+          articles.original_title
+        ) AS title,
         COALESCE(
           NULLIF(articles.original_content, ''),
-          articles.translated_title_ko,
+          NULLIF(BTRIM(articles.translated_title_ko), ''),
           articles.original_title
         ) AS content,
         articles.url,
@@ -512,10 +521,13 @@ public class CountryIssueFeedRepository {
     String sql = """
       SELECT
         articles.id,
-        COALESCE(articles.translated_title_ko, articles.original_title) AS title,
+        COALESCE(
+          NULLIF(BTRIM(articles.translated_title_ko), ''),
+          articles.original_title
+        ) AS title,
         COALESCE(
           NULLIF(articles.original_content, ''),
-          articles.translated_title_ko,
+          NULLIF(BTRIM(articles.translated_title_ko), ''),
           articles.original_title
         ) AS content,
         articles.url,
@@ -523,10 +535,11 @@ public class CountryIssueFeedRepository {
         articles.published_at,
         articles.original_language,
         articles.category
-      FROM articles
+      FROM issue_articles
+      JOIN articles ON articles.id = issue_articles.article_id
       JOIN news_sources ON news_sources.id = articles.source_id
-      WHERE articles.issue_id = :issueId
-      ORDER BY articles.cluster_score DESC, articles.published_at DESC NULLS LAST
+      WHERE issue_articles.issue_id = :issueId
+      ORDER BY issue_articles.cluster_score DESC, articles.published_at DESC NULLS LAST
       LIMIT :limit
       OFFSET :offset
       """;
@@ -588,12 +601,14 @@ public class CountryIssueFeedRepository {
     String sql = """
       SELECT EXISTS (
         SELECT 1
-        FROM articles
-        WHERE articles.issue_id = :issueId
+        FROM issue_articles
+        JOIN articles ON articles.id = issue_articles.article_id
+        WHERE issue_articles.issue_id = :issueId
           AND (
             articles.published_at > :changedAfter
             OR articles.collected_at > :changedAfter
             OR articles.updated_at > :changedAfter
+            OR issue_articles.created_at > :changedAfter
           )
       )
       """;
