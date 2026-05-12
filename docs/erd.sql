@@ -186,17 +186,19 @@ CREATE TABLE articles ( -- 수집된 기사 원문과 처리 상태를 저장하
     thumbnail_url TEXT, -- 기사 대표 이미지 URL
     published_at TIMESTAMPTZ, -- 기사 발행 시각
     collected_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 우리 시스템이 기사를 수집한 시각
-    issue_id UUID, -- 현재 연결된 이슈, 미분류 또는 삭제 시 NULL
-    cluster_score NUMERIC(10, 4) NOT NULL DEFAULT 0, -- 클러스터링 신뢰도/유사도 점수
-    processing_status VARCHAR(20) NOT NULL DEFAULT 'RAW'
-        CHECK (processing_status IN ('RAW', 'TRANSLATED', 'SUMMARIZED', 'CLUSTERED', 'FAILED')), -- 기사 처리 파이프라인 상태
     embedding VECTOR(384), -- 기사 임베딩 벡터, 사용하는 임베딩 모델 차원에 맞춰 조정 필요
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 기사 레코드 생성 시각
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 기사 레코드 마지막 수정 시각
-    CONSTRAINT fk_articles_issue_id
-        FOREIGN KEY (issue_id) REFERENCES issues(id) ON DELETE SET NULL,
     UNIQUE (url), -- 동일 URL 기사 중복 저장 방지
     UNIQUE (source_id, external_id) -- 같은 출처의 동일 외부 기사 ID 중복 저장 방지
+);
+
+CREATE TABLE issue_articles ( -- 이슈와 기사를 N:M으로 연결하는 매핑 테이블
+    issue_id UUID NOT NULL REFERENCES issues(id) ON DELETE CASCADE, -- 연결 이슈
+    article_id UUID NOT NULL REFERENCES articles(id) ON DELETE CASCADE, -- 연결 기사
+    cluster_score NUMERIC(10, 4) NOT NULL DEFAULT 1.0, -- 해당 이슈 중심점과의 유사도
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 매핑 생성 시각
+    PRIMARY KEY (issue_id, article_id) -- 이슈-기사 중복 연결 방지
 );
 
 CREATE TABLE article_countries ( -- 기사와 관련 국가를 연결하는 매핑 테이블
@@ -331,14 +333,14 @@ CREATE INDEX idx_issue_summaries_prompt_source_hash
 CREATE INDEX idx_articles_source_id
     ON articles (source_id); -- 출처 기준 기사 조회 최적화
 
-CREATE INDEX idx_articles_issue_id
-    ON articles (issue_id); -- 이슈 상세에서 연결 기사 조회 최적화
+CREATE INDEX idx_issue_articles_score
+    ON issue_articles (issue_id, cluster_score DESC); -- 이슈별 핵심 기사(유사도 높은 순) 조회 최적화
+
+CREATE INDEX idx_issue_articles_article_id
+    ON issue_articles (article_id); -- 특정 기사가 속한 이슈 목록 조회 최적화
 
 CREATE INDEX idx_articles_published_at
     ON articles (published_at DESC); -- 최신 기사 정렬/조회 최적화
-
-CREATE INDEX idx_articles_processing_status
-    ON articles (processing_status); -- 처리 상태별 기사 조회 최적화
 
 CREATE INDEX idx_article_countries_country_id
     ON article_countries (country_id, article_id); -- 국가 기준 기사 조회 최적화

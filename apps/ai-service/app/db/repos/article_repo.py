@@ -31,8 +31,8 @@ def bulk_insert_articles(
                     INSERT INTO articles (
                         source_id, url, category,
                         original_language, original_title, original_content,
-                        published_at, collected_at, processing_status
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'RAW')
+                        published_at, collected_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT (url) DO NOTHING
                     """,
                     (
@@ -134,17 +134,18 @@ def get_raw_articles_for_clustering(conn, limit=2000):
 def get_articles_by_issue_id(conn, issue_id: str):
     with conn.cursor() as cur:
         query = """
-                SELECT id, \
-                       original_title    as title, \
-                       original_content  as content, \
-                       published_at, \
-                       collected_at, \
-                       original_language as lang, \
-                       embedding -- 형변환 제거하고 그대로 가져오기
-                FROM articles
-                WHERE issue_id = %s::uuid 
-              AND processing_status = 'CLUSTERED'
-                ORDER BY published_at ASC NULLS LAST \
+                SELECT a.id,
+                       a.original_title    as title,
+                       a.original_content  as content,
+                       a.published_at,
+                       a.collected_at,
+                       a.original_language as lang,
+                       a.embedding,
+                       ia.cluster_score
+                FROM articles a
+                         JOIN issue_articles ia ON a.id = ia.article_id
+                WHERE ia.issue_id = %s::uuid
+                ORDER BY ia.cluster_score DESC, a.published_at ASC NULLS LAST
                 """
         cur.execute(query, (issue_id,))
         columns = [desc[0] for desc in cur.description]
@@ -188,25 +189,21 @@ def save_extra_articles_to_db(cur, articles: list[Article], country_id: int, cat
             article.content,
             article.published_at,
             article.collected_at,
-            'CLUSTERED',  # 보강 기사는 저장과 동시에 군집 완료 상태
-            gnews_source_id  # GNews 전용 source_id (DB 상황에 맞춰 조정 필요)
+            gnews_source_id
         ) for article in articles
     ]
 
     # 2. Bulk Upsert 수행 (스키마 컬럼명: original_title, original_content 반영)
     # RETURNING id를 통해 생성된 UUID 확보
     query = """
-        INSERT INTO articles (
-            url, category, original_language, 
-            original_title, original_content, 
-            published_at, collected_at, 
-            processing_status, source_id
-        )
-        VALUES %s
-        ON CONFLICT (url) DO UPDATE 
-        SET processing_status = EXCLUDED.processing_status
-        RETURNING id;
-    """
+            INSERT INTO articles (url, category, original_language, \
+                                  original_title, original_content, \
+                                  published_at, collected_at, source_id)
+            VALUES %s ON CONFLICT (url) DO \
+            UPDATE \
+                SET collected_at = EXCLUDED.collected_at \
+                RETURNING id; \
+            """
 
     execute_values(cur, query, insert_data)
     article_ids = [row[0] for row in cur.fetchall()]

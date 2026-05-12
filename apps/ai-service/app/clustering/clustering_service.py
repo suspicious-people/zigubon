@@ -423,19 +423,40 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
                             "sub_topic_titles": sub_topic_titles_vis,
                         })
 
+                        root_centroid = np.mean(cur_embs, axis=0).reshape(1, -1)
+                        similarities = cosine_similarity(cur_embs, root_centroid).flatten()
+
+                        article_emb_data = []
+                        issue_mapping_data = []
+
                         for i, art in enumerate(cur_arts):
                             if art.id:
                                 assigned_id = art_to_issue_map[i]
-                                article_update_data.append(
-                                    (str(assigned_id), 'CLUSTERED', cur_embs[i].tolist(), 1.0, str(art.id))
-                                )
+                                score = float(similarities[i])
 
-                    if article_update_data:
-                        execute_values(cur,
-                                       "UPDATE articles AS a SET issue_id = v.issue_id::uuid, processing_status = v.status, embedding = v.emb::vector, cluster_score = v.score::numeric FROM (VALUES %s) AS v(issue_id, status, emb, score, id) WHERE a.id = v.id::uuid",
-                                       article_update_data)
+                                # 1. 원본 기사 테이블: 임베딩 벡터 저장용
+                                article_emb_data.append((cur_embs[i].tolist(), str(art.id)))
 
-                    total_article_count += len(article_update_data)
+                                # 2. 매핑 테이블: 이슈 <-> 기사 연결 (유사도 점수 포함)
+                                issue_mapping_data.append((str(assigned_id), str(art.id), score))
+
+                            # 임베딩 업데이트
+                        if article_emb_data:
+                            execute_values(
+                                cur,
+                                "UPDATE articles AS a SET embedding = v.emb::vector FROM (VALUES %s) AS v(emb, id) WHERE a.id = v.id::uuid",
+                                article_emb_data
+                            )
+
+                            # 매핑 데이터 Insert
+                        if issue_mapping_data:
+                            execute_values(
+                                cur,
+                                "INSERT INTO issue_articles (issue_id, article_id, cluster_score) VALUES %s ON CONFLICT (issue_id, article_id) DO NOTHING",
+                                issue_mapping_data
+                            )
+
+                        total_article_count += len(issue_mapping_data)
                     conn.commit()
                     logger.info(
                         "[6단계] [%s] 2차 클러스터링 + DB 저장 완료 — ROOT %d개 / SUB %d개 / 기사 %d건 (소요: %s)",
