@@ -8,7 +8,7 @@ from psycopg2.extras import execute_values
 from app.db.postgres import get_connection
 
 
-SUMMARY_SOURCE_ARTICLE_LIMIT = 8
+SUMMARY_SOURCE_ARTICLE_LIMIT = 40
 
 
 def find_display_issue_summary_candidates(
@@ -85,10 +85,10 @@ def find_current_issue_summary_source_articles(
     issue_id: str,
     limit: int = SUMMARY_SOURCE_ARTICLE_LIMIT,
 ) -> list[dict[str, Any]]:
-    summary_articles = _find_issue_summary_articles(issue_id, limit)
-    if summary_articles:
-        return summary_articles
-    return _find_issue_cluster_articles(issue_id, limit)
+    cluster_articles = _find_issue_cluster_articles(issue_id, limit)
+    if cluster_articles:
+        return cluster_articles
+    return _find_issue_summary_articles(issue_id, limit)
 
 
 def find_issue_summary_article_ids(

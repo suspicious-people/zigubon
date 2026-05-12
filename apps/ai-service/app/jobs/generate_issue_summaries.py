@@ -94,7 +94,19 @@ def generate_pipeline_summaries(pipeline_run_id: int) -> IssueSummaryPipelineRep
                 articles=source_articles,
             )
             response = summarize_news_issue(payload, trace_id=trace_id)
-            used_article_ids = response.used_article_ids or source_article_ids
+            used_article_ids = _filter_used_article_ids(
+                response.used_article_ids,
+                source_article_ids,
+            )
+
+            if not used_article_ids:
+                mark_issue_summary_failed(issue_id)
+                failed += 1
+                logger.warning(
+                    "[pipeline-summary] failed issue_id=%s reason=relevant_source_articles_not_found",
+                    issue_id,
+                )
+                continue
 
             upsert_issue_summary(
                 issue_id,
@@ -102,7 +114,7 @@ def generate_pipeline_summaries(pipeline_run_id: int) -> IssueSummaryPipelineRep
                 response.background_ko,
                 response.prompt_version,
                 response.model,
-                _source_article_ids_hash(used_article_ids),
+                _source_article_ids_hash(source_article_ids),
             )
             replace_issue_summary_articles(issue_id, used_article_ids)
 
@@ -156,8 +168,28 @@ def _is_reusable_summary(issue_id: str, source_article_ids: list[str]) -> bool:
     ):
         return False
 
+    source_article_ids_hash = state.get("source_article_ids_hash")
+    if source_article_ids_hash:
+        return source_article_ids_hash == _source_article_ids_hash(source_article_ids)
+
     previous_article_ids = find_issue_summary_article_ids(issue_id)
     return previous_article_ids == source_article_ids
+
+
+def _filter_used_article_ids(
+    used_article_ids: list[str],
+    source_article_ids: list[str],
+) -> list[str]:
+    source_article_id_set = set(source_article_ids)
+    filtered_article_ids: list[str] = []
+    seen: set[str] = set()
+    for article_id in used_article_ids or []:
+        normalized_id = str(article_id).strip()
+        if normalized_id not in source_article_id_set or normalized_id in seen:
+            continue
+        seen.add(normalized_id)
+        filtered_article_ids.append(normalized_id)
+    return filtered_article_ids
 
 
 def _source_article_ids_hash(article_ids: list[str]) -> str:

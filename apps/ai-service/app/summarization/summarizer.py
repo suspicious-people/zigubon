@@ -18,9 +18,14 @@ logger = logging.getLogger("ai_service.summarization")
 
 IssueType = Literal["ROOT", "SUB"]
 
-NEWS_SUMMARY_PROMPT_VERSION = "news-summary-v7"
-MAX_ARTICLES_FOR_PROMPT = 8
+NEWS_SUMMARY_PROMPT_VERSION = "news-summary-v8"
+# Relevance checks a wider pool because noisy clusters may contain off-topic
+# articles; the final summary stays capped so the generation prompt remains focused.
+MAX_RELEVANCE_CANDIDATE_ARTICLES = 40
+MAX_RELEVANCE_BATCH_ARTICLES = 12
+MAX_SUMMARY_ARTICLES_FOR_PROMPT = 8
 MAX_ARTICLE_CONTENT_CHARS = 2200
+MAX_RELEVANCE_ARTICLE_CONTENT_CHARS = 900
 MAX_TITLE_CHARS = 260
 MAX_SUMMARY_CHARS = 420
 MAX_BACKGROUND_CHARS = 1300
@@ -212,8 +217,9 @@ def summarize_news_issue(
     trace_id: str | None = None,
 ) -> NewsSummaryResponse:
     started_at = time.perf_counter()
-    prompt_articles = _select_prompt_articles(request_payload.articles)
-    used_article_ids = [article.id for article in prompt_articles]
+    candidate_articles = _select_relevance_candidate_articles(
+        request_payload.articles
+    )
 
     if settings.llm_provider.lower() == "stub":
         raise NewsSummaryServiceError(
@@ -223,9 +229,23 @@ def summarize_news_issue(
     if not settings.gms_key.strip():
         raise NewsSummaryServiceError("GMS_KEY is not configured.")
 
+    relevant_articles, relevance_warnings = _filter_relevant_prompt_articles(
+        request_payload,
+        candidate_articles,
+        trace_id=trace_id,
+    )
+    prompt_articles, limit_warnings = _select_summary_prompt_articles(
+        relevant_articles
+    )
+    relevance_warnings.extend(limit_warnings)
+    validated_request_payload = request_payload.model_copy(
+        update={"articles": prompt_articles}
+    )
+    used_article_ids = [article.id for article in prompt_articles]
+
     try:
         response_payload = _request_chat_completion(
-            request_payload,
+            validated_request_payload,
             prompt_articles,
             trace_id=trace_id,
         )
@@ -238,17 +258,21 @@ def summarize_news_issue(
             str(exc),
         )
         return _build_extractive_fallback_summary(
-            request_payload,
+            validated_request_payload,
             used_article_ids,
-            warnings=["llm_request_failed", "extractive_fallback"],
+            warnings=[
+                *relevance_warnings,
+                "llm_request_failed",
+                "extractive_fallback",
+            ],
         )
 
     try:
         summary_text, background_text = _parse_summary_json(content)
-        warnings: list[str] = []
+        warnings: list[str] = [*relevance_warnings]
     except NewsSummaryServiceError:
         repaired = _repair_generated_summary(
-            request_payload,
+            validated_request_payload,
             raw_output=content,
             summary_text="",
             background_text="",
@@ -257,26 +281,31 @@ def summarize_news_issue(
         )
         if repaired is None:
             return _build_extractive_fallback_summary(
-                request_payload,
+                validated_request_payload,
                 used_article_ids,
                 warnings=[
+                    *relevance_warnings,
                     "llm_json_invalid",
                     "repair_failed",
                     "extractive_fallback",
                 ],
             )
         summary_text, background_text = repaired
-        warnings = ["llm_json_invalid", "repair_succeeded"]
+        warnings = [
+            *relevance_warnings,
+            "llm_json_invalid",
+            "repair_succeeded",
+        ]
 
     summary_text, background_text, normalization_warnings = _normalize_generated_output(
-        request_payload,
+        validated_request_payload,
         summary_text,
         background_text,
     )
     warnings.extend(normalization_warnings)
 
     quality_warnings = _inspect_summary_quality(
-        request_payload,
+        validated_request_payload,
         summary_text,
         background_text,
     )
@@ -286,7 +315,7 @@ def summarize_news_issue(
     if blocking_warnings:
         warnings.append("repair_attempted")
         repaired = _repair_generated_summary(
-            request_payload,
+            validated_request_payload,
             raw_output="",
             summary_text=summary_text,
             background_text=background_text,
@@ -300,7 +329,7 @@ def summarize_news_issue(
                 background_text,
                 repair_normalization_warnings,
             ) = _normalize_generated_output(
-                request_payload,
+                validated_request_payload,
                 repaired_summary,
                 repaired_background,
             )
@@ -312,7 +341,7 @@ def summarize_news_issue(
                 ]
             )
             quality_warnings = _inspect_summary_quality(
-                request_payload,
+                validated_request_payload,
                 summary_text,
                 background_text,
             )
@@ -327,14 +356,14 @@ def summarize_news_issue(
     warnings.extend(quality_warnings)
     if not summary_text or not background_text or blocking_warnings:
         return _build_extractive_fallback_summary(
-            request_payload,
+            validated_request_payload,
             used_article_ids,
             warnings=[*warnings, "extractive_fallback"],
         )
 
     result = NewsSummaryResponse(
-        issue_id=request_payload.issue_id,
-        issue_type=request_payload.issue_type,
+        issue_id=validated_request_payload.issue_id,
+        issue_type=validated_request_payload.issue_type,
         summary_ko=_limit_text(summary_text, MAX_SUMMARY_CHARS),
         background_ko=_limit_display_text(background_text, MAX_BACKGROUND_CHARS),
         model=settings.openai_news_summary_model,
@@ -344,8 +373,8 @@ def summarize_news_issue(
     logger.info(
         "[summary][%s] summarize_done issue_id=%s issue_type=%s total_ms=%.1f summary_length=%s background_length=%s warnings=%s",
         trace_id or "-",
-        request_payload.issue_id,
-        request_payload.issue_type,
+        validated_request_payload.issue_id,
+        validated_request_payload.issue_type,
         (time.perf_counter() - started_at) * 1000,
         len(result.summary_ko),
         len(result.background_ko),
@@ -366,6 +395,22 @@ def _request_chat_completion(
         max_completion_tokens=settings.openai_news_summary_max_completion_tokens,
         trace_id=trace_id,
         purpose="summary",
+    )
+
+
+def _request_article_relevance_completion(
+    request_payload: NewsSummaryRequest,
+    prompt_articles: list[NewsSummaryArticlePayload],
+    trace_id: str | None = None,
+) -> dict[str, object]:
+    return _post_chat_completion(
+        messages=_build_article_relevance_messages(request_payload, prompt_articles),
+        model=settings.openai_news_summary_relevance_model,
+        reasoning_effort=settings.openai_news_summary_relevance_reasoning_effort,
+        max_completion_tokens=settings.openai_news_summary_relevance_max_completion_tokens,
+        trace_id=trace_id,
+        purpose="relevance",
+        response_schema=_article_relevance_response_schema(),
     )
 
 
@@ -400,6 +445,7 @@ def _post_chat_completion(
     max_completion_tokens: int,
     trace_id: str | None = None,
     purpose: str = "summary",
+    response_schema: dict[str, object] | None = None,
 ) -> dict[str, object]:
     payload = {
         "model": model,
@@ -407,7 +453,7 @@ def _post_chat_completion(
         "max_completion_tokens": max_completion_tokens,
         "response_format": {
             "type": "json_schema",
-            "json_schema": _news_summary_response_schema(),
+            "json_schema": response_schema or _news_summary_response_schema(),
         },
         "messages": messages,
     }
@@ -528,6 +574,33 @@ background_ko는 정확히 3개의 배경 블록으로 작성하세요.
     ]
 
 
+def _build_article_relevance_messages(
+    request_payload: NewsSummaryRequest,
+    prompt_articles: list[NewsSummaryArticlePayload],
+) -> list[dict[str, str]]:
+    system_prompt = """
+당신은 뉴스 이슈 요약에 사용할 기사 관련성 판별기입니다.
+목표는 완전히 관계없는 기사만 제외하고, 이슈 핵심과 연결되는 후보 기사는 요약 근거로 유지하는 것입니다.
+입력된 이슈 제목, 키워드, 국가, 기사 제목과 본문을 비교해 이슈 요약의 근거로 사용할 수 있는 기사 id를 고르세요.
+제목이나 본문 중 하나라도 이슈 제목, 키워드, 주요 주체, 사건, 정책, 시장 흐름, 원인 또는 파급효과와 명확히 연결되면 포함하세요.
+본문이 짧거나 번역이 어색해도 제목이 이슈 핵심과 명확히 연결되면 포함하세요.
+확실한 연결 고리는 같은 고유명사, 같은 사건명, 같은 정책/제도, 같은 시장 지표, 직접적인 원인, 직접적인 결과, 같은 논쟁의 당사자 중 하나 이상이 확인되는 경우입니다.
+같은 국가나 같은 카테고리라는 이유만으로는 관련 기사로 보지 마세요.
+연예, 스포츠, 생활 정보, 인터뷰, 광고성 기사처럼 이슈 핵심과 명백히 다른 주제는 제외하세요.
+최소 개수를 맞추려고 완전히 관계없는 기사를 포함하지 마세요.
+반드시 입력에 있는 article id만 반환하세요.
+출력은 JSON만 반환하세요.
+""".strip()
+    user_prompt = json.dumps(
+        _compact_relevance_payload(request_payload, prompt_articles),
+        ensure_ascii=False,
+    )
+    return [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_prompt},
+    ]
+
+
 def _build_system_prompt(issue_type: IssueType) -> str:
     issue_focus = (
         "메인 이슈(ROOT)는 여러 기사와 하위 흐름을 관통하는 핵심 변화, 원인, 파급효과를 묶어 설명하세요."
@@ -620,6 +693,42 @@ def _compact_issue_payload(
     }
 
 
+def _compact_relevance_payload(
+    request_payload: NewsSummaryRequest,
+    prompt_articles: list[NewsSummaryArticlePayload],
+) -> dict[str, object]:
+    return {
+        "prompt_version": NEWS_SUMMARY_PROMPT_VERSION,
+        "task": "Return only article ids that are directly relevant to this issue.",
+        "issue": {
+            "id": request_payload.issue_id,
+            "type": request_payload.issue_type,
+            "title": _limit_text(request_payload.title, MAX_TITLE_CHARS),
+            "keywords": request_payload.keywords,
+            "country": {
+                "code": request_payload.country_code,
+                "name": request_payload.country_name,
+            },
+        },
+        "articles": [
+            {
+                "rank": index + 1,
+                "id": article.id,
+                "title": _limit_text(article.title, MAX_TITLE_CHARS),
+                "content": _limit_text(
+                    article.content or article.title,
+                    MAX_RELEVANCE_ARTICLE_CONTENT_CHARS,
+                ),
+                "source_name": article.source_name,
+                "published_at": article.published_at,
+                "language": article.language,
+                "category": article.category,
+            }
+            for index, article in enumerate(prompt_articles)
+        ],
+    }
+
+
 def _news_summary_response_schema() -> dict[str, object]:
     return {
         "name": "news_summary_result",
@@ -642,7 +751,26 @@ def _news_summary_response_schema() -> dict[str, object]:
     }
 
 
-def _select_prompt_articles(
+def _article_relevance_response_schema() -> dict[str, object]:
+    return {
+        "name": "news_summary_article_relevance_result",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["relevant_article_ids"],
+            "properties": {
+                "relevant_article_ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "이슈 요약 근거로 직접 사용할 수 있는 article id 목록.",
+                },
+            },
+        },
+    }
+
+
+def _select_relevance_candidate_articles(
     articles: list[NewsSummaryArticlePayload],
 ) -> list[NewsSummaryArticlePayload]:
     with_content = [
@@ -650,7 +778,126 @@ def _select_prompt_articles(
         for article in articles
         if (article.content and article.content.strip()) or article.title
     ]
-    return with_content[:MAX_ARTICLES_FOR_PROMPT]
+    return with_content[:MAX_RELEVANCE_CANDIDATE_ARTICLES]
+
+
+def _select_summary_prompt_articles(
+    articles: list[NewsSummaryArticlePayload],
+) -> tuple[list[NewsSummaryArticlePayload], list[str]]:
+    selected_articles = articles[:MAX_SUMMARY_ARTICLES_FOR_PROMPT]
+    if len(selected_articles) < len(articles):
+        return selected_articles, ["summary_article_limit_applied"]
+    return selected_articles, []
+
+
+def _filter_relevant_prompt_articles(
+    request_payload: NewsSummaryRequest,
+    prompt_articles: list[NewsSummaryArticlePayload],
+    trace_id: str | None = None,
+) -> tuple[list[NewsSummaryArticlePayload], list[str]]:
+    if not prompt_articles:
+        raise NewsSummaryServiceError("No prompt articles are available.")
+
+    relevant_articles: list[NewsSummaryArticlePayload] = []
+    seen_article_ids: set[str] = set()
+    checked_count = 0
+    rejected_checked_count = 0
+
+    for batch_articles in _chunk_articles(
+        prompt_articles,
+        MAX_RELEVANCE_BATCH_ARTICLES,
+    ):
+        try:
+            response_payload = _request_article_relevance_completion(
+                request_payload,
+                batch_articles,
+                trace_id=trace_id,
+            )
+            content = _extract_message_content(response_payload)
+            relevant_article_ids = _parse_article_relevance_json(
+                content,
+                allowed_article_ids=[article.id for article in batch_articles],
+            )
+        except NewsSummaryServiceError as exc:
+            logger.warning(
+                "[summary][%s] relevance_validation_failed issue_id=%s reason=%s",
+                trace_id or "-",
+                request_payload.issue_id,
+                str(exc),
+            )
+            raise
+
+        checked_count += len(batch_articles)
+        relevant_id_set = set(relevant_article_ids)
+        rejected_checked_count += len(batch_articles) - len(relevant_id_set)
+        for article in batch_articles:
+            if article.id not in relevant_id_set or article.id in seen_article_ids:
+                continue
+            seen_article_ids.add(article.id)
+            relevant_articles.append(article)
+
+        if len(relevant_articles) >= MAX_SUMMARY_ARTICLES_FOR_PROMPT:
+            break
+
+    if not relevant_articles:
+        raise NewsSummaryServiceError(
+            "LLM relevance validation rejected all source articles."
+        )
+
+    warnings = ["article_relevance_llm_checked"]
+    if rejected_checked_count > 0:
+        warnings.append("irrelevant_articles_removed")
+    if checked_count < len(prompt_articles):
+        warnings.append("relevance_scan_stopped_after_target")
+
+    logger.info(
+        "[summary][%s] relevance_validation_done issue_id=%s candidates=%s checked=%s relevant=%s rejected_checked=%s",
+        trace_id or "-",
+        request_payload.issue_id,
+        len(prompt_articles),
+        checked_count,
+        len(relevant_articles),
+        rejected_checked_count,
+    )
+    return relevant_articles, warnings
+
+
+def _chunk_articles(
+    articles: list[NewsSummaryArticlePayload],
+    size: int,
+) -> list[list[NewsSummaryArticlePayload]]:
+    return [articles[index : index + size] for index in range(0, len(articles), size)]
+
+
+def _parse_article_relevance_json(
+    content: str,
+    allowed_article_ids: list[str],
+) -> list[str]:
+    try:
+        parsed = json.loads(_cleanup_json_text(content))
+    except json.JSONDecodeError as exc:
+        raise NewsSummaryServiceError("Invalid article relevance JSON response.") from exc
+
+    if not isinstance(parsed, dict):
+        raise NewsSummaryServiceError("Invalid article relevance JSON response.")
+
+    raw_article_ids = parsed.get("relevant_article_ids")
+    if not isinstance(raw_article_ids, list):
+        raise NewsSummaryServiceError(
+            "Article relevance response is missing relevant_article_ids."
+        )
+
+    allowed_id_set = set(allowed_article_ids)
+    relevant_article_ids: list[str] = []
+    seen: set[str] = set()
+    for raw_article_id in raw_article_ids:
+        article_id = str(raw_article_id or "").strip()
+        if article_id not in allowed_id_set or article_id in seen:
+            continue
+        seen.add(article_id)
+        relevant_article_ids.append(article_id)
+
+    return relevant_article_ids
 
 
 def _extract_message_content(response_payload: dict[str, object]) -> str:
@@ -1120,7 +1367,9 @@ def _collect_evidence_sentences(
     collected: list[str] = []
     seen: set[str] = set()
 
-    for article in _select_prompt_articles(articles):
+    candidate_articles = _select_relevance_candidate_articles(articles)
+    prompt_articles, _ = _select_summary_prompt_articles(candidate_articles)
+    for article in prompt_articles:
         candidates: list[str] = []
         if article.title:
             candidates.append(article.title)

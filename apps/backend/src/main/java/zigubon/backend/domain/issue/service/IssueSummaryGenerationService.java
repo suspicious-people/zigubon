@@ -1,6 +1,8 @@
 package zigubon.backend.domain.issue.service;
 
 import java.util.List;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.UUID;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -23,9 +25,10 @@ import zigubon.backend.global.exception.BusinessException;
 @Service
 public class IssueSummaryGenerationService {
 
-  private static final int SUMMARY_SOURCE_ARTICLE_LIMIT = 8;
+  // AI service reviews a wider candidate pool, then caps final summary evidence.
+  private static final int SUMMARY_SOURCE_ARTICLE_LIMIT = 40;
   private static final String DEFAULT_NEWS_SUMMARY_PROMPT_VERSION =
-    "news-summary-v7";
+    "news-summary-v8";
   private static final String STATUS_SKIPPED = "SKIPPED";
 
   private final CountryIssueFeedRepository countryIssueFeedRepository;
@@ -35,7 +38,7 @@ public class IssueSummaryGenerationService {
   public IssueSummaryGenerationService(
     CountryIssueFeedRepository countryIssueFeedRepository,
     AiGatewayService aiGatewayService,
-    @Value("${app.issue-summary.prompt-version:news-summary-v7}")
+    @Value("${app.issue-summary.prompt-version:news-summary-v8}")
     String newsSummaryPromptVersion
   ) {
     this.countryIssueFeedRepository = countryIssueFeedRepository;
@@ -178,14 +181,22 @@ public class IssueSummaryGenerationService {
       throw exception;
     }
 
+    List<UUID> sourceArticleIds = toArticleIds(sourceArticles);
     List<UUID> usedArticleIds = resolveUsedArticleIds(aiResponse, sourceArticles);
+    if (usedArticleIds.isEmpty()) {
+      countryIssueFeedRepository.markIssueSummaryFailed(issue.id());
+      throw new BusinessException(
+        IssueFeedErrorCode.ISSUE_SUMMARY_RELEVANT_SOURCE_NOT_FOUND
+      );
+    }
+
     countryIssueFeedRepository.upsertIssueSummary(
       issue.id(),
       aiResponse.summary_ko(),
       aiResponse.background_ko(),
       normalizePromptVersion(aiResponse.prompt_version()),
       aiResponse.model(),
-      sourceArticleIdsHash(usedArticleIds)
+      sourceArticleIdsHash(sourceArticleIds)
     );
     countryIssueFeedRepository.replaceIssueSummaryArticles(
       issue.id(),
@@ -209,20 +220,24 @@ public class IssueSummaryGenerationService {
     AiNewsSummaryResponse aiResponse,
     List<IssueSummarySourceArticleRow> sourceArticles
   ) {
+    Set<UUID> allowedArticleIds = new LinkedHashSet<>(toArticleIds(sourceArticles));
     if (aiResponse.used_article_ids() == null || aiResponse.used_article_ids().isEmpty()) {
-      return toArticleIds(sourceArticles);
+      return List.of();
     }
 
-    try {
-      List<UUID> usedArticleIds = aiResponse
-        .used_article_ids()
-        .stream()
-        .map(UUID::fromString)
-        .toList();
-      return usedArticleIds.isEmpty() ? toArticleIds(sourceArticles) : usedArticleIds;
-    } catch (IllegalArgumentException exception) {
-      return toArticleIds(sourceArticles);
+    LinkedHashSet<UUID> usedArticleIds = new LinkedHashSet<>();
+    for (String articleId : aiResponse.used_article_ids()) {
+      try {
+        UUID parsedArticleId = UUID.fromString(articleId);
+        if (allowedArticleIds.contains(parsedArticleId)) {
+          usedArticleIds.add(parsedArticleId);
+        }
+      } catch (IllegalArgumentException ignored) {
+        // AI 응답의 잘못된 ID는 저장 근거에서 제외한다.
+      }
     }
+
+    return List.copyOf(usedArticleIds);
   }
 
   private boolean hasIssueArticlesChangedAfterSummary(
@@ -267,8 +282,17 @@ public class IssueSummaryGenerationService {
       return false;
     }
 
+    if (
+      summaryState.sourceArticleIdsHash() != null &&
+      !summaryState.sourceArticleIdsHash().isBlank()
+    ) {
+      return summaryState
+        .sourceArticleIdsHash()
+        .equals(sourceArticleIdsHash(currentArticleIds));
+    }
+
     // issue_summary_articles를 현재 요약이 사용한 근거 기사 지문처럼 본다.
-    // 향후 1시간 뉴스 파이프라인에서는 별도 source hash/updatedAt 기준으로 확장한다.
+    // source_article_ids_hash가 없는 기존 데이터에 대해서만 이전 기준을 사용한다.
     List<UUID> previousArticleIds =
       countryIssueFeedRepository.findIssueSummaryArticleIds(
         issueId,

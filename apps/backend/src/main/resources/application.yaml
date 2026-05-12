@@ -70,7 +70,7 @@ app:
       cache-enabled: ${APP_AI_TTS_CACHE_ENABLED:true}
       cache-version: ${APP_AI_TTS_CACHE_VERSION:v1}
   issue-summary:
-    prompt-version: ${APP_ISSUE_SUMMARY_PROMPT_VERSION:news-summary-v7}
+    prompt-version: ${APP_ISSUE_SUMMARY_PROMPT_VERSION:news-summary-v8}
     bootstrap:
       enabled: ${APP_ISSUE_SUMMARY_BOOTSTRAP_ENABLED:true}
       root-limit-per-country: ${APP_ISSUE_SUMMARY_BOOTSTRAP_ROOT_LIMIT_PER_COUNTRY:10}

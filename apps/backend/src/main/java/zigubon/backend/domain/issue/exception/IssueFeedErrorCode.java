@@ -19,6 +19,11 @@ public enum IssueFeedErrorCode implements ErrorCode {
     HttpStatus.BAD_REQUEST,
     "요약에 사용할 근거 기사가 없습니다."
   ),
+  ISSUE_SUMMARY_RELEVANT_SOURCE_NOT_FOUND(
+    "ISSUE_SUMMARY_RELEVANT_SOURCE_NOT_FOUND",
+    HttpStatus.BAD_REQUEST,
+    "이슈와 관련된 요약 근거 기사가 없습니다."
+  ),
   ISSUE_SUMMARY_UNSUPPORTED_ISSUE_TYPE(
     "ISSUE_SUMMARY_UNSUPPORTED_ISSUE_TYPE",
     HttpStatus.BAD_REQUEST,

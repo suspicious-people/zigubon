@@ -535,13 +535,13 @@ public class CountryIssueFeedRepository {
     UUID issueId,
     int limit
   ) {
-    List<IssueSummarySourceArticleRow> summaryArticles =
-      findIssueSummarySourceArticles(issueId, limit);
-    if (!summaryArticles.isEmpty()) {
-      return summaryArticles;
+    List<IssueSummarySourceArticleRow> clusterArticles =
+      findIssueClusterArticles(issueId, limit);
+    if (!clusterArticles.isEmpty()) {
+      return clusterArticles;
     }
 
-    return findIssueClusterArticles(issueId, limit);
+    return findIssueSummarySourceArticles(issueId, limit);
   }
 
   public Optional<IssueSummaryStateRow> findIssueSummaryState(UUID issueId) {

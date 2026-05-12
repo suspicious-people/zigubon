@@ -11,6 +11,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -28,8 +31,8 @@ import zigubon.backend.global.exception.BusinessException;
 
 class IssueSummaryGenerationServiceTest {
 
-  private static final int SOURCE_ARTICLE_LIMIT = 8;
-  private static final String PROMPT_VERSION = "news-summary-v7";
+  private static final int SOURCE_ARTICLE_LIMIT = 40;
+  private static final String PROMPT_VERSION = "news-summary-v8";
 
   private final CountryIssueFeedRepository repository = mock(
     CountryIssueFeedRepository.class
@@ -73,6 +76,47 @@ class IssueSummaryGenerationServiceTest {
       .summarizeNewsIssue(any(AiNewsSummaryRequest.class), any(), any(), any());
     verify(repository, never())
       .upsertIssueSummary(any(), any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void ensureIssueSummarySkipsReadySummaryWhenSourceHashMatches() {
+    UUID issueId = UUID.randomUUID();
+    IssueSummarySourceArticleRow firstArticle = article(
+      UUID.randomUUID(),
+      "관련 기사"
+    );
+    IssueSummarySourceArticleRow secondArticle = article(
+      UUID.randomUUID(),
+      "검증 제외된 후보 기사"
+    );
+    IssueSummaryStateRow readyState = readyState(
+      PROMPT_VERSION,
+      sourceArticleIdsHash(List.of(firstArticle.id(), secondArticle.id()))
+    );
+
+    when(repository.findIssueSummaryTarget(issueId))
+      .thenReturn(Optional.of(target(issueId)));
+    when(
+      repository.findCurrentIssueSummarySourceArticles(
+        issueId,
+        SOURCE_ARTICLE_LIMIT
+      )
+    )
+      .thenReturn(List.of(firstArticle, secondArticle));
+    when(repository.findIssueSummaryState(issueId))
+      .thenReturn(Optional.of(readyState));
+    when(repository.existsIssueArticleChangedAfter(issueId, readyState.updatedAt()))
+      .thenReturn(false);
+
+    IssueSummaryGenerationService.IssueSummaryEnsureResult result =
+      service.ensureIssueSummary(issueId, "request-hash", "trace-hash", null);
+
+    assertThat(result.status()).isEqualTo("SKIPPED");
+    assertThat(result.reason()).isEqualTo("READY_SUMMARY_SOURCE_UNCHANGED");
+    verify(repository, never())
+      .findIssueSummaryArticleIds(issueId, SOURCE_ARTICLE_LIMIT);
+    verify(aiGatewayService, never())
+      .summarizeNewsIssue(any(AiNewsSummaryRequest.class), any(), any(), any());
   }
 
   @Test
@@ -223,6 +267,123 @@ class IssueSummaryGenerationServiceTest {
   }
 
   @Test
+  void generateIssueSummaryStoresOnlyAllowedUsedArticleIds() {
+    UUID issueId = UUID.randomUUID();
+    IssueSummarySourceArticleRow firstArticle = article(
+      UUID.randomUUID(),
+      "반도체 수출 증가"
+    );
+    IssueSummarySourceArticleRow secondArticle = article(
+      UUID.randomUUID(),
+      "무관한 후보"
+    );
+    UUID externalArticleId = UUID.randomUUID();
+
+    when(repository.findIssueSummaryTarget(issueId))
+      .thenReturn(Optional.of(target(issueId)));
+    when(
+      repository.findCurrentIssueSummarySourceArticles(
+        issueId,
+        SOURCE_ARTICLE_LIMIT
+      )
+    )
+      .thenReturn(List.of(firstArticle, secondArticle));
+    when(repository.findIssueKeywords(issueId)).thenReturn(List.of("반도체"));
+    when(
+      aiGatewayService.summarizeNewsIssue(
+        any(AiNewsSummaryRequest.class),
+        eq("request-filter"),
+        eq("trace-filter"),
+        isNull()
+      )
+    )
+      .thenReturn(
+        new AiNewsSummaryResponse(
+          issueId.toString(),
+          "ROOT",
+          "새 요약",
+          "새 배경",
+          PROMPT_VERSION,
+          "test-model",
+          List.of(
+            externalArticleId.toString(),
+            firstArticle.id().toString(),
+            "not-a-uuid",
+            firstArticle.id().toString()
+          ),
+          List.of("irrelevant_articles_removed")
+        )
+      );
+
+    service.generateIssueSummary(issueId, "request-filter", "trace-filter", null);
+
+    verify(repository)
+      .upsertIssueSummary(
+        eq(issueId),
+        eq("새 요약"),
+        eq("새 배경"),
+        eq(PROMPT_VERSION),
+        eq("test-model"),
+        eq(sourceArticleIdsHash(List.of(firstArticle.id(), secondArticle.id())))
+      );
+    verify(repository).replaceIssueSummaryArticles(
+      issueId,
+      List.of(firstArticle.id())
+    );
+  }
+
+  @Test
+  void generateIssueSummaryFailsWhenAiReturnsNoAllowedUsedArticleIds() {
+    UUID issueId = UUID.randomUUID();
+    IssueSummarySourceArticleRow article = article(
+      UUID.randomUUID(),
+      "반도체 수출 증가"
+    );
+
+    when(repository.findIssueSummaryTarget(issueId))
+      .thenReturn(Optional.of(target(issueId)));
+    when(
+      repository.findCurrentIssueSummarySourceArticles(
+        issueId,
+        SOURCE_ARTICLE_LIMIT
+      )
+    )
+      .thenReturn(List.of(article));
+    when(repository.findIssueKeywords(issueId)).thenReturn(List.of("반도체"));
+    when(
+      aiGatewayService.summarizeNewsIssue(
+        any(AiNewsSummaryRequest.class),
+        eq("request-empty"),
+        eq("trace-empty"),
+        isNull()
+      )
+    )
+      .thenReturn(
+        new AiNewsSummaryResponse(
+          issueId.toString(),
+          "ROOT",
+          "새 요약",
+          "새 배경",
+          PROMPT_VERSION,
+          "test-model",
+          List.of(UUID.randomUUID().toString()),
+          List.of("irrelevant_articles_removed")
+        )
+      );
+
+    assertThatThrownBy(() ->
+        service.generateIssueSummary(issueId, "request-empty", "trace-empty", null)
+      )
+      .isInstanceOf(BusinessException.class)
+      .hasMessageContaining("이슈와 관련된 요약 근거 기사");
+
+    verify(repository).markIssueSummaryFailed(issueId);
+    verify(repository, never())
+      .upsertIssueSummary(any(), any(), any(), any(), any(), any());
+    verify(repository, never()).replaceIssueSummaryArticles(any(), any());
+  }
+
+  @Test
   void generateIssueSummaryRejectsSubIssueTarget() {
     UUID issueId = UUID.randomUUID();
     when(repository.findIssueSummaryTarget(issueId))
@@ -261,14 +422,39 @@ class IssueSummaryGenerationServiceTest {
   }
 
   private IssueSummaryStateRow readyState(String promptVersion) {
+    return readyState(promptVersion, null);
+  }
+
+  private IssueSummaryStateRow readyState(
+    String promptVersion,
+    String sourceArticleIdsHash
+  ) {
     return new IssueSummaryStateRow(
       "READY",
       true,
       true,
       promptVersion,
-      null,
+      sourceArticleIdsHash,
       OffsetDateTime.parse("2026-05-07T12:00:00+09:00")
     );
+  }
+
+  private String sourceArticleIdsHash(List<UUID> articleIds) {
+    try {
+      MessageDigest digest = MessageDigest.getInstance("SHA-256");
+      String joined = String.join(
+        "\n",
+        articleIds.stream().map(UUID::toString).toList()
+      );
+      byte[] hash = digest.digest(joined.getBytes(StandardCharsets.UTF_8));
+      StringBuilder builder = new StringBuilder(hash.length * 2);
+      for (byte item : hash) {
+        builder.append("%02x".formatted(item));
+      }
+      return builder.toString();
+    } catch (NoSuchAlgorithmException exception) {
+      throw new IllegalStateException("SHA-256 is not available.", exception);
+    }
   }
 
   private IssueSummarySourceArticleRow article(UUID articleId, String title) {

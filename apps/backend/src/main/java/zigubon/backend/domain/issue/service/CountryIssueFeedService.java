@@ -40,7 +40,7 @@ public class CountryIssueFeedService {
 
   public CountryIssueFeedService(
     CountryIssueFeedRepository countryIssueFeedRepository,
-    @Value("${app.issue-summary.prompt-version:news-summary-v7}")
+    @Value("${app.issue-summary.prompt-version:news-summary-v8}")
     String newsSummaryPromptVersion
   ) {
     this.countryIssueFeedRepository = countryIssueFeedRepository;
