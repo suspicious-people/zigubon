@@ -100,7 +100,10 @@ const SOCIAL_PROVIDER_LABEL: Record<SocialProvider, string> = {
 };
 
 function isSocialProvider(value: unknown): value is SocialProvider {
-  return typeof value === "string" && SOCIAL_PROVIDER_SET.has(value as SocialProvider);
+  return (
+    typeof value === "string" &&
+    SOCIAL_PROVIDER_SET.has(value as SocialProvider)
+  );
 }
 
 function isSocialLinkConfirmState(
@@ -183,7 +186,9 @@ export function OnboardingPreviewExperience({
 
   useEffect(() => {
     try {
-      const raw = window.sessionStorage.getItem(SOCIAL_LINK_CONFIRM_STORAGE_KEY);
+      const raw = window.sessionStorage.getItem(
+        SOCIAL_LINK_CONFIRM_STORAGE_KEY,
+      );
       if (!raw) return;
 
       const parsed = JSON.parse(raw) as unknown;
@@ -280,7 +285,8 @@ export function OnboardingPreviewExperience({
           return;
         }
 
-        const payload = (await response.json()) as ApiResponse<OnboardingResponse>;
+        const payload =
+          (await response.json()) as ApiResponse<OnboardingResponse>;
         if (!response.ok || !payload.success || !payload.data) {
           throw new Error(
             payload.error?.message ?? "온보딩 정보를 불러오지 못했습니다.",
@@ -314,19 +320,18 @@ export function OnboardingPreviewExperience({
     };
   }, [authStatus]);
 
-  const canMoveNext =
-    (step === 1 && profile.interestTopicCodes.length > 0) ||
-    (step === 2 &&
-      profile.careerStatus.trim().length > 0 &&
-      profile.roleCategoryCodes.length > 0) ||
-    (step === 3 && profile.industryCategoryCodes.length > 0);
-
   const canComplete =
-    step === 4 &&
     profile.interestTopicCodes.length > 0 &&
     profile.careerStatus.trim().length > 0 &&
     profile.roleCategoryCodes.length > 0 &&
-    profile.industryCategoryCodes.length > 0;
+    profile.explanationLevel.trim().length > 0;
+
+  const canMoveNext =
+    (step === 1 && profile.careerStatus.trim().length > 0) ||
+    (step === 2 && profile.roleCategoryCodes.length > 0) ||
+    (step === 3 &&
+      profile.interestTopicCodes.length > 0 &&
+      profile.explanationLevel.trim().length > 0);
 
   const handleComplete = async () => {
     setIsCompleting(true);
@@ -504,15 +509,13 @@ export function OnboardingPreviewExperience({
           }
           onPrev={() =>
             setStep(
-              (currentStep) =>
-                Math.max(1, currentStep - 1) as OnboardingStep,
+              (currentStep) => Math.max(1, currentStep - 1) as OnboardingStep,
             )
           }
           onNext={() => {
             if (!canMoveNext) return;
             setStep(
-              (currentStep) =>
-                Math.min(4, currentStep + 1) as OnboardingStep,
+              (currentStep) => Math.min(3, currentStep + 1) as OnboardingStep,
             );
           }}
           onComplete={handleComplete}

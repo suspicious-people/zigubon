@@ -35,6 +35,8 @@ public class OnboardingService {
     "UNEMPLOYED",
     "ON_LEAVE",
     "CAREER_TRANSITION",
+    "CAREGIVING_HOMEMAKER",
+    "RETIRED",
     "OTHER"
   );
   private static final Set<String> EXPLANATION_LEVELS = Set.of(
@@ -57,25 +59,31 @@ public class OnboardingService {
       throw badRequest("온보딩 프로필 정보가 필요합니다.");
     }
 
-    String careerStatus = normalizeCode(
-      onboarding.userProfile().careerStatus()
+    String careerStatus = requireCode(
+      onboarding.userProfile().careerStatus(),
+      "커리어 상태가 필요합니다."
     );
     if (!CAREER_STATUSES.contains(careerStatus)) {
       throw badRequest("지원하지 않는 커리어 상태입니다.");
     }
 
-    String explanationLevel = normalizeCodeOrDefault(
+    String explanationLevel = requireCode(
       onboarding.userProfile().explanationLevel(),
-      "GENERAL"
+      "설명 방식이 필요합니다."
     );
     if (!EXPLANATION_LEVELS.contains(explanationLevel)) {
       throw badRequest("지원하지 않는 설명 난이도입니다.");
     }
 
+    List<SelectedOptionRequest> roles = roleSelections(onboarding);
+    requireSelection(roles, "역할 선택이 필요합니다.");
+    List<SelectedOptionRequest> interests = onboarding.interestTopics();
+    requireSelection(interests, "관심 이슈 선택이 필요합니다.");
+
     upsertUserProfile(userId, careerStatus, explanationLevel);
     replaceUserJobCategories(
       userId,
-      resolveJobCategoryIds(roleSelections(onboarding), "ROLE", "roles")
+      resolveJobCategoryIds(roles, "ROLE", "roles")
     );
     replaceUserJobCategories(
       userId,
@@ -89,7 +97,7 @@ public class OnboardingService {
     replaceUserTopics(
       "user_interest_topics",
       userId,
-      resolveTopicIds(onboarding.interestTopics(), "INTEREST", "interestTopics")
+      resolveTopicIds(interests, "INTEREST", "interestTopics")
     );
     replaceUserTopics(
       "user_asset_topics",
@@ -444,9 +452,21 @@ public class OnboardingService {
       : normalized.toUpperCase(Locale.ROOT);
   }
 
-  private String normalizeCodeOrDefault(String value, String defaultValue) {
+  private String requireCode(String value, String message) {
     String normalized = normalizeCode(value);
-    return normalized == null ? defaultValue : normalized;
+    if (normalized == null) {
+      throw badRequest(message);
+    }
+    return normalized;
+  }
+
+  private void requireSelection(
+    List<SelectedOptionRequest> selections,
+    String message
+  ) {
+    if (selectedCodes(selections).isEmpty()) {
+      throw badRequest(message);
+    }
   }
 
   private ResponseStatusException badRequest(String message) {

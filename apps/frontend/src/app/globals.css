@@ -88,7 +88,11 @@
     @apply bg-background text-foreground;
     background-image:
       radial-gradient(circle at top, rgba(67, 118, 214, 0.14), transparent 34%),
-      radial-gradient(circle at 80% 18%, rgba(56, 189, 248, 0.08), transparent 24%),
+      radial-gradient(
+        circle at 80% 18%,
+        rgba(56, 189, 248, 0.08),
+        transparent 24%
+      ),
       linear-gradient(180deg, rgba(10, 16, 33, 0.98), rgba(6, 11, 24, 1));
     background-attachment: fixed;
   }
@@ -96,26 +100,29 @@
 
 @layer utilities {
   .themed-scrollbar {
-    scrollbar-color: rgba(125, 211, 252, 0.55) rgba(255, 255, 255, 0.08);
+    scrollbar-color: rgba(186, 230, 253, 0.24) transparent;
     scrollbar-width: thin;
   }
 
   .themed-scrollbar::-webkit-scrollbar {
-    width: 0.5rem;
-    height: 0.5rem;
+    width: 0.32rem;
+    height: 0.32rem;
   }
 
   .themed-scrollbar::-webkit-scrollbar-track {
     border-radius: 9999px;
-    background: rgba(255, 255, 255, 0.1);
+    background: transparent;
   }
 
   .themed-scrollbar::-webkit-scrollbar-thumb {
+    border: 1px solid rgba(5, 12, 24, 0.18);
     border-radius: 9999px;
-    background: rgba(186, 230, 253, 0.5);
+    background: rgba(186, 230, 253, 0.2);
+    background-clip: padding-box;
+    box-shadow: none;
   }
 
   .themed-scrollbar::-webkit-scrollbar-thumb:hover {
-    background: rgba(224, 242, 254, 0.7);
+    background: rgba(186, 230, 253, 0.42);
   }
 }

@@ -15,11 +15,13 @@ import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "@/hooks/use-toast";
 import {
-  ASSET_GROUPS,
+  ADVANCED_ASSET_GROUPS,
+  ADVANCED_INDUSTRY_GROUPS,
+  ADVANCED_INTEREST_GROUPS,
   CAREER_STATUS_OPTIONS,
   EXPLANATION_LEVEL_OPTIONS,
-  INDUSTRY_GROUPS,
-  INTEREST_GROUPS,
+  INITIAL_ASSET_OPTIONS,
+  INITIAL_INTEREST_OPTIONS,
   ROLE_OPTIONS,
   type OnboardingGroup,
   type OnboardingOption,
@@ -51,31 +53,31 @@ type SectionMeta = {
 const SECTION_META: SectionMeta[] = [
   {
     key: "interest",
-    title: "관심사",
-    description: "뉴스와 이슈 추천의 기본 방향",
+    title: "세부 관심 이슈",
+    description: "초기 온보딩보다 더 자세한 뉴스 주제",
     icon: Sparkles,
   },
   {
     key: "profile",
-    title: "기본 프로필",
+    title: "나의 상황",
     description: "현재 상태와 설명 방식",
     icon: UserRoundCog,
   },
   {
     key: "role",
-    title: "역할",
-    description: "현재 활동과 가까운 역할",
+    title: "나와 가까운 분야",
+    description: "뉴스를 볼 때 기준이 되는 역할",
     icon: BriefcaseBusiness,
   },
   {
     key: "industry",
-    title: "산업 관심사",
+    title: "세부 산업 관심",
     description: "업무나 관심과 가까운 산업",
     icon: Radar,
   },
   {
     key: "asset",
-    title: "자산 레이더",
+    title: "투자/자산 관심",
     description: "관심 있는 자산과 시장",
     icon: WalletCards,
   },
@@ -95,9 +97,11 @@ const OPTION_LABELS = new Map<string, string>(
     ...CAREER_STATUS_OPTIONS,
     ...EXPLANATION_LEVEL_OPTIONS,
     ...ROLE_OPTIONS,
-    ...INTEREST_GROUPS.flatMap((group) => group.options),
-    ...INDUSTRY_GROUPS.flatMap((group) => group.options),
-    ...ASSET_GROUPS.flatMap((group) => [
+    ...INITIAL_INTEREST_OPTIONS,
+    ...INITIAL_ASSET_OPTIONS,
+    ...ADVANCED_INTEREST_GROUPS.flatMap((group) => group.options),
+    ...ADVANCED_INDUSTRY_GROUPS.flatMap((group) => group.options),
+    ...ADVANCED_ASSET_GROUPS.flatMap((group) => [
       { code: group.code, label: group.title },
       ...group.options,
     ]),
@@ -150,6 +154,15 @@ function toggleCode(codes: string[], code: string) {
   return codes.includes(code)
     ? codes.filter((item) => item !== code)
     : [...codes, code];
+}
+
+function toggleRoleCode(codes: string[], code: string) {
+  if (code === "ROLE_NONE") {
+    return codes.includes(code) ? [] : [code];
+  }
+
+  const withoutNone = codes.filter((item) => item !== "ROLE_NONE");
+  return toggleCode(withoutNone, code);
 }
 
 function summarizeLabels(labels: string[], fallback = "추가하기") {
@@ -312,6 +325,19 @@ export function OnboardingPreferencesSection({
   }, [activeSection, draft, optionLabels]);
 
   const handleSave = async () => {
+    if (
+      !draft.careerStatus ||
+      !draft.explanationLevel ||
+      draft.roleCategoryCodes.length === 0 ||
+      draft.interestTopicCodes.length === 0
+    ) {
+      toast({
+        title: "필수 개인화 정보가 필요해요",
+        description: "나의 상황, 가까운 분야, 관심 이슈, 설명 방식을 확인해주세요.",
+      });
+      return;
+    }
+
     try {
       await saveSettings(draftToSettings(draft, optionLabels));
       setActiveSection(null);
@@ -383,7 +409,7 @@ export function OnboardingPreferencesSection({
       return (
         <div className="space-y-6">
           <section className="space-y-3">
-            <h4 className="text-lg font-bold text-white">현재 상태</h4>
+            <h4 className="text-lg font-bold text-white">나의 상황</h4>
             <div className="flex flex-wrap gap-2">
               {CAREER_STATUS_OPTIONS.map((option) => (
                 <OptionChip
@@ -433,7 +459,7 @@ export function OnboardingPreferencesSection({
               onClick={() =>
                 setDraft((current) => ({
                   ...current,
-                  roleCategoryCodes: toggleCode(
+                  roleCategoryCodes: toggleRoleCode(
                     current.roleCategoryCodes,
                     option.code,
                   ),
@@ -448,7 +474,7 @@ export function OnboardingPreferencesSection({
     if (activeSection === "industry") {
       return (
         <OptionGroups
-          groups={INDUSTRY_GROUPS}
+          groups={ADVANCED_INDUSTRY_GROUPS}
           selectedCodes={draft.industryCategoryCodes}
           onToggle={(code) =>
             setDraft((current) => ({
@@ -466,7 +492,7 @@ export function OnboardingPreferencesSection({
     if (activeSection === "asset") {
       return (
         <OptionGroups
-          groups={ASSET_GROUPS}
+          groups={ADVANCED_ASSET_GROUPS}
           selectedCodes={draft.assetTopicCodes}
           onToggle={(code) =>
             setDraft((current) => ({
@@ -480,7 +506,7 @@ export function OnboardingPreferencesSection({
 
     return (
       <OptionGroups
-        groups={INTEREST_GROUPS}
+        groups={ADVANCED_INTEREST_GROUPS}
         selectedCodes={draft.interestTopicCodes}
         onToggle={(code) =>
           setDraft((current) => ({
@@ -497,7 +523,7 @@ export function OnboardingPreferencesSection({
       <div>
         <h3 className="text-2xl font-bold text-white">온보딩 정보</h3>
         <p className="mt-1 text-sm text-white/45">
-          가입할 때 고른 개인화 정보를 확인하고 수정할 수 있어요.
+          처음 고른 개인화 기준을 확인하고, 더 자세한 관심 분야를 조정할 수 있어요.
         </p>
       </div>
 

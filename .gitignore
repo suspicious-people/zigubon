@@ -68,3 +68,7 @@ Desktop.ini
 
 #information
 information/
+
+# Gradle local cache used by sandboxed builds
+.gradle-sandbox/
+.gradle-user-home/

@@ -3,6 +3,8 @@ import type { SignupProfile } from "@/store/auth-store";
 export type OnboardingOption = {
   code: string;
   label: string;
+  description?: string;
+  emoji?: string;
 };
 
 export type OnboardingGroup = {
@@ -12,17 +14,19 @@ export type OnboardingGroup = {
 };
 
 export const CAREER_STATUS_OPTIONS: OnboardingOption[] = [
-  { code: "STUDENT", label: "학생" },
-  { code: "JOB_SEEKER", label: "취업준비생" },
-  { code: "EMPLOYED", label: "직장인" },
-  { code: "FREELANCER", label: "프리랜서" },
-  { code: "SELF_EMPLOYED", label: "자영업자" },
-  { code: "STARTUP_PREPARING", label: "창업 준비 중" },
-  { code: "STARTUP_EMPLOYEE", label: "스타트업 종사자" },
-  { code: "UNEMPLOYED", label: "무직" },
-  { code: "ON_LEAVE", label: "휴직" },
-  { code: "CAREER_TRANSITION", label: "이직 준비 중" },
-  { code: "OTHER", label: "기타" },
+  { code: "STUDENT", label: "학생", emoji: "🎓" },
+  { code: "JOB_SEEKER", label: "취업준비생", emoji: "💼" },
+  { code: "EMPLOYED", label: "직장인", emoji: "🏢" },
+  { code: "FREELANCER", label: "프리랜서", emoji: "🧑‍💻" },
+  { code: "SELF_EMPLOYED", label: "자영업자 / 사업자", emoji: "🏪" },
+  { code: "STARTUP_PREPARING", label: "창업 준비 중", emoji: "🚀" },
+  { code: "STARTUP_EMPLOYEE", label: "스타트업 종사자", emoji: "🌱" },
+  { code: "CAREER_TRANSITION", label: "이직 준비 중", emoji: "🔄" },
+  { code: "ON_LEAVE", label: "휴직", emoji: "🌙" },
+  { code: "UNEMPLOYED", label: "무직", emoji: "🧭" },
+  { code: "CAREGIVING_HOMEMAKER", label: "전업 / 돌봄", emoji: "🏠" },
+  { code: "RETIRED", label: "은퇴", emoji: "🌿" },
+  { code: "OTHER", label: "기타", emoji: "✨" },
 ];
 
 export const EXPLANATION_LEVEL_OPTIONS: OnboardingOption[] = [
@@ -31,22 +35,113 @@ export const EXPLANATION_LEVEL_OPTIONS: OnboardingOption[] = [
 ];
 
 export const ROLE_OPTIONS: OnboardingOption[] = [
-  { code: "ROLE_TECH_ENGINEERING", label: "기술 / 개발 / 엔지니어링" },
-  { code: "ROLE_STRATEGY_BD", label: "기획 / 전략 / 사업개발" },
-  { code: "ROLE_MARKETING_SALES_BRANDING", label: "마케팅 / 세일즈 / 브랜딩" },
+  {
+    code: "ROLE_TECH_ENGINEERING",
+    label: "기술 / 개발 / 엔지니어링",
+    emoji: "💻",
+  },
+  { code: "ROLE_STRATEGY_BD", label: "기획 / 전략 / 사업개발", emoji: "🧭" },
+  {
+    code: "ROLE_MARKETING_SALES_BRANDING",
+    label: "마케팅 / 세일즈 / 브랜딩",
+    emoji: "📣",
+  },
   {
     code: "ROLE_DESIGN_CREATIVE_CONTENT",
     label: "디자인 / 창작 / 콘텐츠 제작",
+    emoji: "🎨",
   },
-  { code: "ROLE_OPERATIONS_ADMIN", label: "운영 / 관리 / 사무" },
-  { code: "ROLE_FINANCE_ACCOUNTING_DATA", label: "재무 / 회계 / 데이터 분석" },
-  { code: "ROLE_INVESTMENT_ASSET_MANAGEMENT", label: "투자 / 자산관리" },
-  { code: "ROLE_RESEARCH_LEARNING_EXAM", label: "연구 / 학습 / 시험 준비" },
-  { code: "ROLE_PRODUCTION_FIELD_TECH", label: "생산 / 현장 / 기술직" },
-  { code: "ROLE_BUSINESS_STORE_OPERATION", label: "사업 운영 / 매장 운영" },
-  { code: "ROLE_JOB_CAREER_SEARCH", label: "구직 / 진로 탐색" },
-  { code: "ROLE_NONE", label: "특정 활동 없음" },
-  { code: "ROLE_OTHER", label: "기타" },
+  { code: "ROLE_OPERATIONS_ADMIN", label: "운영 / 관리 / 사무", emoji: "🗂️" },
+  {
+    code: "ROLE_FINANCE_ACCOUNTING_DATA",
+    label: "재무 / 회계 / 데이터 분석",
+    emoji: "📊",
+  },
+  {
+    code: "ROLE_INVESTMENT_ASSET_MANAGEMENT",
+    label: "투자 / 자산관리",
+    emoji: "📈",
+  },
+  { code: "ROLE_RESEARCH_LEARNING_EXAM", label: "연구 / 학습", emoji: "🔬" },
+  { code: "ROLE_EDUCATION_TEACHING", label: "교육 / 강의", emoji: "📚" },
+  { code: "ROLE_MEDICAL_HEALTHCARE", label: "의료 / 보건", emoji: "🩺" },
+  {
+    code: "ROLE_LEGAL_COMPLIANCE",
+    label: "법률 / 규제 / 컴플라이언스",
+    emoji: "⚖️",
+  },
+  { code: "ROLE_PUBLIC_ADMINISTRATION", label: "공공 / 행정", emoji: "🏛️" },
+  { code: "ROLE_JOURNALISM_RESEARCH", label: "언론 / 리서치", emoji: "📰" },
+  { code: "ROLE_COUNSELING_WELFARE", label: "상담 / 복지", emoji: "🤝" },
+  { code: "ROLE_PRODUCTION_FIELD_TECH", label: "생산 / 현장", emoji: "🛠️" },
+  {
+    code: "ROLE_BUSINESS_STORE_OPERATION",
+    label: "사업 / 매장 운영",
+    emoji: "🏪",
+  },
+  { code: "ROLE_JOB_CAREER_SEARCH", label: "구직 / 진로 탐색", emoji: "🔎" },
+  { code: "ROLE_NONE", label: "특정 활동 없음", emoji: "🌙" },
+  { code: "ROLE_OTHER", label: "기타", emoji: "✨" },
+];
+
+export const INITIAL_INTEREST_OPTIONS: OnboardingOption[] = [
+  {
+    code: "INTEREST_TECH_AI",
+    label: "기술/AI",
+    description: "AI, 빅테크, 반도체, 보안",
+    emoji: "🤖",
+  },
+  {
+    code: "INTEREST_ECONOMY_ASSETS",
+    label: "경제/자산",
+    description: "금리, 환율, 주식, 부동산",
+    emoji: "💹",
+  },
+  {
+    code: "INTEREST_REGIONS_INTERNATIONAL",
+    label: "지역/국제사회",
+    description: "외교, 무역, 공급망, 분쟁",
+    emoji: "🌐",
+  },
+  {
+    code: "INTEREST_CLIMATE_ENERGY",
+    label: "기후/환경/에너지",
+    description: "환경오염, 기후위기, 전력, 배터리, 식량",
+    emoji: "🌱",
+  },
+  {
+    code: "INTEREST_CULTURE_LIFESTYLE_GENERAL",
+    label: "문화/라이프스타일",
+    description: "콘텐츠, 소비, 관광, 스포츠",
+    emoji: "🎬",
+  },
+  {
+    code: "INTEREST_SOCIETY_POLICY_REGULATION",
+    label: "사회/정책/규제",
+    description: "법/제도, 교육, 노동, 개인정보",
+    emoji: "⚖️",
+  },
+  {
+    code: "INTEREST_HEALTH_MEDICAL",
+    label: "건강/의료",
+    description: "의료제도, 건강정보, 바이오, 고령화, 돌봄",
+    emoji: "🩺",
+  },
+  {
+    code: "INTEREST_SAFETY_DISASTER",
+    label: "안전/재난",
+    description: "재난, 치안, 사이버 위협, 자원안보",
+    emoji: "🛡️",
+  },
+];
+
+export const INITIAL_ASSET_OPTIONS: OnboardingOption[] = [
+  { code: "ASSET_DOMESTIC_STOCK", label: "국내 주식" },
+  { code: "ASSET_GLOBAL_STOCK", label: "미국/해외 주식" },
+  { code: "ASSET_CRYPTO", label: "가상자산" },
+  { code: "ASSET_FX_GOLD_COMMODITY", label: "환율/금/원자재" },
+  { code: "ASSET_BONDS_RATES_DEPOSITS", label: "채권/금리/예적금" },
+  { code: "ASSET_REAL_ESTATE_REITS", label: "부동산/리츠" },
 ];
 
 export const INTEREST_GROUPS: OnboardingGroup[] = [
@@ -357,11 +452,17 @@ export const ASSET_GROUPS: OnboardingGroup[] = [
   },
 ];
 
+export const ADVANCED_INTEREST_GROUPS = INTEREST_GROUPS;
+export const ADVANCED_INDUSTRY_GROUPS = INDUSTRY_GROUPS;
+export const ADVANCED_ASSET_GROUPS = ASSET_GROUPS;
+
 const labelLookup = new Map<string, string>(
   [
     ...CAREER_STATUS_OPTIONS,
     ...EXPLANATION_LEVEL_OPTIONS,
     ...ROLE_OPTIONS,
+    ...INITIAL_INTEREST_OPTIONS,
+    ...INITIAL_ASSET_OPTIONS,
     ...INTEREST_GROUPS.flatMap((group) => group.options),
     ...INDUSTRY_GROUPS.flatMap((group) => group.options),
     ...ASSET_GROUPS.flatMap((group) => [

@@ -44,6 +44,8 @@ public class PersonalizedIssueSummaryService {
     Map.entry("UNEMPLOYED", "무직"),
     Map.entry("ON_LEAVE", "휴직 중"),
     Map.entry("CAREER_TRANSITION", "이직/커리어 전환 준비 중"),
+    Map.entry("CAREGIVING_HOMEMAKER", "전업/돌봄"),
+    Map.entry("RETIRED", "은퇴"),
     Map.entry("OTHER", "기타")
   );
 
@@ -237,7 +239,7 @@ public class PersonalizedIssueSummaryService {
 
     return limitContent("사용자 영향: " +
     profile +
-    "라면 이 이슈를 관심 분야와 직무/산업 선택에 어떤 신호가 되는지 점검하는 관점으로 보면 좋습니다. " +
+    "라면 이 이슈를 관심 분야와 나의 역할에 어떤 신호가 되는지 점검하는 관점으로 보면 좋습니다. " +
     generalActionPhrase(onboarding, background));
   }
 
@@ -276,10 +278,10 @@ public class PersonalizedIssueSummaryService {
     StringBuilder builder = new StringBuilder();
     builder.append(careerStatus).append(" 사용자");
     if (!roles.isBlank()) {
-      builder.append(", 직무 관심: ").append(roles);
+      builder.append(", 가까운 분야: ").append(roles);
     }
     if (!industries.isBlank()) {
-      builder.append(", 산업 관심: ").append(industries);
+      builder.append(", 세부 산업 관심: ").append(industries);
     }
     if (!interests.isBlank()) {
       builder.append(", 관심사: ").append(interests);
