@@ -330,11 +330,9 @@ export default function CountryIssueRightPanel({
     countryIso2 && /^[a-z]{2}$/i.test(countryIso2)
       ? countryIso2.toLowerCase()
       : null;
-  const flagImageUrl = normalizedCountryIso2
-    ? `/api/flags/${normalizedCountryIso2}.png`
+  const flagIconUrl = normalizedCountryIso2
+    ? `/api/flags/${normalizedCountryIso2}.png?size=icon`
     : null;
-  const flagFadeMask =
-    "linear-gradient(to right, transparent 0%, rgba(0,0,0,0.28) 12%, rgba(0,0,0,0.7) 36%, black 72%)";
 
   useEffect(() => {
     setIsArticleListOpen(false);
@@ -347,38 +345,23 @@ export default function CountryIssueRightPanel({
       onClick={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}
     >
-      <div className="relative -mx-4 -mt-4 mb-4 flex items-start justify-between gap-3 overflow-hidden border-b border-indigo-200/30 px-4 pb-4 pt-4">
-        {flagImageUrl && (
-          <div
-            aria-hidden="true"
-            className="absolute inset-y-0 right-0 w-[82%] opacity-42"
-            style={{
-              backgroundImage: `url(${flagImageUrl})`,
-              backgroundPosition: "center",
-              backgroundRepeat: "no-repeat",
-              backgroundSize: "100% 100%",
-              WebkitMaskImage: flagFadeMask,
-              maskImage: flagFadeMask,
-            }}
-          />
-        )}
-        {flagImageUrl && (
-          <div
-            aria-hidden="true"
-            className="absolute inset-y-0 right-0 w-[72%] bg-background/20"
-            style={{
-              WebkitMaskImage: flagFadeMask,
-              maskImage: flagFadeMask,
-            }}
-          />
-        )}
-        <div className="relative z-10">
+      <div className="relative mb-4 flex items-start justify-between gap-3 overflow-hidden border-b border-indigo-200/30 pb-4">
+        <div className="relative z-10 pl-2.5">
           <p className="text-muted-foreground text-xs uppercase tracking-[0.16em]">
             Country
           </p>
-          <h3 className="mt-1 text-lg font-semibold text-foreground">
-            {countryName}
-          </h3>
+          <div className="mt-1 flex items-center gap-4">
+            <h3 className="text-lg font-semibold text-foreground">
+              {countryName}
+            </h3>
+            {flagIconUrl && (
+              <img
+                alt={`${countryName} flag`}
+                className="h-7 w-10 object-contain drop-shadow-[0_3px_8px_rgba(2,6,23,0.22)]"
+                src={flagIconUrl}
+              />
+            )}
+          </div>
           <p className="text-muted-foreground mt-1 text-xs">
             ISO: {countryCode}
           </p>

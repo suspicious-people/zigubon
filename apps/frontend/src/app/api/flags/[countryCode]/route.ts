@@ -9,9 +9,13 @@ type RouteContext = {
 
 export const revalidate = 2592000;
 
-export async function GET(_request: Request, context: RouteContext) {
+export async function GET(request: Request, context: RouteContext) {
   const { countryCode } = await context.params;
   const normalizedCountryCode = countryCode.replace(/\.png$/i, "").toLowerCase();
+  const isIconSize = new URL(request.url).searchParams.get("size") === "icon";
+  const flagPath = isIconSize
+    ? `64x48/${normalizedCountryCode}.png`
+    : `w640/${normalizedCountryCode}.png`;
 
   if (!/^[a-z]{2}$/.test(normalizedCountryCode)) {
     return new Response(null, {
@@ -22,12 +26,9 @@ export async function GET(_request: Request, context: RouteContext) {
     });
   }
 
-  const flagResponse = await fetch(
-    `https://flagcdn.com/w640/${normalizedCountryCode}.png`,
-    {
-      next: { revalidate: FLAG_CACHE_SECONDS },
-    },
-  );
+  const flagResponse = await fetch(`https://flagcdn.com/${flagPath}`, {
+    next: { revalidate: FLAG_CACHE_SECONDS },
+  });
 
   if (!flagResponse.ok) {
     return new Response(null, {
