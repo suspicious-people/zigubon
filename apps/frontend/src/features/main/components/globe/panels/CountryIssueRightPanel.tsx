@@ -214,8 +214,8 @@ export default function CountryIssueRightPanel({
 
   const selectedSummaryArticles = useMemo(
     () =>
-      selectedSubIssue?.summaryArticles?.length
-        ? selectedSubIssue.summaryArticles
+      selectedSubIssue
+        ? (selectedSubIssue.summaryArticles ?? [])
         : (selectedIssue?.summaryArticles ?? []),
     [selectedIssue?.summaryArticles, selectedSubIssue?.summaryArticles],
   );
@@ -428,10 +428,10 @@ export default function CountryIssueRightPanel({
             ) : (
               <div className="rounded-[1.15rem] border border-dashed border-indigo-200/30 px-4 py-8 text-center">
                 <p className="text-sm font-medium text-foreground">
-                  연결된 근거 기사가 없습니다.
+                  검증된 요약 근거 기사가 없습니다.
                 </p>
                 <p className="text-muted-foreground mt-1 text-xs">
-                  요약 생성이 완료되면 사용된 기사 목록이 표시됩니다.
+                  요약 생성과 기사 관련성 검증이 완료되면 사용된 기사 목록이 표시됩니다.
                 </p>
               </div>
             )}

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 import hashlib
 from dataclasses import dataclass
 
@@ -24,9 +23,6 @@ from app.summarization.summarizer import (
     summarize_news_issue,
 )
 
-logger = logging.getLogger("ai_service")
-
-
 @dataclass(frozen=True)
 class IssueSummaryPipelineReport:
     total: int
@@ -37,10 +33,6 @@ class IssueSummaryPipelineReport:
 
 def generate_pipeline_summaries(pipeline_run_id: int) -> IssueSummaryPipelineReport:
     if not settings.news_summary_generation_enabled:
-        logger.info(
-            "[pipeline-summary] skipped pipeline_run_id=%s reason=disabled",
-            pipeline_run_id,
-        )
         return IssueSummaryPipelineReport(total=0, generated=0, skipped=0, failed=0)
 
     candidates = find_display_issue_summary_candidates(
@@ -50,12 +42,6 @@ def generate_pipeline_summaries(pipeline_run_id: int) -> IssueSummaryPipelineRep
     generated = 0
     skipped = 0
     failed = 0
-
-    logger.info(
-        "[pipeline-summary] started pipeline_run_id=%s candidates=%s",
-        pipeline_run_id,
-        len(candidates),
-    )
 
     for candidate in candidates:
         issue_id = str(candidate["id"])
@@ -68,18 +54,10 @@ def generate_pipeline_summaries(pipeline_run_id: int) -> IssueSummaryPipelineRep
             if not source_articles:
                 mark_issue_summary_failed(issue_id)
                 failed += 1
-                logger.warning(
-                    "[pipeline-summary] failed issue_id=%s reason=source_articles_not_found",
-                    issue_id,
-                )
                 continue
 
             if _is_reusable_summary(issue_id, source_article_ids):
                 skipped += 1
-                logger.info(
-                    "[pipeline-summary] skipped issue_id=%s reason=ready_source_and_prompt_unchanged",
-                    issue_id,
-                )
                 continue
 
             payload = NewsSummaryRequest(
@@ -102,10 +80,6 @@ def generate_pipeline_summaries(pipeline_run_id: int) -> IssueSummaryPipelineRep
             if not used_article_ids:
                 mark_issue_summary_failed(issue_id)
                 failed += 1
-                logger.warning(
-                    "[pipeline-summary] failed issue_id=%s reason=relevant_source_articles_not_found",
-                    issue_id,
-                )
                 continue
 
             upsert_issue_summary(
@@ -119,36 +93,13 @@ def generate_pipeline_summaries(pipeline_run_id: int) -> IssueSummaryPipelineRep
             replace_issue_summary_articles(issue_id, used_article_ids)
 
             generated += 1
-            logger.info(
-                "[pipeline-summary] generated issue_id=%s articles=%s warnings=%s",
-                issue_id,
-                len(used_article_ids),
-                ",".join(response.warnings) or "-",
-            )
-        except (NewsSummaryServiceError, ValidationError) as exception:
+        except (NewsSummaryServiceError, ValidationError):
             mark_issue_summary_failed(issue_id)
             failed += 1
-            logger.warning(
-                "[pipeline-summary] failed issue_id=%s error=%s",
-                issue_id,
-                str(exception),
-            )
         except Exception:
             mark_issue_summary_failed(issue_id)
             failed += 1
-            logger.exception(
-                "[pipeline-summary] unexpected_failed issue_id=%s",
-                issue_id,
-            )
 
-    logger.info(
-        "[pipeline-summary] completed pipeline_run_id=%s total=%s generated=%s skipped=%s failed=%s",
-        pipeline_run_id,
-        len(candidates),
-        generated,
-        skipped,
-        failed,
-    )
     return IssueSummaryPipelineReport(
         total=len(candidates),
         generated=generated,

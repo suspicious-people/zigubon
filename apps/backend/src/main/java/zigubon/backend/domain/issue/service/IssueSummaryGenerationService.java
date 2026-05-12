@@ -70,7 +70,14 @@ public class IssueSummaryGenerationService {
       );
     }
 
-    return generateIssueSummary(issue, sourceArticles, requestId, traceId, userId);
+    return generateIssueSummary(
+      issue,
+      sourceArticles,
+      requestId,
+      traceId,
+      userId
+    )
+      .response();
   }
 
   @Transactional(noRollbackFor = BusinessException.class)
@@ -114,7 +121,8 @@ public class IssueSummaryGenerationService {
           issueId,
           STATUS_SKIPPED,
           "READY_SUMMARY_WITHOUT_SOURCE_ARTICLES",
-          0
+          0,
+          null
         );
       }
 
@@ -123,7 +131,8 @@ public class IssueSummaryGenerationService {
         issueId,
         STATUS_SKIPPED,
         "SOURCE_ARTICLES_NOT_FOUND",
-        0
+        0,
+        null
       );
     }
 
@@ -135,20 +144,28 @@ public class IssueSummaryGenerationService {
         issueId,
         STATUS_SKIPPED,
         "READY_SUMMARY_SOURCE_UNCHANGED",
-        sourceArticles.size()
+        sourceArticles.size(),
+        null
       );
     }
 
-    generateIssueSummary(issue, sourceArticles, requestId, traceId, userId);
+    IssueSummaryGenerationOutcome outcome = generateIssueSummary(
+      issue,
+      sourceArticles,
+      requestId,
+      traceId,
+      userId
+    );
     return new IssueSummaryEnsureResult(
       issueId,
       "GENERATED",
       "MISSING_OR_SOURCE_CHANGED",
-      sourceArticles.size()
+      outcome.sourceArticleCount(),
+      outcome.usedArticleCount()
     );
   }
 
-  private IssueSummaryGenerationResponse generateIssueSummary(
+  private IssueSummaryGenerationOutcome generateIssueSummary(
     IssueSummaryTargetRow issue,
     List<IssueSummarySourceArticleRow> sourceArticles,
     String requestId,
@@ -202,16 +219,25 @@ public class IssueSummaryGenerationService {
       usedArticleIds
     );
 
-    return new IssueSummaryGenerationResponse(
-      issue.id().toString(),
-      issue.issueType(),
-      aiResponse.summary_ko(),
-      aiResponse.background_ko(),
-      "READY",
-      aiResponse.prompt_version(),
-      aiResponse.model(),
+    List<String> warnings = aiResponse.warnings() == null
+      ? List.of()
+      : aiResponse.warnings();
+
+    return new IssueSummaryGenerationOutcome(
+      new IssueSummaryGenerationResponse(
+        issue.id().toString(),
+        issue.issueType(),
+        aiResponse.summary_ko(),
+        aiResponse.background_ko(),
+        "READY",
+        aiResponse.prompt_version(),
+        aiResponse.model(),
+        sourceArticles.size(),
+        usedArticleIds.size(),
+        warnings
+      ),
       sourceArticles.size(),
-      aiResponse.warnings() == null ? List.of() : aiResponse.warnings()
+      usedArticleIds.size()
     );
   }
 
@@ -359,6 +385,13 @@ public class IssueSummaryGenerationService {
     UUID issueId,
     String status,
     String reason,
-    int sourceArticleCount
+    int sourceArticleCount,
+    Integer usedArticleCount
+  ) {}
+
+  private record IssueSummaryGenerationOutcome(
+    IssueSummaryGenerationResponse response,
+    int sourceArticleCount,
+    int usedArticleCount
   ) {}
 }

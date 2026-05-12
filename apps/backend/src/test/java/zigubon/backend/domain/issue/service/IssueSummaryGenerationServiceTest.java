@@ -23,6 +23,7 @@ import org.mockito.ArgumentCaptor;
 import zigubon.backend.domain.ai.dto.request.AiNewsSummaryRequest;
 import zigubon.backend.domain.ai.dto.response.AiNewsSummaryResponse;
 import zigubon.backend.domain.ai.service.AiGatewayService;
+import zigubon.backend.domain.issue.dto.response.IssueSummaryGenerationResponse;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueSummarySourceArticleRow;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueSummaryStateRow;
@@ -72,6 +73,7 @@ class IssueSummaryGenerationServiceTest {
 
     assertThat(result.status()).isEqualTo("SKIPPED");
     assertThat(result.reason()).isEqualTo("READY_SUMMARY_SOURCE_UNCHANGED");
+    assertThat(result.usedArticleCount()).isNull();
     verify(aiGatewayService, never())
       .summarizeNewsIssue(any(AiNewsSummaryRequest.class), any(), any(), any());
     verify(repository, never())
@@ -113,6 +115,7 @@ class IssueSummaryGenerationServiceTest {
 
     assertThat(result.status()).isEqualTo("SKIPPED");
     assertThat(result.reason()).isEqualTo("READY_SUMMARY_SOURCE_UNCHANGED");
+    assertThat(result.usedArticleCount()).isNull();
     verify(repository, never())
       .findIssueSummaryArticleIds(issueId, SOURCE_ARTICLE_LIMIT);
     verify(aiGatewayService, never())
@@ -167,6 +170,7 @@ class IssueSummaryGenerationServiceTest {
 
     assertThat(result.status()).isEqualTo("GENERATED");
     assertThat(result.reason()).isEqualTo("MISSING_OR_SOURCE_CHANGED");
+    assertThat(result.usedArticleCount()).isEqualTo(1);
     verify(repository, never())
       .findIssueSummaryArticleIds(issueId, SOURCE_ARTICLE_LIMIT);
     verify(repository)
@@ -235,6 +239,7 @@ class IssueSummaryGenerationServiceTest {
     assertThat(result.status()).isEqualTo("GENERATED");
     assertThat(result.reason()).isEqualTo("MISSING_OR_SOURCE_CHANGED");
     assertThat(result.sourceArticleCount()).isEqualTo(1);
+    assertThat(result.usedArticleCount()).isEqualTo(1);
 
     ArgumentCaptor<AiNewsSummaryRequest> requestCaptor = ArgumentCaptor.forClass(
       AiNewsSummaryRequest.class
@@ -315,8 +320,15 @@ class IssueSummaryGenerationServiceTest {
         )
       );
 
-    service.generateIssueSummary(issueId, "request-filter", "trace-filter", null);
+    IssueSummaryGenerationResponse response = service.generateIssueSummary(
+      issueId,
+      "request-filter",
+      "trace-filter",
+      null
+    );
 
+    assertThat(response.sourceArticleCount()).isEqualTo(2);
+    assertThat(response.usedArticleCount()).isEqualTo(1);
     verify(repository)
       .upsertIssueSummary(
         eq(issueId),

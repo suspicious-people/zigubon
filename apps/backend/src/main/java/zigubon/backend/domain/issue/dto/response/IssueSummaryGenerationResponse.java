@@ -11,5 +11,6 @@ public record IssueSummaryGenerationResponse(
   String promptVersion,
   String model,
   int sourceArticleCount,
+  int usedArticleCount,
   List<String> warnings
 ) {}

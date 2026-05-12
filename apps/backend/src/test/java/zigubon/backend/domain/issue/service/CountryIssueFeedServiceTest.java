@@ -1,6 +1,8 @@
 package zigubon.backend.domain.issue.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -94,6 +96,44 @@ class CountryIssueFeedServiceTest {
     assertThat(response.pipelineRun().id()).isEqualTo("9");
     assertThat(response.issues()).isEmpty();
     verify(repository, never()).findLatestPipelineRunAsOf(asOf);
+  }
+
+  @Test
+  void summaryArticlesComeOnlyFromVerifiedSummaryArticleLinks() {
+    UUID issueId = UUID.randomUUID();
+    OffsetDateTime runAt = OffsetDateTime.parse("2026-05-12T18:00:00+09:00");
+
+    when(repository.findCountryByIso3("KOR"))
+      .thenReturn(Optional.of(new CountryRow(1L, "KOR")));
+    when(repository.findLatestDisplayablePipelineRunForCountry(1L))
+      .thenReturn(Optional.of(new PipelineRunRow(30L, runAt)));
+    when(repository.findTopIssues(1L, 30L, PROMPT_VERSION))
+      .thenReturn(
+        List.of(
+          new IssueRow(
+            issueId,
+            "한국 반도체 수출 흐름",
+            "요약",
+            "배경",
+            BigDecimal.valueOf(95)
+          )
+        )
+      );
+    when(repository.findSubIssues(List.of(issueId), PROMPT_VERSION))
+      .thenReturn(List.of());
+    when(repository.findIssueSummaryArticles(List.of(issueId))).thenReturn(List.of());
+    when(repository.findSubIssueSummaryArticles(List.of())).thenReturn(List.of());
+
+    CountryIssueFeedResponse response = service.getCountryIssueFeed(
+      "KOR",
+      null,
+      null
+    );
+
+    assertThat(response.issues()).hasSize(1);
+    assertThat(response.issues().getFirst().summaryArticles()).isEmpty();
+    verify(repository).findIssueSummaryArticles(List.of(issueId));
+    verify(repository, never()).findIssueClusterArticles(eq(issueId), anyInt());
   }
 
   @Test

@@ -59,6 +59,7 @@ export type IssueSummaryGeneration = {
   promptVersion: string;
   model: string;
   sourceArticleCount: number;
+  usedArticleCount: number;
   warnings: string[];
 };
 
