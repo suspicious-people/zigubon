@@ -88,6 +88,7 @@ export default function GlobeVisualization({
     null,
   );
   const lastLayerClickAtRef = useRef(0);
+  const pendingLocalSubIssueSelectionRef = useRef<string | null>(null);
   const isLabelButtonHoveringRef = useRef(false);
   const previousZoomAltitudeRef = useRef(2.0);
   const viewportSize = useGlobeViewportSize();
@@ -141,9 +142,7 @@ export default function GlobeVisualization({
   const pendingMapLocationFocus = useUiStore(
     (state) => state.pendingMapLocationFocus,
   );
-  const globeResetRequestId = useUiStore(
-    (state) => state.globeResetRequestId,
-  );
+  const globeResetRequestId = useUiStore((state) => state.globeResetRequestId);
   const mapDisplayMode = useUiStore((state) => state.mapDisplayMode);
   const clearPendingCountryFocus = useUiStore(
     (state) => state.clearPendingCountryFocus,
@@ -703,6 +702,15 @@ export default function GlobeVisualization({
       return;
     }
 
+    const pendingLocalSubIssueId = pendingLocalSubIssueSelectionRef.current;
+    if (pendingLocalSubIssueId) {
+      if (rightPanel.subIssueId === pendingLocalSubIssueId) {
+        pendingLocalSubIssueSelectionRef.current = null;
+      } else {
+        return;
+      }
+    }
+
     if (
       selectedIssueId === rightPanel.issueId &&
       selectedSubIssueId === rightPanel.subIssueId
@@ -1044,9 +1052,26 @@ export default function GlobeVisualization({
     (subIssueId: string) => {
       setDismissedIssuePanelCountryId(null);
       setRequestedIssuePanelCountryId(null);
+      const ownerIssue =
+        selectedCountryIssue?.issues.find((issue) =>
+          issue.subIssues.some((subIssue) => subIssue.id === subIssueId),
+        ) ?? null;
+      if (selectedCountry && ownerIssue) {
+        pendingLocalSubIssueSelectionRef.current = subIssueId;
+        openSubIssueRightPanel({
+          countryId: selectedCountry.properties.ISO_A3,
+          issueId: ownerIssue.id,
+          subIssueId,
+        });
+      }
       handleSubIssueSelectBase(subIssueId);
     },
-    [handleSubIssueSelectBase],
+    [
+      handleSubIssueSelectBase,
+      openSubIssueRightPanel,
+      selectedCountry,
+      selectedCountryIssue,
+    ],
   );
   const handleCloseRightPanel = useCallback(() => {
     if (selectedCountry) {
@@ -1058,8 +1083,10 @@ export default function GlobeVisualization({
     setSelectedIssueId(null);
     setSelectedSubIssueId(null);
     setHoverD(null);
+    pendingLocalSubIssueSelectionRef.current = null;
     closeRightPanel();
-  }, [closeRightPanel, selectedCountry]);
+    focusCountryTop10View(selectedCountry);
+  }, [closeRightPanel, focusCountryTop10View, selectedCountry]);
   const handlePolygonClick = useCallback(
     (d: object) => {
       const feature = d as RenderPolygonFeature;
@@ -1254,11 +1281,32 @@ export default function GlobeVisualization({
     : null;
   const isDetailMode = Boolean(panelSelectedSubIssueId);
   const handleReturnToTop10 = useCallback(() => {
+    const targetIssueId = panelSelectedIssueId ?? selectedIssueId;
+    if (!selectedCountry || !targetIssueId) {
+      setSubIssueViewMode(null);
+      setSelectedSubIssueId(null);
+      setZoomAnchorIssueId(null);
+      pendingLocalSubIssueSelectionRef.current = null;
+      focusCountryTop10View(selectedCountry);
+      return;
+    }
+
+    openIssueRightPanel({
+      countryId: selectedCountry.properties.ISO_A3,
+      issueId: targetIssueId,
+    });
     setSubIssueViewMode(null);
     setSelectedSubIssueId(null);
-    setZoomAnchorIssueId(null);
-    focusCountryTop10View(selectedCountry);
-  }, [focusCountryTop10View, selectedCountry]);
+    pendingLocalSubIssueSelectionRef.current = null;
+    handleIssueDrillDown(targetIssueId);
+  }, [
+    focusCountryTop10View,
+    handleIssueDrillDown,
+    openIssueRightPanel,
+    panelSelectedIssueId,
+    selectedCountry,
+    selectedIssueId,
+  ]);
   const handleBackFromDetail = useCallback(() => {
     handleReturnToTop10();
   }, [handleReturnToTop10]);

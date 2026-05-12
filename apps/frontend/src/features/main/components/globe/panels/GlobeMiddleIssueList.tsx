@@ -176,8 +176,9 @@ export function GlobeMiddleIssueList({
     <>
       <button
         type="button"
-        className="relative isolate z-10 mb-4 flex h-9 w-9 items-center justify-center rounded-full border border-cyan-100/12 text-cyan-50/78 outline-none transition-all duration-200 before:absolute before:inset-0 before:-z-10 before:rounded-full before:bg-[linear-gradient(135deg,rgba(103,232,249,0.18),rgba(56,189,248,0.045)_46%,rgba(15,23,42,0.2))] before:shadow-[0_0_18px_rgba(34,211,238,0.12)] hover:border-cyan-100/28 hover:text-cyan-50 hover:before:bg-[linear-gradient(135deg,rgba(103,232,249,0.25),rgba(56,189,248,0.07)_46%,rgba(15,23,42,0.24))] focus-visible:ring-2 focus-visible:ring-cyan-200/40"
+        className="relative isolate z-10 mb-4 inline-flex h-8 w-10 items-center justify-center rounded-full border border-cyan-100/12 text-cyan-50/82 outline-none transition-all duration-200 before:absolute before:inset-0 before:-z-10 before:rounded-full before:bg-[linear-gradient(135deg,rgba(103,232,249,0.18),rgba(56,189,248,0.045)_46%,rgba(15,23,42,0.2))] before:shadow-[0_0_18px_rgba(34,211,238,0.12)] hover:border-cyan-100/28 hover:text-cyan-50 hover:before:bg-[linear-gradient(135deg,rgba(103,232,249,0.25),rgba(56,189,248,0.07)_46%,rgba(15,23,42,0.24))] focus-visible:ring-2 focus-visible:ring-cyan-200/40"
         aria-label="뒤로가기"
+        title="뒤로가기"
         onClick={() => {
           if (showBackButton && isDetailMode) {
             onBackFromDetail();
@@ -186,7 +187,7 @@ export function GlobeMiddleIssueList({
           onReturnToTop10();
         }}
       >
-        <ArrowLeft className="h-4 w-4" />
+        <ArrowLeft className="h-3.5 w-3.5" />
       </button>
       <div className="relative z-10 px-1">
         <p className="min-w-0 text-balance text-lg font-semibold leading-7 text-cyan-50 drop-shadow-[0_0_14px_rgba(103,232,249,0.35)]">
