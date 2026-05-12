@@ -7,6 +7,7 @@ import logging
 import pandas as pd
 from collections import Counter
 from sklearn.feature_extraction.text import CountVectorizer
+from sklearn.metrics import silhouette_score
 import numpy as np
 from bertopic import BERTopic
 from hdbscan import HDBSCAN
@@ -171,9 +172,22 @@ def _run_bertopic(
             article_indices=indices,
         ))
 
-    logger.info("[cluster] %s Top %d 이슈", country_name, len(results))
-    for r in results:
-        logger.info("  %d위 (%d건): %s", r.rank, r.article_count, r.keywords)
+    total = len(topics)
+    noise_count = sum(1 for t in topics if t == -1)
+    noise_ratio = noise_count / total if total else 0
+    cluster_count = len(set(t for t in topics if t != -1))
+
+    umap_embeddings = topic_model.umap_model.embedding_
+    valid_mask = np.array(topics) != -1
+    sil_score = None
+    if valid_mask.sum() >= 2 and cluster_count >= 2:
+        sil_score = silhouette_score(umap_embeddings[valid_mask], np.array(topics)[valid_mask])
+
+    logger.info(
+        "[cluster-metric] %s | 전체 %d건 | 클러스터 %d개 | 노이즈 %d건(%.1f%%) | Silhouette %.3f",
+        country_name, total, cluster_count, noise_count, noise_ratio * 100,
+        sil_score if sil_score is not None else float("nan"),
+    )
 
     return topic_model, topics, results
 

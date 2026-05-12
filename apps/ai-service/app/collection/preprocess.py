@@ -10,9 +10,6 @@ logger = logging.getLogger("ai_service")
 
 
 def preprocess_articles(articles: list[Article]) -> list[Article]:
-    if articles:
-        logger.info(f"샘플 본문 확인: '{articles[0].content[:50]}...' (길이: {len(articles[0].content)})")
-
     # 1. URL 기준 중복 제거
     seen: set[str] = set()
     deduped = []

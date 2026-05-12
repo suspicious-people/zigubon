@@ -55,7 +55,7 @@ async def _fetch_section(context, section_name: str, sid: str, target_count: int
         for link in unique_urls[:target_count]:
             try:
                 await page.goto(link, wait_until="domcontentloaded")
-                await page.wait_for_selector("span[data-date-time], #newsct_article", state="attached", timeout=5000)
+                await page.wait_for_selector("span[data-date-time], #newsct_article", state="attached", timeout=10000)
 
                 detail_soup = BeautifulSoup(await page.content(), 'html.parser')
 
@@ -84,10 +84,6 @@ async def _fetch_section(context, section_name: str, sid: str, target_count: int
                 if title_el and body_el:
                     for junk in body_el.select(".byline, .article_footer, .img_desc, script, style"):
                         junk.decompose()
-
-                    logger.info(f"   --- [Check: KR Data] ---")
-                    logger.info(f"   Source: {real_source}")
-                    logger.info(f"   PubDate: {published_at} (KST->UTC)")
 
                     results.append(Article(
                         title=title_el.get_text(strip=True),

@@ -56,13 +56,18 @@ logger = logging.getLogger("ai_service")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    scheduler = AsyncIOScheduler()
-    scheduler.add_job(run_pipeline, "cron", minute=0, id="pipeline")
-    scheduler.start()
-    logger.info("[scheduler] 파이프라인 스케줄러 시작 (매 정각 실행)")
+    if settings.pipeline_scheduler_enabled:
+        scheduler = AsyncIOScheduler()
+        scheduler.add_job(run_pipeline, "cron", minute=0, id="pipeline")
+        scheduler.start()
+        logger.info("[scheduler] 파이프라인 스케줄러 시작 (매 정각 실행)")
+    else:
+        scheduler = None
+        logger.info("[scheduler] 파이프라인 스케줄러 비활성화 (PIPELINE_SCHEDULER_ENABLED=false)")
     yield
-    scheduler.shutdown()
-    logger.info("[scheduler] 스케줄러 종료")
+    if scheduler:
+        scheduler.shutdown()
+        logger.info("[scheduler] 스케줄러 종료")
 
 
 app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)

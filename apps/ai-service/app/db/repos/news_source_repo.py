@@ -9,7 +9,7 @@ _SOURCES: dict[str, dict] = {
     "kr": {"name": "네이버 뉴스",         "domain": "news.naver.com",     "language_code": "ko", "ingest_type": "CRAWLING"},
     "us": {"name": "CNN",                  "domain": "edition.cnn.com",     "language_code": "en", "ingest_type": "CRAWLING"},
     "jp": {"name": "야후 재팬 뉴스",       "domain": "news.yahoo.co.jp",   "language_code": "ja", "ingest_type": "CRAWLING"},
-    "sa": {"name": "GNews (Saudi Arabia)", "domain": "gnews.io",            "language_code": "ar", "ingest_type": "API"},
+    "sa": {"name": "GNews", "domain": "gnews.io",            "language_code": None, "ingest_type": "API"},
 }
 
 

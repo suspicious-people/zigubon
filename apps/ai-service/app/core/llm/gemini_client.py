@@ -82,8 +82,6 @@ class GeminiClient:
             res_data = response.json()
             raw_text = res_data['candidates'][0]['content']['parts'][0]['text']
 
-            logger.info(f"--- Gemini Raw Response ---\n{raw_text}\n---------------------------")
-
             return self._parse_issue_summary_response(raw_text)
 
         except Exception as e:

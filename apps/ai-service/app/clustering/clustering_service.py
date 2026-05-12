@@ -13,6 +13,7 @@ from app.core.llm.gemini_client import GeminiClient
 from app.collection.gnews_fetcher import GNewsFetcher
 import asyncio
 from sklearn.metrics.pairwise import cosine_similarity
+from sklearn.metrics import silhouette_score
 
 logger = logging.getLogger("ai_service")
 
@@ -175,7 +176,20 @@ def build_sub_clusters(articles: list, embeddings: np.ndarray):
         # 해당 그룹 번호에 기사의 인덱스(번호)를 추가
         clusters[label].append(idx)
 
-    logger.info(f"[sub-clustering] 총 {len(articles)}개 기사 중 {len(clusters)}개의 서브 그룹 발견!")
+    total = len(labels)
+    noise_count = int((labels == -1).sum())
+    noise_ratio = noise_count / total if total else 0
+    cluster_count = len(clusters)
+    valid_mask = labels != -1
+    sil_score = None
+    if valid_mask.sum() >= 2 and cluster_count >= 2:
+        sil_score = silhouette_score(embeddings[valid_mask], labels[valid_mask], metric="cosine")
+
+    logger.info(
+        "[sub-cluster-metric] 전체 %d건 | SUB %d개 | 노이즈 %d건(%.1f%%) | Silhouette %.3f",
+        total, cluster_count, noise_count, noise_ratio * 100,
+        sil_score if sil_score is not None else float("nan"),
+    )
 
     # 예: {0: [0, 1, 4], 1: [2, 5]} -> 0번 그룹에 0,1,4번 기사가 모였다는 뜻
     return clusters
@@ -185,6 +199,9 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
     logger.info("[pipeline] 비동기 통합 파이프라인 시작")
     COUNTRY_MAP = COUNTRY_NAME_BY_LANGUAGE
     COUNTRY_ISO_MAP = {"ko": "KR", "ja": "JP", "en": "US", "ar": "SA"}
+
+    from app.core.config import settings
+    vis_enabled = settings.clustering_visualization_enabled
 
     gemini = GeminiClient()
     gnews_fetcher = GNewsFetcher(max_results=50)
@@ -200,7 +217,7 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
             Article(
                 id=d['id'], title=d['title'], content=d['content'], url=d['url'],
                 category=d['category'], published_at=d['published_at'],
-                collected_at=d['collected_at'], source_name="",
+                collected_at=d['collected_at'], source_name=d.get('source_name', ''),
                 country=COUNTRY_MAP.get(d['lang'], "미지정"),
                 country_code=d['lang'], lang=d['lang']
             ) for d in raw_data
@@ -218,6 +235,9 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
         logger.info("[3단계] 1차 클러스터링 시작 (BERTopic + HDBSCAN)")
         cluster_output = build_issue_clusters(grouped_articles, embeddings_dict)
         logger.info("[3단계] 1차 클러스터링 완료 (소요: %s)", _fmt(time.perf_counter() - t))
+
+        from datetime import datetime as _dt
+        vis_run_dir = _dt.now().strftime("%Y%m%d_%H%M") if vis_enabled else None
 
         try:
             with conn.cursor() as cur:
@@ -278,13 +298,9 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
                         )
 
                         if issue_data.article_count < 50:
-                            logger.info("[5단계] [%s] 이슈%d '%s' — 기사 %d건 (50건 미만) → GNews 보강 수집 키워드: '%s'",
-                                        country_code, idx + 1, title, issue_data.article_count, search_keyword)
                             fetch_tasks.append(
                                 gnews_fetcher.fetch_by_keywords(keywords=[search_keyword], lang=country_code, country=iso2_code))
                         else:
-                            logger.info("[5단계] [%s] 이슈%d '%s' — 기사 %d건 (50건 이상) → 보강 수집 생략",
-                                        country_code, idx + 1, title, issue_data.article_count)
                             fetch_tasks.append(None)
 
                     async def safe_fetch(task):
@@ -294,11 +310,26 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
 
                     extra_raw_list = await asyncio.gather(*(safe_fetch(t) for t in fetch_tasks))
 
-                    for idx, extra_raw in enumerate(extra_raw_list):
-                        if fetch_tasks[idx] is not None:
-                            logger.info("[5단계] [%s] 이슈%d GNews 보강 결과: %d건 추가",
-                                        country_code, idx + 1, len(extra_raw))
-                    logger.info("[5단계] [%s] GNews 보강 수집 완료 (소요: %s)", country_code, _fmt(time.perf_counter() - t))
+                    total_gnews = sum(len(r) for r in extra_raw_list)
+                    logger.info("[5단계] [%s] GNews 보강 완료 — +%d건 (소요: %s)", country_code, total_gnews, _fmt(time.perf_counter() - t))
+
+                    vis_topic_titles = {
+                        issue_data.topic_id: f"Top {issue_data.rank}: {issue_final_titles[idx]} ({issue_data.article_count}건)"
+                        for idx, issue_data in enumerate(valid_issues_data)
+                    }
+                    vis_topic_keywords = {
+                        issue_data.topic_id: issue_data.keywords
+                        for issue_data in valid_issues_data
+                    }
+                    # Top 10 밖 군집도 BERTopic 모델에서 키워드 추출
+                    top_topic_ids = set(vis_topic_keywords.keys())
+                    bertopic_model = cluster_output[country_code]["model"]
+                    for tid in set(t for t in cluster_output[country_code]["topics"] if t != -1):
+                        if tid not in top_topic_ids:
+                            topic_info = bertopic_model.get_topic(tid) or []
+                            if topic_info:
+                                vis_topic_keywords[tid] = " ".join(w for w, _ in topic_info[:5])
+                    second_vis_data: list[dict] = []
 
                     t = time.perf_counter()
                     sub_total = 0
@@ -360,6 +391,7 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
 
                         art_to_issue_map = {i: root_id for i in range(len(cur_arts))}
 
+                        sub_topic_titles_vis: dict[int, str] = {}
                         if sub_clusters:
                             sub_payload = [{"country": country_code, "titles": [cur_arts[i].title for i in indices[:5]]}
                                            for _, indices in sub_clusters.items()]
@@ -369,6 +401,7 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
                                 sub_t = sub_titles_res[s_idx].get('headline', cur_arts[sub_indices[0]].title[
                                     :50]) if sub_titles_res and s_idx < len(sub_titles_res) else cur_arts[
                                     sub_indices[0]].title[:50]
+                                sub_topic_titles_vis[sub_label] = f"서브 {s_idx + 1}: {sub_t} ({len(sub_indices)}건)"
                                 cur.execute(
                                     "INSERT INTO issues (issue_type, title_ko, parent_id, representative_country_id, pipeline_run_id, article_count, embedding) VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
                                     ('SUB', sub_t, root_id, country_id, run_id, len(sub_indices),
@@ -376,6 +409,19 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
                                 sub_id = cur.fetchone()[0]
                                 for art_idx in sub_indices:
                                     art_to_issue_map[art_idx] = sub_id
+
+                        # 2차 시각화용 데이터 수집
+                        sub_topics_arr = [-1] * len(cur_arts)
+                        for sub_label, sub_indices in sub_clusters.items():
+                            for art_idx in sub_indices:
+                                sub_topics_arr[art_idx] = sub_label
+                        second_vis_data.append({
+                            "root_title": f"Top {idx + 1}: {final_title}",
+                            "arts": list(cur_arts),
+                            "embs": cur_embs.copy(),
+                            "sub_topics": sub_topics_arr,
+                            "sub_topic_titles": sub_topic_titles_vis,
+                        })
 
                         for i, art in enumerate(cur_arts):
                             if art.id:
@@ -395,6 +441,25 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
                         "[6단계] [%s] 2차 클러스터링 + DB 저장 완료 — ROOT %d개 / SUB %d개 / 기사 %d건 (소요: %s)",
                         country_code, len(valid_issues_data), sub_total, len(article_update_data), _fmt(time.perf_counter() - t)
                     )
+
+                    # 국가별 통합 시각화 (1차 + 2차)
+                    if vis_enabled:
+                        try:
+                            from app.clustering.visualizer import visualize_full_analysis
+                            visualize_full_analysis(
+                                articles=grouped_articles[country_code],
+                                embeddings=embeddings_dict[country_code],
+                                first_topics=cluster_output[country_code]["topics"],
+                                first_topic_titles=vis_topic_titles,
+                                first_topic_keywords=vis_topic_keywords,
+                                second_data=second_vis_data,
+                                country_name=COUNTRY_MAP.get(country_code, country_code.upper()),
+                                run_id=run_id,
+                                run_dir=vis_run_dir,
+                            )
+                        except Exception as e:
+                            logger.warning("[visualizer] 시각화 생성 실패 (무시하고 진행): %s", e)
+
                     logger.info("[pipeline] [%s] 전체 처리 완료 (소요: %s)", country_code, _fmt(time.perf_counter() - country_start))
 
         except Exception as e:

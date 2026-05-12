@@ -54,37 +54,62 @@ def bulk_insert_articles(
 def get_raw_articles_for_clustering(conn, limit=2000):
     """
     최근 완료된(COMPLETED) 파이프라인 6개의 시간 범위를 계산하여
-    그 이후에 수집된 RAW 기사들을 가져옵니다.
+    그 시간 이후에 수집된 모든 기사(RAW + CLUSTERED)를 가져옵니다.
+    매 실행마다 최근 6개 파이프라인 윈도우 전체를 재군집화합니다.
     """
     # 쿼리 설명:
     # 1. target_time: pipeline_runs 테이블에서 성공한 최근 6번째 실행의 시각을 찾음
     # 2. COALESCE: 만약 실행 기록이 6개보다 적으면 아주 옛날 시각('1970-01-01')을 사용
+    # 3. processing_status 필터 없음 — 윈도우 내 모든 기사를 군집화 대상으로 포함
     query = """
         WITH target_time AS (
-            SELECT created_at 
-            FROM pipeline_runs 
-            WHERE status = 'COMPLETED' 
-            ORDER BY created_at DESC 
+            SELECT created_at
+            FROM pipeline_runs
+            WHERE status = 'COMPLETED'
+            ORDER BY created_at DESC
             OFFSET 5 LIMIT 1
         )
-        SELECT id, 
-               original_title, 
-               original_content, 
-               url,
-               category, 
-               published_at, 
-               collected_at,
-               source_id, 
-               original_language
-        FROM articles
-        WHERE processing_status = 'RAW'
-          AND collected_at >= COALESCE((SELECT created_at FROM target_time), '1970-01-01'::timestamp)
+        SELECT a.id,
+               a.original_title,
+               a.original_content,
+               a.url,
+               a.category,
+               a.published_at,
+               a.collected_at,
+               a.source_id,
+               a.original_language,
+               ns.name AS source_name
+        FROM articles a
+        LEFT JOIN news_sources ns ON a.source_id = ns.id
+        WHERE collected_at >= COALESCE((SELECT created_at FROM target_time), '1970-01-01'::timestamp)
         ORDER BY published_at DESC
         LIMIT %s
     """
 
     articles_data = []
     with conn.cursor() as cur:
+        # 클러스터링 범위 기준 시각 및 포함 파이프라인 로깅
+        cur.execute("""
+            SELECT id, created_at FROM pipeline_runs
+            WHERE status = 'COMPLETED'
+            ORDER BY created_at DESC
+            LIMIT 6
+        """)
+        recent_runs = cur.fetchall()
+        if len(recent_runs) >= 6:
+            cutoff_run = recent_runs[5]
+            logger.info(
+                "[article_repo] 클러스터링 범위: pipeline_run_id=%s (%s) 이후 수집분 (최근 6개 파이프라인)",
+                cutoff_run[0], cutoff_run[1].strftime("%Y-%m-%d %H:%M")
+            )
+        else:
+            logger.info(
+                "[article_repo] 클러스터링 범위: 전체 (완료된 파이프라인 %d개 — 6개 미만, 제한 없음)",
+                len(recent_runs)
+            )
+        for i, (run_id, run_time) in enumerate(recent_runs, start=1):
+            logger.info("  포함 파이프라인 %d: id=%s (%s)", i, run_id, run_time.strftime("%Y-%m-%d %H:%M"))
+
         cur.execute(query, (limit,))
         rows = cur.fetchall()
 
@@ -98,10 +123,11 @@ def get_raw_articles_for_clustering(conn, limit=2000):
                 "published_at": row[5],
                 "collected_at": row[6],
                 "source_id": row[7],
-                "lang": row[8]
+                "lang": row[8],
+                "source_name": row[9] or "",
             })
 
-    logger.info("[article_repo] 파이프라인 6회차 범위 내 RAW 기사 %d건 로드 완료", len(articles_data))
+    logger.info("[article_repo] 파이프라인 6회차 범위 내 기사 %d건 로드 완료 (RAW + CLUSTERED)", len(articles_data))
     return articles_data
 
 

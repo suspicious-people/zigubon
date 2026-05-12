@@ -10,6 +10,7 @@
 """
 import asyncio
 import logging
+import random
 import re
 from datetime import datetime, timezone, timedelta
 
@@ -124,7 +125,7 @@ def _get_published_at(soup: BeautifulSoup) -> str:
 async def _get_article(page, url: str) -> tuple[str, str]:
     """Playwright로 기사 본문과 발행시각 추출. 페이지네이션 있으면 전체 수집. 실패 시 ("", "") 반환"""
     try:
-        await page.goto(url, wait_until="domcontentloaded")
+        await page.goto(url, wait_until="domcontentloaded", timeout=60000)
         await page.wait_for_timeout(1500)
 
         chunks = []
@@ -234,7 +235,7 @@ async def _fetch_category(browser, category: str, url: str, collected_at: dateti
 
         for row in url_rows:
             content, pub_str = await _get_article(article_page, row["url"])
-            await asyncio.sleep(0.3)
+            await asyncio.sleep(random.uniform(0.5, 1.5))
 
             published_at = _parse_date(pub_str or row["published_at"], fallback=collected_at)
             results.append(Article(

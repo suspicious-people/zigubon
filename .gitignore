@@ -61,6 +61,9 @@ pnpm-debug.log*
 *.tmp
 **/.tts-cache/
 
+# 클러스터링 시각화 보고서 (생성된 파일)
+apps/ai-service/reports/
+
 # OS files
 .DS_Store
 Thumbs.db

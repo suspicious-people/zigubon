@@ -207,6 +207,12 @@ class Settings:
     # 한국은 네이버 크롤링 방식이라 API 키 불필요
     nyt_api_key:   str = os.getenv("NYT_API_KEY", "")
     gnews_api_key: str = os.getenv("GNEWS_API_KEY", "")
+    clustering_visualization_enabled: bool = (
+        os.getenv("CLUSTERING_VISUALIZATION_ENABLED", "false").lower() == "true"
+    )
+    pipeline_scheduler_enabled: bool = (
+        os.getenv("PIPELINE_SCHEDULER_ENABLED", "false").lower() == "true"
+    )
 
 
 settings = Settings()

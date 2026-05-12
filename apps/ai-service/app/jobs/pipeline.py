@@ -60,3 +60,13 @@ async def run_pipeline() -> None:
     except Exception as e:
         await asyncio.to_thread(fail_pipeline_run, run_id)
         logger.error("[pipeline] 실패 — pipeline_run_id=%d (%s): %s", run_id, _fmt(asyncio.get_event_loop().time() - pipeline_start), e)
+
+
+if __name__ == "__main__":
+    import sys
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(message)s",
+        stream=sys.stdout,
+    )
+    asyncio.run(run_pipeline())

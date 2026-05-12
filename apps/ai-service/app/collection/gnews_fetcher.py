@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from app.collection.models import Article
 
 logger = logging.getLogger("ai_service")
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 class GNewsFetcher:
