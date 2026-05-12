@@ -288,7 +288,8 @@ function ExplanationLevelToggle({
       {EXPLANATION_LEVEL_OPTIONS.map((option) => {
         const selected = value === option.code;
         const Icon = option.code === "EASY" ? BookOpen : Target;
-        const label = option.code === "EASY" ? "쉽게 풀어 설명" : "핵심 일반 설명";
+        const label =
+          option.code === "EASY" ? "쉽게 풀어 설명" : "핵심 일반 설명";
 
         return (
           <button
@@ -560,7 +561,8 @@ export function OnboardingSurvey({
                           지금 어떤 상황에 가까우세요?
                         </p>
                         <p className="mt-0.5 text-[11px] font-medium text-cyan-50/68">
-                          정확하지 않아도 괜찮아요. 나중에 언제든 바꿀 수 있어요.
+                          정확하지 않아도 괜찮아요. 나중에 언제든 바꿀 수
+                          있어요.
                         </p>
                       </div>
                       <div className="flex flex-wrap gap-3 pt-1">
@@ -611,7 +613,7 @@ export function OnboardingSurvey({
                             관심 이슈
                           </p>
                           <p className="mt-0.5 text-[11px] font-medium text-cyan-50/68">
-                            보고 싶은 뉴스 주제를 1~3개 골라주세요.
+                            보고 싶은 이슈 주제를 1~3개 골라주세요.
                           </p>
                         </div>
                         <div className="flex flex-wrap gap-1.5">
@@ -636,7 +638,7 @@ export function OnboardingSurvey({
                             설명 방식
                           </p>
                           <p className="mt-0.5 text-[10.5px] font-medium text-cyan-50/62">
-                            뉴스를 어떤 톤으로 볼까요?
+                            이슈를 어떤 톤으로 볼까요?
                           </p>
                         </div>
                         <ExplanationLevelToggle
@@ -718,9 +720,7 @@ export function OnboardingSurvey({
                       <OptionChip
                         key={option.code}
                         option={option}
-                        selected={profile.assetTopicCodes.includes(
-                          option.code,
-                        )}
+                        selected={profile.assetTopicCodes.includes(option.code)}
                         onClick={() => toggleAssetTopic(option.code)}
                         size="asset"
                       />

@@ -10,6 +10,7 @@ export type OnboardingOption = {
 export type OnboardingGroup = {
   code: string;
   title: string;
+  emoji?: string;
   options: OnboardingOption[];
 };
 
@@ -146,8 +147,9 @@ export const INITIAL_ASSET_OPTIONS: OnboardingOption[] = [
 
 export const INTEREST_GROUPS: OnboardingGroup[] = [
   {
-    code: "INTEREST_TECH_INNOVATION",
-    title: "혁신 기술 & 빅테크",
+    code: "INTEREST_TECH_AI",
+    title: "기술/AI",
+    emoji: "🤖",
     options: [
       {
         code: "INTEREST_GENERATIVE_AI_REGULATION",
@@ -165,11 +167,16 @@ export const INTEREST_GROUPS: OnboardingGroup[] = [
         code: "INTEREST_US_BIG_TECH_REGULATION",
         label: "미국 빅테크 실적 & 독점 규제",
       },
+      {
+        code: "INTEREST_SPACE_AEROSPACE_MOBILITY",
+        label: "우주 항공 & 미래 모빌리티",
+      },
     ],
   },
   {
-    code: "INTEREST_MACRO_MARKETS",
-    title: "거시 경제 & 자산 시장",
+    code: "INTEREST_ECONOMY_ASSETS",
+    title: "경제/자산",
+    emoji: "💹",
     options: [
       { code: "INTEREST_FED_GLOBAL_RATES", label: "미국 연준 & 글로벌 금리" },
       { code: "INTEREST_FX_VOLATILITY", label: "환율 변동성 & 외환 시장" },
@@ -188,8 +195,9 @@ export const INTEREST_GROUPS: OnboardingGroup[] = [
     ],
   },
   {
-    code: "INTEREST_GEOPOLITICS",
-    title: "지정학 & 글로벌 정세",
+    code: "INTEREST_REGIONS_INTERNATIONAL",
+    title: "지역/국제사회",
+    emoji: "🌐",
     options: [
       {
         code: "INTEREST_US_CHINA_TRADE_TARIFFS",
@@ -203,15 +211,12 @@ export const INTEREST_GROUPS: OnboardingGroup[] = [
         code: "INTEREST_TRADE_RESHORING_SUPPLY",
         label: "글로벌 무역 재편 & 생산 기지 이동",
       },
-      {
-        code: "INTEREST_RESOURCE_WEAPONIZATION_FOOD_SECURITY",
-        label: "국가 자원 무기화 & 식량 안보",
-      },
     ],
   },
   {
-    code: "INTEREST_SUSTAINABILITY_HUMANITY",
-    title: "지속가능성 & 인류",
+    code: "INTEREST_CLIMATE_ENERGY",
+    title: "기후/환경/에너지",
+    emoji: "🌱",
     options: [
       {
         code: "INTEREST_CLIMATE_EXTREME_WEATHER",
@@ -221,19 +226,12 @@ export const INTEREST_GROUPS: OnboardingGroup[] = [
         code: "INTEREST_CLEAN_ENERGY_BATTERY",
         label: "친환경 에너지 & 2차 전지",
       },
-      {
-        code: "INTEREST_GLOBAL_HEALTHCARE_AGING",
-        label: "글로벌 헬스케어 & 고령화",
-      },
-      {
-        code: "INTEREST_SPACE_AEROSPACE_MOBILITY",
-        label: "우주 항공 & 미래 모빌리티",
-      },
     ],
   },
   {
-    code: "INTEREST_CULTURE_LIFESTYLE",
-    title: "컬처 & 라이프스타일",
+    code: "INTEREST_CULTURE_LIFESTYLE_GENERAL",
+    title: "문화/라이프스타일",
+    emoji: "🎬",
     options: [
       {
         code: "INTEREST_K_CONTENT_ENTERTAINMENT",
@@ -244,9 +242,38 @@ export const INTEREST_GROUPS: OnboardingGroup[] = [
         label: "글로벌 럭셔리 & 소비재 트렌드",
       },
       { code: "INTEREST_TOURISM_AIRLINES", label: "글로벌 관광 & 항공업 동향" },
+    ],
+  },
+  {
+    code: "INTEREST_SOCIETY_POLICY_REGULATION",
+    title: "사회/정책/규제",
+    emoji: "⚖️",
+    options: [
       {
         code: "INTEREST_LABOR_MARKET_POLICY",
         label: "글로벌 노동 시장 & 정책 동향",
+      },
+    ],
+  },
+  {
+    code: "INTEREST_HEALTH_MEDICAL",
+    title: "건강/의료",
+    emoji: "🩺",
+    options: [
+      {
+        code: "INTEREST_GLOBAL_HEALTHCARE_AGING",
+        label: "글로벌 헬스케어 & 고령화",
+      },
+    ],
+  },
+  {
+    code: "INTEREST_SAFETY_DISASTER",
+    title: "안전/재난",
+    emoji: "🛡️",
+    options: [
+      {
+        code: "INTEREST_RESOURCE_WEAPONIZATION_FOOD_SECURITY",
+        label: "국가 자원 무기화 & 식량 안보",
       },
     ],
   },
@@ -397,7 +424,7 @@ export const ASSET_GROUPS: OnboardingGroup[] = [
   },
   {
     code: "ASSET_US_GLOBAL_STOCK",
-    title: "해외 주식",
+    title: "미국/해외 주식",
     options: [
       { code: "ASSET_US_BIG_TECH", label: "미국 빅테크" },
       { code: "ASSET_US_GENERAL_STOCK", label: "미국 일반주" },
@@ -419,7 +446,7 @@ export const ASSET_GROUPS: OnboardingGroup[] = [
   },
   {
     code: "ASSET_COMMODITY_FX",
-    title: "원자재 / 환율",
+    title: "환율/금/원자재",
     options: [
       { code: "ASSET_GOLD_SILVER", label: "금 / 은" },
       { code: "ASSET_OIL_ENERGY", label: "원유 / 에너지" },
@@ -431,7 +458,7 @@ export const ASSET_GROUPS: OnboardingGroup[] = [
   },
   {
     code: "ASSET_SAFE",
-    title: "안전 자산",
+    title: "채권/금리/예적금",
     options: [
       { code: "ASSET_DEPOSIT_SAVINGS", label: "예금 / 적금" },
       { code: "ASSET_KR_BOND", label: "국내 국채" },
@@ -441,7 +468,7 @@ export const ASSET_GROUPS: OnboardingGroup[] = [
   },
   {
     code: "ASSET_REAL_ESTATE",
-    title: "부동산",
+    title: "부동산/리츠",
     options: [
       { code: "ASSET_KR_APARTMENT", label: "국내 아파트" },
       { code: "ASSET_COMMERCIAL_REAL_ESTATE", label: "상업용 부동산" },

@@ -5,7 +5,6 @@ import {
   BriefcaseBusiness,
   ChevronRight,
   LoaderCircle,
-  Radar,
   Sparkles,
   UserRoundCog,
   WalletCards,
@@ -32,7 +31,7 @@ import type {
   SelectedOnboardingOption,
 } from "@/features/profile/types";
 
-type SectionKey = "interest" | "profile" | "role" | "industry" | "asset";
+type SectionKey = "profile" | "work" | "interest" | "asset";
 
 type OnboardingDraft = {
   careerStatus: string;
@@ -52,33 +51,27 @@ type SectionMeta = {
 
 const SECTION_META: SectionMeta[] = [
   {
-    key: "interest",
-    title: "세부 관심 이슈",
-    description: "초기 온보딩보다 더 자세한 뉴스 주제",
-    icon: Sparkles,
-  },
-  {
     key: "profile",
     title: "나의 상황",
-    description: "현재 상태와 설명 방식",
+    description: "현재 상태",
     icon: UserRoundCog,
   },
   {
-    key: "role",
-    title: "나와 가까운 분야",
-    description: "뉴스를 볼 때 기준이 되는 역할",
+    key: "work",
+    title: "내 직무/산업",
+    description: "나의 역할과 이어지는 산업",
     icon: BriefcaseBusiness,
   },
   {
-    key: "industry",
-    title: "세부 산업 관심",
-    description: "업무나 관심과 가까운 산업",
-    icon: Radar,
+    key: "interest",
+    title: "관심 이슈 및 설명 모드",
+    description: "이슈 주제와 설명 방식",
+    icon: Sparkles,
   },
   {
     key: "asset",
     title: "투자/자산 관심",
-    description: "관심 있는 자산과 시장",
+    description: "투자와 자산 관점에서 보고 싶은 시장",
     icon: WalletCards,
   },
 ];
@@ -108,6 +101,50 @@ const OPTION_LABELS = new Map<string, string>(
   ].map((option) => [option.code, option.label]),
 );
 
+const ASSET_PARENT_CODE_BY_GROUP_CODE: Record<string, string> = {
+  ASSET_DOMESTIC_STOCK: "ASSET_DOMESTIC_STOCK",
+  ASSET_US_GLOBAL_STOCK: "ASSET_GLOBAL_STOCK",
+  ASSET_CRYPTO: "ASSET_CRYPTO",
+  ASSET_COMMODITY_FX: "ASSET_FX_GOLD_COMMODITY",
+  ASSET_SAFE: "ASSET_BONDS_RATES_DEPOSITS",
+  ASSET_REAL_ESTATE: "ASSET_REAL_ESTATE_REITS",
+};
+
+const INTEREST_PARENT_CODE_BY_OPTION_CODE = new Map(
+  ADVANCED_INTEREST_GROUPS.flatMap((group) =>
+    group.options.map((option) => [option.code, group.code] as const),
+  ),
+);
+
+const ASSET_PARENT_CODE_BY_OPTION_CODE = new Map(
+  ADVANCED_ASSET_GROUPS.flatMap((group) =>
+    group.options.map(
+      (option) =>
+        [
+          option.code,
+          ASSET_PARENT_CODE_BY_GROUP_CODE[group.code] ?? group.code,
+        ] as const,
+    ),
+  ),
+);
+
+const INTEREST_CHILD_CODES_BY_PARENT_CODE = new Map(
+  ADVANCED_INTEREST_GROUPS.map(
+    (group) =>
+      [group.code, group.options.map((option) => option.code)] as const,
+  ),
+);
+
+const ASSET_CHILD_CODES_BY_PARENT_CODE = new Map(
+  ADVANCED_ASSET_GROUPS.map(
+    (group) =>
+      [
+        ASSET_PARENT_CODE_BY_GROUP_CODE[group.code] ?? group.code,
+        group.options.map((option) => option.code),
+      ] as const,
+  ),
+);
+
 function toCodes(options: SelectedOnboardingOption[] | undefined) {
   return options?.map((option) => option.code).filter(Boolean) ?? [];
 }
@@ -119,6 +156,36 @@ function toSelectedOptions(codes: string[], labels = OPTION_LABELS) {
   }));
 }
 
+function withParentCodes(
+  codes: string[],
+  parentCodeByOptionCode: Map<string, string>,
+) {
+  const normalizedCodes = new Set(codes);
+
+  codes.forEach((code) => {
+    const parentCode = parentCodeByOptionCode.get(code);
+    if (parentCode) {
+      normalizedCodes.add(parentCode);
+    }
+  });
+
+  return Array.from(normalizedCodes);
+}
+
+function removeParentOrChildCode(
+  codes: string[],
+  code: string,
+  childCodesByParentCode: Map<string, string[]>,
+) {
+  const childCodes = childCodesByParentCode.get(code);
+
+  if (!childCodes) {
+    return codes.filter((item) => item !== code);
+  }
+
+  return codes.filter((item) => item !== code && !childCodes.includes(item));
+}
+
 function settingsToDraft(settings: OnboardingSettings | null): OnboardingDraft {
   if (!settings) return EMPTY_DRAFT;
 
@@ -127,8 +194,14 @@ function settingsToDraft(settings: OnboardingSettings | null): OnboardingDraft {
     explanationLevel: settings.userProfile.explanationLevel ?? "GENERAL",
     roleCategoryCodes: toCodes(settings.jobCategories.roles),
     industryCategoryCodes: toCodes(settings.jobCategories.industries),
-    interestTopicCodes: toCodes(settings.interestTopics),
-    assetTopicCodes: toCodes(settings.assetTopics),
+    interestTopicCodes: withParentCodes(
+      toCodes(settings.interestTopics),
+      INTEREST_PARENT_CODE_BY_OPTION_CODE,
+    ),
+    assetTopicCodes: withParentCodes(
+      toCodes(settings.assetTopics),
+      ASSET_PARENT_CODE_BY_OPTION_CODE,
+    ),
   };
 }
 
@@ -145,8 +218,17 @@ function draftToSettings(
       roles: toSelectedOptions(draft.roleCategoryCodes, labels),
       industries: toSelectedOptions(draft.industryCategoryCodes, labels),
     },
-    interestTopics: toSelectedOptions(draft.interestTopicCodes, labels),
-    assetTopics: toSelectedOptions(draft.assetTopicCodes, labels),
+    interestTopics: toSelectedOptions(
+      withParentCodes(
+        draft.interestTopicCodes,
+        INTEREST_PARENT_CODE_BY_OPTION_CODE,
+      ),
+      labels,
+    ),
+    assetTopics: toSelectedOptions(
+      withParentCodes(draft.assetTopicCodes, ASSET_PARENT_CODE_BY_OPTION_CODE),
+      labels,
+    ),
   };
 }
 
@@ -163,6 +245,32 @@ function toggleRoleCode(codes: string[], code: string) {
 
   const withoutNone = codes.filter((item) => item !== "ROLE_NONE");
   return toggleCode(withoutNone, code);
+}
+
+function toggleParentCode(
+  codes: string[],
+  parentCode: string,
+  childCodes: string[],
+) {
+  if (codes.includes(parentCode)) {
+    return codes.filter(
+      (item) => item !== parentCode && !childCodes.includes(item),
+    );
+  }
+
+  return [...codes, parentCode];
+}
+
+function toggleChildCodeWithParent(
+  codes: string[],
+  code: string,
+  parentCode: string,
+) {
+  if (codes.includes(code)) {
+    return codes.filter((item) => item !== code);
+  }
+
+  return Array.from(new Set([...codes, parentCode, code]));
 }
 
 function summarizeLabels(labels: string[], fallback = "추가하기") {
@@ -211,31 +319,53 @@ function OptionGroups({
   groups,
   selectedCodes,
   onToggle,
+  getParentCode,
+  onToggleParent,
 }: {
   groups: OnboardingGroup[];
   selectedCodes: string[];
-  onToggle: (code: string) => void;
+  onToggle: (code: string, group: OnboardingGroup) => void;
+  getParentCode?: (group: OnboardingGroup) => string;
+  onToggleParent?: (group: OnboardingGroup) => void;
 }) {
   return (
     <div className="space-y-6">
-      {groups.map((group) => (
-        <section key={group.code} className="space-y-3">
-          <div className="flex items-center gap-3">
-            <h4 className="text-lg font-bold text-white">{group.title}</h4>
-            <span className="h-px flex-1 bg-white/10" />
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {group.options.map((option) => (
-              <OptionChip
-                key={option.code}
-                option={option}
-                selected={selectedCodes.includes(option.code)}
-                onClick={() => onToggle(option.code)}
-              />
-            ))}
-          </div>
-        </section>
-      ))}
+      {groups.map((group) => {
+        const parentCode = getParentCode?.(group);
+
+        return (
+          <section key={group.code} className="space-y-3">
+            <div className="flex items-center gap-3">
+              <h4 className="flex items-center gap-2 text-lg font-bold text-white">
+                {group.emoji ? (
+                  <span className="text-xl leading-none" aria-hidden="true">
+                    {group.emoji}
+                  </span>
+                ) : null}
+                <span>{group.title}</span>
+              </h4>
+              <span className="h-px flex-1 bg-white/10" />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {parentCode && onToggleParent ? (
+                <OptionChip
+                  option={{ code: parentCode, label: "전체" }}
+                  selected={selectedCodes.includes(parentCode)}
+                  onClick={() => onToggleParent(group)}
+                />
+              ) : null}
+              {group.options.map((option) => (
+                <OptionChip
+                  key={option.code}
+                  option={option}
+                  selected={selectedCodes.includes(option.code)}
+                  onClick={() => onToggle(option.code, group)}
+                />
+              ))}
+            </div>
+          </section>
+        );
+      })}
     </div>
   );
 }
@@ -278,20 +408,18 @@ export function OnboardingPreferencesSection({
 
   const summaries = useMemo(
     () => ({
-      interest: summarizeLabels(
-        selectedLabels(draft.interestTopicCodes, optionLabels),
-      ),
       profile: summarizeLabels(
+        [optionLabels.get(draft.careerStatus)].filter(Boolean) as string[],
+      ),
+      work: summarizeLabels([
+        ...selectedLabels(draft.roleCategoryCodes, optionLabels),
+        ...selectedLabels(draft.industryCategoryCodes, optionLabels),
+      ]),
+      interest: summarizeLabels(
         [
-          optionLabels.get(draft.careerStatus),
+          ...selectedLabels(draft.interestTopicCodes, optionLabels),
           optionLabels.get(draft.explanationLevel),
         ].filter(Boolean) as string[],
-      ),
-      role: summarizeLabels(
-        selectedLabels(draft.roleCategoryCodes, optionLabels),
-      ),
-      industry: summarizeLabels(
-        selectedLabels(draft.industryCategoryCodes, optionLabels),
       ),
       asset: summarizeLabels(
         selectedLabels(draft.assetTopicCodes, optionLabels),
@@ -303,21 +431,21 @@ export function OnboardingPreferencesSection({
   const activeMeta = SECTION_META.find((meta) => meta.key === activeSection);
 
   const activeSelectedOptions = useMemo(() => {
+    if (activeSection === "work") {
+      return [
+        ...selectedOptions(draft.roleCategoryCodes, optionLabels),
+        ...selectedOptions(draft.industryCategoryCodes, optionLabels),
+      ];
+    }
     if (activeSection === "interest") {
       return selectedOptions(draft.interestTopicCodes, optionLabels);
-    }
-    if (activeSection === "role") {
-      return selectedOptions(draft.roleCategoryCodes, optionLabels);
-    }
-    if (activeSection === "industry") {
-      return selectedOptions(draft.industryCategoryCodes, optionLabels);
     }
     if (activeSection === "asset") {
       return selectedOptions(draft.assetTopicCodes, optionLabels);
     }
     if (activeSection === "profile") {
       return selectedOptions(
-        [draft.careerStatus, draft.explanationLevel].filter(Boolean),
+        [draft.careerStatus].filter(Boolean),
         optionLabels,
       );
     }
@@ -333,7 +461,8 @@ export function OnboardingPreferencesSection({
     ) {
       toast({
         title: "필수 개인화 정보가 필요해요",
-        description: "나의 상황, 가까운 분야, 관심 이슈, 설명 방식을 확인해주세요.",
+        description:
+          "나의 상황, 내 직무/산업, 관심 이슈, 설명 방식을 확인해주세요.",
       });
       return;
     }
@@ -342,16 +471,16 @@ export function OnboardingPreferencesSection({
       await saveSettings(draftToSettings(draft, optionLabels));
       setActiveSection(null);
       toast({
-        title: "온보딩 정보 저장 완료",
-        description: "마이페이지의 개인화 정보가 업데이트됐어요.",
+        title: "개인화 설정 저장 완료",
+        description: "이슈 추천 기준이 업데이트됐어요.",
       });
     } catch (err) {
       toast({
-        title: "온보딩 정보 저장 실패",
+        title: "개인화 설정 저장 실패",
         description:
           err instanceof Error
             ? err.message
-            : "온보딩 정보 저장에 실패했습니다.",
+            : "개인화 설정 저장에 실패했습니다.",
       });
     }
   };
@@ -362,17 +491,7 @@ export function OnboardingPreferencesSection({
   };
 
   const handleRemoveActiveOption = (code: string) => {
-    if (activeSection === "interest") {
-      setDraft((current) => ({
-        ...current,
-        interestTopicCodes: current.interestTopicCodes.filter(
-          (item) => item !== code,
-        ),
-      }));
-      return;
-    }
-
-    if (activeSection === "role") {
+    if (activeSection === "work" && code.startsWith("ROLE_")) {
       setDraft((current) => ({
         ...current,
         roleCategoryCodes: current.roleCategoryCodes.filter(
@@ -382,7 +501,7 @@ export function OnboardingPreferencesSection({
       return;
     }
 
-    if (activeSection === "industry") {
+    if (activeSection === "work" && code.startsWith("INDUSTRY_")) {
       setDraft((current) => ({
         ...current,
         industryCategoryCodes: current.industryCategoryCodes.filter(
@@ -392,11 +511,25 @@ export function OnboardingPreferencesSection({
       return;
     }
 
+    if (activeSection === "interest") {
+      setDraft((current) => ({
+        ...current,
+        interestTopicCodes: removeParentOrChildCode(
+          current.interestTopicCodes,
+          code,
+          INTEREST_CHILD_CODES_BY_PARENT_CODE,
+        ),
+      }));
+      return;
+    }
+
     if (activeSection === "asset") {
       setDraft((current) => ({
         ...current,
-        assetTopicCodes: current.assetTopicCodes.filter(
-          (item) => item !== code,
+        assetTopicCodes: removeParentOrChildCode(
+          current.assetTopicCodes,
+          code,
+          ASSET_CHILD_CODES_BY_PARENT_CODE,
         ),
       }));
     }
@@ -407,26 +540,96 @@ export function OnboardingPreferencesSection({
 
     if (activeSection === "profile") {
       return (
-        <div className="space-y-6">
+        <div className="flex flex-wrap gap-2">
+          {CAREER_STATUS_OPTIONS.map((option) => (
+            <OptionChip
+              key={option.code}
+              option={option}
+              selected={draft.careerStatus === option.code}
+              onClick={() =>
+                setDraft((current) => ({
+                  ...current,
+                  careerStatus: option.code,
+                }))
+              }
+            />
+          ))}
+        </div>
+      );
+    }
+
+    if (activeSection === "work") {
+      return (
+        <div className="space-y-7">
           <section className="space-y-3">
-            <h4 className="text-lg font-bold text-white">나의 상황</h4>
+            <h4 className="text-lg font-bold text-white">나와 가까운 분야</h4>
             <div className="flex flex-wrap gap-2">
-              {CAREER_STATUS_OPTIONS.map((option) => (
+              {ROLE_OPTIONS.map((option) => (
                 <OptionChip
                   key={option.code}
                   option={option}
-                  selected={draft.careerStatus === option.code}
+                  selected={draft.roleCategoryCodes.includes(option.code)}
                   onClick={() =>
                     setDraft((current) => ({
                       ...current,
-                      careerStatus: option.code,
+                      roleCategoryCodes: toggleRoleCode(
+                        current.roleCategoryCodes,
+                        option.code,
+                      ),
                     }))
                   }
                 />
               ))}
             </div>
           </section>
-          <section className="space-y-3">
+
+          <OptionGroups
+            groups={ADVANCED_INDUSTRY_GROUPS}
+            selectedCodes={draft.industryCategoryCodes}
+            onToggle={(code) =>
+              setDraft((current) => ({
+                ...current,
+                industryCategoryCodes: toggleCode(
+                  current.industryCategoryCodes,
+                  code,
+                ),
+              }))
+            }
+          />
+        </div>
+      );
+    }
+
+    if (activeSection === "interest") {
+      return (
+        <div className="space-y-7">
+          <OptionGroups
+            groups={ADVANCED_INTEREST_GROUPS}
+            selectedCodes={draft.interestTopicCodes}
+            getParentCode={(group) => group.code}
+            onToggleParent={(group) =>
+              setDraft((current) => ({
+                ...current,
+                interestTopicCodes: toggleParentCode(
+                  current.interestTopicCodes,
+                  group.code,
+                  group.options.map((option) => option.code),
+                ),
+              }))
+            }
+            onToggle={(code, group) =>
+              setDraft((current) => ({
+                ...current,
+                interestTopicCodes: toggleChildCodeWithParent(
+                  current.interestTopicCodes,
+                  code,
+                  group.code,
+                ),
+              }))
+            }
+          />
+
+          <section className="space-y-3 border-t border-white/10 pt-5">
             <h4 className="text-lg font-bold text-white">설명 방식</h4>
             <div className="flex flex-wrap gap-2">
               {EXPLANATION_LEVEL_OPTIONS.map((option) => (
@@ -448,82 +651,54 @@ export function OnboardingPreferencesSection({
       );
     }
 
-    if (activeSection === "role") {
-      return (
-        <div className="flex flex-wrap gap-2">
-          {ROLE_OPTIONS.map((option) => (
-            <OptionChip
-              key={option.code}
-              option={option}
-              selected={draft.roleCategoryCodes.includes(option.code)}
-              onClick={() =>
-                setDraft((current) => ({
-                  ...current,
-                  roleCategoryCodes: toggleRoleCode(
-                    current.roleCategoryCodes,
-                    option.code,
-                  ),
-                }))
-              }
-            />
-          ))}
-        </div>
-      );
-    }
-
-    if (activeSection === "industry") {
-      return (
-        <OptionGroups
-          groups={ADVANCED_INDUSTRY_GROUPS}
-          selectedCodes={draft.industryCategoryCodes}
-          onToggle={(code) =>
-            setDraft((current) => ({
-              ...current,
-              industryCategoryCodes: toggleCode(
-                current.industryCategoryCodes,
-                code,
-              ),
-            }))
-          }
-        />
-      );
-    }
-
     if (activeSection === "asset") {
       return (
         <OptionGroups
           groups={ADVANCED_ASSET_GROUPS}
           selectedCodes={draft.assetTopicCodes}
-          onToggle={(code) =>
+          getParentCode={(group) =>
+            ASSET_PARENT_CODE_BY_GROUP_CODE[group.code] ?? group.code
+          }
+          onToggleParent={(group) => {
+            const parentCode =
+              ASSET_PARENT_CODE_BY_GROUP_CODE[group.code] ?? group.code;
+
             setDraft((current) => ({
               ...current,
-              assetTopicCodes: toggleCode(current.assetTopicCodes, code),
-            }))
-          }
+              assetTopicCodes: toggleParentCode(
+                current.assetTopicCodes,
+                parentCode,
+                group.options.map((option) => option.code),
+              ),
+            }));
+          }}
+          onToggle={(code, group) => {
+            const parentCode =
+              ASSET_PARENT_CODE_BY_GROUP_CODE[group.code] ?? group.code;
+
+            setDraft((current) => ({
+              ...current,
+              assetTopicCodes: toggleChildCodeWithParent(
+                current.assetTopicCodes,
+                code,
+                parentCode,
+              ),
+            }));
+          }}
         />
       );
     }
 
-    return (
-      <OptionGroups
-        groups={ADVANCED_INTEREST_GROUPS}
-        selectedCodes={draft.interestTopicCodes}
-        onToggle={(code) =>
-          setDraft((current) => ({
-            ...current,
-            interestTopicCodes: toggleCode(current.interestTopicCodes, code),
-          }))
-        }
-      />
-    );
+    return null;
   };
 
   return (
     <section className="space-y-4">
       <div>
-        <h3 className="text-2xl font-bold text-white">온보딩 정보</h3>
+        <h3 className="text-2xl font-bold text-white">이슈 개인화 설정</h3>
         <p className="mt-1 text-sm text-white/45">
-          처음 고른 개인화 기준을 확인하고, 더 자세한 관심 분야를 조정할 수 있어요.
+          처음 고른 기준을 확인하고, 내 상황과 직무/산업, 관심 이슈와 자산
+          관점을 더 자세히 조정할 수 있어요.
         </p>
       </div>
 
@@ -620,7 +795,7 @@ export function OnboardingPreferencesSection({
                 ))
               ) : (
                 <p className="py-2 text-sm font-semibold text-white/35">
-                  아직 선택한 항목이 없습니다.
+                  선택하지 않아도 괜찮아요. 필요할 때 추가해보세요.
                 </p>
               )}
             </div>
