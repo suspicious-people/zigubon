@@ -266,6 +266,9 @@ class Settings:
     clustering_visualization_enabled: bool = (
         os.getenv("CLUSTERING_VISUALIZATION_ENABLED", "false").lower() == "true"
     )
+    clustering_labeling_enabled: bool = (
+        os.getenv("CLUSTERING_LABELING_ENABLED", "false").lower() == "true"
+    )
     pipeline_scheduler_enabled: bool = (
         os.getenv("PIPELINE_SCHEDULER_ENABLED", "false").lower() == "true"
     )

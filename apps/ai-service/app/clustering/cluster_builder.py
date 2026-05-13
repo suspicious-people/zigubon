@@ -134,26 +134,36 @@ def _run_bertopic(
 ) -> tuple[BERTopic, list[int], list[ClusterResult]]:
 
     stop_words = STOPS_DICT.get(lang_code, None)
-    vectorizer_model = CountVectorizer(
-        stop_words=stop_words,
-        min_df=2,       # 2개 이상 문서에 등장한 단어만 (1회성 노이즈 제거)
-        max_df=0.90,    # 90% 이상 문서에 등장하는 단어 제거 (상투어)
-    )
 
     umap_model = UMAP(n_components=5, n_neighbors=15, min_dist=0.0, metric="cosine", random_state=42)
     hdbscan_model = HDBSCAN(min_cluster_size=min_cluster_size, metric="euclidean", cluster_selection_method="eom",
                             prediction_data=True)
 
-    topic_model = BERTopic(
-        umap_model=umap_model,
-        hdbscan_model=hdbscan_model,
-        vectorizer_model=vectorizer_model,
-        language="multilingual",
-        calculate_probabilities=False,
-        verbose=False,
-    )
+    def _make_topic_model(min_df: int) -> BERTopic:
+        vectorizer = CountVectorizer(
+            stop_words=stop_words,
+            min_df=min_df,
+            max_df=0.90,
+        )
+        return BERTopic(
+            umap_model=umap_model,
+            hdbscan_model=hdbscan_model,
+            vectorizer_model=vectorizer,
+            language="multilingual",
+            calculate_probabilities=False,
+            verbose=False,
+        )
 
-    topics, _ = topic_model.fit_transform(texts, embeddings)
+    topic_model = _make_topic_model(min_df=2)
+    try:
+        topics, _ = topic_model.fit_transform(texts, embeddings)
+    except ValueError as e:
+        if "max_df" not in str(e):
+            raise
+        # 클러스터 수가 너무 적어 max_df < min_df 충돌 → min_df=1로 재시도
+        logger.warning("[cluster] %s CountVectorizer 파라미터 충돌 (클러스터 수 부족) — min_df=1로 재시도", country_name)
+        topic_model = _make_topic_model(min_df=1)
+        topics, _ = topic_model.fit_transform(texts, embeddings)
 
     # -1은 어느 클러스터에도 속하지 않는 노이즈 기사 → 제외
     topic_counts = Counter(t for t in topics if t != -1)

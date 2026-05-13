@@ -67,16 +67,18 @@ def bulk_insert_articles(
     return saved
 
 
-def get_raw_articles_for_clustering(conn, limit=2000):
+def get_raw_articles_for_clustering(conn):
     """
     최근 완료된(COMPLETED) 파이프라인 6개의 시간 범위를 계산하여
     그 시간 이후에 수집된 모든 기사(RAW + CLUSTERED)를 가져옵니다.
-    매 실행마다 최근 6개 파이프라인 윈도우 전체를 재군집화합니다.
+    LIMIT 없이 윈도우 내 전체 기사를 반환합니다.
+    (6개 파이프라인 윈도우가 자연스러운 범위 제한 역할을 합니다)
     """
     # 쿼리 설명:
     # 1. target_time: pipeline_runs 테이블에서 성공한 최근 6번째 실행의 시각을 찾음
     # 2. COALESCE: 만약 실행 기록이 6개보다 적으면 아주 옛날 시각('1970-01-01')을 사용
     # 3. processing_status 필터 없음 — 윈도우 내 모든 기사를 군집화 대상으로 포함
+    # 4. LIMIT 없음 — 국가별 기사 수 불균형으로 소수 국가가 잘리는 문제 방지
     query = """
         WITH target_time AS (
             SELECT created_at
@@ -99,7 +101,6 @@ def get_raw_articles_for_clustering(conn, limit=2000):
         LEFT JOIN news_sources ns ON a.source_id = ns.id
         WHERE collected_at >= COALESCE((SELECT created_at FROM target_time), '1970-01-01'::timestamp)
         ORDER BY published_at DESC
-        LIMIT %s
     """
 
     articles_data = []
@@ -126,7 +127,7 @@ def get_raw_articles_for_clustering(conn, limit=2000):
         for i, (run_id, run_time) in enumerate(recent_runs, start=1):
             logger.info("  포함 파이프라인 %d: id=%s (%s)", i, run_id, run_time.strftime("%Y-%m-%d %H:%M"))
 
-        cur.execute(query, (limit,))
+        cur.execute(query)
         rows = cur.fetchall()
 
         for row in rows:

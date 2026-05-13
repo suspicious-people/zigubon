@@ -155,20 +155,21 @@ def build_sub_clusters(articles: list, embeddings: np.ndarray):
 
     return {k: v for k, v in clusters.items() if len(v) >= 2}
 
-async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000, run_id: int | None = None):
+async def run_clustering_pipeline(min_article_count: int = 50, run_id: int | None = None):
     pipeline_start = time.perf_counter()
     logger.info("[pipeline] 비동기 통합 파이프라인 시작")
     COUNTRY_MAP = COUNTRY_NAME_BY_LANGUAGE
     COUNTRY_ISO_MAP = {"ko": "KR", "ja": "JP", "en": "US", "ar": "SA"}
 
     from app.core.config import settings
-    vis_enabled = settings.clustering_visualization_enabled
+    vis_enabled   = settings.clustering_visualization_enabled
+    label_enabled = settings.clustering_labeling_enabled
 
     gemini = GeminiClient()
     gnews_fetcher = GNewsFetcher(max_results=50)
 
     with get_connection() as conn:
-        raw_data = get_raw_articles_for_clustering(conn, limit=limit)
+        raw_data = get_raw_articles_for_clustering(conn)
         if not raw_data or len(raw_data) < min_article_count:
             logger.info("[pipeline] 중단: 기사 수 부족.")
             return None
@@ -197,14 +198,13 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
         cluster_output = build_issue_clusters(grouped_articles, embeddings_dict)
         logger.info("[3단계] 1차 클러스터링 완료 (소요: %s)", _fmt(time.perf_counter() - t))
 
-        from datetime import datetime as _dt
-        vis_run_dir = _dt.now().strftime("%Y%m%d_%H%M") if vis_enabled else None
-
         try:
             with conn.cursor() as cur:
                 from app.db.repos.issue_repo import create_pipeline_run
+                from datetime import datetime as _dt
                 if run_id is None:
                     run_id = create_pipeline_run(cur)
+                vis_run_dir = _dt.now().strftime(f"%Y%m%d_PL{run_id}_%H%M") if vis_enabled else None
                 total_article_count = 0
                 for country_code, data in cluster_output.items():
                     country_start = time.perf_counter()
@@ -382,6 +382,8 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
                             "embs": cur_embs.copy(),
                             "sub_topics": sub_topics_arr,
                             "sub_topic_titles": sub_topic_titles_vis,
+                            "topic_id": issue_data.topic_id,
+                            "original_count": len(issue_data.article_indices),
                         })
 
                         # 1. 일단 모든 기사에 대해 ROOT 중심점 기준 유사도 계산
@@ -412,7 +414,13 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
                                 score = final_scores[i]  # 제대로 계산된 점수 할당!
 
                                 article_emb_data.append((cur_embs[i].tolist(), str(art.id)))
-                                issue_mapping_data.append((str(assigned_id), str(art.id), score))
+
+                                # ROOT에 항상 저장 (100개 전부 ROOT로 조회 가능하도록)
+                                issue_mapping_data.append((str(root_id), str(art.id), score))
+
+                                # SUB에 배정된 기사면 SUB에도 추가 저장
+                                if assigned_id != root_id:
+                                    issue_mapping_data.append((str(assigned_id), str(art.id), score))
 
                             # 임베딩 업데이트
                         if article_emb_data:
@@ -456,6 +464,23 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
                         except Exception as e:
                             logger.warning("[visualizer] 시각화 생성 실패 (무시하고 진행): %s", e)
 
+                    # 수동 라벨링 도구 생성
+                    if label_enabled:
+                        try:
+                            from app.clustering.labeler import generate_labeling_tool
+                            generate_labeling_tool(
+                                articles=grouped_articles[country_code],
+                                embeddings=embeddings_dict[country_code],
+                                topics=cluster_output[country_code]["topics"],
+                                topic_titles=vis_topic_titles,
+                                country_name=COUNTRY_MAP.get(country_code, country_code.upper()),
+                                run_id=run_id,
+                                run_dir=vis_run_dir,
+                                second_data=second_vis_data,
+                            )
+                        except Exception as e:
+                            logger.warning("[labeler] 라벨링 도구 생성 실패 (무시하고 진행): %s", e)
+
                     logger.info("[pipeline] [%s] 전체 처리 완료 (소요: %s)", country_code, _fmt(time.perf_counter() - country_start))
 
         except Exception as e:
@@ -475,7 +500,7 @@ if __name__ == "__main__":
 
     try:
         # asyncio.run을 사용하여 최상위에서 한 번만 호출
-        result, actual_run_id = asyncio.run(run_clustering_pipeline(limit=3000, min_article_count=50))
+        result, actual_run_id = asyncio.run(run_clustering_pipeline(min_article_count=50))
 
         if result:
             with get_connection() as conn:
