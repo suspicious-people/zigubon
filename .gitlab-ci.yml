@@ -96,17 +96,29 @@ backend-validate:
   stage: validate
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'   # 모든 MR에서 실행 (feature→develop, develop→master 포함)
-      variables:
-        BACKEND_CACHE_POLICY: pull
-    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH != "master"'
+      changes:
+        - apps/backend/**/*
+        - infra/compose/docker-compose.server-a.yml
+        - infra/compose/docker-compose.server-b.yml
+        - .gitlab-ci.yml
       variables:
         BACKEND_CACHE_POLICY: pull-push
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH != "master"'
+      changes:
+        - apps/backend/**/*
+        - infra/compose/docker-compose.server-a.yml
+        - infra/compose/docker-compose.server-b.yml
+        - .gitlab-ci.yml
+      variables:
+        BACKEND_CACHE_POLICY: pull-push
+    - when: never
   script:
-    - ./gradlew test --parallel
+    - ./gradlew test --parallel --build-cache
   cache:
     key:
       files:
         - apps/backend/build.gradle
+        - apps/backend/gradle/wrapper/gradle-wrapper.properties
     paths:
       - apps/backend/.gradle/caches/
       - apps/backend/.gradle/wrapper/
