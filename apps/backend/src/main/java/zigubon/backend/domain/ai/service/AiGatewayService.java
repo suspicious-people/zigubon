@@ -25,12 +25,14 @@ import zigubon.backend.domain.ai.dto.request.AiChatIntentRequest;
 import zigubon.backend.domain.ai.dto.request.AiChatSpeechRequest;
 import zigubon.backend.domain.ai.dto.request.AiNewsSummaryRequest;
 import zigubon.backend.domain.ai.dto.request.AiGeneralQaRequest;
+import zigubon.backend.domain.ai.dto.request.AiIssueRelatedVideosRequest;
 import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest;
 import zigubon.backend.domain.ai.dto.request.AiWeatherQaRequest;
 import zigubon.backend.domain.ai.dto.request.AiWeatherSpeechSummaryRequest;
 import zigubon.backend.domain.ai.dto.response.AiChatIntentResponse;
 import zigubon.backend.domain.ai.dto.response.AiNewsSummaryResponse;
 import zigubon.backend.domain.ai.dto.response.AiGeneralQaResponse;
+import zigubon.backend.domain.ai.dto.response.AiIssueRelatedVideosResponse;
 import zigubon.backend.domain.ai.dto.response.AiPersonalizedIssueSummaryResponse;
 import zigubon.backend.domain.ai.dto.response.AiWeatherQaResponse;
 import zigubon.backend.domain.ai.dto.response.AiWeatherSpeechSummaryResponse;
@@ -53,6 +55,8 @@ public class AiGatewayService {
   private static final String REQUEST_TYPE_NEWS_SUMMARY = "NEWS_SUMMARY";
   private static final String REQUEST_TYPE_WEATHER_QA = "WEATHER_QA";
   private static final String REQUEST_TYPE_GENERAL_QA = "GENERAL_QA";
+  private static final String REQUEST_TYPE_ISSUE_RELATED_VIDEOS =
+    "ISSUE_RELATED_VIDEOS";
   private static final String REQUEST_TYPE_PERSONALIZED_ISSUE_SUMMARY =
     "PERSONALIZED_ISSUE_SUMMARY";
   private static final String TTS_CACHE_MODEL_SCOPE = "ai-service";
@@ -699,6 +703,102 @@ public class AiGatewayService {
         exception.getMessage()
       );
       throw new BusinessException(AiErrorCode.AI_UPSTREAM_ERROR);
+    }
+  }
+
+  public AiIssueRelatedVideosResponse findIssueRelatedVideos(
+    AiIssueRelatedVideosRequest payload,
+    String requestId,
+    String traceId,
+    String userId
+  ) {
+    if (payload == null || payload.issueTitle() == null || payload.issueTitle().isBlank()) {
+      return AiIssueRelatedVideosResponse.empty();
+    }
+
+    String normalizedRequestId = normalizeOrDefault(
+      requestId,
+      "ai-" + UUID.randomUUID()
+    );
+    String normalizedTraceId = normalizeOrDefault(traceId, normalizedRequestId);
+    String normalizedUserId = normalizeOrDefault(userId, DEFAULT_USER_ID);
+    long startedAt = System.currentTimeMillis();
+
+    log.info(
+      "[ai-gateway] request_received requestId={} userId={} requestType={} traceId={} issueId={} titleLength={}",
+      normalizedRequestId,
+      normalizedUserId,
+      REQUEST_TYPE_ISSUE_RELATED_VIDEOS,
+      normalizedTraceId,
+      payload.issueId(),
+      payload.issueTitle().length()
+    );
+
+    try {
+      AiIssueRelatedVideosResponse response = restClient
+        .post()
+        .uri(aiServiceUrlResolver.buildUrl("/chat/issue-related-videos"))
+        .contentType(MediaType.APPLICATION_JSON)
+        .accept(MediaType.APPLICATION_JSON)
+        .header(HEADER_REQUEST_ID, normalizedRequestId)
+        .header(HEADER_TRACE_ID, normalizedTraceId)
+        .header(HEADER_USER_ID, normalizedUserId)
+        .header(HEADER_AI_REQUEST_TYPE, REQUEST_TYPE_ISSUE_RELATED_VIDEOS)
+        .body(payload)
+        .retrieve()
+        .body(AiIssueRelatedVideosResponse.class);
+
+      if (response == null) {
+        return AiIssueRelatedVideosResponse.empty();
+      }
+
+      log.info(
+        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result=success elapsedMs={} videos={}",
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_ISSUE_RELATED_VIDEOS,
+        normalizedTraceId,
+        System.currentTimeMillis() - startedAt,
+        response.videos().size()
+      );
+
+      return response;
+    } catch (RestClientResponseException exception) {
+      log.warn(
+        LOG_UPSTREAM_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_ISSUE_RELATED_VIDEOS,
+        normalizedTraceId,
+        exception.getStatusCode().value(),
+        System.currentTimeMillis() - startedAt,
+        summarizeErrorMessage(exception.getResponseBodyAsString())
+      );
+      return AiIssueRelatedVideosResponse.empty();
+    } catch (ResourceAccessException exception) {
+      boolean timeout = isTimeout(exception);
+      log.warn(
+        LOG_CONNECTION_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_ISSUE_RELATED_VIDEOS,
+        normalizedTraceId,
+        timeout ? RESULT_TIMEOUT : RESULT_CONNECTION_ERROR,
+        System.currentTimeMillis() - startedAt,
+        exception.getMessage()
+      );
+      return AiIssueRelatedVideosResponse.empty();
+    } catch (RestClientException exception) {
+      log.warn(
+        LOG_REST_CLIENT_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_ISSUE_RELATED_VIDEOS,
+        normalizedTraceId,
+        System.currentTimeMillis() - startedAt,
+        exception.getMessage()
+      );
+      return AiIssueRelatedVideosResponse.empty();
     }
   }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type PointerEvent } from "react";
-import { Globe2, Minus, Sparkles, X } from "lucide-react";
+import { Globe2, Minus, Sparkles, Trash2, X } from "lucide-react";
 import { parseChatIntentWithAi } from "@/features/main/components/chatbot/ai/chatbot.ai.api";
 import {
   isIssueOverrideNeeded,
@@ -58,7 +58,8 @@ import { useUiStore } from "@/store/ui-store";
 
 const AI_INTENT_CONFIDENCE_THRESHOLD = 0.6;
 const WEATHER_HISTORY_LIMIT = 10;
-const CHATBOT_SESSION_STORAGE_KEY = "earth:main-chatbot-session:v1";
+const CHATBOT_SESSION_SCHEMA_VERSION = 2;
+const CHATBOT_SESSION_STORAGE_KEY = `earth:main-chatbot-session:v${CHATBOT_SESSION_SCHEMA_VERSION}`;
 const CHATBOT_SESSION_MAX_AGE_MS = 30 * 60 * 1000;
 const CHATBOT_SESSION_MESSAGE_LIMIT = 50;
 const MINIMIZED_CHATBOT_SIZE = 64;
@@ -78,7 +79,7 @@ type PendingCountryChoice = {
 };
 
 type StoredChatbotSession = {
-  version: 1;
+  version: typeof CHATBOT_SESSION_SCHEMA_VERSION;
   savedAt: number;
   input: string;
   messages: ChatMessage[];
@@ -133,7 +134,20 @@ function sanitizeStoredMessages(messages: ChatMessage[]) {
     .filter((message) => message.status !== "typing")
     .slice(-CHATBOT_SESSION_MESSAGE_LIMIT);
 
-  return cleaned.length > 0 ? cleaned : INITIAL_MESSAGES;
+  if (cleaned.length === 0) {
+    return INITIAL_MESSAGES;
+  }
+
+  return cleaned.map((message) => {
+    if (message.id !== "chatbot-welcome") {
+      return message;
+    }
+
+    return {
+      ...INITIAL_MESSAGES[0],
+      id: message.id,
+    };
+  });
 }
 
 function isStoredChatbotSession(value: unknown): value is StoredChatbotSession {
@@ -141,7 +155,7 @@ function isStoredChatbotSession(value: unknown): value is StoredChatbotSession {
 
   const candidate = value as Partial<StoredChatbotSession>;
   return (
-    candidate.version === 1 &&
+    candidate.version === CHATBOT_SESSION_SCHEMA_VERSION &&
     typeof candidate.savedAt === "number" &&
     Array.isArray(candidate.messages) &&
     candidate.chatLlmContext !== null &&
@@ -190,6 +204,7 @@ function saveStoredChatbotSession(snapshot: StoredChatbotSession) {
       CHATBOT_SESSION_STORAGE_KEY,
       JSON.stringify({
         ...snapshot,
+        version: CHATBOT_SESSION_SCHEMA_VERSION,
         messages: sanitizeStoredMessages(snapshot.messages),
         recentWeatherHistory: snapshot.recentWeatherHistory.slice(
           -WEATHER_HISTORY_LIMIT,
@@ -406,7 +421,7 @@ export function MainChatbotPanel() {
     }
 
     saveStoredChatbotSession({
-      version: 1,
+      version: CHATBOT_SESSION_SCHEMA_VERSION,
       savedAt: Date.now(),
       input,
       messages,
@@ -702,6 +717,7 @@ export function MainChatbotPanel() {
   const createBotMessageFromReply = (reply: ChatbotReply) =>
     createMessage("bot", reply.text, reply.actions, {
       exampleCards: reply.exampleCards,
+      relatedVideos: reply.relatedVideos,
       speechText: reply.speechText,
     });
 
@@ -724,7 +740,7 @@ export function MainChatbotPanel() {
 
     setMessages((current) => {
       if (options?.resetMessagesBeforeAppend) {
-        return [...INITIAL_MESSAGES, userMessage, botMessage];
+        return INITIAL_MESSAGES;
       }
 
       if (!pendingBotMessageId) {
@@ -842,9 +858,12 @@ export function MainChatbotPanel() {
       ) => {
         const result = await runIntent(intent, traceId, options);
         setPendingCountryChoice(getPendingCountryChoiceFromIntent(intent));
+        const shouldForceClearSpeechFeedback =
+          result.resetMessagesBeforeAppend &&
+          (source === "VOICE" || voiceBridge.isVoiceMode);
 
         await appendBotReply(result.botReply, mode, {
-          forceSpeech: result.forceSpeech,
+          forceSpeech: result.forceSpeech || shouldForceClearSpeechFeedback,
           resetMessagesBeforeAppend: result.resetMessagesBeforeAppend,
         });
       };
@@ -1071,6 +1090,13 @@ export function MainChatbotPanel() {
   const handleSubmit = () => {
     void submitChatRequest({
       message: input,
+      source: "TEXT",
+    });
+  };
+
+  const handleClearChatMessages = () => {
+    void submitChatRequest({
+      message: "채팅 기록 정리해줘",
       source: "TEXT",
     });
   };
@@ -1362,6 +1388,16 @@ export function MainChatbotPanel() {
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={handleClearChatMessages}
+                disabled={isSubmitting}
+                className="rounded-full border border-white/10 bg-white/5 p-2 text-white/75 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                aria-label="채팅 기록 정리"
+                title="채팅 기록 정리"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
               <button
                 type="button"
                 onClick={handleMinimizePanel}

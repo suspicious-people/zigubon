@@ -18,9 +18,9 @@ export function buildIssueCapabilityReply(
     .join(", ");
 
   return {
-    text: `네, 지원하는 국가라면 특정 날짜 기준 이슈를 물어볼 수 있어요.\n\n현재 이슈를 확인할 수 있는 국가는 ${countryNames}입니다.\n\n예를 들어 "어제 미국 이슈 알려줘", "4월 30일 일본 주요 이슈 보여줘"처럼 날짜와 나라를 함께 말해 주세요. 미래 날짜는 아직 수집 데이터가 없어서 오늘 또는 과거 날짜만 안내할 수 있어요.`,
+    text: `네, 지원하는 국가라면 특정 날짜나 시간 기준 이슈를 물어볼 수 있어요.\n\n현재 이슈를 확인할 수 있는 국가는 ${countryNames}입니다.\n\n예를 들어 "2시간 전 일본 이슈 알려줘", "어제 미국 이슈 알려줘", "4월 30일 일본 주요 이슈 보여줘"처럼 시간/날짜와 나라를 함께 말해 주세요. 미래 날짜는 아직 수집 데이터가 없어서 오늘 또는 과거 날짜만 안내할 수 있어요.`,
     speechText:
-      "네, 지원하는 국가라면 특정 날짜 기준 이슈를 물어볼 수 있습니다. 날짜와 나라를 함께 말해 주세요.",
+      "네, 지원하는 국가라면 특정 날짜나 시간 기준 이슈를 물어볼 수 있습니다. 시간이나 날짜와 나라를 함께 말해 주세요.",
   };
 }
 
@@ -152,6 +152,9 @@ export type HistoricalIssueDateRequest = {
 
 const SEOUL_OFFSET_HOURS = 9;
 const SEOUL_OFFSET_MS = SEOUL_OFFSET_HOURS * 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
 
 export function resolveCountryIssueDateRequest(
   input: string,
@@ -180,6 +183,34 @@ export function resolveCountryIssueDateRequest(
 
   if (/(그제|그저께)/.test(trimmedInput)) {
     return buildRelativeSeoulIssueDateRequest(-2, "그제");
+  }
+
+  if (/방금|아까/.test(trimmedInput)) {
+    return buildRelativeSeoulIssueDateTimeRequest(30, "minute", "30분 전");
+  }
+
+  const relativeAgoMatch = trimmedInput.match(
+    /(\d{1,3})\s*(분|시간|일|주|개월|달)\s*전/,
+  );
+  if (relativeAgoMatch) {
+    const amount = Number(relativeAgoMatch[1]);
+    const unitText = relativeAgoMatch[2];
+    const unit =
+      unitText === "분"
+        ? "minute"
+        : unitText === "시간"
+          ? "hour"
+          : unitText === "일"
+            ? "day"
+            : unitText === "주"
+              ? "week"
+              : "month";
+
+    return buildRelativeSeoulIssueDateTimeRequest(
+      amount,
+      unit,
+      `${amount}${unitText} 전`,
+    );
   }
 
   if (/(지난|저번)\s*주/.test(trimmedInput)) {
@@ -228,6 +259,36 @@ export function buildRelativeSeoulIssueDateRequest(
     label,
     isoDate: formatDateParts(dateParts),
     asOf: formatSeoulEndOfDayAsOf(dateParts),
+  };
+}
+
+export function buildRelativeSeoulIssueDateTimeRequest(
+  amount: number,
+  unit: "minute" | "hour" | "day" | "week" | "month",
+  label: string,
+): HistoricalIssueDateRequest | null {
+  if (!Number.isFinite(amount) || amount < 1) {
+    return null;
+  }
+
+  const multiplier =
+    unit === "minute"
+      ? MINUTE_MS
+      : unit === "hour"
+        ? HOUR_MS
+        : unit === "day"
+          ? DAY_MS
+          : unit === "week"
+            ? 7 * DAY_MS
+            : 30 * DAY_MS;
+  const target = new Date(Date.now() - amount * multiplier);
+  const dateParts = getSeoulDatePartsFromDate(target);
+
+  return {
+    kind: "past",
+    label,
+    isoDate: formatDateParts(dateParts),
+    asOf: formatDateAsSeoulIso(target),
   };
 }
 
@@ -340,6 +401,16 @@ export function getSeoulDateParts(dayOffset: number) {
   };
 }
 
+export function getSeoulDatePartsFromDate(date: Date) {
+  const shiftedDate = new Date(date.getTime() + SEOUL_OFFSET_MS);
+
+  return {
+    year: shiftedDate.getUTCFullYear(),
+    month: shiftedDate.getUTCMonth() + 1,
+    day: shiftedDate.getUTCDate(),
+  };
+}
+
 export function formatDateParts(dateParts: {
   year: number;
   month: number;
@@ -358,6 +429,20 @@ export function formatSeoulEndOfDayAsOf(dateParts: {
   day: number;
 }) {
   return `${formatDateParts(dateParts)}T23:59:59+09:00`;
+}
+
+export function formatDateAsSeoulIso(date: Date) {
+  const shiftedDate = new Date(date.getTime() + SEOUL_OFFSET_MS);
+  return `${formatDateParts({
+    year: shiftedDate.getUTCFullYear(),
+    month: shiftedDate.getUTCMonth() + 1,
+    day: shiftedDate.getUTCDate(),
+  })}T${String(shiftedDate.getUTCHours()).padStart(2, "0")}:${String(
+    shiftedDate.getUTCMinutes(),
+  ).padStart(2, "0")}:${String(shiftedDate.getUTCSeconds()).padStart(
+    2,
+    "0",
+  )}+09:00`;
 }
 
 export function compareDateParts(

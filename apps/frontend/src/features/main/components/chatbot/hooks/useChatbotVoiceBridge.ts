@@ -8,8 +8,10 @@ import {
   playVoiceModeSound,
 } from "@/features/main/components/chatbot/voice/chatbot.voice-command";
 import { useVoiceConversation } from "@/features/main/components/chatbot/voice/useVoiceConversation";
+import { readVoiceWakeStandbyPreference } from "@/store/ui-store";
 
 const VOICE_TTS_START_DELAY_MS = 700;
+const VOICE_COMMAND_DEBOUNCE_MS = 1400;
 
 type SubmitChatRequest = (request: ChatbotRequest) => Promise<void>;
 
@@ -31,6 +33,21 @@ function delay(ms: number) {
   });
 }
 
+async function hasGrantedMicrophonePermission() {
+  if (typeof navigator === "undefined" || !navigator.permissions?.query) {
+    return false;
+  }
+
+  try {
+    const permission = await navigator.permissions.query({
+      name: "microphone" as PermissionName,
+    });
+    return permission.state === "granted";
+  } catch {
+    return false;
+  }
+}
+
 export function useChatbotVoiceBridge({
   speechAnswerEnabled,
   speechAnswerPreviewRequestId,
@@ -45,6 +62,11 @@ export function useChatbotVoiceBridge({
   const handledVoiceTranscriptVersionRef = useRef(0);
   const handledSpeechPreviewRequestIdRef = useRef(0);
   const isSpeechPlaybackActiveRef = useRef(false);
+  const lastVoiceCommandRef = useRef<{
+    action: "close" | "wake";
+    at: number;
+    transcript: string;
+  } | null>(null);
   const {
     completeVoiceTurn,
     enterVoiceMode,
@@ -83,6 +105,39 @@ export function useChatbotVoiceBridge({
     setVoiceModeEnabled(true);
   }, [setChatbotPanelOpen, setVoiceModeEnabled, stopChatbotSpeech]);
 
+  const stopVoiceMode = useCallback(() => {
+    stopChatbotSpeech();
+    setVoiceModeEnabled(false);
+    exitVoiceMode();
+  }, [exitVoiceMode, setVoiceModeEnabled, stopChatbotSpeech]);
+
+  const shouldRunVoiceCommand = useEffectEvent(
+    (action: "close" | "wake", normalizedTranscript: string) => {
+      const now = Date.now();
+      const lastCommand = lastVoiceCommandRef.current;
+
+      if (
+        lastCommand &&
+        lastCommand.action === action &&
+        lastCommand.transcript === normalizedTranscript &&
+        now - lastCommand.at < VOICE_COMMAND_DEBOUNCE_MS
+      ) {
+        console.info("[voice][wake-check] command debounced", {
+          action,
+          normalizedTranscript,
+        });
+        return false;
+      }
+
+      lastVoiceCommandRef.current = {
+        action,
+        at: now,
+        transcript: normalizedTranscript,
+      };
+      return true;
+    },
+  );
+
   const handleVoiceTranscriptReady = useEffectEvent(
     (nextTranscript: string) => {
       const normalizedTranscript = normalizeVoiceCommand(nextTranscript);
@@ -98,11 +153,30 @@ export function useChatbotVoiceBridge({
       });
 
       if (isStandbyMode) {
+        if (isCloseCommand) {
+          if (!shouldRunVoiceCommand("close", normalizedTranscript)) {
+            return;
+          }
+
+          playVoiceModeSound("/sounds/voice-off.mp3", 1);
+          stopVoiceMode();
+          console.info(
+            "[voice][wake-check] standby close command toggled voice mode off",
+          );
+          return;
+        }
+
         if (isWakeCommand) {
+          if (!shouldRunVoiceCommand("wake", normalizedTranscript)) {
+            enterStandbyMode();
+            return;
+          }
+
           setChatbotPanelOpen(true);
+          setVoiceModeEnabled(true);
           resumeActiveMode();
           playVoiceModeSound("/sounds/voice-on.mp3", 0.75);
-          console.info("[voice][wake-check] wake command matched from standby");
+          console.info("[voice][wake-check] wake command toggled voice mode on");
           return;
         }
 
@@ -112,13 +186,22 @@ export function useChatbotVoiceBridge({
       }
 
       if (isCloseCommand) {
+        if (!shouldRunVoiceCommand("close", normalizedTranscript)) {
+          return;
+        }
+
         playVoiceModeSound("/sounds/voice-off.mp3", 1);
-        enterStandbyMode();
-        console.info("[voice][wake-check] standby command matched");
+        stopVoiceMode();
+        console.info("[voice][wake-check] close command toggled voice mode off");
         return;
       }
 
       if (isWakeCommand) {
+        if (!shouldRunVoiceCommand("wake", normalizedTranscript)) {
+          completeVoiceTurn();
+          return;
+        }
+
         setChatbotPanelOpen(true);
         completeVoiceTurn();
         console.info(
@@ -138,6 +221,28 @@ export function useChatbotVoiceBridge({
   useEffect(() => {
     let isCancelled = false;
 
+    const restoreWakeStandby = async () => {
+      if (voiceModeEnabled || !readVoiceWakeStandbyPreference()) {
+        return;
+      }
+
+      const hasPermission = await hasGrantedMicrophonePermission();
+      if (!isCancelled && hasPermission) {
+        console.info("[voice][wake-check] restoring saved wake standby");
+        setVoiceModeEnabled(true);
+      }
+    };
+
+    void restoreWakeStandby();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [setVoiceModeEnabled, voiceModeEnabled]);
+
+  useEffect(() => {
+    let isCancelled = false;
+
     const syncVoiceMode = async () => {
       if (voiceModeEnabled) {
         if (isVoiceMode) {
@@ -153,7 +258,7 @@ export function useChatbotVoiceBridge({
       }
 
       if (isVoiceMode) {
-        exitVoiceMode();
+        stopVoiceMode();
       }
     };
 
@@ -164,9 +269,9 @@ export function useChatbotVoiceBridge({
     };
   }, [
     enterVoiceMode,
-    exitVoiceMode,
     isVoiceMode,
     setVoiceModeEnabled,
+    stopVoiceMode,
     stopChatbotSpeech,
     voiceModeEnabled,
   ]);
@@ -243,7 +348,7 @@ export function useChatbotVoiceBridge({
   return {
     completeVoiceTurn,
     errorMessage,
-    exitVoiceMode,
+    exitVoiceMode: stopVoiceMode,
     interimTranscript,
     isVoiceMode,
     pauseListeningForSpeech,
@@ -255,7 +360,7 @@ export function useChatbotVoiceBridge({
       errorMessage,
       interimTranscript,
       isVoiceMode,
-      onExit: exitVoiceMode,
+      onExit: stopVoiceMode,
       onStart: startVoiceMode,
       status,
       transcript,

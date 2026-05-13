@@ -40,7 +40,7 @@ import static org.springframework.http.HttpStatus.NOT_FOUND;
 @Service
 public class WeatherService {
 
-  private static final String GEO_CACHE_KEY_PREFIX = "weather:geo:";
+  private static final String GEO_CACHE_KEY_PREFIX = "weather:geo:v1:";
   private static final String TODAY_CACHE_KEY_PREFIX = "weather:today:v2:";
   private static final String FORECAST_CACHE_KEY_PREFIX = "weather:forecast:v2:";
   private static final String ALIAS_SOURCE_SELECTION = "user_selection";

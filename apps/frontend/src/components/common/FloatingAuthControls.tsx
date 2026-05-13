@@ -424,8 +424,8 @@ export default function FloatingAuthControls() {
           <DetailToggle
             id="hover-voice-mode-toggle"
             icon={Mic}
-            label="음성모드"
-            description="말하기"
+            label="호출어 대기"
+            description="하이보니로 시작"
             checked={voiceModeEnabled}
             onCheckedChange={setVoiceModeEnabled}
           />

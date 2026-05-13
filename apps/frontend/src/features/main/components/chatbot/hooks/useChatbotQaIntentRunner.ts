@@ -39,11 +39,12 @@ export async function runIssueQaIntent(
         subIssueId: resolvedIntent.subIssue?.id ?? null,
         subIssueTitle: resolvedIntent.subIssue?.title ?? null,
         question: intent.rawInput,
-      });
+      }, traceId);
       options.logChatbotTiming(traceId, "issue_qa_done", {
         elapsed_ms: (performance.now() - startedAt).toFixed(1),
         success: response.success,
         has_data: Boolean(response.data?.answer),
+        related_videos: response.data?.relatedVideos?.length ?? 0,
       });
 
       if (!response.success || !response.data?.answer) {
@@ -65,6 +66,7 @@ export async function runIssueQaIntent(
         botReply: {
           text: response.data.answer,
           speechText: buildIssueQaSpeechText(response.data.answer),
+          relatedVideos: response.data.relatedVideos,
         },
       };
     } catch {

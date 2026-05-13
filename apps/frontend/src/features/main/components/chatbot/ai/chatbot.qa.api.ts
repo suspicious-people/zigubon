@@ -28,6 +28,18 @@ type ChatbotIssueQaResponse = {
   subIssueTitle: string | null;
   answer: string;
   sources: ArticleSource[];
+  relatedVideos: Array<{
+    videoId: string;
+    title: string;
+    channelTitle: string;
+    description: string | null;
+    publishedAt: string | null;
+    thumbnailUrl: string | null;
+    url: string;
+    embedUrl: string;
+    relevanceScore: number;
+    reason: string;
+  }>;
   source: string;
 };
 
@@ -40,9 +52,14 @@ type ChatbotIssueQaApiResponse = {
   } | null;
 };
 
-export function answerIssueQuestion(payload: ChatbotIssueQaRequest) {
+export function answerIssueQuestion(payload: ChatbotIssueQaRequest, traceId?: string) {
   return requestBackend<ChatbotIssueQaApiResponse>("/api/chatbot/issues/qa", {
     method: "POST",
+    headers: traceId
+      ? {
+          "x-chatbot-trace-id": traceId,
+        }
+      : undefined,
     body: JSON.stringify(payload),
   });
 }

@@ -1,12 +1,23 @@
 "use client";
 
-import { useRef } from "react";
-import { Bot, ChevronLeft, ChevronRight, ExternalLink, User } from "lucide-react";
+import { useState } from "react";
+import {
+  Bot,
+  CloudSun,
+  Compass,
+  ExternalLink,
+  Globe2,
+  PlayCircle,
+  Sparkles,
+  User,
+  Volume2,
+} from "lucide-react";
 import { Button } from "@/components/ui/action/button";
 import { cn } from "@/lib/utils";
 import type {
   ChatAction,
   ChatExampleCard,
+  ChatRelatedVideo,
   ChatMessage,
 } from "@/features/main/components/chatbot/core/chatbot.types";
 
@@ -69,7 +80,165 @@ function parseMessageArticleLinks(text: string) {
   };
 }
 
-function ChatbotExampleCarousel({
+function formatVideoPublishedDate(publishedAt?: string | null) {
+  if (!publishedAt) return null;
+
+  const date = new Date(publishedAt);
+  if (Number.isNaN(date.getTime())) return null;
+
+  return new Intl.DateTimeFormat("ko-KR", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  }).format(date);
+}
+
+function decodeHtmlEntities(value: string) {
+  return value
+    .replace(/&#(\d+);/g, (_, code: string) => {
+      const codePoint = Number(code);
+      return Number.isFinite(codePoint) ? String.fromCodePoint(codePoint) : _;
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_, code: string) => {
+      const codePoint = Number.parseInt(code, 16);
+      return Number.isFinite(codePoint) ? String.fromCodePoint(codePoint) : _;
+    })
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&nbsp;/g, " ");
+}
+
+function ChatbotRelatedVideoList({ videos }: { videos: ChatRelatedVideo[] }) {
+  const [expandedVideoId, setExpandedVideoId] = useState<string | null>(null);
+
+  if (!videos.length) return null;
+
+  return (
+    <div className="mt-4 space-y-3">
+      <p className="text-xs font-bold text-cyan-50/85">함께 볼 영상</p>
+      {videos.map((video) => {
+        const publishedDate = formatVideoPublishedDate(video.publishedAt);
+        const title = decodeHtmlEntities(video.title);
+        const channelTitle = decodeHtmlEntities(video.channelTitle);
+        const reason = decodeHtmlEntities(video.reason);
+        const isExpanded = expandedVideoId === video.videoId;
+
+        return (
+          <section
+            key={video.videoId}
+            className="overflow-hidden rounded-lg border border-cyan-100/14 bg-slate-950/60 p-2"
+          >
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() =>
+                  setExpandedVideoId(isExpanded ? null : video.videoId)
+                }
+                className="relative h-20 w-32 shrink-0 overflow-hidden rounded-md border border-white/10 bg-slate-900 text-white shadow-inner transition hover:border-cyan-200/35"
+                aria-label={`${title} 영상 재생`}
+              >
+                {video.thumbnailUrl ? (
+                  <span
+                    className="absolute inset-0 bg-cover bg-center"
+                    style={{ backgroundImage: `url(${video.thumbnailUrl})` }}
+                  />
+                ) : (
+                  <span className="absolute inset-0 bg-cyan-950/70" />
+                )}
+                <span className="absolute inset-0 bg-black/18" />
+                <span className="absolute inset-0 flex items-center justify-center">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-red-600/95 text-white shadow-[0_8px_20px_rgba(0,0,0,0.35)]">
+                    <PlayCircle className="h-5 w-5" />
+                  </span>
+                </span>
+              </button>
+              <div className="min-w-0 flex-1 space-y-1">
+                <a
+                  href={video.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={title}
+                  className="line-clamp-2 text-sm font-bold leading-5 text-white hover:text-cyan-100"
+                >
+                  {title}
+                </a>
+                <p className="truncate text-xs leading-5 text-white/62">
+                  {channelTitle}
+                  {publishedDate ? ` · ${publishedDate}` : ""}
+                </p>
+                <p className="line-clamp-2 text-xs leading-5 text-cyan-50/70">
+                  {reason}
+                </p>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedVideoId(isExpanded ? null : video.videoId)
+                    }
+                    className="inline-flex items-center gap-1 rounded-md border border-cyan-200/18 bg-cyan-200/10 px-2 py-1 text-[0.7rem] font-bold leading-4 text-cyan-50 transition hover:bg-cyan-200/18"
+                  >
+                    <PlayCircle className="h-3.5 w-3.5" />
+                    {isExpanded ? "닫기" : "재생"}
+                  </button>
+                  <a
+                    href={video.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.06] px-2 py-1 text-[0.7rem] font-bold leading-4 text-white/76 transition hover:bg-white/10 hover:text-white"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    YouTube
+                  </a>
+                </div>
+              </div>
+            </div>
+            {isExpanded ? (
+              <div className="mt-3 overflow-hidden rounded-md border border-white/10 bg-black">
+                <div className="aspect-video w-full">
+                  <iframe
+                    className="h-full w-full"
+                    src={video.embedUrl}
+                    title={title}
+                    loading="lazy"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                    allowFullScreen
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-3 border-t border-white/10 bg-slate-950 px-3 py-2">
+                  <p className="min-w-0 text-[0.7rem] leading-4 text-white/56">
+                    재생이 안 되면 YouTube에서 열어주세요.
+                  </p>
+                  <a
+                    href={video.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-md border border-white/10 bg-white/[0.06] px-2 py-1 text-[0.7rem] font-bold leading-4 text-white/78 transition hover:bg-white/10 hover:text-white"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    열기
+                  </a>
+                </div>
+              </div>
+            ) : null}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+function getExampleCardIcon(title: string) {
+  if (title.includes("화면")) return Compass;
+  if (title.includes("국가")) return Globe2;
+  if (title.includes("날씨")) return CloudSun;
+  if (title.includes("음성")) return Volume2;
+  return Sparkles;
+}
+
+function ChatbotExampleBoard({
   cards,
   messageId,
   onActionClick,
@@ -78,72 +247,53 @@ function ChatbotExampleCarousel({
   messageId: string;
   onActionClick: (action: ChatAction) => void;
 }) {
-  const scrollerRef = useRef<HTMLDivElement | null>(null);
-
-  const scrollCards = (direction: "left" | "right") => {
-    const scroller = scrollerRef.current;
-    if (!scroller) return;
-
-    scroller.scrollBy({
-      left: direction === "left" ? -260 : 260,
-      behavior: "smooth",
-    });
-  };
-
   return (
-    <div className="relative mt-3">
-      <button
-        type="button"
-        aria-label="이전 질문 예시"
-        onClick={() => scrollCards("left")}
-        className="absolute top-1/2 left-0 z-10 flex h-8 w-8 -translate-x-2 -translate-y-1/2 items-center justify-center rounded-full border border-white/14 bg-slate-950/88 text-white/82 shadow-[0_10px_28px_rgba(2,8,23,0.36)] backdrop-blur-xl transition hover:bg-slate-900 hover:text-white"
-      >
-        <ChevronLeft className="h-4 w-4" />
-      </button>
-      <div
-        ref={scrollerRef}
-        className="themed-scrollbar flex snap-x gap-3 overflow-x-auto scroll-smooth px-7 pb-2"
-      >
-        {cards.map((card, cardIndex) => (
-          <section
-            key={`${messageId}-example-card-${card.title}`}
-            className="min-w-[14.75rem] max-w-[14.75rem] snap-center overflow-hidden rounded-2xl border border-cyan-100/16 bg-slate-950/58 shadow-[0_18px_44px_rgba(2,8,23,0.28)]"
-          >
-            <div className="border-b border-white/10 bg-cyan-300/12 px-4 py-3">
-              <p className="text-sm font-bold text-cyan-50">{card.title}</p>
-              <p className="mt-1 text-xs leading-5 text-cyan-50/62">
-                {card.description}
-              </p>
-            </div>
-            <div className="space-y-2 p-3">
-              {card.examples.map((example, exampleIndex) => (
-                <button
-                  key={`${messageId}-${cardIndex}-${exampleIndex}`}
-                  type="button"
-                  onClick={() =>
-                    onActionClick({
-                      kind: "follow-up-intent",
-                      label: example.label,
-                      inputText: example.inputText,
-                    })
-                  }
-                  className="block w-full rounded-xl border border-white/10 bg-white/[0.075] px-3 py-2 text-left text-xs font-semibold leading-5 text-white/86 transition hover:border-cyan-200/35 hover:bg-cyan-200/13 hover:text-white"
-                >
-                  {example.label}
-                </button>
-              ))}
-            </div>
-          </section>
-        ))}
+    <div className="mt-3">
+      <div className="grid grid-cols-2 gap-2" aria-label="질문 예시">
+        {cards.map((card, cardIndex) => {
+          const Icon = getExampleCardIcon(card.title);
+          const examples = card.examples.slice(0, 1);
+
+          return (
+            <section
+              key={`${messageId}-example-group-${card.title}`}
+              className="rounded-lg border border-cyan-100/14 bg-slate-950/44 p-2"
+            >
+              <div className="flex items-center gap-1.5">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-cyan-300/12 text-cyan-50">
+                  <Icon className="h-3.5 w-3.5" />
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-bold leading-4 text-cyan-50">
+                    {card.title}
+                  </p>
+                  <p className="mt-0.5 line-clamp-1 break-keep text-[0.66rem] leading-[0.875rem] text-cyan-50/58">
+                    {card.description}
+                  </p>
+                </div>
+              </div>
+              <div className="mt-1.5 space-y-1">
+                {examples.map((example, exampleIndex) => (
+                  <button
+                    key={`${messageId}-${cardIndex}-${exampleIndex}`}
+                    type="button"
+                    onClick={() =>
+                      onActionClick({
+                        kind: "follow-up-intent",
+                        label: example.label,
+                        inputText: example.inputText,
+                      })
+                    }
+                    className="block min-h-7 w-full whitespace-normal break-keep rounded-md border border-white/10 bg-white/[0.07] px-2 py-1 text-left text-[0.68rem] font-bold leading-[0.875rem] text-white/84 transition hover:border-cyan-200/35 hover:bg-cyan-200/13 hover:text-white"
+                  >
+                    {example.label}
+                  </button>
+                ))}
+              </div>
+            </section>
+          );
+        })}
       </div>
-      <button
-        type="button"
-        aria-label="다음 질문 예시"
-        onClick={() => scrollCards("right")}
-        className="absolute top-1/2 right-0 z-10 flex h-8 w-8 translate-x-2 -translate-y-1/2 items-center justify-center rounded-full border border-white/14 bg-slate-950/88 text-white/82 shadow-[0_10px_28px_rgba(2,8,23,0.36)] backdrop-blur-xl transition hover:bg-slate-900 hover:text-white"
-      >
-        <ChevronRight className="h-4 w-4" />
-      </button>
     </div>
   );
 }
@@ -183,7 +333,9 @@ export function ChatbotMessageList({
                 "rounded-2xl px-4 py-3 text-sm leading-6 shadow-[0_12px_30px_rgba(2,6,23,0.18)]",
                 message.exampleCards?.length
                   ? "max-w-[calc(100%-2.75rem)]"
-                  : "max-w-[85%]",
+                  : message.relatedVideos?.length
+                    ? "max-w-[calc(100%-2.75rem)]"
+                    : "max-w-[85%]",
                 message.role === "user"
                   ? "rounded-tr-md bg-sky-500 text-white"
                   : "rounded-tl-md border border-white/10 bg-white/7 text-white/90",
@@ -232,11 +384,14 @@ export function ChatbotMessageList({
                     </div>
                   ) : null}
                   {message.exampleCards?.length ? (
-                    <ChatbotExampleCarousel
+                    <ChatbotExampleBoard
                       cards={message.exampleCards}
                       messageId={message.id}
                       onActionClick={onActionClick}
                     />
+                  ) : null}
+                  {message.relatedVideos?.length ? (
+                    <ChatbotRelatedVideoList videos={message.relatedVideos} />
                   ) : null}
                 </>
               )}

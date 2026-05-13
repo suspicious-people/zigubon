@@ -1,6 +1,7 @@
 package zigubon.backend.domain.chatbot.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -8,6 +9,8 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
+import zigubon.backend.domain.ai.dto.response.AiIssueRelatedVideosResponse;
+import zigubon.backend.domain.ai.service.AiGatewayService;
 import zigubon.backend.domain.chatbot.dto.request.ChatbotIssueQaRequest;
 import zigubon.backend.domain.chatbot.dto.response.ChatbotIssueQaResponse;
 import zigubon.backend.domain.issue.dto.response.ArticleSummaryResponse;
@@ -21,9 +24,17 @@ class IssueGroundedQaServiceTest {
   private final CountryIssueFeedService countryIssueFeedService = Mockito.mock(
     CountryIssueFeedService.class
   );
+  private final AiGatewayService aiGatewayService = Mockito.mock(AiGatewayService.class);
   private final IssueGroundedQaService service = new IssueGroundedQaService(
-    countryIssueFeedService
+    countryIssueFeedService,
+    aiGatewayService
   );
+
+  IssueGroundedQaServiceTest() {
+    when(aiGatewayService.findIssueRelatedVideos(any(), any(), any(), any())).thenReturn(
+      AiIssueRelatedVideosResponse.empty()
+    );
+  }
 
   @Test
   void matchesIssueByTitleWhenScreenIssueIdDoesNotExistInFeed() {
@@ -104,7 +115,7 @@ class IssueGroundedQaServiceTest {
     assertThat(response.answer()).contains("중요한 이유");
     assertThat(response.answer()).contains("현재 상황");
     assertThat(response.answer()).contains("봐야 할 것");
-    assertThat(response.answer()).contains("수출, 기업 실적, 성장 기대");
+    assertThat(response.answer()).contains("AI 서버 투자와 메모리 수요 확대");
     assertThat(response.answer()).doesNotContain("원인과 배경 중심");
   }
 

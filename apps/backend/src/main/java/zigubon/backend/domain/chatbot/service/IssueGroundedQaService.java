@@ -3,8 +3,12 @@ package zigubon.backend.domain.chatbot.service;
 import java.util.Comparator;
 import java.util.List;
 import org.springframework.stereotype.Service;
+import zigubon.backend.domain.ai.dto.request.AiIssueRelatedVideosRequest;
+import zigubon.backend.domain.ai.dto.response.AiIssueRelatedVideosResponse;
+import zigubon.backend.domain.ai.service.AiGatewayService;
 import zigubon.backend.domain.chatbot.dto.request.ChatbotIssueQaRequest;
 import zigubon.backend.domain.chatbot.dto.response.ChatbotIssueQaResponse;
+import zigubon.backend.domain.chatbot.dto.response.ChatbotRelatedVideoResponse;
 import zigubon.backend.domain.issue.dto.response.ArticleSummaryResponse;
 import zigubon.backend.domain.issue.dto.response.CountryIssueFeedResponse;
 import zigubon.backend.domain.issue.dto.response.IssueFeedItemResponse;
@@ -20,9 +24,14 @@ public class IssueGroundedQaService {
   private static final String SUMMARY_NOT_READY_MESSAGE = "요약 정보가 아직 준비되지 않았습니다.";
 
   private final CountryIssueFeedService countryIssueFeedService;
+  private final AiGatewayService aiGatewayService;
 
-  public IssueGroundedQaService(CountryIssueFeedService countryIssueFeedService) {
+  public IssueGroundedQaService(
+    CountryIssueFeedService countryIssueFeedService,
+    AiGatewayService aiGatewayService
+  ) {
     this.countryIssueFeedService = countryIssueFeedService;
+    this.aiGatewayService = aiGatewayService;
   }
 
   public ChatbotIssueQaResponse answerIssueQuestion(ChatbotIssueQaRequest request) {
@@ -37,6 +46,12 @@ public class IssueGroundedQaService {
     );
     MatchedIssue matched = resolveMatchedIssue(feed.issues(), request);
     List<ArticleSummaryResponse> sources = resolveSources(matched);
+    List<ChatbotRelatedVideoResponse> relatedVideos = resolveRelatedVideos(
+      feed.countryCode(),
+      request,
+      matched,
+      sources
+    );
 
     return new ChatbotIssueQaResponse(
       feed.countryCode(),
@@ -46,7 +61,77 @@ public class IssueGroundedQaService {
       matched.subIssue() == null ? null : matched.subIssue().title(),
       buildAnswer(feed.countryCode(), request.question(), matched, sources),
       sources,
+      relatedVideos,
       RESPONSE_SOURCE
+    );
+  }
+
+  private List<ChatbotRelatedVideoResponse> resolveRelatedVideos(
+    String countryCode,
+    ChatbotIssueQaRequest request,
+    MatchedIssue matched,
+    List<ArticleSummaryResponse> sources
+  ) {
+    String issueId = matched.subIssue() == null
+      ? matched.issue().id()
+      : matched.subIssue().id();
+    String issueTitle = matched.subIssue() == null
+      ? matched.issue().title()
+      : matched.subIssue().title();
+    String issueSummary = matched.subIssue() == null
+      ? matched.issue().summary()
+      : matched.subIssue().summary();
+    String issueBackground = matched.subIssue() == null
+      ? matched.issue().background()
+      : matched.subIssue().background();
+
+    AiIssueRelatedVideosResponse response = aiGatewayService.findIssueRelatedVideos(
+      new AiIssueRelatedVideosRequest(
+        countryCode,
+        issueId,
+        issueTitle,
+        issueSummary,
+        issueBackground,
+        request.question(),
+        sources
+          .stream()
+          .limit(5)
+          .map(source ->
+            new AiIssueRelatedVideosRequest.Source(
+              source.title(),
+              source.url(),
+              source.sourceName(),
+              source.publishedAt()
+            )
+          )
+          .toList()
+      ),
+      null,
+      null,
+      null
+    );
+
+    return response
+      .videos()
+      .stream()
+      .map(this::toChatbotRelatedVideo)
+      .toList();
+  }
+
+  private ChatbotRelatedVideoResponse toChatbotRelatedVideo(
+    AiIssueRelatedVideosResponse.Video video
+  ) {
+    return new ChatbotRelatedVideoResponse(
+      video.videoId(),
+      video.title(),
+      video.channelTitle(),
+      video.description(),
+      video.publishedAt(),
+      video.thumbnailUrl(),
+      video.url(),
+      video.embedUrl(),
+      video.relevanceScore(),
+      video.reason()
     );
   }
 
@@ -281,37 +366,16 @@ public class IssueGroundedQaService {
     String summary,
     String background
   ) {
-    String normalizedText = normalizeForMatch(
-      "%s %s %s".formatted(subjectTitle, summary, background)
-    );
-
-    if (containsAny(normalizedText, "수출", "반도체", "무역")) {
-      return "한국 경제의 핵심 지표인 수출, 기업 실적, 성장 기대에 바로 연결되기 때문입니다.";
-    }
-    if (containsAny(normalizedText, "금리", "물가", "환율", "가계부채")) {
-      return "금리, 물가, 환율처럼 생활비와 금융시장에 직접 닿는 지표를 흔들 수 있기 때문입니다.";
-    }
-    if (containsAny(normalizedText, "유가", "호르무즈", "선박", "에너지", "물류")) {
-      return "에너지 가격, 수입 물류, 물가 부담처럼 한국 경제의 비용 구조에 직접 영향을 줄 수 있기 때문입니다.";
-    }
-    if (containsAny(normalizedText, "선거", "특검", "정책")) {
-      return "정책 방향과 정치적 불확실성을 바꿔 시장과 생활 정책에 영향을 줄 수 있기 때문입니다.";
-    }
-    if (containsAny(normalizedText, "아동", "청소년", "교육", "학습")) {
-      return "교육 부담, 가계 지출, 아동 복지처럼 생활에 가까운 사회 문제와 연결되기 때문입니다.";
+    String evidence = joinAvailableText("", summary, background);
+    if (!evidence.isBlank()) {
+      return "\"%s\"에 대한 현재 요약과 배경이 앞으로의 판단이나 후속 흐름을 이해하는 기준점이 되기 때문입니다.".formatted(
+          subjectTitle
+        );
     }
 
-    return "국가 지표, 시장 반응, 정책 판단에 연결될 수 있는 신호이기 때문입니다.";
-  }
-
-  private boolean containsAny(String value, String... keywords) {
-    for (String keyword : keywords) {
-      if (value.contains(keyword)) {
-        return true;
-      }
-    }
-
-    return false;
+    return "\"%s\" 이슈의 구체적인 전개와 영향을 이어서 확인할 필요가 있기 때문입니다.".formatted(
+        subjectTitle
+      );
   }
 
   private String joinAvailableText(String fallback, String... values) {

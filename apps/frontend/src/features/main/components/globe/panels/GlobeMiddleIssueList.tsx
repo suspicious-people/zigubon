@@ -29,14 +29,14 @@ type GlobeMiddleIssueListProps = {
 };
 
 function getIssueFeedStatusTitle(status: CountryIssueFeedStatus | undefined) {
-  if (status?.kind === "not-found") return "국가 코드 미등록";
-  if (status?.kind === "empty") return "이슈 데이터 없음";
-  if (status?.kind === "error") return "이슈 API 오류";
-  return "표시할 이슈가 없습니다";
+  if (status?.kind === "not-found") return "아직 지원하지 않는 국가예요";
+  if (status?.kind === "empty") return "아직 이슈가 없어요";
+  if (status?.kind === "error") return "이슈를 불러오지 못했어요";
+  return "아직 보여드릴 이슈가 없어요";
 }
 
 function getIssueFeedStatusMessage(status: CountryIssueFeedStatus | undefined) {
-  return status?.message ?? "현재 표시할 국가 이슈 데이터가 없습니다.";
+  return status?.message ?? "지금은 이 국가에 대해 보여드릴 이슈가 없습니다.";
 }
 
 export function GlobeMiddleIssueList({

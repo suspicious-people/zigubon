@@ -94,10 +94,14 @@ function getCaption({
   transcript,
 }: Pick<
   VoiceConversationPanelProps,
-  "errorMessage" | "interimTranscript" | "isVoiceMode" | "status" | "transcript"
+  | "errorMessage"
+  | "interimTranscript"
+  | "isVoiceMode"
+  | "status"
+  | "transcript"
 >) {
   if (status === "STANDBY") {
-    return "'하이 보니'라고 말하면 음성 대화가 시작됩니다.";
+    return "'하이 보니'로 시작하고 '바이 보니'로 끌 수 있습니다.";
   }
 
   if (errorMessage) {

@@ -1,7 +1,11 @@
 const VOICE_WAKE_PHRASES = [
   "하이보니",
+  "하이본이",
+  "하이보니야",
   "하이버니",
+  "하이번이",
   "아이보니",
+  "아이본이",
   "아이버니",
   "헬로우보니",
   "헬로보니",
@@ -13,21 +17,30 @@ const VOICE_WAKE_PHRASES = [
   "해이버니",
   "하이보닝",
   "아이보닝",
+  "보니야",
 ];
 
 const VOICE_CLOSE_PHRASES = [
   "굿바이보니",
+  "굿바이본이",
   "굿바이버니",
   "바이보니",
+  "바이본이",
+  "바이보닝",
   "바이버니",
+  "바이번이",
+  "빠이보니",
+  "빠이본이",
+  "빠이버니",
+  "잘가보니",
+  "잘가버니",
   "아이보리",
-  "바보",
 ];
 
 export function normalizeVoiceCommand(input: string) {
   return input
     .replace(/\s+/g, "")
-    .replace(/[?!.,~]/g, "")
+    .replace(/[?!.,~"'“”‘’]/g, "")
     .trim();
 }
 
@@ -95,7 +108,10 @@ export function isVoiceWakeCommand(normalizedInput: string) {
 }
 
 export function isVoiceCloseCommand(normalizedInput: string) {
-  return matchesExactVoicePhrase(normalizedInput, VOICE_CLOSE_PHRASES);
+  return (
+    matchesExactVoicePhrase(normalizedInput, VOICE_CLOSE_PHRASES) ||
+    matchesVoicePhrase(normalizedInput, VOICE_CLOSE_PHRASES, 1)
+  );
 }
 
 export function playVoiceModeSound(src: string, volume = 0.8) {

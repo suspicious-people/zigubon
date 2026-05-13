@@ -64,6 +64,19 @@ export type ChatExampleCard = {
   }>;
 };
 
+export type ChatRelatedVideo = {
+  videoId: string;
+  title: string;
+  channelTitle: string;
+  description?: string | null;
+  publishedAt?: string | null;
+  thumbnailUrl?: string | null;
+  url: string;
+  embedUrl: string;
+  relevanceScore: number;
+  reason: string;
+};
+
 export type ChatMessage = {
   id: string;
   role: "bot" | "user";
@@ -72,12 +85,13 @@ export type ChatMessage = {
   speechText?: string;
   actions?: ChatAction[];
   exampleCards?: ChatExampleCard[];
+  relatedVideos?: ChatRelatedVideo[];
   source?: ChatInputSource;
 };
 
 export type ChatbotReply = Pick<
   ChatMessage,
-  "text" | "actions" | "exampleCards" | "speechText"
+  "text" | "actions" | "exampleCards" | "relatedVideos" | "speechText"
 >;
 
 export type ChatbotRunResult = {

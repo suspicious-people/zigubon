@@ -145,6 +145,28 @@ const initialMapViewContext: MapViewContext = {
   countryName: null,
 };
 
+export const VOICE_WAKE_STANDBY_STORAGE_KEY =
+  "earth:voice-wake-standby-enabled:v1";
+
+export function readVoiceWakeStandbyPreference() {
+  if (typeof window === "undefined") {
+    return false;
+  }
+
+  return window.localStorage.getItem(VOICE_WAKE_STANDBY_STORAGE_KEY) === "true";
+}
+
+function writeVoiceWakeStandbyPreference(enabled: boolean) {
+  if (typeof window === "undefined") {
+    return;
+  }
+
+  window.localStorage.setItem(
+    VOICE_WAKE_STANDBY_STORAGE_KEY,
+    enabled ? "true" : "false",
+  );
+}
+
 const toSignupModal = (step: SignupStep): ActiveModal => {
   if (step === 2) return "signup_step2";
   if (step === 3) return "signup_step3";
@@ -211,7 +233,10 @@ export const useUiStore = create<UiState>((set) => ({
   rightPanel: initialRightPanel,
   mapViewContext: initialMapViewContext,
   setActiveModal: (modal) => set({ activeModal: modal }),
-  setVoiceModeEnabled: (enabled) => set({ voiceModeEnabled: enabled }),
+  setVoiceModeEnabled: (enabled) => {
+    writeVoiceWakeStandbyPreference(enabled);
+    set({ voiceModeEnabled: enabled });
+  },
   setSpeechAnswerEnabled: (enabled) => set({ speechAnswerEnabled: enabled }),
   requestSpeechAnswerPreview: () =>
     set((state) => ({

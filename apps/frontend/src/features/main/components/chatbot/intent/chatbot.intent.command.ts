@@ -102,6 +102,13 @@ export function detectCommandIntent(input: string): CommandIntent | null {
     };
   }
 
+  if (CLEAR_CHAT_MESSAGES_REGEX.test(trimmedInput)) {
+    return {
+      type: "CLEAR_CHAT_MESSAGES",
+      rawInput: trimmedInput,
+    };
+  }
+
   if (MINIMIZE_CHATBOT_PANEL_REGEX.test(trimmedInput)) {
     return {
       type: "MINIMIZE_CHATBOT_PANEL",
@@ -163,13 +170,6 @@ export function detectCommandIntent(input: string): CommandIntent | null {
   if (DISABLE_VOICE_MODE_REGEX.test(trimmedInput)) {
     return {
       type: "DISABLE_VOICE_MODE",
-      rawInput: trimmedInput,
-    };
-  }
-
-  if (CLEAR_CHAT_MESSAGES_REGEX.test(trimmedInput)) {
-    return {
-      type: "CLEAR_CHAT_MESSAGES",
       rawInput: trimmedInput,
     };
   }

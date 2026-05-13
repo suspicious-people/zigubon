@@ -16,6 +16,7 @@ export type VoiceAgentStatus =
   | "STOPPING";
 
 type BrowserSpeechRecognitionAlternative = {
+  confidence?: number;
   transcript: string;
 };
 
@@ -211,6 +212,26 @@ export function useVoiceConversation() {
     setIsStandbyMode(nextStandbyMode);
   };
 
+  const handleRecognizedTranscript = (nextTranscript: string) => {
+    if (!nextTranscript.trim()) {
+      updateStatus("FAILED");
+      setErrorMessage("음성을 인식하지 못했어요. 다시 한 번 말씀해 주세요.");
+      scheduleListeningRestart(FAILURE_RECOVERY_DELAY_MS);
+      return;
+    }
+
+    console.info("[voice][stt] browser_result_used", {
+      transcript: nextTranscript,
+    });
+    queuePostRecognitionStages(nextTranscript);
+  };
+
+  const handleRecognitionError = (error: string) => {
+    updateStatus("FAILED");
+    setErrorMessage(toFailureMessage(error));
+    scheduleListeningRestart(FAILURE_RECOVERY_DELAY_MS);
+  };
+
   const completeVoiceTurn = (options?: {
     errorMessage?: string;
     restartDelayMs?: number;
@@ -275,7 +296,7 @@ export function useVoiceConversation() {
     const recognition = new SpeechRecognitionConstructor();
     recognition.continuous = false;
     recognition.interimResults = true;
-    recognition.maxAlternatives = 1;
+    recognition.maxAlternatives = 3;
     recognition.lang = "ko-KR";
 
     recognition.onstart = () => {
@@ -323,7 +344,7 @@ export function useVoiceConversation() {
         }
 
         hasFinalResultRef.current = true;
-        queuePostRecognitionStages(finalTranscript);
+        handleRecognizedTranscript(finalTranscript);
         return;
       }
 
@@ -338,7 +359,7 @@ export function useVoiceConversation() {
       }
 
       hasFinalResultRef.current = true;
-      queuePostRecognitionStages(finalTranscript);
+      handleRecognizedTranscript(finalTranscript);
     };
 
     recognition.onerror = (event) => {
@@ -369,9 +390,7 @@ export function useVoiceConversation() {
         return;
       }
 
-      updateStatus("FAILED");
-      setErrorMessage(toFailureMessage(event.error));
-      scheduleListeningRestart(FAILURE_RECOVERY_DELAY_MS);
+      handleRecognitionError(event.error);
     };
 
     recognition.onend = () => {

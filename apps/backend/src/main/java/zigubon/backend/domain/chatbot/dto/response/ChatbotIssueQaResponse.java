@@ -11,5 +11,11 @@ public record ChatbotIssueQaResponse(
   String subIssueTitle,
   String answer,
   List<ArticleSummaryResponse> sources,
+  List<ChatbotRelatedVideoResponse> relatedVideos,
   String source
-) {}
+) {
+  public ChatbotIssueQaResponse {
+    sources = sources == null ? List.of() : List.copyOf(sources);
+    relatedVideos = relatedVideos == null ? List.of() : List.copyOf(relatedVideos);
+  }
+}

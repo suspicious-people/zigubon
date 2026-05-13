@@ -32,6 +32,11 @@ from app.chatbot.general_qa_service import (
     GeneralQaServiceError,
     answer_general_question,
 )
+from app.chatbot.issue_related_video_service import (
+    IssueRelatedVideosRequest,
+    IssueRelatedVideosResponse,
+    find_issue_related_videos,
+)
 from app.core.config import settings
 
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -335,5 +340,61 @@ def answer_chat_general_question(
         request_type,
         (time.perf_counter() - started_at) * 1000,
         len(result.answerText),
+    )
+    return result
+
+
+@router.post("/issue-related-videos", response_model=IssueRelatedVideosResponse)
+def find_chat_issue_related_videos(
+    payload: IssueRelatedVideosRequest,
+    request: Request,
+) -> IssueRelatedVideosResponse:
+    trace_id = request.headers.get("x-chatbot-trace-id", "-")
+    request_id = request.headers.get("x-request-id", "-")
+    user_id = request.headers.get("x-user-id", "anonymous")
+    request_type = request.headers.get("x-ai-request-type", "ISSUE_RELATED_VIDEOS")
+    started_at = time.perf_counter()
+    logger.info(
+        "[chatbot][issue-videos][%s] endpoint_received request_id=%s user_id=%s request_type=%s issue_id=%s title_length=%s",
+        trace_id,
+        request_id,
+        user_id,
+        request_type,
+        payload.issueId or "-",
+        len(payload.issueTitle),
+    )
+
+    try:
+        result = find_issue_related_videos(payload, trace_id=trace_id)
+    except Exception as exc:
+        logger.warning(
+            "[chatbot][issue-videos][%s] endpoint_failed request_id=%s user_id=%s request_type=%s total_ms=%.1f error=%s",
+            trace_id,
+            request_id,
+            user_id,
+            request_type,
+            (time.perf_counter() - started_at) * 1000,
+            exc.__class__.__name__,
+        )
+        return IssueRelatedVideosResponse(videos=[], source="youtube-llm-filter-v1")
+
+    logger.info(
+        "[chatbot][issue-videos][%s] endpoint_completed request_id=%s user_id=%s request_type=%s total_ms=%.1f videos=%s selected_videos=%s",
+        trace_id,
+        request_id,
+        user_id,
+        request_type,
+        (time.perf_counter() - started_at) * 1000,
+        len(result.videos),
+        [
+            {
+                "videoId": video.videoId,
+                "title": video.title[:80],
+                "channel": video.channelTitle[:40],
+                "score": round(float(video.relevanceScore), 3),
+                "url": video.url,
+            }
+            for video in result.videos
+        ],
     )
     return result

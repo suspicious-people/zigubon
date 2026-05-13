@@ -138,9 +138,9 @@ function isUuid(value: string | null | undefined) {
 }
 
 function getIssueFeedStatusTitle(status: CountryIssueFeedStatus | undefined) {
-  if (status?.kind === "not-found") return "국가 코드 미등록";
-  if (status?.kind === "empty") return "이슈 데이터 없음";
-  if (status?.kind === "error") return "이슈 API 오류";
+  if (status?.kind === "not-found") return "아직 지원하지 않는 국가예요";
+  if (status?.kind === "empty") return "아직 이슈가 없어요";
+  if (status?.kind === "error") return "이슈를 불러오지 못했어요";
   return "이슈를 선택해 주세요";
 }
 

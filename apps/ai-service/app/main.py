@@ -45,6 +45,11 @@ def configure_logging() -> None:
                     "handlers": ["default"],
                     "propagate": False,
                 },
+                "httpx": {
+                    "level": "WARNING",
+                    "handlers": ["default"],
+                    "propagate": False,
+                },
             },
         }
     )

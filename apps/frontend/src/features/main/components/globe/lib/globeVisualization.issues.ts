@@ -161,7 +161,7 @@ export function mapCountryIssueFeedToCountryIssueData(
         : {
             kind: "empty",
             message:
-              "국가는 백엔드에 등록되어 있지만 최신 파이프라인에 표시할 이슈가 없습니다.",
+              "지금은 이 국가에 대해 보여드릴 이슈가 없습니다. 잠시 후 다시 확인해 주세요.",
           },
     },
     feed.countryCode,

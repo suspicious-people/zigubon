@@ -193,6 +193,34 @@ class Settings:
         "OPENAI_GENERAL_QA_REASONING_EFFORT",
         "low",
     )
+    youtube_api_key: str = os.getenv("YOUTUBE_API_KEY", os.getenv("GOOGLE_API_KEY", ""))
+    youtube_search_url: str = os.getenv(
+        "YOUTUBE_SEARCH_URL",
+        "https://www.googleapis.com/youtube/v3/search",
+    )
+    youtube_related_video_max_candidates: int = int(
+        os.getenv("YOUTUBE_RELATED_VIDEO_MAX_CANDIDATES", "8")
+    )
+    youtube_related_video_recent_days: int = int(
+        os.getenv("YOUTUBE_RELATED_VIDEO_RECENT_DAYS", "90")
+    )
+    youtube_related_video_fallback_days: int = int(
+        os.getenv("YOUTUBE_RELATED_VIDEO_FALLBACK_DAYS", "365")
+    )
+    youtube_related_video_embeddable_only: bool = (
+        os.getenv("YOUTUBE_RELATED_VIDEO_EMBEDDABLE_ONLY", "false").lower() == "true"
+    )
+    openai_video_filter_model: str = os.getenv(
+        "OPENAI_VIDEO_FILTER_MODEL",
+        os.getenv("OPENAI_INTENT_MODEL", os.getenv("OPENAI_MODEL", "gpt-5-nano")),
+    )
+    openai_video_filter_max_completion_tokens: int = int(
+        os.getenv("OPENAI_VIDEO_FILTER_MAX_COMPLETION_TOKENS", "700")
+    )
+    openai_video_filter_reasoning_effort: str = os.getenv(
+        "OPENAI_VIDEO_FILTER_REASONING_EFFORT",
+        "minimal",
+    )
     weather_speech_cache_enabled: bool = (
         os.getenv("WEATHER_SPEECH_CACHE_ENABLED", "true").lower() == "true"
     )

@@ -28,42 +28,118 @@ const SUPPORTED_REQUEST_EXAMPLES = [
 
 const CAPABILITY_EXAMPLE_CARDS: ChatExampleCard[] = [
   {
-    title: "국가별 이슈",
-    description: "지원 국가의 현재 이슈를 열고, 번호나 제목으로 깊게 볼 수 있어요.",
+    title: "화면 조작",
+    description: "지도, 시간, 화면 설명",
     examples: [
-      { label: "대한민국 이슈", inputText: "대한민국 이슈 알려줘" },
-      { label: "미국 2번 이슈", inputText: "미국 2번 이슈 보여줘" },
-      { label: "일본 이슈 설명", inputText: "일본 이슈 설명해줘" },
+      {
+        label: "화면 명령어 보기",
+        inputText: "화면 조작을 더 설명해줘",
+      },
+      { label: "지구본으로 보여줘", inputText: "지구본으로 보여줘" },
+      { label: "2D 지도로 바꿔줘", inputText: "2D 지도로 바꿔줘" },
+      { label: "현재 화면 설명해줘", inputText: "현재 화면 설명해줘" },
     ],
   },
   {
-    title: "맞춤/글로벌 이슈",
-    description: "나와 관련된 이슈나 전 세계 주요 이슈를 모달로 볼 수 있어요.",
+    title: "국가별 이슈",
+    description: "나라별 이슈 열기",
     examples: [
-      { label: "맞춤 이슈", inputText: "나와 관련된 이슈 보여줘" },
-      { label: "전국적인 이슈", inputText: "전국적인 이슈 알려줘" },
-      { label: "오늘 주요 이슈", inputText: "오늘 주요 이슈 보여줘" },
+      {
+        label: "이슈 명령어 보기",
+        inputText: "국가별 이슈를 어떻게 물어봐?",
+      },
+      { label: "미국 이슈 알려줘", inputText: "미국 이슈 알려줘" },
+      {
+        label: "일본 2시간 전 이슈 알려줘",
+        inputText: "일본 2시간 전 이슈 알려줘",
+      },
+      { label: "일본 2번 이슈 보여줘", inputText: "일본 2번 이슈 보여줘" },
+      {
+        label: "대한민국 이슈 요약해줘",
+        inputText: "대한민국 이슈 요약해줘",
+      },
+    ],
+  },
+  {
+    title: "주요/맞춤 이슈",
+    description: "전체, 개인 맞춤",
+    examples: [
+      {
+        label: "추천 명령어 보기",
+        inputText: "주요 맞춤 이슈는 어떻게 물어봐?",
+      },
+      { label: "오늘 주요 이슈 보여줘", inputText: "오늘 주요 이슈 보여줘" },
+      {
+        label: "나에게 중요한 이슈 보여줘",
+        inputText: "나에게 중요한 이슈 보여줘",
+      },
+      { label: "맞춤 이슈 설명해줘", inputText: "맞춤 이슈 설명해줘" },
     ],
   },
   {
     title: "날씨",
-    description: "도시나 국가 이름으로 날씨를 검색하고 지도 위치까지 이어서 볼 수 있어요.",
+    description: "도시별 날씨 보기",
     examples: [
-      { label: "서울 날씨", inputText: "서울 날씨 어때?" },
-      { label: "도쿄 내일 날씨", inputText: "도쿄 내일 날씨 알려줘" },
-      { label: "뉴욕 기온", inputText: "뉴욕 기온 알려줘" },
+      { label: "날씨 명령어 보기", inputText: "날씨는 어떻게 물어봐?" },
+      { label: "서울 날씨 어때?", inputText: "서울 날씨 어때?" },
+      {
+        label: "도쿄 내일 날씨 알려줘",
+        inputText: "도쿄 내일 날씨 알려줘",
+      },
+      { label: "뉴욕 비 와?", inputText: "뉴욕 비 와?" },
     ],
   },
   {
-    title: "화면 조작",
-    description: "지구본, 지도, 현재 시간, 창 닫기 같은 화면 명령도 처리해요.",
+    title: "음성 호출",
+    description: "호출어, 음성답변",
     examples: [
-      { label: "지구본으로", inputText: "지구본으로" },
-      { label: "2D 지도로", inputText: "2d로" },
-      { label: "상단 시간 현재로", inputText: "현재 시간으로 맞춰줘" },
+      { label: "음성 명령어 보기", inputText: "음성 호출은 어떻게 써?" },
+      { label: "하이 보니", inputText: "하이 보니" },
+      { label: "바이 보니", inputText: "바이 보니" },
+      { label: "음성모드 켜줘", inputText: "음성모드 켜줘" },
+      { label: "음성답변 켜줘", inputText: "음성답변 켜줘" },
+      { label: "마이크 권한 확인해줘", inputText: "마이크 권한 확인해줘" },
     ],
   },
 ];
+
+const CAPABILITY_HELP_DETAILS: Record<
+  string,
+  {
+    guideText: string;
+    speechText: string;
+  }
+> = {
+  "화면 조작": {
+    guideText:
+      "화면 조작은 지구본과 2D 지도 전환, 현재 시간 이동, 지금 보고 있는 화면 설명을 말로 실행하는 기능입니다.",
+    speechText:
+      "화면 조작은 지구본 보기, 2D 지도 전환, 현재 화면 설명 같은 명령으로 사용할 수 있어요.",
+  },
+  "국가별 이슈": {
+    guideText:
+      "국가별 이슈는 나라 이름을 함께 말하면 목록을 열고, 번호나 제목을 붙이면 바로 상세 이슈를 열 수 있습니다.",
+    speechText:
+      "국가별 이슈는 나라 이름, 이슈 번호, 제목을 함께 말해서 사용할 수 있어요.",
+  },
+  "주요/맞춤 이슈": {
+    guideText:
+      "주요/맞춤 이슈는 전체 글로벌 이슈나 내 관심사와 가까운 이슈를 빠르게 여는 기능입니다.",
+    speechText:
+      "주요 이슈나 맞춤 이슈는 오늘 주요 이슈 보여줘, 나에게 중요한 이슈 보여줘처럼 말하면 됩니다.",
+  },
+  날씨: {
+    guideText:
+      "날씨는 도시나 국가 이름에 오늘, 내일 같은 날짜 표현을 함께 붙여서 물어보면 됩니다.",
+    speechText:
+      "날씨는 서울 날씨 어때, 도쿄 내일 날씨 알려줘처럼 지역과 날짜를 함께 말하면 됩니다.",
+  },
+  "음성 호출": {
+    guideText:
+      "음성 호출은 호출어로 대화를 시작하고, 필요한 명령을 말한 뒤 다시 호출어로 종료하는 방식입니다. 호출어는 버튼이나 텍스트 입력이 아니라 마이크가 켜진 상태에서 직접 말해야 합니다.",
+    speechText: "음성 호출은 하이 보니로 시작하고 바이 보니로 끌 수 있어요.",
+  },
+};
 
 function createInfoModalAction(
   label: string,
@@ -94,10 +170,25 @@ export const INITIAL_MESSAGES: ChatMessage[] = [
   {
     id: "chatbot-welcome",
     role: "bot",
-    text: '안녕하세요. 필요한 정보를 빠르게 찾아드릴게요.\n\n국가별 이슈, 오늘의 주요 이슈, 맞춤 이슈, 날씨를 물어볼 수 있어요. 예를 들어 "미국 이슈 알려줘", "서울 날씨 어때?", "나에게 중요한 이슈 보여줘"처럼 입력해 보세요.',
-    actions: INFO_MODAL_ACTIONS,
+    text: "안녕하세요. 필요한 정보를 말로도 빠르게 찾아드릴게요.\n\n분류를 선택하면 바로 사용할 수 있는 명령어를 알려드릴게요.",
+    exampleCards: CAPABILITY_EXAMPLE_CARDS,
   },
 ];
+
+function getFocusedCapabilityTitle(input: string) {
+  const normalizedInput = input.replace(/\s+/g, "").toLowerCase();
+  return /(국가별|나라별|국가이슈|나라별이슈)/.test(normalizedInput)
+    ? "국가별 이슈"
+    : /(주요|맞춤|개인|추천|글로벌|세계)/.test(normalizedInput)
+      ? "주요/맞춤 이슈"
+      : /날씨|기온|온도/.test(normalizedInput)
+        ? "날씨"
+        : /음성|호출|호출어|하이보니|바이보니|마이크/.test(normalizedInput)
+          ? "음성 호출"
+          : /화면|조작|지도|지구본|글로브|2d|3d/.test(normalizedInput)
+            ? "화면 조작"
+            : null;
+}
 
 export function createMessage(
   role: ChatMessage["role"],
@@ -105,6 +196,7 @@ export function createMessage(
   actions?: ChatAction[],
   options?: {
     exampleCards?: ChatExampleCard[];
+    relatedVideos?: ChatMessage["relatedVideos"];
     source?: ChatInputSource;
     speechText?: string;
     status?: ChatMessage["status"];
@@ -118,6 +210,7 @@ export function createMessage(
     speechText: options?.speechText,
     actions,
     exampleCards: options?.exampleCards,
+    relatedVideos: options?.relatedVideos,
     source: options?.source,
   };
 }
@@ -289,6 +382,47 @@ function createFollowUpIntentAction(
 
 function formatSupportedRequestExamples() {
   return SUPPORTED_REQUEST_EXAMPLES.map((example) => `- ${example}`).join("\n");
+}
+
+function isVoiceOnlyWakeExample(example: ChatExampleCard["examples"][number]) {
+  return /^(하이\s*보니|바이\s*보니)$/i.test(example.inputText.trim());
+}
+
+function buildCapabilityCommandHelpReply(
+  input: string,
+): Pick<ChatMessage, "text" | "actions" | "speechText"> | null {
+  const focusedTitle = getFocusedCapabilityTitle(input);
+  if (!focusedTitle) return null;
+
+  const card = CAPABILITY_EXAMPLE_CARDS.find(
+    (candidate) => candidate.title === focusedTitle,
+  );
+  const guide = CAPABILITY_HELP_DETAILS[focusedTitle];
+  if (!card || !guide) return null;
+
+  const commandExamples = card.examples.slice(1);
+  const voiceOnlyExamples = commandExamples.filter(isVoiceOnlyWakeExample);
+  const clickableExamples = commandExamples.filter(
+    (example) => !isVoiceOnlyWakeExample(example),
+  );
+  const voiceOnlyText = voiceOnlyExamples
+    .map((example) => `- "${example.inputText}"`)
+    .join("\n");
+  const clickableText = clickableExamples
+    .map((example) => `- "${example.inputText}"`)
+    .join("\n");
+  const exampleText =
+    voiceOnlyExamples.length > 0
+      ? `음성으로 말하기:\n${voiceOnlyText}\n\n채팅에서 실행 가능한 명령:\n${clickableText}`
+      : clickableText;
+
+  return {
+    text: `${focusedTitle} 명령어는 이렇게 말하면 됩니다.\n\n${guide.guideText}\n\n${exampleText}`,
+    speechText: guide.speechText,
+    actions: clickableExamples.map((example) =>
+      createFollowUpIntentAction(example.label, example.inputText),
+    ),
+  };
 }
 
 export function summarizeIntent(intent: ChatIntent) {
@@ -473,12 +607,16 @@ export function buildModalReply(
   intent: ChatIntent,
 ): Pick<ChatMessage, "text" | "actions" | "exampleCards" | "speechText"> {
   if (intent.type === "CAPABILITY_HELP") {
+    const commandHelpReply = buildCapabilityCommandHelpReply(intent.rawInput);
+    if (commandHelpReply) {
+      return commandHelpReply;
+    }
+
     return {
-      text: "궁금한 내용을 선택하거나, 아래 예시처럼 바로 질문해 주세요.",
+      text: "말로 처리할 수 있는 일을 대분류로 정리했어요.\n\n분류를 선택하면 바로 사용할 수 있는 명령어를 알려드릴게요.",
       speechText:
-        "국가별 이슈, 맞춤 이슈, 주요 글로벌 이슈, 날씨, 화면 조작을 도와드릴 수 있어요.",
+        "화면 조작, 국가별 이슈, 주요 이슈, 맞춤 이슈, 날씨, 음성 호출을 도와드릴 수 있어요.",
       exampleCards: CAPABILITY_EXAMPLE_CARDS,
-      actions: INFO_MODAL_ACTIONS,
     };
   }
 
@@ -644,12 +782,6 @@ export function buildModalReply(
         longitude: 0,
         timezone: null,
       }),
-      actions: [
-        createInfoModalAction("같은 지역 다시 보기", "weather", {
-          weatherLocationName: intent.locationName,
-          weatherSelectedDateKey: intent.dateKey,
-        }),
-      ],
     };
   }
 
