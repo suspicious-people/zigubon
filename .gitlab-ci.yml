@@ -44,11 +44,13 @@ frontend-validate:
       changes:
         - apps/frontend/**/*
         - infra/nginx/**/*
+        - infra/compose/docker-compose.server-b.yml
         - .gitlab-ci.yml
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH != "master"'
       changes:
         - apps/frontend/**/*
         - infra/nginx/**/*
+        - infra/compose/docker-compose.server-b.yml
         - .gitlab-ci.yml
     - when: never
   before_script:
