@@ -41,7 +41,16 @@ frontend-validate:
   image: node:20-alpine
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'   # 모든 MR에서 실행 (feature→develop, develop→master 포함)
+      changes:
+        - apps/frontend/**/*
+        - infra/nginx/**/*
+        - .gitlab-ci.yml
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH != "master"'
+      changes:
+        - apps/frontend/**/*
+        - infra/nginx/**/*
+        - .gitlab-ci.yml
+    - when: never
   before_script:
     - cd apps/frontend
     - corepack enable
