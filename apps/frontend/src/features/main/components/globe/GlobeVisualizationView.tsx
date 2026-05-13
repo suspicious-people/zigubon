@@ -9,8 +9,18 @@ import {
   type MutableRefObject,
 } from "react";
 import dynamic from "next/dynamic";
+import { Globe2, Map } from "lucide-react";
 import type { GlobeMethods } from "react-globe.gl";
 import * as THREE from "three";
+import {
+  ToggleGroup,
+  ToggleGroupItem,
+} from "@/components/ui/action/toggle-group";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/overlay/tooltip";
 import {
   GlobeBottomGuide,
   GlobeCountrySidebar,
@@ -26,7 +36,6 @@ import {
   GLOBE_BUMP_TEXTURE_URL,
   GLOBE_DAY_TEXTURE_URL,
   GLOBE_NIGHT_TEXTURE_URL,
-  MAP_EXIT_TO_GLOBE_ZOOM,
   MAP_GLOBE_CENTER_ENTRY_ZOOM,
   MAP_LAYER_TYPE,
   MAP_PLACE_ENTRY_ZOOM,
@@ -268,7 +277,6 @@ export function GlobeVisualizationView({
   const mapConstructorRef = useRef<GoogleMapConstructor | null>(null);
   const markerConstructorRef = useRef<GoogleMapMarkerConstructor | null>(null);
   const zoomListenerRef = useRef<GoogleMapsEventListener | null>(null);
-  const isMapViewRef = useRef(false);
   const onMapZoomOutToGlobeRef = useRef(onMapZoomOutToGlobe);
   const mapCenterRef = useRef(mapCenter);
   const selectedPlaceRef = useRef(selectedPlace);
@@ -452,10 +460,6 @@ export function GlobeVisualizationView({
   }, [canUseMapView, clearPendingMapDisplayMode, pendingMapDisplayMode]);
 
   useEffect(() => {
-    isMapViewRef.current = isMapView;
-  }, [isMapView]);
-
-  useEffect(() => {
     setMapDisplayMode(isMapView ? "map" : "globe");
   }, [isMapView, setMapDisplayMode]);
 
@@ -480,6 +484,32 @@ export function GlobeVisualizationView({
   useEffect(() => {
     selectedPlaceRef.current = selectedPlace;
   }, [selectedPlace]);
+
+  const handleDisplayModeChange = useCallback(
+    (value: string) => {
+      if (value === "map") {
+        if (canUseMapView) {
+          setIsMapView(true);
+        }
+        return;
+      }
+
+      if (value !== "globe") return;
+
+      const currentMapCenter = googleMapRef.current?.getCenter();
+      setIsMapView(false);
+      setMapZoom(null);
+      if (currentMapCenter) {
+        onMapZoomOutToGlobeRef.current({
+          lat: currentMapCenter.lat(),
+          lng: currentMapCenter.lng(),
+        });
+      } else {
+        onMapZoomOutToGlobeRef.current();
+      }
+    },
+    [canUseMapView],
+  );
 
   useEffect(() => {
     solarTimeRef.current = solarTime;
@@ -547,12 +577,12 @@ export function GlobeVisualizationView({
         fullscreenControl: false,
         mapTypeControl: false,
         streetViewControl: false,
-        gestureHandling: "none",
-        zoomControl: false,
-        draggable: false,
-        disableDoubleClickZoom: true,
-        keyboardShortcuts: false,
-        scrollwheel: false,
+        gestureHandling: "greedy",
+        zoomControl: true,
+        draggable: true,
+        disableDoubleClickZoom: false,
+        keyboardShortcuts: true,
+        scrollwheel: true,
       });
 
       if (zoomListenerRef.current) {
@@ -565,19 +595,6 @@ export function GlobeVisualizationView({
           setMapZoom((previousZoom) =>
             previousZoom === zoom ? previousZoom : zoom,
           );
-          if (isMapViewRef.current && zoom < MAP_EXIT_TO_GLOBE_ZOOM) {
-            const mapCurrentCenter = googleMapRef.current?.getCenter();
-            setIsMapView(false);
-            setMapZoom(null);
-            if (mapCurrentCenter) {
-              onMapZoomOutToGlobeRef.current({
-                lat: mapCurrentCenter.lat(),
-                lng: mapCurrentCenter.lng(),
-              });
-            } else {
-              onMapZoomOutToGlobeRef.current();
-            }
-          }
         },
       );
 
@@ -888,6 +905,46 @@ export function GlobeVisualizationView({
         isSubdued={isIssuePanelOpen || zoomAltitude < 0.8}
         onDateChange={setSelectedDate}
       />
+      {canUseMapView && (
+        <div className="pointer-events-auto absolute left-4 top-4 z-40">
+          <ToggleGroup
+            type="single"
+            value={isMapView ? "map" : "globe"}
+            onValueChange={handleDisplayModeChange}
+            aria-label="지도 표시 방식"
+            className="overflow-hidden rounded-md border border-white/10 bg-black/45 p-0.5 shadow-[0_12px_32px_rgba(2,8,20,0.28)] backdrop-blur-md"
+          >
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <ToggleGroupItem
+                  value="globe"
+                  aria-label="3D 지구본 보기"
+                  className="h-8 w-8 flex-none rounded-[5px] border-0 p-0 text-cyan-50/55 shadow-none hover:bg-white/10 hover:text-cyan-50 data-[state=on]:bg-cyan-300/18 data-[state=on]:text-cyan-50"
+                >
+                  <Globe2 className="h-4 w-4" />
+                </ToggleGroupItem>
+              </TooltipTrigger>
+              <TooltipContent side="bottom" sideOffset={8}>
+                3D 지구본
+              </TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <ToggleGroupItem
+                  value="map"
+                  aria-label="Google 지도 보기"
+                  className="h-8 w-8 flex-none rounded-[5px] border-0 p-0 text-cyan-50/55 shadow-none hover:bg-white/10 hover:text-cyan-50 data-[state=on]:bg-cyan-300/18 data-[state=on]:text-cyan-50"
+                >
+                  <Map className="h-4 w-4" />
+                </ToggleGroupItem>
+              </TooltipTrigger>
+              <TooltipContent side="bottom" sideOffset={8}>
+                Google 지도
+              </TooltipContent>
+            </Tooltip>
+          </ToggleGroup>
+        </div>
+      )}
       <div className="absolute inset-0 z-0 overflow-hidden pointer-events-none">
         <div
           ref={globeStageRef}
@@ -976,7 +1033,7 @@ export function GlobeVisualizationView({
                   {mapError}
                 </div>
               )}
-              <div className="pointer-events-none absolute left-4 top-4 rounded-md border border-border bg-card/80 px-3 py-2 backdrop-blur-md">
+              <div className="pointer-events-none absolute left-4 top-[4.25rem] rounded-md border border-border bg-card/80 px-3 py-2 backdrop-blur-md">
                 <p className="text-xs font-semibold text-foreground">
                   {selectedPlace?.name ?? "현재 지구본 중심"}
                 </p>
@@ -1043,11 +1100,9 @@ export function GlobeVisualizationView({
 
       <GlobeZoomBadge
         visible={!isLanding}
-        isIssuePanelOpen={isIssuePanelOpen}
         zoomAltitude={zoomAltitude}
         isMapView={isMapView}
         mapZoom={mapZoom}
-        mapExitToGlobeZoom={MAP_EXIT_TO_GLOBE_ZOOM}
       />
 
       <GlobeBottomGuide visible={!isLanding} />
