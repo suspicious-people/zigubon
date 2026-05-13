@@ -14,10 +14,17 @@ import {
 import { useUiStore } from "@/store/ui-store";
 import { toast } from "@/hooks/use-toast";
 import { API_BASE_URL } from "@/lib/constants";
+import { cn } from "@/lib/utils";
 import {
   SOCIAL_LINK_INTENT_STORAGE_KEY,
   type SocialLinkIntent,
 } from "@/features/auth/constants";
+import {
+  modalPanelClassName,
+  modalPrimaryPillButtonClassName,
+  modalSurfaceMutedClassName,
+  modalSubtleTextClassName,
+} from "@/components/ui/overlay/modal-styles";
 
 type UserSummary = {
   userRole: UserRole;
@@ -52,14 +59,18 @@ function LinkConfirmModalShell({
   maxWidthClassName?: string;
 }) {
   return (
-    <div className="pointer-events-auto fixed inset-0 z-[90] min-h-screen w-screen overflow-hidden bg-[#0a0f18] text-white">
+    <div className="pointer-events-auto fixed inset-0 z-[90] min-h-screen w-screen overflow-hidden bg-background text-card-foreground">
       <div className="absolute inset-0 z-0">
         <GlobeVisualization isLanding />
       </div>
       <div className="relative z-10 h-screen w-full">
         <OnboardingCockpitFrame>
           <section
-            className={`w-full ${maxWidthClassName} rounded-[28px] border border-cyan-100/20 bg-[#07111f]/92 p-6 shadow-[0_30px_100px_rgba(2,8,23,0.72)] backdrop-blur-xl sm:p-8`}
+            className={cn(
+              "w-full p-6 sm:p-8",
+              maxWidthClassName,
+              modalSurfaceMutedClassName,
+            )}
           >
             {children}
           </section>
@@ -273,7 +284,7 @@ function SocialLinkConfirmContent() {
           <h1 className="text-2xl font-semibold">
             연동 정보를 확인할 수 없습니다.
           </h1>
-          <p className="text-sm text-white/62">
+          <p className={cn("text-sm", modalSubtleTextClassName)}>
             다시 소셜 로그인을 진행해 주세요.
           </p>
           <div className="pt-3">
@@ -294,7 +305,7 @@ function SocialLinkConfirmContent() {
           <p className="mt-3 rounded-lg border border-rose-300/30 bg-rose-300/10 px-3 py-2 text-sm text-rose-100">
             선택한 계정이 기존 회원이 아니라서 연동할 수 없습니다.
           </p>
-          <p className="text-sm text-white/62">
+          <p className={cn("text-sm", modalSubtleTextClassName)}>
             다른 소셜 계정으로 다시 시도해 주세요.
           </p>
           {errorMessage ? (
@@ -316,7 +327,7 @@ function SocialLinkConfirmContent() {
               variant="outline"
               onClick={handleResumeOnboardingWithSourceAccount}
               disabled={submitting}
-              className="border-cyan-100/35 bg-cyan-200/12 text-cyan-50 hover:bg-cyan-200/20"
+              className={modalPrimaryPillButtonClassName}
             >
               {submitting ? "이동 중..." : "처음 계정으로 온보딩 계속"}
             </Button>
@@ -331,12 +342,12 @@ function SocialLinkConfirmContent() {
       <div className="space-y-4">
         <div>
           <h1 className="text-2xl font-semibold">기존 계정 연동 확인</h1>
-          <p className="mt-2 text-sm text-white/62">
+          <p className={cn("mt-2 text-sm", modalSubtleTextClassName)}>
             기존 계정 정보를 확인한 뒤 맞으면 연동을 완료합니다.
           </p>
         </div>
 
-        <div className="rounded-2xl border border-white/12 bg-white/[0.045] p-4 text-sm text-white/86 backdrop-blur-lg">
+        <div className={cn(modalPanelClassName, "rounded-2xl p-4 text-sm")}>
           {loading ? (
             <p className="text-white/58">기존 계정 정보를 불러오는 중...</p>
           ) : (
@@ -358,7 +369,9 @@ function SocialLinkConfirmContent() {
                 </p>
               ) : null}
               {!providerEmail && !providerNickname ? (
-                <p className="mt-2 text-white/58">표시할 계정 정보가 없습니다.</p>
+                <p className="mt-2 text-white/58">
+                  표시할 계정 정보가 없습니다.
+                </p>
               ) : null}
             </>
           )}
@@ -366,7 +379,7 @@ function SocialLinkConfirmContent() {
 
         <p className="text-sm text-white/82">
           이 계정이 맞나요? 맞다면{" "}
-          <span className="font-semibold text-cyan-100">{sourceProvider}</span>{" "}
+          <span className="font-semibold text-primary">{sourceProvider}</span>{" "}
           계정을 현재 계정에 연결합니다.
         </p>
 
@@ -389,7 +402,7 @@ function SocialLinkConfirmContent() {
             type="button"
             onClick={handleConfirmLink}
             disabled={loading || submitting}
-            className="min-w-[160px] bg-cyan-200/75 text-slate-950 hover:bg-cyan-100"
+            className={cn(modalPrimaryPillButtonClassName, "min-w-[160px]")}
           >
             {submitting ? "연동 중..." : "네, 이 계정이 맞아요"}
           </Button>

@@ -4,7 +4,13 @@ import type { RefObject } from "react";
 import { SendHorizonal } from "lucide-react";
 import { Button } from "@/components/ui/action/button";
 import { Textarea } from "@/components/ui/form/textarea";
+import {
+  chatComposerClassName,
+  chatInputClassName,
+  chatSubtleTextClassName,
+} from "@/features/main/components/chatbot/chatbot-panel-styles";
 import { CHATBOT_INPUT_MAX_LENGTH } from "@/features/main/components/chatbot/core/chatbot.input-guard";
+import { cn } from "@/lib/utils";
 
 type ChatbotComposerProps = {
   inputRef?: RefObject<HTMLTextAreaElement | null>;
@@ -22,7 +28,7 @@ export function ChatbotComposer({
   disabled = false,
 }: ChatbotComposerProps) {
   return (
-    <div className="border-t border-white/10 bg-slate-950/85 px-4 py-4">
+    <div className={cn("px-4 py-4", chatComposerClassName)}>
       <label htmlFor="main-chatbot-input" className="sr-only">
         챗봇 입력
       </label>
@@ -43,7 +49,10 @@ export function ChatbotComposer({
           }}
           rows={1}
           placeholder="국가별 이슈나 날씨를 물어보세요."
-          className="min-h-12 resize-none rounded-2xl border-white/12 bg-white/6 px-4 py-3 text-sm text-white placeholder:text-white/40"
+          className={cn(
+            "min-h-12 resize-none px-4 py-3 text-sm",
+            chatInputClassName,
+          )}
         />
         <Button
           type="button"
@@ -56,7 +65,7 @@ export function ChatbotComposer({
           <SendHorizonal className="h-4 w-4" />
         </Button>
       </div>
-      <p className="mt-2 text-xs text-white/45">
+      <p className={cn("mt-2 text-xs", chatSubtleTextClassName)}>
         Enter로 전송하고 Shift + Enter로 줄바꿈할 수 있어요. {input.length}/
         {CHATBOT_INPUT_MAX_LENGTH}
       </p>

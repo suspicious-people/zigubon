@@ -5,8 +5,10 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CircleAlert, LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/action/button";
+import { modalSurfaceMutedClassName } from "@/components/ui/overlay/modal-styles";
 import GlobeVisualization from "@/features/main/components/globe/GlobeVisualization";
 import { OnboardingCockpitFrame } from "@/features/onboarding/components/OnboardingCockpitFrame";
+import { cn } from "@/lib/utils";
 import {
   useAuthStore,
   type SocialProvider,
@@ -155,15 +157,20 @@ function SocialCallbackContent() {
   const isProcessing = status === "success";
 
   return (
-    <div className="pointer-events-auto fixed inset-0 z-[100] flex min-h-screen w-screen items-center justify-center overflow-hidden bg-[#0a0f18] px-6 text-white">
+    <div className="pointer-events-auto fixed inset-0 z-[100] flex min-h-screen w-screen items-center justify-center overflow-hidden bg-background px-6 text-card-foreground">
       <div className="absolute inset-0 z-0">
         <GlobeVisualization isLanding />
       </div>
 
       <div className="relative z-10 h-screen w-full">
         <OnboardingCockpitFrame>
-          <div className="flex w-full max-w-3xl flex-col items-center rounded-[28px] border border-cyan-100/20 bg-[#07111f]/88 p-8 text-center shadow-[0_30px_100px_rgba(2,8,23,0.72)] backdrop-blur-xl sm:p-10">
-            <div className="mb-8 flex h-16 w-16 items-center justify-center rounded-2xl border border-cyan-100/25 bg-cyan-100/10 text-cyan-100 shadow-[0_20px_80px_rgba(34,211,238,0.16)]">
+          <div
+            className={cn(
+              "flex w-full max-w-3xl flex-col items-center p-8 text-center sm:p-10",
+              modalSurfaceMutedClassName,
+            )}
+          >
+            <div className="mb-8 flex h-16 w-16 items-center justify-center rounded-2xl border border-white/16 bg-white/8 text-primary shadow-[0_18px_45px_rgba(2,6,23,0.2)]">
               {isProcessing ? (
                 <LoaderCircle className="h-7 w-7 animate-spin" />
               ) : (
@@ -171,19 +178,19 @@ function SocialCallbackContent() {
               )}
             </div>
 
-            <p className="mb-4 text-sm font-semibold text-cyan-100/70 uppercase">
+            <p className="mb-4 text-sm font-semibold text-muted-foreground uppercase">
               {providerLabel} Authentication
             </p>
-            <h1 className="max-w-3xl text-4xl leading-tight font-semibold text-white md:text-5xl">
+            <h1 className="max-w-3xl text-4xl leading-tight font-semibold text-card-foreground md:text-5xl">
               {title}
             </h1>
-            <p className="mt-6 max-w-xl text-base leading-7 text-white/60 md:text-lg">
+            <p className="mt-6 max-w-xl text-base leading-7 text-muted-foreground/90 md:text-lg">
               {description}
             </p>
 
             {isProcessing ? (
               <div className="mt-10 h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-white/10">
-                <div className="h-full w-1/2 animate-[pulse_1.2s_ease-in-out_infinite] rounded-full bg-cyan-200/80" />
+                <div className="h-full w-1/2 animate-[pulse_1.2s_ease-in-out_infinite] rounded-full bg-primary/80" />
               </div>
             ) : (
               <div className="mt-10">
@@ -206,4 +213,3 @@ export default function SocialCallbackPage() {
     </Suspense>
   );
 }
-

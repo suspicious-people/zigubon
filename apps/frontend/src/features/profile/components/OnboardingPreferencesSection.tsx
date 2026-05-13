@@ -30,6 +30,12 @@ import type {
   OnboardingSettings,
   SelectedOnboardingOption,
 } from "@/features/profile/types";
+import {
+  modalAccentIconBadgeClassName,
+  modalInteractivePanelClassName,
+  modalPanelClassName,
+  modalPrimaryPillButtonClassName,
+} from "@/components/ui/overlay/modal-styles";
 
 type SectionKey = "profile" | "work" | "interest" | "asset";
 
@@ -306,7 +312,7 @@ function OptionChip({
       className={cn(
         "rounded-full border px-4 py-2 text-sm font-semibold transition",
         selected
-          ? "border-white/18 bg-slate-200/72 text-slate-950"
+          ? "border-primary/35 bg-primary/20 text-card-foreground"
           : "border-white/12 bg-transparent text-white/44 hover:border-white/24 hover:text-white/76",
       )}
     >
@@ -716,9 +722,17 @@ export function OnboardingPreferencesSection({
               key={meta.key}
               type="button"
               onClick={() => setActiveSection(meta.key)}
-              className="flex w-full items-center gap-4 rounded-3xl border border-white/7 bg-white/[0.035] px-5 py-4 text-left transition hover:bg-white/[0.055] focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-100/45"
+              className={cn(
+                modalInteractivePanelClassName,
+                "flex w-full items-center gap-4 rounded-3xl px-5 py-4 text-left hover:border-primary/28 hover:bg-primary/[0.08] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45",
+              )}
             >
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/[0.055] text-white/48">
+              <span
+                className={cn(
+                  "flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-primary/85",
+                  modalAccentIconBadgeClassName,
+                )}
+              >
                 {loading ? (
                   <LoaderCircle className="h-5 w-5 animate-spin" />
                 ) : (
@@ -733,14 +747,14 @@ export function OnboardingPreferencesSection({
                   {loading ? "불러오는 중..." : summaries[meta.key]}
                 </span>
               </span>
-              <ChevronRight className="h-5 w-5 shrink-0 text-white/35 transition-transform" />
+              <ChevronRight className="h-5 w-5 shrink-0 text-primary/55 transition-transform" />
             </button>
           );
         })}
       </div>
 
       {activeSection && activeMeta ? (
-        <div className="absolute inset-0 z-30 flex flex-col overflow-hidden bg-[#090e17] text-white">
+        <div className="absolute inset-0 z-30 flex flex-col overflow-hidden bg-card/95 text-card-foreground backdrop-blur-xl">
           <div className="flex shrink-0 items-center justify-between px-5 pt-5 sm:px-8 sm:pt-8">
             <button
               type="button"
@@ -754,7 +768,7 @@ export function OnboardingPreferencesSection({
               type="button"
               onClick={() => void handleSave()}
               disabled={saving}
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-4 text-base font-bold text-sky-400 transition hover:bg-sky-400/10 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-4 text-base font-bold text-primary transition hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {saving ? (
                 <LoaderCircle className="h-4 w-4 animate-spin" />
@@ -785,7 +799,10 @@ export function OnboardingPreferencesSection({
                     key={option.code}
                     type="button"
                     onClick={() => handleRemoveActiveOption(option.code)}
-                    className="inline-flex shrink-0 items-center gap-2 rounded-full bg-slate-300/70 px-4 py-2 text-sm font-bold text-slate-950 transition hover:bg-slate-200"
+                    className={cn(
+                      modalPrimaryPillButtonClassName,
+                      "inline-flex shrink-0 items-center gap-2 px-4 py-2 text-sm font-bold",
+                    )}
                   >
                     {option.label}
                     {activeSection === "profile" ? null : (
@@ -800,7 +817,7 @@ export function OnboardingPreferencesSection({
               )}
             </div>
 
-            <div className="rounded-3xl border border-white/8 bg-white/[0.035] p-5">
+            <div className={cn(modalPanelClassName, "rounded-3xl p-5")}>
               {renderEditor()}
             </div>
           </div>

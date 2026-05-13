@@ -29,6 +29,10 @@ import type {
   SocialAccountStatus,
   SocialProviderKey,
 } from "@/features/profile/types";
+import {
+  modalAccentIconBadgeClassName,
+  modalSurfaceMutedClassName,
+} from "@/components/ui/overlay/modal-styles";
 
 type MyPageModalProps = {
   open: boolean;
@@ -44,19 +48,19 @@ const SOCIAL_PROVIDER_LABELS: Record<SocialProviderKey, string> = {
 const SOCIAL_PROVIDER_META = {
   google: {
     icon: Chrome,
-    textClass: "text-slate-100",
+    textClass: "text-primary",
     activeClasses:
-      "border-slate-100/20 bg-gradient-to-b from-slate-100/10 to-transparent shadow-[0_0_40px_rgba(255,255,255,0.05)]",
+      "border-white/12 bg-muted/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]",
     iconContainerActive:
-      "bg-white text-slate-900 shadow-[0_0_20px_rgba(255,255,255,0.3)]",
+      "border border-primary/24 bg-primary/12 text-primary shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]",
     buttonActive:
-      "border-slate-100/20 bg-slate-100/10 text-slate-100 hover:bg-slate-100/20 hover:border-slate-100/30",
+      "border-primary/30 bg-primary/12 text-primary hover:border-primary/40 hover:bg-primary/20",
   },
   kakao: {
     icon: MessageCircle,
     textClass: "text-[#FEE500]",
     activeClasses:
-      "border-[#FEE500]/20 bg-gradient-to-b from-[#FEE500]/10 to-transparent shadow-[0_0_40px_rgba(254,229,0,0.05)]",
+      "border-white/12 bg-muted/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]",
     iconContainerActive:
       "bg-[#FEE500] text-[#191919] shadow-[0_0_20px_rgba(254,229,0,0.3)]",
     buttonActive:
@@ -66,7 +70,7 @@ const SOCIAL_PROVIDER_META = {
     icon: Search,
     textClass: "text-[#03C75A]",
     activeClasses:
-      "border-[#03C75A]/20 bg-gradient-to-b from-[#03C75A]/10 to-transparent shadow-[0_0_40px_rgba(3,199,90,0.05)]",
+      "border-white/12 bg-muted/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]",
     iconContainerActive:
       "bg-[#03C75A] text-white shadow-[0_0_20px_rgba(3,199,90,0.3)]",
     buttonActive:
@@ -125,12 +129,20 @@ export function MyPageModal({ open, onOpenChange }: MyPageModalProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="grid max-h-[90vh] !w-[min(92vw,64rem)] !max-w-[64rem] grid-rows-[auto_minmax(0,1fr)] overflow-hidden border border-white/10 bg-[#090e17]/95 p-0 text-white shadow-[0_0_100px_rgba(0,0,0,0.5)] backdrop-blur-2xl focus:outline-none"
+        className={cn(
+          "grid max-h-[90vh] !w-[min(92vw,64rem)] !max-w-[64rem] grid-rows-[auto_minmax(0,1fr)] overflow-hidden p-0 focus:outline-none",
+          modalSurfaceMutedClassName,
+        )}
         onOpenAutoFocus={(event) => event.preventDefault()}
       >
         <DialogHeader className="px-6 pb-4 pt-8 text-left sm:px-10 sm:pt-10">
           <div className="flex items-center gap-4">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/10 bg-white/5 text-white/80 shadow-inner">
+            <div
+              className={cn(
+                "flex h-12 w-12 items-center justify-center rounded-2xl",
+                modalAccentIconBadgeClassName,
+              )}
+            >
               <ShieldCheck className="h-6 w-6" />
             </div>
             <div>
@@ -174,7 +186,7 @@ export function MyPageModal({ open, onOpenChange }: MyPageModalProps) {
                         meta.activeClasses,
                         "hover:-translate-y-1 hover:shadow-2xl",
                       )
-                    : "border-white/5 bg-white/[0.02] hover:-translate-y-1 hover:bg-white/[0.04]",
+                    : "border-white/10 bg-muted/25 hover:-translate-y-1 hover:bg-muted/45",
                 )}
               >
                 {/* Decorative background icon */}
@@ -187,7 +199,7 @@ export function MyPageModal({ open, onOpenChange }: MyPageModalProps) {
                       "flex h-14 w-14 items-center justify-center rounded-2xl transition-all duration-500",
                       linked
                         ? meta.iconContainerActive
-                        : "bg-white/5 text-white/30",
+                        : "border border-primary/14 bg-primary/[0.07] text-primary/45",
                     )}
                   >
                     <BrandIcon className="h-6 w-6" />

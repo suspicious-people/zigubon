@@ -51,6 +51,7 @@ type DetailPanelProps = {
 };
 
 type DetailActionProps = {
+  accent?: "primary";
   description?: string;
   icon: LucideIcon;
   label: string;
@@ -141,19 +142,34 @@ function DetailPanel({ children, group }: DetailPanelProps) {
 }
 
 function DetailAction({
+  accent,
   description,
   icon: Icon,
   label,
   onClick,
   status,
 }: DetailActionProps) {
+  const hasPrimaryAccent = accent === "primary";
+
   return (
     <button
       type="button"
       onClick={onClick}
-      className="group flex w-full items-center gap-3 rounded-xl border border-white/9 bg-white/[0.045] px-3 py-2.5 text-left text-white transition-colors hover:border-cyan-200/28 hover:bg-white/[0.09] focus-visible:border-cyan-200/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200/25"
+      className={cn(
+        "group flex w-full items-center gap-3 rounded-xl border border-white/9 bg-white/[0.045] px-3 py-2.5 text-left text-white transition-colors focus-visible:outline-none focus-visible:ring-2",
+        hasPrimaryAccent
+          ? "hover:border-primary/28 hover:bg-primary/[0.08] focus-visible:border-primary/45 focus-visible:ring-ring/35"
+          : "hover:border-cyan-200/28 hover:bg-white/[0.09] focus-visible:border-cyan-200/55 focus-visible:ring-cyan-200/25",
+      )}
     >
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/12 bg-white/8 text-white/76">
+      <span
+        className={cn(
+          "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border",
+          hasPrimaryAccent
+            ? "border-primary/24 bg-primary/12 text-primary shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
+            : "border-white/12 bg-white/8 text-white/76",
+        )}
+      >
         <Icon className="h-4 w-4" />
       </span>
       <span className="min-w-0 flex-1">
@@ -171,7 +187,14 @@ function DetailAction({
           {status}
         </span>
       ) : (
-        <ChevronRight className="h-4 w-4 shrink-0 text-white/28 transition-colors group-hover:text-white/62" />
+        <ChevronRight
+          className={cn(
+            "h-4 w-4 shrink-0 transition-colors",
+            hasPrimaryAccent
+              ? "text-primary/48 group-hover:text-primary/72"
+              : "text-white/28 group-hover:text-white/62",
+          )}
+        />
       )}
     </button>
   );
@@ -258,11 +281,10 @@ export default function FloatingAuthControls() {
     setActiveGroup(null);
   };
 
-  const runDetailAction =
-    (action: () => void | Promise<void>) => () => {
-      void action();
-      closeFloatingMenu();
-    };
+  const runDetailAction = (action: () => void | Promise<void>) => () => {
+    void action();
+    closeFloatingMenu();
+  };
 
   const handleMemberLogin = (payload: {
     userId: string;
@@ -355,18 +377,21 @@ export default function FloatingAuthControls() {
       return (
         <DetailPanel group={activeGroupMeta}>
           <DetailAction
+            accent="primary"
             icon={CloudSun}
             label="날씨"
             description="지역별 오늘 날씨"
             onClick={runDetailAction(() => openInfoModal("weather"))}
           />
           <DetailAction
+            accent="primary"
             icon={Globe2}
             label="세계 Top 이슈"
             description="글로벌 주요 이슈"
             onClick={runDetailAction(() => openInfoModal("world_top_issues"))}
           />
           <DetailAction
+            accent="primary"
             icon={Newspaper}
             label="사용자 맞춤/요약"
             description="관심사 기반 이슈"
@@ -470,9 +495,7 @@ export default function FloatingAuthControls() {
         <div
           className={cn(
             "pointer-events-auto absolute left-0 top-1/2 h-[min(35rem,calc(100vh-2rem))] -translate-y-1/2 transition-[width] duration-200 ease-out",
-            isMenuVisible
-              ? "w-[min(24.5rem,100vw)]"
-              : "w-10 sm:w-11",
+            isMenuVisible ? "w-[min(24.5rem,100vw)]" : "w-10 sm:w-11",
           )}
           onMouseEnter={() => setIsMenuVisible(true)}
           onMouseLeave={closeFloatingMenu}

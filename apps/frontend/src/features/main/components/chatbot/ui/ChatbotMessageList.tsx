@@ -13,6 +13,15 @@ import {
   Volume2,
 } from "lucide-react";
 import { Button } from "@/components/ui/action/button";
+import {
+  chatActionButtonClassName,
+  chatIconBadgeClassName,
+  chatIconBadgeMutedClassName,
+  chatMessageBotClassName,
+  chatMessageUserClassName,
+  chatNestedPanelClassName,
+  chatSubtleTextClassName,
+} from "@/features/main/components/chatbot/chatbot-panel-styles";
 import { cn } from "@/lib/utils";
 import type {
   ChatAction,
@@ -118,7 +127,7 @@ function ChatbotRelatedVideoList({ videos }: { videos: ChatRelatedVideo[] }) {
 
   return (
     <div className="mt-4 space-y-3">
-      <p className="text-xs font-bold text-cyan-50/85">함께 볼 영상</p>
+      <p className="text-xs font-bold text-card-foreground/90">함께 볼 영상</p>
       {videos.map((video) => {
         const publishedDate = formatVideoPublishedDate(video.publishedAt);
         const title = decodeHtmlEntities(video.title);
@@ -129,7 +138,7 @@ function ChatbotRelatedVideoList({ videos }: { videos: ChatRelatedVideo[] }) {
         return (
           <section
             key={video.videoId}
-            className="overflow-hidden rounded-lg border border-cyan-100/14 bg-slate-950/60 p-2"
+            className={cn("overflow-hidden p-2", chatNestedPanelClassName)}
           >
             <div className="flex gap-3">
               <button
@@ -137,7 +146,7 @@ function ChatbotRelatedVideoList({ videos }: { videos: ChatRelatedVideo[] }) {
                 onClick={() =>
                   setExpandedVideoId(isExpanded ? null : video.videoId)
                 }
-                className="relative h-20 w-32 shrink-0 overflow-hidden rounded-md border border-white/10 bg-slate-900 text-white shadow-inner transition hover:border-cyan-200/35"
+                className="relative h-20 w-32 shrink-0 overflow-hidden rounded-md border border-white/12 bg-background/35 text-card-foreground shadow-inner transition hover:border-primary/35"
                 aria-label={`${title} 영상 재생`}
               >
                 {video.thumbnailUrl ? (
@@ -146,7 +155,7 @@ function ChatbotRelatedVideoList({ videos }: { videos: ChatRelatedVideo[] }) {
                     style={{ backgroundImage: `url(${video.thumbnailUrl})` }}
                   />
                 ) : (
-                  <span className="absolute inset-0 bg-cyan-950/70" />
+                  <span className="absolute inset-0 bg-muted/60" />
                 )}
                 <span className="absolute inset-0 bg-black/18" />
                 <span className="absolute inset-0 flex items-center justify-center">
@@ -161,15 +170,25 @@ function ChatbotRelatedVideoList({ videos }: { videos: ChatRelatedVideo[] }) {
                   target="_blank"
                   rel="noreferrer"
                   title={title}
-                  className="line-clamp-2 text-sm font-bold leading-5 text-white hover:text-cyan-100"
+                  className="line-clamp-2 text-sm font-bold leading-5 text-card-foreground hover:text-primary"
                 >
                   {title}
                 </a>
-                <p className="truncate text-xs leading-5 text-white/62">
+                <p
+                  className={cn(
+                    "truncate text-xs leading-5",
+                    chatSubtleTextClassName,
+                  )}
+                >
                   {channelTitle}
                   {publishedDate ? ` · ${publishedDate}` : ""}
                 </p>
-                <p className="line-clamp-2 text-xs leading-5 text-cyan-50/70">
+                <p
+                  className={cn(
+                    "line-clamp-2 text-xs leading-5",
+                    chatSubtleTextClassName,
+                  )}
+                >
                   {reason}
                 </p>
                 <div className="flex flex-wrap gap-2 pt-1">
@@ -178,7 +197,7 @@ function ChatbotRelatedVideoList({ videos }: { videos: ChatRelatedVideo[] }) {
                     onClick={() =>
                       setExpandedVideoId(isExpanded ? null : video.videoId)
                     }
-                    className="inline-flex items-center gap-1 rounded-md border border-cyan-200/18 bg-cyan-200/10 px-2 py-1 text-[0.7rem] font-bold leading-4 text-cyan-50 transition hover:bg-cyan-200/18"
+                    className="inline-flex items-center gap-1 rounded-md border border-primary/28 bg-primary/12 px-2 py-1 text-[0.7rem] font-bold leading-4 text-card-foreground transition hover:bg-primary/18"
                   >
                     <PlayCircle className="h-3.5 w-3.5" />
                     {isExpanded ? "닫기" : "재생"}
@@ -187,7 +206,7 @@ function ChatbotRelatedVideoList({ videos }: { videos: ChatRelatedVideo[] }) {
                     href={video.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.06] px-2 py-1 text-[0.7rem] font-bold leading-4 text-white/76 transition hover:bg-white/10 hover:text-white"
+                    className="inline-flex items-center gap-1 rounded-md border border-white/12 bg-white/[0.06] px-2 py-1 text-[0.7rem] font-bold leading-4 text-card-foreground/76 transition hover:bg-white/10 hover:text-card-foreground"
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
                     YouTube
@@ -196,7 +215,7 @@ function ChatbotRelatedVideoList({ videos }: { videos: ChatRelatedVideo[] }) {
               </div>
             </div>
             {isExpanded ? (
-              <div className="mt-3 overflow-hidden rounded-md border border-white/10 bg-black">
+              <div className="mt-3 overflow-hidden rounded-md border border-white/12 bg-background/70">
                 <div className="aspect-video w-full">
                   <iframe
                     className="h-full w-full"
@@ -207,15 +226,20 @@ function ChatbotRelatedVideoList({ videos }: { videos: ChatRelatedVideo[] }) {
                     allowFullScreen
                   />
                 </div>
-                <div className="flex items-center justify-between gap-3 border-t border-white/10 bg-slate-950 px-3 py-2">
-                  <p className="min-w-0 text-[0.7rem] leading-4 text-white/56">
+                <div className="flex items-center justify-between gap-3 border-t border-white/10 bg-muted/25 px-3 py-2">
+                  <p
+                    className={cn(
+                      "min-w-0 text-[0.7rem] leading-4",
+                      chatSubtleTextClassName,
+                    )}
+                  >
                     재생이 안 되면 YouTube에서 열어주세요.
                   </p>
                   <a
                     href={video.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex shrink-0 items-center gap-1 rounded-md border border-white/10 bg-white/[0.06] px-2 py-1 text-[0.7rem] font-bold leading-4 text-white/78 transition hover:bg-white/10 hover:text-white"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-md border border-white/12 bg-white/[0.06] px-2 py-1 text-[0.7rem] font-bold leading-4 text-card-foreground/78 transition hover:bg-white/10 hover:text-card-foreground"
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
                     열기
@@ -257,17 +281,27 @@ function ChatbotExampleBoard({
           return (
             <section
               key={`${messageId}-example-group-${card.title}`}
-              className="rounded-lg border border-cyan-100/14 bg-slate-950/44 p-2"
+              className={cn("p-2", chatNestedPanelClassName)}
             >
               <div className="flex items-center gap-1.5">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-cyan-300/12 text-cyan-50">
+                <span
+                  className={cn(
+                    "flex h-6 w-6 shrink-0 items-center justify-center rounded-md",
+                    chatIconBadgeClassName,
+                  )}
+                >
                   <Icon className="h-3.5 w-3.5" />
                 </span>
                 <div className="min-w-0">
-                  <p className="truncate text-xs font-bold leading-4 text-cyan-50">
+                  <p className="truncate text-xs font-bold leading-4 text-card-foreground">
                     {card.title}
                   </p>
-                  <p className="mt-0.5 line-clamp-1 break-keep text-[0.66rem] leading-[0.875rem] text-cyan-50/58">
+                  <p
+                    className={cn(
+                      "mt-0.5 line-clamp-1 break-keep text-[0.66rem] leading-[0.875rem]",
+                      chatSubtleTextClassName,
+                    )}
+                  >
                     {card.description}
                   </p>
                 </div>
@@ -284,7 +318,10 @@ function ChatbotExampleBoard({
                         inputText: example.inputText,
                       })
                     }
-                    className="block min-h-7 w-full whitespace-normal break-keep rounded-md border border-white/10 bg-white/[0.07] px-2 py-1 text-left text-[0.68rem] font-bold leading-[0.875rem] text-white/84 transition hover:border-cyan-200/35 hover:bg-cyan-200/13 hover:text-white"
+                    className={cn(
+                      "block min-h-7 w-full whitespace-normal break-keep rounded-md px-2 py-1 text-left text-[0.68rem] font-bold leading-[0.875rem] transition",
+                      chatActionButtonClassName,
+                    )}
                   >
                     {example.label}
                   </button>
@@ -323,22 +360,27 @@ export function ChatbotMessageList({
             )}
           >
             {message.role === "bot" ? (
-              <div className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-2xl bg-sky-400/15 text-sky-100">
+              <div
+                className={cn(
+                  "mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-2xl",
+                  chatIconBadgeClassName,
+                )}
+              >
                 <Bot className="h-4 w-4" />
               </div>
             ) : null}
 
             <div
               className={cn(
-                "rounded-2xl px-4 py-3 text-sm leading-6 shadow-[0_12px_30px_rgba(2,6,23,0.18)]",
+                "px-4 py-3 text-sm leading-6",
                 message.exampleCards?.length
                   ? "max-w-[calc(100%-2.75rem)]"
                   : message.relatedVideos?.length
                     ? "max-w-[calc(100%-2.75rem)]"
                     : "max-w-[85%]",
                 message.role === "user"
-                  ? "rounded-tr-md bg-sky-500 text-white"
-                  : "rounded-tl-md border border-white/10 bg-white/7 text-white/90",
+                  ? cn(chatMessageUserClassName, "rounded-tr-md")
+                  : cn(chatMessageBotClassName, "rounded-tl-md"),
               )}
             >
               {message.status === "typing" ? (
@@ -350,7 +392,7 @@ export function ChatbotMessageList({
                   {[0, 1, 2].map((dot) => (
                     <span
                       key={dot}
-                      className="h-2 w-2 animate-pulse rounded-full bg-white/70"
+                      className="h-2 w-2 animate-pulse rounded-full bg-card-foreground/65"
                       style={{ animationDelay: `${dot * 140}ms` }}
                     />
                   ))}
@@ -368,7 +410,7 @@ export function ChatbotMessageList({
                           asChild
                           variant="outline"
                           size="sm"
-                          className="border-emerald-300/25 bg-emerald-400/10 text-xs text-emerald-50 hover:bg-emerald-400/20"
+                          className="border-emerald-300/22 bg-emerald-400/10 text-xs text-emerald-50 hover:bg-emerald-400/18"
                         >
                           <a
                             href={link.url}
@@ -403,7 +445,7 @@ export function ChatbotMessageList({
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="border-sky-300/20 bg-sky-400/10 text-xs text-sky-50 hover:bg-sky-400/20"
+                      className={chatActionButtonClassName}
                       onClick={() => onActionClick(action)}
                     >
                       {action.label}
@@ -414,7 +456,12 @@ export function ChatbotMessageList({
             </div>
 
             {message.role === "user" ? (
-              <div className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-2xl bg-white/10 text-white/85">
+              <div
+                className={cn(
+                  "mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-2xl",
+                  chatIconBadgeMutedClassName,
+                )}
+              >
                 <User className="h-4 w-4" />
               </div>
             ) : null}

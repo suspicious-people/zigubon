@@ -12,6 +12,12 @@ import {
 } from "@/components/ui/overlay/dialog";
 import { surfaceSize } from "@/lib/surface-size";
 import { cn } from "@/lib/utils";
+import {
+  modalHeaderDividerClassName,
+  modalIconButtonClassName,
+  modalSurfaceMutedClassName,
+  modalSubtleTextClassName,
+} from "@/components/ui/overlay/modal-styles";
 
 type InfoModalLayoutProps = {
   open: boolean;
@@ -42,11 +48,7 @@ export function InfoModalLayout({
   }, [open]);
 
   return (
-    <Dialog
-      open={open}
-      modal={!isWeatherVariant}
-      onOpenChange={onOpenChange}
-    >
+    <Dialog open={open} modal={!isWeatherVariant} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton={false}
         onInteractOutside={(event) => {
@@ -63,8 +65,9 @@ export function InfoModalLayout({
         }
         className={cn(
           isWeatherVariant
-            ? "top-4 right-4 left-auto max-h-[calc(100vh-2rem)] translate-x-0 translate-y-0 gap-0 overflow-hidden rounded-2xl border border-white/15 bg-[#0d1a2f]/95 p-0 text-white shadow-[0_20px_56px_rgba(2,8,22,0.62)] backdrop-blur-xl transition-[width,max-height,box-shadow] duration-300 ease-out sm:top-5 sm:right-6 sm:max-w-none"
-            : "max-h-[calc(100vh-1.5rem)] gap-0 overflow-hidden border border-white/20 bg-[#0d1a2f]/95 p-0 text-white shadow-[0_28px_90px_rgba(2,8,22,0.72)] backdrop-blur-xl",
+            ? "top-4 right-4 left-auto max-h-[calc(100vh-2rem)] translate-x-0 translate-y-0 gap-0 overflow-hidden p-0 transition-[width,max-height,box-shadow] duration-300 ease-out sm:top-5 sm:right-6 sm:max-w-none"
+            : "max-h-[calc(100vh-1.5rem)] gap-0 overflow-hidden p-0",
+          modalSurfaceMutedClassName,
           !isWeatherVariant && surfaceSize.modalLg,
           isWeatherVariant &&
             (isMinimized
@@ -83,8 +86,9 @@ export function InfoModalLayout({
         <DialogHeader
           className={cn(
             isWeatherVariant
-              ? "border-b border-white/10 text-left"
-              : "border-b border-white/10 px-4 py-3 text-left sm:px-6 sm:py-4",
+              ? "text-left"
+              : "px-4 py-3 text-left sm:px-6 sm:py-4",
+            modalHeaderDividerClassName,
             isWeatherVariant && (isMinimized ? "px-3 py-2" : "px-4 py-3"),
           )}
         >
@@ -106,10 +110,10 @@ export function InfoModalLayout({
                 className={
                   isWeatherVariant
                     ? cn(
-                        "text-base font-semibold tracking-tight text-white",
+                        "text-base font-semibold tracking-tight text-card-foreground",
                         isMinimized && "leading-none",
                       )
-                    : "text-xl font-semibold tracking-tight text-white sm:text-2xl"
+                    : "text-xl font-semibold tracking-tight text-card-foreground sm:text-2xl"
                 }
               >
                 {title}
@@ -118,8 +122,8 @@ export function InfoModalLayout({
                 <DialogDescription
                   className={
                     isWeatherVariant
-                      ? "text-xs leading-relaxed text-white/60"
-                      : "text-sm text-white/70"
+                      ? cn("text-xs leading-relaxed", modalSubtleTextClassName)
+                      : cn("text-sm", modalSubtleTextClassName)
                   }
                 >
                   {description}
@@ -136,8 +140,10 @@ export function InfoModalLayout({
                 <button
                   type="button"
                   onClick={() => setIsMinimized((current) => !current)}
-                  className="rounded-full border border-white/15 bg-white/5 p-2 text-white/80 transition-colors hover:bg-white/15 hover:text-white"
-                  aria-label={isMinimized ? "날씨 정보 펼치기" : "날씨 정보 최소화"}
+                  className={cn("p-2", modalIconButtonClassName)}
+                  aria-label={
+                    isMinimized ? "날씨 정보 펼치기" : "날씨 정보 최소화"
+                  }
                 >
                   {isMinimized ? (
                     <Maximize2 className="h-4 w-4" />
@@ -146,7 +152,7 @@ export function InfoModalLayout({
                   )}
                 </button>
               ) : null}
-              <DialogClose className="rounded-full border border-white/15 bg-white/5 p-2 text-white/80 transition-colors hover:bg-white/15 hover:text-white">
+              <DialogClose className={cn("p-2", modalIconButtonClassName)}>
                 <X className="h-4 w-4" />
                 <span className="sr-only">닫기</span>
               </DialogClose>
@@ -177,9 +183,7 @@ export function InfoModalLayout({
             </div>
           </div>
         ) : (
-          <div
-            className="themed-scrollbar max-h-[calc(100vh-11rem)] overflow-y-auto px-4 py-4 sm:max-h-[calc(100vh-13rem)] sm:px-6 sm:py-5"
-          >
+          <div className="themed-scrollbar max-h-[calc(100vh-11rem)] overflow-y-auto px-4 py-4 sm:max-h-[calc(100vh-13rem)] sm:px-6 sm:py-5">
             {children}
           </div>
         )}

@@ -34,6 +34,10 @@ import {
   ROLE_OPTIONS,
   type OnboardingOption,
 } from "@/features/onboarding/onboarding-options";
+import {
+  modalPrimaryPillButtonClassName,
+  modalSecondaryPillButtonClassName,
+} from "@/components/ui/overlay/modal-styles";
 
 type OnboardingSurveyProps = {
   profile: SignupProfile;
@@ -409,23 +413,23 @@ export function OnboardingSurvey({
               뒤로가기
             </button>
           </AlertDialogTrigger>
-          <AlertDialogContent className="border border-cyan-100/24 bg-[#071221]/96 text-white shadow-[0_28px_90px_rgba(2,8,23,0.72)] backdrop-blur-xl">
+          <AlertDialogContent className="text-card-foreground">
             <AlertDialogHeader>
-              <AlertDialogTitle className="text-white">
+              <AlertDialogTitle className="text-card-foreground">
                 온보딩을 나갈까요?
               </AlertDialogTitle>
-              <AlertDialogDescription className="text-white/66">
+              <AlertDialogDescription className="text-muted-foreground/90">
                 뒤로 가기를 누를 시에 지금까지 저장된 내용이 모두 사라질 수도
                 있습니다.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel className="border-white/16 bg-white/6 text-white hover:bg-white/12 hover:text-white">
+              <AlertDialogCancel className={modalSecondaryPillButtonClassName}>
                 계속 작성
               </AlertDialogCancel>
               <AlertDialogAction
                 onClick={onExit}
-                className="border-cyan-100/32 bg-cyan-300/18 text-cyan-50 hover:bg-cyan-300/26"
+                className={modalPrimaryPillButtonClassName}
               >
                 뒤로가기
               </AlertDialogAction>

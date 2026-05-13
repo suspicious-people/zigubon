@@ -11,6 +11,11 @@ import {
   type PersonalizedIssue,
   type PersonalizedIssuesMockScenario,
 } from "@/features/main/components/modals/personalized-issues/personalized-issues.types";
+import { cn } from "@/lib/utils";
+import {
+  modalInteractivePanelClassName,
+  modalPanelClassName,
+} from "@/components/ui/overlay/modal-styles";
 
 const MOCK_SCENARIO_OPTIONS: Array<{
   value: PersonalizedIssuesMockScenario;
@@ -53,7 +58,7 @@ function ScoreBar({ label, score }: ScoreBarProps) {
   const scoreStyle = getScoreStyle(normalizedScore);
 
   return (
-    <div className="rounded-lg border border-white/10 bg-white/[0.04] p-3">
+    <div className={cn(modalPanelClassName, "p-3")}>
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs text-white/70">{label}</p>
         <span
@@ -83,7 +88,10 @@ function PersonalizedIssueCard({ issue, onClick }: PersonalizedIssueCardProps) {
       <button
         type="button"
         onClick={() => onClick(issue)}
-        className="group w-full rounded-xl border border-white/10 bg-white/[0.04] p-4 text-left transition-all hover:border-cyan-300/40 hover:bg-white/[0.08]"
+        className={cn(
+          modalInteractivePanelClassName,
+          "group w-full p-4 text-left transition-all hover:border-primary/35",
+        )}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-medium text-white/85">
@@ -93,7 +101,7 @@ function PersonalizedIssueCard({ issue, onClick }: PersonalizedIssueCardProps) {
             관련 국가: {issue.country.name}
           </span>
         </div>
-        <p className="mt-3 text-base font-semibold text-white transition-colors group-hover:text-cyan-100">
+        <p className="mt-3 text-base font-semibold text-white transition-colors group-hover:text-primary">
           {issue.title}
         </p>
         <p className="mt-1 text-sm leading-relaxed text-white/70">
@@ -118,7 +126,7 @@ function LoadingIssues() {
       {[0, 1, 2].map((item) => (
         <div
           key={item}
-          className="animate-pulse rounded-xl border border-white/10 bg-white/[0.04] p-4"
+          className={cn(modalPanelClassName, "animate-pulse p-4")}
         >
           <div className="h-3 w-24 rounded bg-white/15" />
           <div className="mt-3 h-4 w-3/4 rounded bg-white/15" />
@@ -168,7 +176,7 @@ export default function PersonalizedIssuesModalContent({
 
   return (
     <section className="space-y-4">
-      <div className="rounded-xl border border-white/10 bg-white/[0.04] p-3">
+      <div className={cn(modalPanelClassName, "p-3")}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-1">
             <p className="text-xs uppercase tracking-[0.14em] text-white/50">
@@ -197,8 +205,8 @@ export default function PersonalizedIssuesModalContent({
               onClick={() => setScenario(option.value)}
               className={`rounded-full border px-3 py-1 text-xs transition-colors ${
                 isActive
-                  ? "border-cyan-300/60 bg-cyan-300/15 text-cyan-100"
-                  : "border-white/15 bg-white/[0.04] text-white/70 hover:bg-white/[0.12]"
+                  ? "border-primary/55 bg-primary/20 text-card-foreground"
+                  : "border-white/15 bg-white/[0.04] text-muted-foreground hover:bg-white/[0.12] hover:text-card-foreground"
               }`}
             >
               {option.label}
@@ -210,7 +218,7 @@ export default function PersonalizedIssuesModalContent({
       {scenarioData.status === "loading" && <LoadingIssues />}
 
       {scenarioData.status === "empty" && (
-        <div className="rounded-xl border border-dashed border-white/20 bg-white/[0.03] px-4 py-8 text-center">
+        <div className="rounded-xl border border-dashed border-white/20 bg-muted/25 px-4 py-8 text-center">
           <p className="text-base font-medium text-white/90">
             오늘은 추천할 맞춤 이슈가 없습니다.
           </p>

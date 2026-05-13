@@ -11,6 +11,7 @@ import {
 import { isSignupModalActive, useUiStore } from "@/store/ui-store";
 import { toast } from "@/hooks/use-toast";
 import { API_BASE_URL } from "@/lib/constants";
+import { cn } from "@/lib/utils";
 import { SignupModal } from "@/features/auth/components/SignupModal";
 import {
   Dialog,
@@ -33,6 +34,12 @@ import {
   CAREER_STATUS_OPTIONS,
   buildSignupOnboardingPayload,
 } from "@/features/onboarding/onboarding-options";
+import {
+  modalPanelClassName,
+  modalPrimaryPillButtonClassName,
+  modalSecondaryPillButtonClassName,
+  modalSubtleTextClassName,
+} from "@/components/ui/overlay/modal-styles";
 
 const initialPreviewProfile: SignupProfile = {
   aiAnswer: "",
@@ -539,15 +546,15 @@ export function OnboardingPreviewExperience({
           onEscapeKeyDown={(event) => event.preventDefault()}
           showCloseButton={false}
           overlayClassName="bg-black/18 backdrop-blur-[1px]"
-          className="w-[min(92vw,42rem)] max-w-none rounded-[28px] border border-cyan-100/28 bg-[#020711]/96 p-7 text-white shadow-[0_30px_100px_rgba(2,12,27,0.85)] sm:max-w-none"
+          className="w-[min(92vw,42rem)] max-w-none p-7 sm:max-w-none"
         >
           {linkConfirmState?.linkError === "target_not_existing" ? (
             <div className="space-y-4">
               <DialogHeader>
-                <DialogTitle className="text-2xl text-cyan-50">
+                <DialogTitle className="text-2xl text-card-foreground">
                   계정 연동 불가
                 </DialogTitle>
-                <DialogDescription className="text-white/62">
+                <DialogDescription className={modalSubtleTextClassName}>
                   선택한 계정이 기존 회원이 아니라서 연동할 수 없습니다.
                 </DialogDescription>
               </DialogHeader>
@@ -565,14 +572,20 @@ export function OnboardingPreviewExperience({
                 <button
                   type="button"
                   onClick={handleBackToLinkChoices}
-                  className="rounded-full border border-white/18 bg-white/[0.05] px-5 py-2 text-sm font-semibold text-white/70 transition hover:bg-white/12 hover:text-white"
+                  className={cn(
+                    modalSecondaryPillButtonClassName,
+                    "px-5 py-2 text-sm font-semibold",
+                  )}
                 >
                   다른 계정 선택
                 </button>
                 <button
                   type="button"
                   onClick={handleContinueOriginalSignup}
-                  className="rounded-full border border-cyan-100/40 bg-cyan-200/18 px-5 py-2 text-sm font-bold text-cyan-50 transition hover:bg-cyan-200/25"
+                  className={cn(
+                    modalPrimaryPillButtonClassName,
+                    "px-5 py-2 text-sm font-bold",
+                  )}
                 >
                   온보딩 계속
                 </button>
@@ -581,15 +594,17 @@ export function OnboardingPreviewExperience({
           ) : (
             <div className="space-y-4">
               <DialogHeader>
-                <DialogTitle className="text-2xl text-cyan-50">
+                <DialogTitle className="text-2xl text-card-foreground">
                   기존 계정 연동 확인
                 </DialogTitle>
-                <DialogDescription className="text-white/62">
+                <DialogDescription className={modalSubtleTextClassName}>
                   기존 계정 정보를 확인한 뒤 맞으면 연동을 완료합니다.
                 </DialogDescription>
               </DialogHeader>
 
-              <div className="rounded-2xl border border-white/12 bg-white/[0.045] p-4 text-sm text-white/86 backdrop-blur-lg">
+              <div
+                className={cn(modalPanelClassName, "rounded-2xl p-4 text-sm")}
+              >
                 {isLoadingLinkSummary ? (
                   <p className="text-white/58">
                     기존 계정 정보를 불러오는 중...
@@ -623,7 +638,7 @@ export function OnboardingPreviewExperience({
 
               <p className="text-sm text-white/82">
                 이 계정이 맞나요? 맞다면{" "}
-                <span className="font-semibold text-cyan-100">
+                <span className="font-semibold text-primary">
                   {targetProviderLabel}
                 </span>{" "}
                 계정을 현재 계정에 연결합니다.
@@ -639,7 +654,10 @@ export function OnboardingPreviewExperience({
                 <button
                   type="button"
                   onClick={handleBackToLinkChoices}
-                  className="rounded-full border border-white/18 bg-white/[0.05] px-5 py-2 text-sm font-semibold text-white/70 transition hover:bg-white/12 hover:text-white"
+                  className={cn(
+                    modalSecondaryPillButtonClassName,
+                    "px-5 py-2 text-sm font-semibold",
+                  )}
                 >
                   아니요, 돌아갈게요
                 </button>
@@ -647,7 +665,10 @@ export function OnboardingPreviewExperience({
                   type="button"
                   onClick={handleConfirmLink}
                   disabled={isLoadingLinkSummary || isConfirmingLink}
-                  className="rounded-full border border-cyan-100/40 bg-cyan-200/18 px-5 py-2 text-sm font-bold text-cyan-50 transition hover:bg-cyan-200/25 disabled:cursor-not-allowed disabled:opacity-55"
+                  className={cn(
+                    modalPrimaryPillButtonClassName,
+                    "px-5 py-2 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-55",
+                  )}
                 >
                   {isConfirmingLink ? "연동 중..." : "네, 이 계정이 맞아요"}
                 </button>
@@ -665,7 +686,7 @@ export function OnboardingPreviewExperience({
         role="dialog"
         aria-modal="true"
         aria-label="온보딩"
-        className="pointer-events-auto fixed inset-0 z-[80] min-h-screen overflow-hidden bg-[#020711]/74 text-white backdrop-blur-[2px]"
+        className="pointer-events-auto fixed inset-0 z-[80] min-h-screen overflow-hidden bg-background/80 text-card-foreground backdrop-blur-[2px]"
       >
         {content}
       </div>

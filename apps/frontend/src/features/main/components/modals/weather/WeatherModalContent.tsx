@@ -43,6 +43,10 @@ import {
   getForecastDateKeys,
 } from "@/features/weather/date-utils";
 import { cn } from "@/lib/utils";
+import {
+  modalInteractivePanelClassName,
+  modalPanelClassName,
+} from "@/components/ui/overlay/modal-styles";
 
 const SEARCH_DEBOUNCE_MS = 350;
 const DETAIL_NUMBER_FORMAT = new Intl.NumberFormat("ko-KR", {
@@ -205,7 +209,9 @@ function WeatherIconBadge({
   className?: string;
 }) {
   const Icon = resolveWeatherIcon(status.icon);
-  return <Icon className={cn(className, resolveWeatherIconColor(status.icon))} />;
+  return (
+    <Icon className={cn(className, resolveWeatherIconColor(status.icon))} />
+  );
 }
 
 type WeatherModalContentProps = {
@@ -231,8 +237,8 @@ export default function WeatherModalContent({
   const [weatherLoading, setWeatherLoading] = useState(false);
   const [weatherError, setWeatherError] = useState<string | null>(null);
   const [forecast, setForecast] = useState<WeatherForecast | null>(null);
-  const [selectedDateKey, setSelectedDateKey] = useState(() =>
-    initialDateKey ?? formatLocalDateKey(new Date()),
+  const [selectedDateKey, setSelectedDateKey] = useState(
+    () => initialDateKey ?? formatLocalDateKey(new Date()),
   );
   const [aliasResolvingQuery, setAliasResolvingQuery] = useState(
     initialQuery.trim(),
@@ -292,10 +298,11 @@ export default function WeatherModalContent({
         return;
       }
       const todayKey = initialDateKey ?? formatLocalDateKey(new Date());
-      const nextSelectedDateKey =
-        response.data.dailyForecast.some((item) => item.date === todayKey)
-          ? todayKey
-          : response.data.dailyForecast[0]?.date;
+      const nextSelectedDateKey = response.data.dailyForecast.some(
+        (item) => item.date === todayKey,
+      )
+        ? todayKey
+        : response.data.dailyForecast[0]?.date;
 
       setForecast(response.data);
       if (nextSelectedDateKey) {
@@ -414,10 +421,7 @@ export default function WeatherModalContent({
         if (!alive) return;
         setAliasResolvingQuery("");
         setSearchError(
-          parseApiErrorMessage(
-            error,
-            "지역 자동 연결 중 오류가 발생했습니다.",
-          ),
+          parseApiErrorMessage(error, "지역 자동 연결 중 오류가 발생했습니다."),
         );
       })
       .finally(() => {
@@ -480,19 +484,19 @@ export default function WeatherModalContent({
   return (
     <div className="space-y-3 text-white">
       {!hideSearch ? (
-        <section className="space-y-2 rounded-xl border border-sky-100/15 bg-slate-950/35 p-3">
+        <section className={cn(modalPanelClassName, "space-y-2 p-3")}>
           <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-sky-100/65" />
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="도시 검색"
-              className="h-9 border-sky-100/20 bg-white/[0.06] pl-9 text-sm text-white placeholder:text-white/55 focus-visible:ring-sky-200/45"
+              className="h-9 border-white/14 bg-white/[0.06] pl-9 text-sm text-card-foreground placeholder:text-muted-foreground/70 focus-visible:ring-ring/45"
             />
           </div>
 
           {searchLoading ? (
-            <div className="flex items-center gap-2 text-xs font-medium text-sky-100/80">
+            <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
               <Spinner className="size-3.5" />
               지역을 찾는 중입니다.
             </div>
@@ -523,10 +527,10 @@ export default function WeatherModalContent({
                     key={`${location.latitude}:${location.longitude}:${location.name ?? "unknown"}`}
                     type="button"
                     variant={isSelected ? "secondary" : "outline"}
-                    className="h-auto w-full justify-start gap-2 rounded-lg border-sky-100/20 bg-white/[0.06] px-2.5 py-2 text-left text-xs font-medium text-white hover:bg-sky-100/15"
+                    className="h-auto w-full justify-start gap-2 rounded-lg border-white/14 bg-white/[0.06] px-2.5 py-2 text-left text-xs font-medium text-card-foreground hover:bg-white/12"
                     onClick={() => handleSelectLocation(location)}
                   >
-                    <MapPin className="size-3.5 shrink-0 text-sky-100/75" />
+                    <MapPin className="size-3.5 shrink-0 text-muted-foreground" />
                     <span className="min-w-0 truncate">
                       {formatLocationLabel(location)}
                     </span>
@@ -542,7 +546,7 @@ export default function WeatherModalContent({
         </section>
       ) : null}
 
-      <section className="rounded-2xl border border-sky-100/15 bg-slate-950/25 p-3 shadow-inner shadow-white/[0.03]">
+      <section className={cn(modalPanelClassName, "rounded-2xl p-3")}>
         {!selectedLocation && !weatherLoading && !forecast ? (
           <p className="text-sm text-white/65">지역을 선택해 주세요.</p>
         ) : null}
@@ -568,7 +572,7 @@ export default function WeatherModalContent({
                   type="button"
                   variant="outline"
                   size="icon"
-                  className="size-8 shrink-0 rounded-full border-sky-100/20 bg-white/[0.06] text-white hover:bg-sky-100/15 disabled:opacity-35"
+                  className="size-8 shrink-0 rounded-full border-white/14 bg-white/[0.06] text-card-foreground hover:bg-white/12 disabled:opacity-35"
                   disabled={!canMovePreviousDate}
                   onClick={() => handleMoveDate(-1)}
                   aria-label="이전 날짜"
@@ -576,7 +580,7 @@ export default function WeatherModalContent({
                   <ChevronLeft className="size-4" />
                 </Button>
                 <div className="min-w-0 text-center">
-                  <div className="flex items-center justify-center gap-1.5 text-[11px] font-semibold text-sky-100/75">
+                  <div className="flex items-center justify-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
                     <CalendarDays className="size-3.5" />
                     <span>
                       {formatForecastDateLabel(selectedDailyForecast.date)}
@@ -590,7 +594,7 @@ export default function WeatherModalContent({
                   type="button"
                   variant="outline"
                   size="icon"
-                  className="size-8 shrink-0 rounded-full border-sky-100/20 bg-white/[0.06] text-white hover:bg-sky-100/15 disabled:opacity-35"
+                  className="size-8 shrink-0 rounded-full border-white/14 bg-white/[0.06] text-card-foreground hover:bg-white/12 disabled:opacity-35"
                   disabled={!canMoveNextDate}
                   onClick={() => handleMoveDate(1)}
                   aria-label="다음 날짜"
@@ -610,8 +614,8 @@ export default function WeatherModalContent({
                       className={cn(
                         "h-8 min-w-14 rounded-full px-2 text-xs font-bold text-white hover:translate-y-0",
                         isSelected
-                          ? "border-sky-200/55 bg-sky-300/25 shadow-[0_0_0_1px_rgba(186,230,253,0.28),0_8px_22px_rgba(14,165,233,0.22)] hover:bg-sky-300/30"
-                          : "border-sky-100/20 bg-white/[0.06] hover:bg-sky-100/15",
+                          ? "border-primary/55 bg-primary/25 shadow-[0_0_0_1px_rgba(186,230,253,0.18),0_8px_22px_rgba(2,6,23,0.18)] hover:bg-primary/30"
+                          : "border-white/14 bg-white/[0.06] hover:bg-white/12",
                       )}
                       onClick={() => setSelectedDateKey(dateKey)}
                     >
@@ -662,7 +666,7 @@ export default function WeatherModalContent({
                   </div>
                 </div>
 
-                <div className="shrink-0 rounded-2xl border border-sky-100/20 bg-white/[0.1] px-3 py-1.5 text-center shadow-sm shadow-black/20">
+                <div className="shrink-0 rounded-2xl border border-white/16 bg-white/[0.08] px-3 py-1.5 text-center shadow-sm shadow-black/20">
                   <WeatherIconBadge
                     status={selectedDailyForecast.weather}
                     className="mx-auto size-7 text-sky-50"
@@ -675,19 +679,30 @@ export default function WeatherModalContent({
             </div>
 
             <div className="grid grid-cols-2 gap-2">
-              <div className="flex min-h-16 flex-col justify-center rounded-xl border border-sky-100/15 bg-white/[0.07] p-2 shadow-sm shadow-black/10">
+              <div
+                className={cn(
+                  modalInteractivePanelClassName,
+                  "flex min-h-16 flex-col justify-center p-2 shadow-sm shadow-black/10",
+                )}
+              >
                 <p className="text-[11px] font-semibold text-white/70">
                   최고 / 최저
                 </p>
                 <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-white">
                   <span className="inline-flex items-center gap-0.5">
                     <ArrowUp className="size-3.5 text-rose-200" />
-                    {formatTemperature(selectedDailyForecast.temperature.max, 0)}
+                    {formatTemperature(
+                      selectedDailyForecast.temperature.max,
+                      0,
+                    )}
                   </span>
                   <span className="text-white/45">/</span>
                   <span className="inline-flex items-center gap-0.5">
                     <ArrowDown className="size-3.5 text-sky-200" />
-                    {formatTemperature(selectedDailyForecast.temperature.min, 0)}
+                    {formatTemperature(
+                      selectedDailyForecast.temperature.min,
+                      0,
+                    )}
                   </span>
                 </div>
               </div>
@@ -728,7 +743,10 @@ export default function WeatherModalContent({
                   {hourlyForecast.map((hourlyItem, index) => (
                     <div
                       key={`${hourlyItem.time ?? "unknown"}:${index}`}
-                      className="min-w-16 rounded-xl border border-sky-100/15 bg-white/[0.07] px-2 py-1.5 text-center"
+                      className={cn(
+                        modalInteractivePanelClassName,
+                        "min-w-16 px-2 py-1.5 text-center",
+                      )}
                     >
                       <p className="text-[11px] font-semibold text-white/72">
                         {formatHourlyTimeLabel(hourlyItem.time)}
@@ -766,7 +784,12 @@ function WeatherMetric({
   value: string;
 }) {
   return (
-    <div className="flex min-h-16 items-center gap-2 rounded-xl border border-sky-100/15 bg-white/[0.07] px-2 py-1.5 shadow-sm shadow-black/10">
+    <div
+      className={cn(
+        modalInteractivePanelClassName,
+        "flex min-h-16 items-center gap-2 px-2 py-1.5 shadow-sm shadow-black/10",
+      )}
+    >
       <div className="shrink-0">{icon}</div>
       <div className="min-w-0">
         <p className="text-[11px] font-semibold text-white/68">{label}</p>

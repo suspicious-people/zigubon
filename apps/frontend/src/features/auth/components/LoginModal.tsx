@@ -7,8 +7,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/overlay/dialog";
+import { modalInteractivePanelClassName } from "@/components/ui/overlay/modal-styles";
 import { API_BASE_URL } from "@/lib/constants";
 import { surfaceSize } from "@/lib/surface-size";
+import { cn } from "@/lib/utils";
 import type { SocialProvider, UserRole } from "@/store/auth-store";
 
 type SocialLoginOption = {
@@ -19,7 +21,6 @@ type SocialLoginOption = {
   userId: string;
   userRole: UserRole;
   signupType: "member" | "new";
-  className: string;
   badgeClassName: string;
 };
 
@@ -32,8 +33,7 @@ const SOCIAL_LOGIN_OPTIONS: SocialLoginOption[] = [
     userId: "naver_new_user",
     userRole: "USER",
     signupType: "new",
-    className: "bg-[#03C75A] text-white hover:bg-[#02b452]",
-    badgeClassName: "bg-white text-[#03C75A]",
+    badgeClassName: "bg-[#03C75A] text-white",
   },
 ];
 
@@ -86,12 +86,14 @@ export function LoginModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={`${surfaceSize.modalMd} border border-white/20 bg-[#0d1a2f]/95 p-0 text-white shadow-[0_28px_90px_rgba(2,8,22,0.72)] backdrop-blur-xl`}>
+      <DialogContent
+        className={`${surfaceSize.modalMd} gap-0 overflow-hidden p-0`}
+      >
         <DialogHeader className="px-8 pb-3 pt-8 text-left">
-          <DialogTitle className="text-3xl font-semibold tracking-tight text-white">
+          <DialogTitle className="text-3xl font-semibold tracking-tight text-card-foreground">
             로그인
           </DialogTitle>
-          <DialogDescription className="text-base text-white/70">
+          <DialogDescription className="text-base text-muted-foreground/90">
             소셜 계정으로 빠르게 시작하고 개인화 이슈를 받아보세요.
           </DialogDescription>
         </DialogHeader>
@@ -99,10 +101,13 @@ export function LoginModal({
           <button
             type="button"
             onClick={handleGoogleLogin}
-            className="group flex w-full items-center gap-3 rounded-xl border border-transparent bg-white px-5 py-4 text-left text-base font-semibold text-slate-900 transition-all hover:bg-slate-100"
+            className={cn(
+              modalInteractivePanelClassName,
+              "group flex w-full items-center gap-3 px-5 py-4 text-left text-base font-semibold",
+            )}
           >
             <span
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-900 text-sm font-bold text-white"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/14 bg-white text-sm font-bold text-slate-900"
               aria-hidden="true"
             >
               G
@@ -112,7 +117,10 @@ export function LoginModal({
           <button
             type="button"
             onClick={handleKakaoLogin}
-            className="group flex w-full items-center gap-3 rounded-xl border border-transparent bg-[#FEE500] px-5 py-4 text-left text-base font-semibold text-[#191919] transition-all hover:bg-[#f4dc00]"
+            className={cn(
+              modalInteractivePanelClassName,
+              "group flex w-full items-center gap-3 px-5 py-4 text-left text-base font-semibold",
+            )}
           >
             <span
               className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#191919] text-sm font-bold text-[#FEE500]"
@@ -127,7 +135,10 @@ export function LoginModal({
               key={option.id}
               type="button"
               onClick={() => handleProviderClick(option)}
-              className={`group flex w-full items-center gap-3 rounded-xl border border-transparent px-5 py-4 text-left text-base font-semibold transition-all ${option.className}`}
+              className={cn(
+                modalInteractivePanelClassName,
+                "group flex w-full items-center gap-3 px-5 py-4 text-left text-base font-semibold",
+              )}
             >
               <span
                 className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold ${option.badgeClassName}`}

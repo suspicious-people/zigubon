@@ -51,6 +51,14 @@ import {
   type PermissionRequestResult,
 } from "@/features/main/components/chatbot/hooks/useChatbotIntentRunner";
 import { useChatbotVoiceBridge } from "@/features/main/components/chatbot/hooks/useChatbotVoiceBridge";
+import {
+  chatControlButtonClassName,
+  chatHeaderClassName,
+  chatIconBadgeClassName,
+  chatMinimizedButtonClassName,
+  chatSurfaceClassName,
+  chatSubtleTextClassName,
+} from "@/features/main/components/chatbot/chatbot-panel-styles";
 import { surfaceSize } from "@/lib/surface-size";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth-store";
@@ -1221,13 +1229,14 @@ export function MainChatbotPanel() {
     }
 
     setPanelPosition(
-      clampPanelPosition(dragState.originX + deltaX, dragState.originY + deltaY),
+      clampPanelPosition(
+        dragState.originX + deltaX,
+        dragState.originY + deltaY,
+      ),
     );
   };
 
-  const handlePanelHeaderPointerUp = (
-    event: PointerEvent<HTMLDivElement>,
-  ) => {
+  const handlePanelHeaderPointerUp = (event: PointerEvent<HTMLDivElement>) => {
     const dragState = panelDragStateRef.current;
 
     if (!dragState || dragState.pointerId !== event.pointerId) {
@@ -1287,9 +1296,7 @@ export function MainChatbotPanel() {
     );
   };
 
-  const handleMinimizedPointerUp = (
-    event: PointerEvent<HTMLButtonElement>,
-  ) => {
+  const handleMinimizedPointerUp = (event: PointerEvent<HTMLButtonElement>) => {
     const dragState = minimizedDragStateRef.current;
 
     if (!dragState || dragState.pointerId !== event.pointerId) {
@@ -1344,7 +1351,10 @@ export function MainChatbotPanel() {
             left: minimizedPosition.x,
             top: minimizedPosition.y,
           }}
-          className="pointer-events-auto fixed z-50 flex h-16 w-16 touch-none items-center justify-center rounded-full border border-sky-100/30 bg-slate-950/85 text-sky-100 shadow-[0_16px_42px_rgba(2,8,22,0.48)] backdrop-blur-xl transition-colors hover:bg-slate-900 active:cursor-grabbing"
+          className={cn(
+            "pointer-events-auto fixed z-50 flex h-16 w-16 touch-none items-center justify-center active:cursor-grabbing",
+            chatMinimizedButtonClassName,
+          )}
         >
           <Globe2 className="h-8 w-8" />
         </button>
@@ -1359,7 +1369,8 @@ export function MainChatbotPanel() {
           height: panelHeight ? `${panelHeight}px` : undefined,
         }}
         className={cn(
-          "pointer-events-auto fixed z-20 flex max-h-[calc(100vh-1.5rem)] flex-col overflow-hidden rounded-[1.5rem] border border-white/15 bg-slate-950/78 text-white shadow-[0_24px_70px_rgba(3,8,20,0.52)] backdrop-blur-xl transition-[opacity,transform] duration-200",
+          "pointer-events-auto fixed z-20 flex max-h-[calc(100vh-1.5rem)] flex-col overflow-hidden transition-[opacity,transform] duration-200",
+          chatSurfaceClassName,
           surfaceSize.chatPanel,
           isOpen
             ? "translate-y-0 opacity-100"
@@ -1371,16 +1382,31 @@ export function MainChatbotPanel() {
           onPointerMove={handlePanelHeaderPointerMove}
           onPointerUp={handlePanelHeaderPointerUp}
           onPointerCancel={handlePanelHeaderPointerCancel}
-          className="touch-none cursor-grab select-none border-b border-white/10 bg-white/5 px-4 py-3 active:cursor-grabbing"
+          className={cn(
+            "touch-none cursor-grab select-none px-4 py-3 active:cursor-grabbing",
+            chatHeaderClassName,
+          )}
         >
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-sky-400/15 text-sky-100">
+              <div
+                className={cn(
+                  "flex h-10 w-10 items-center justify-center rounded-2xl",
+                  chatIconBadgeClassName,
+                )}
+              >
                 <Sparkles className="h-5 w-5" />
               </div>
-              <div>
-                <p className="text-sm font-semibold">글로벌 이슈 도우미</p>
-                <p className="text-xs text-white/65">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold">
+                  글로벌 이슈 도우미
+                </p>
+                <p
+                  className={cn(
+                    "line-clamp-2 break-keep text-xs",
+                    chatSubtleTextClassName,
+                  )}
+                >
                   {speechAnswerEnabled && !isSpeechSupported
                     ? "현재 브라우저는 음성 답변을 지원하지 않습니다"
                     : "이슈와 날씨를 빠르게 안내해드려요"}
@@ -1392,7 +1418,10 @@ export function MainChatbotPanel() {
                 type="button"
                 onClick={handleClearChatMessages}
                 disabled={isSubmitting}
-                className="rounded-full border border-white/10 bg-white/5 p-2 text-white/75 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                className={cn(
+                  "p-2 disabled:cursor-not-allowed disabled:opacity-40",
+                  chatControlButtonClassName,
+                )}
                 aria-label="채팅 기록 정리"
                 title="채팅 기록 정리"
               >
@@ -1401,7 +1430,7 @@ export function MainChatbotPanel() {
               <button
                 type="button"
                 onClick={handleMinimizePanel}
-                className="rounded-full border border-white/10 bg-white/5 p-2 text-white/75 transition-colors hover:bg-white/10 hover:text-white"
+                className={cn("p-2", chatControlButtonClassName)}
                 aria-label="챗봇 최소화"
               >
                 <Minus className="h-4 w-4" />
@@ -1409,7 +1438,7 @@ export function MainChatbotPanel() {
               <button
                 type="button"
                 onClick={handleClosePanel}
-                className="rounded-full border border-white/10 bg-white/5 p-2 text-white/75 transition-colors hover:bg-white/10 hover:text-white"
+                className={cn("p-2", chatControlButtonClassName)}
                 aria-label="도우미 닫기"
               >
                 <X className="h-4 w-4" />
