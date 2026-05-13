@@ -53,13 +53,36 @@ def translate_titles_to_ko(items: list[TitleTranslationItem]) -> dict[int, str]:
             translations.update(_request_title_translation_batch(batch))
         except Exception as exc:
             logger.warning(
-                "[translation] title translation batch failed offset=%d size=%d error=%s",
+                "[translation] title translation batch failed offset=%d size=%d error=%s — 절반 배치로 재시도",
                 offset,
                 len(batch),
                 exc,
             )
+            translations.update(_retry_in_halved_batches(batch, offset))
 
     return translations
+
+
+def _retry_in_halved_batches(
+    batch: list[TitleTranslationItem],
+    original_offset: int,
+) -> dict[int, str]:
+    """실패한 배치를 절반씩 나눠 재시도. 재시도도 실패하면 해당 항목만 건너뜀."""
+    half = max(1, len(batch) // 2)
+    result: dict[int, str] = {}
+    for sub_offset in range(0, len(batch), half):
+        sub_batch = batch[sub_offset : sub_offset + half]
+        try:
+            result.update(_request_title_translation_batch(sub_batch))
+        except Exception as exc:
+            logger.warning(
+                "[translation] title translation retry failed offset=%d sub_offset=%d size=%d error=%s",
+                original_offset,
+                sub_offset,
+                len(sub_batch),
+                exc,
+            )
+    return result
 
 
 def _request_title_translation_batch(
@@ -68,10 +91,7 @@ def _request_title_translation_batch(
     payload = {
         "model": settings.openai_news_summary_repair_model,
         "reasoning_effort": settings.openai_news_summary_repair_reasoning_effort,
-        "max_completion_tokens": max(
-            300,
-            min(1800, 90 * len(items)),
-        ),
+        "max_completion_tokens": max(300, 100 * len(items)),
         "response_format": {
             "type": "json_schema",
             "json_schema": _title_translation_response_schema(),

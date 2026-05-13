@@ -8,6 +8,7 @@ import pandas as pd
 from collections import Counter
 from sklearn.feature_extraction.text import CountVectorizer
 from sklearn.metrics import silhouette_score
+from sklearn.metrics.pairwise import cosine_similarity
 import numpy as np
 from bertopic import BERTopic
 from hdbscan import HDBSCAN
@@ -135,7 +136,9 @@ def _run_bertopic(
 
     stop_words = STOPS_DICT.get(lang_code, None)
 
-    umap_model = UMAP(n_components=5, n_neighbors=15, min_dist=0.0, metric="cosine", random_state=42)
+    # 데이터 규모에 비례한 n_neighbors: 소규모엔 국소 구조, 대규모엔 전역 구조 반영
+    n_neighbors = max(15, min(50, int(len(texts) ** 0.5)))
+    umap_model = UMAP(n_components=10, n_neighbors=n_neighbors, min_dist=0.0, metric="cosine", random_state=42)
     hdbscan_model = HDBSCAN(min_cluster_size=min_cluster_size, metric="euclidean", cluster_selection_method="eom",
                             prediction_data=True)
 
@@ -199,7 +202,61 @@ def _run_bertopic(
         sil_score if sil_score is not None else float("nan"),
     )
 
+    topics, results = _assign_noise_to_nearest(topics, embeddings, results)
+
     return topic_model, topics, results
+
+
+def _assign_noise_to_nearest(
+    topics: list[int],
+    embeddings: np.ndarray,
+    results: list[ClusterResult],
+    threshold: float = 0.55,
+) -> tuple[list[int], list[ClusterResult]]:
+    """noise(-1) 기사를 가장 가까운 클러스터 centroid에 후처리 배정.
+    threshold 미만이면 노이즈로 유지 — 완전히 무관한 기사가 억지로 배정되는 것을 방지.
+    """
+    if not results:
+        return topics, results
+
+    centroid_ids = [r.topic_id for r in results]
+    centroid_matrix = np.stack([
+        np.mean(embeddings[r.article_indices], axis=0) for r in results
+    ])
+
+    topics = list(topics)
+    noise_indices = [i for i, t in enumerate(topics) if t == -1]
+    if not noise_indices:
+        return topics, results
+
+    sims = cosine_similarity(embeddings[noise_indices], centroid_matrix)
+
+    new_assignments: dict[int, list[int]] = {r.topic_id: [] for r in results}
+    reassigned = 0
+    for local_i, global_i in enumerate(noise_indices):
+        best_local = int(np.argmax(sims[local_i]))
+        if sims[local_i, best_local] >= threshold:
+            tid = centroid_ids[best_local]
+            topics[global_i] = tid
+            new_assignments[tid].append(global_i)
+            reassigned += 1
+
+    updated = []
+    for r in results:
+        merged_indices = r.article_indices + new_assignments[r.topic_id]
+        updated.append(ClusterResult(
+            topic_id=r.topic_id,
+            rank=r.rank,
+            article_count=len(merged_indices),
+            keywords=r.keywords,
+            article_indices=merged_indices,
+        ))
+
+    logger.info(
+        "[cluster-noise] 노이즈 %d건 중 %d건 재배정 완료 (threshold=%.2f)",
+        len(noise_indices), reassigned, threshold,
+    )
+    return topics, updated
 
 
 def build_issue_clusters(articles_by_country: dict[str, list[Article]], embeddings_dict: dict[str, np.ndarray]) -> dict[str, dict]:
@@ -218,8 +275,7 @@ def build_issue_clusters(articles_by_country: dict[str, list[Article]], embeddin
             logger.warning("[cluster] %s 기사 수 부족 (%d건) — 최소 20건 필요, 건너뜀", country_name, len(texts))
             continue
 
-        # 기사 수에 따른 유연한 min_size 결정
-        min_size = max(3, min(20, int(len(texts) * 0.015)))
+        min_size = 3
 
         logger.info(f"[cluster] {country_name}({country_code}/{lang_code}) 분석 시작: {len(texts)}건")
         # embeddings = embed_documents(texts)

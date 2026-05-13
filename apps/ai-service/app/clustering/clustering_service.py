@@ -137,6 +137,22 @@ def _resolve_search_query(
     return fallback_title
 
 
+def _top_titles_by_centroid(
+    indices: list[int],
+    articles: list,
+    embeddings: np.ndarray,
+    top_n: int = 10,
+) -> list[str]:
+    """centroid에 가장 가까운 기사 제목 top_n개 반환. 대표성 없는 기사가 Gemini에 전달되는 것을 방지."""
+    if len(indices) <= top_n:
+        return [articles[i].title for i in indices]
+    issue_embs = embeddings[indices]
+    centroid = np.mean(issue_embs, axis=0).reshape(1, -1)
+    sims = cosine_similarity(issue_embs, centroid).flatten()
+    top_local = np.argsort(sims)[::-1][:top_n]
+    return [articles[indices[i]].title for i in top_local]
+
+
 def build_sub_clusters(articles: list, embeddings: np.ndarray):
     if len(articles) < 2: return {}
     if len(articles) < 4: return {0: list(range(len(articles)))}
@@ -221,9 +237,18 @@ async def run_clustering_pipeline(min_article_count: int = 50, run_id: int | Non
 
                     t = time.perf_counter()
                     logger.info("[4단계] [%s] ROOT 이슈 이름 생성 중 (Gemini) — %d개", country_code, len(valid_issues_data))
-                    batch_payload = [{"country": country_code,
-                                      "titles": [grouped_articles[country_code][idx].title for idx in
-                                                 issue.article_indices[:10]]} for issue in valid_issues_data]
+                    batch_payload = [
+                        {
+                            "country": country_code,
+                            "titles": _top_titles_by_centroid(
+                                issue.article_indices,
+                                grouped_articles[country_code],
+                                embeddings_dict[country_code],
+                                top_n=10,
+                            ),
+                        }
+                        for issue in valid_issues_data
+                    ]
                     summarized_titles = gemini.summarize_all_issues(batch_payload)
                     logger.info("[4단계] [%s] ROOT 이슈 이름 생성 완료 (소요: %s)", country_code, _fmt(time.perf_counter() - t))
 
@@ -354,8 +379,18 @@ async def run_clustering_pipeline(min_article_count: int = 50, run_id: int | Non
 
                         sub_topic_titles_vis: dict[int, str] = {}
                         if sub_clusters:
-                            sub_payload = [{"country": country_code, "titles": [cur_arts[i].title for i in indices[:5]]}
-                                           for _, indices in sub_clusters.items()]
+                            sub_payload = [
+                                {
+                                    "country": country_code,
+                                    "titles": _top_titles_by_centroid(
+                                        indices,
+                                        cur_arts,
+                                        cur_embs,
+                                        top_n=5,
+                                    ),
+                                }
+                                for _, indices in sub_clusters.items()
+                            ]
                             sub_titles_res = gemini.summarize_all_issues(sub_payload)
 
                             for s_idx, (sub_label, sub_indices) in enumerate(sub_clusters.items()):
