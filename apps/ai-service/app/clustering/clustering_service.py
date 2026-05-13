@@ -14,6 +14,8 @@ from app.collection.gnews_fetcher import GNewsFetcher
 import asyncio
 from sklearn.metrics.pairwise import cosine_similarity
 from sklearn.metrics import silhouette_score
+from sklearn.cluster import AgglomerativeClustering
+from sklearn.metrics.pairwise import cosine_distances
 
 logger = logging.getLogger("ai_service")
 
@@ -136,63 +138,22 @@ def _resolve_search_query(
 
 
 def build_sub_clusters(articles: list, embeddings: np.ndarray):
-    """
-    특정 ROOT 이슈 내의 기사들을 대상으로 2차 군집화(SUB)를 수행하는 함수입니다.
+    if len(articles) < 2: return {}
+    if len(articles) < 4: return {0: list(range(len(articles)))}
 
-    Args:
-        articles (list): 1차 군집 기사 + GNews 추가 수집 기사가 합쳐진 Article 객체 리스트
-        embeddings (np.ndarray): 위 기사들에 대응하는 임베딩 벡터 배열 (N x Vector_Size)
+    dist_matrix = cosine_distances(embeddings)
+    # 거리 0.3 이내(유사도 0.7 이상)끼리 묶음
+    clustering_model = AgglomerativeClustering(
+        n_clusters=None, distance_threshold=0.3, metric='precomputed', linkage='average'
+    )
+    labels = clustering_model.fit_predict(dist_matrix)
 
-    Returns:
-        dict: {서브_라벨_번호: [기사_인덱스_리스트]} 형태의 결과
-    """
-    from sklearn.cluster import DBSCAN
-
-    # 1. 데이터가 너무 적으면 군집화를 할 수 없으므로 빈 결과 반환
-    if len(articles) < 2:
-        logger.info("[sub-clustering] 기사 수가 너무 적어 군집화를 건너뜁니다.")
-        return {}
-
-    # 2. DBSCAN 모델 설정
-    # eps: 기사 간의 '코사인 거리'가 0.32 이내면 같은 이슈로 묶음 (값이 작을수록 엄격함)
-    # min_samples: 최소 2개 이상의 기사가 모여야 하나의 'SUB 이슈'로 인정
-    clustering_model = DBSCAN(eps=0.32, min_samples=2, metric="cosine")
-
-    # 3. 군집화 실행
-    # labels에는 각 기사별로 소속된 그룹 번호가 매겨짐 (예: [0, 0, 1, -1, 0, 1...])
-    # -1은 어디에도 속하지 못한 '노이즈' 기사를 의미함
-    labels = clustering_model.fit_predict(embeddings)
-
-    # 4. 결과를 딕셔너리 형태로 예쁘게 정리
     clusters = {}
     for idx, label in enumerate(labels):
-        # 노이즈(-1)는 서브 이슈로 만들지 않고 버림
-        if label == -1:
-            continue
-
-        if label not in clusters:
-            clusters[label] = []
-
-        # 해당 그룹 번호에 기사의 인덱스(번호)를 추가
+        if label not in clusters: clusters[label] = []
         clusters[label].append(idx)
 
-    total = len(labels)
-    noise_count = int((labels == -1).sum())
-    noise_ratio = noise_count / total if total else 0
-    cluster_count = len(clusters)
-    valid_mask = labels != -1
-    sil_score = None
-    if valid_mask.sum() >= 2 and cluster_count >= 2:
-        sil_score = silhouette_score(embeddings[valid_mask], labels[valid_mask], metric="cosine")
-
-    logger.info(
-        "[sub-cluster-metric] 전체 %d건 | SUB %d개 | 노이즈 %d건(%.1f%%) | Silhouette %.3f",
-        total, cluster_count, noise_count, noise_ratio * 100,
-        sil_score if sil_score is not None else float("nan"),
-    )
-
-    # 예: {0: [0, 1, 4], 1: [2, 5]} -> 0번 그룹에 0,1,4번 기사가 모였다는 뜻
-    return clusters
+    return {k: v for k, v in clusters.items() if len(v) >= 2}
 
 async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000, run_id: int | None = None):
     pipeline_start = time.perf_counter()
@@ -423,21 +384,34 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
                             "sub_topic_titles": sub_topic_titles_vis,
                         })
 
+                        # 1. 일단 모든 기사에 대해 ROOT 중심점 기준 유사도 계산
                         root_centroid = np.mean(cur_embs, axis=0).reshape(1, -1)
-                        similarities = cosine_similarity(cur_embs, root_centroid).flatten()
+                        root_similarities = cosine_similarity(cur_embs, root_centroid).flatten()
 
+                        # 기본 점수표 생성
+                        final_scores = {i: float(root_similarities[i]) for i in range(len(cur_arts))}
+
+                        # 2. 서브 이슈(SUB)가 있다면, 해당 기사들은 SUB 중심점 기준으로 점수 덮어쓰기
+                        if sub_clusters:
+                            for sub_label, sub_indices in sub_clusters.items():
+                                sub_embs = cur_embs[sub_indices]
+                                sub_centroid = np.mean(sub_embs, axis=0).reshape(1, -1)
+                                sub_similarities = cosine_similarity(sub_embs, sub_centroid).flatten()
+
+                                for arr_idx, art_idx in enumerate(sub_indices):
+                                    # 서브 그룹 중심점과의 유사도로 덮어씌움
+                                    final_scores[art_idx] = float(sub_similarities[arr_idx])
+
+                        # 3. 매핑 데이터 만들기
                         article_emb_data = []
                         issue_mapping_data = []
 
                         for i, art in enumerate(cur_arts):
                             if art.id:
                                 assigned_id = art_to_issue_map[i]
-                                score = float(similarities[i])
+                                score = final_scores[i]  # 제대로 계산된 점수 할당!
 
-                                # 1. 원본 기사 테이블: 임베딩 벡터 저장용
                                 article_emb_data.append((cur_embs[i].tolist(), str(art.id)))
-
-                                # 2. 매핑 테이블: 이슈 <-> 기사 연결 (유사도 점수 포함)
                                 issue_mapping_data.append((str(assigned_id), str(art.id), score))
 
                             # 임베딩 업데이트
@@ -459,8 +433,9 @@ async def run_clustering_pipeline(min_article_count: int = 50, limit: int = 2000
                         total_article_count += len(issue_mapping_data)
                     conn.commit()
                     logger.info(
-                        "[6단계] [%s] 2차 클러스터링 + DB 저장 완료 — ROOT %d개 / SUB %d개 / 기사 %d건 (소요: %s)",
-                        country_code, len(valid_issues_data), sub_total, len(article_update_data), _fmt(time.perf_counter() - t)
+                        "[6단계] [%s] 2차 클러스터링 + DB 저장 완료 — ROOT %d개 / SUB %d개 / 기사 매핑 %d건 (소요: %s)",
+                        country_code, len(valid_issues_data), sub_total, total_article_count,
+                        _fmt(time.perf_counter() - t)
                     )
 
                     # 국가별 통합 시각화 (1차 + 2차)

@@ -209,7 +209,7 @@ def build_issue_clusters(articles_by_country: dict[str, list[Article]], embeddin
             continue
 
         # 기사 수에 따른 유연한 min_size 결정
-        min_size = 5 if len(texts) >= 300 else (3 if len(texts) >= 150 else 2)
+        min_size = max(3, min(20, int(len(texts) * 0.015)))
 
         logger.info(f"[cluster] {country_name}({country_code}/{lang_code}) 분석 시작: {len(texts)}건")
         # embeddings = embed_documents(texts)
