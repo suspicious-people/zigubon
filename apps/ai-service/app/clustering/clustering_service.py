@@ -153,23 +153,33 @@ def _top_titles_by_centroid(
     return [articles[indices[i]].title for i in top_local]
 
 
-def build_sub_clusters(articles: list, embeddings: np.ndarray):
-    if len(articles) < 2: return {}
-    if len(articles) < 4: return {0: list(range(len(articles)))}
+def build_sub_clusters(articles: list, embeddings: np.ndarray, max_clusters: int = 5):
+    all_indices = list(range(len(articles)))
+
+    if len(articles) < 4:
+        return {0: all_indices} if articles else {}
 
     dist_matrix = cosine_distances(embeddings)
-    # 거리 0.3 이내(유사도 0.7 이상)끼리 묶음
     clustering_model = AgglomerativeClustering(
-        n_clusters=None, distance_threshold=0.3, metric='precomputed', linkage='average'
+        n_clusters=None, distance_threshold=0.4, metric='precomputed', linkage='average'
     )
     labels = clustering_model.fit_predict(dist_matrix)
 
-    clusters = {}
+    clusters: dict[int, list[int]] = {}
     for idx, label in enumerate(labels):
-        if label not in clusters: clusters[label] = []
-        clusters[label].append(idx)
+        clusters.setdefault(label, []).append(idx)
 
-    return {k: v for k, v in clusters.items() if len(v) >= 2}
+    valid = {k: v for k, v in clusters.items() if len(v) >= 2}
+
+    # 최소 1개 보장: 유효 클러스터가 없으면 전체를 1개로 묶기
+    if not valid:
+        return {0: all_indices}
+
+    # 최대 10개 제한: 큰 순서대로 상위 max_clusters개만 유지
+    if len(valid) > max_clusters:
+        valid = dict(sorted(valid.items(), key=lambda x: len(x[1]), reverse=True)[:max_clusters])
+
+    return valid
 
 async def run_clustering_pipeline(min_article_count: int = 50, run_id: int | None = None):
     pipeline_start = time.perf_counter()
@@ -250,6 +260,31 @@ async def run_clustering_pipeline(min_article_count: int = 50, run_id: int | Non
                         for issue in valid_issues_data
                     ]
                     summarized_titles = gemini.summarize_all_issues(batch_payload)
+
+                    # Gemini 폴백 비율이 절반 초과면 3초 후 재시도 (일본 등 비한국어 헤드라인 미번역 대응)
+                    fallback_count = sum(
+                        1 for r in summarized_titles
+                        if not _has_korean(_normalize_generated_text(r.get("headline", "")))
+                    ) if summarized_titles else len(batch_payload)
+                    if fallback_count > len(batch_payload) // 2:
+                        logger.warning(
+                            "[4단계] [%s] Gemini 폴백 %d/%d — 3초 후 배치 재시도",
+                            country_code, fallback_count, len(batch_payload),
+                        )
+                        time.sleep(3)
+                        retry_titles = gemini.summarize_all_issues(batch_payload)
+                        if retry_titles:
+                            retry_fallback = sum(
+                                1 for r in retry_titles
+                                if not _has_korean(_normalize_generated_text(r.get("headline", "")))
+                            )
+                            if retry_fallback < fallback_count:
+                                summarized_titles = retry_titles
+                                logger.info(
+                                    "[4단계] [%s] 재시도 성공 — 폴백 %d → %d",
+                                    country_code, fallback_count, retry_fallback,
+                                )
+
                     logger.info("[4단계] [%s] ROOT 이슈 이름 생성 완료 (소요: %s)", country_code, _fmt(time.perf_counter() - t))
 
                     t = time.perf_counter()
@@ -283,18 +318,19 @@ async def run_clustering_pipeline(min_article_count: int = 50, run_id: int | Non
                             title,
                         )
 
-                        if issue_data.article_count < 50:
+                        if issue_data.article_count < 25:
                             fetch_tasks.append(
                                 gnews_fetcher.fetch_by_keywords(keywords=[search_keyword], lang=country_code, country=iso2_code))
                         else:
                             fetch_tasks.append(None)
 
-                    async def safe_fetch(task):
+                    extra_raw_list = []
+                    for task in fetch_tasks:
                         if task is None:
-                            return []
-                        return await task
-
-                    extra_raw_list = await asyncio.gather(*(safe_fetch(t) for t in fetch_tasks))
+                            extra_raw_list.append([])
+                        else:
+                            extra_raw_list.append(await task)
+                            await asyncio.sleep(1)
 
                     total_gnews = sum(len(r) for r in extra_raw_list)
                     logger.info("[5단계] [%s] GNews 보강 완료 — +%d건 (소요: %s)", country_code, total_gnews, _fmt(time.perf_counter() - t))
@@ -333,7 +369,7 @@ async def run_clustering_pipeline(min_article_count: int = 50, run_id: int | Non
                                 # 기존 기사들의 평균 벡터와 추가 기사들과 중심점 사이의 유사도 측정
                                 root_centroid = np.mean(cur_embs, axis=0).reshape(1, -1)
                                 similarities = cosine_similarity(extra_embs, root_centroid).flatten()
-                                threshold = 0.7 # 임계값 (이 점수보다 낮은 기사는 노이즈로 판단)
+                                threshold = 0.75 # 임계값 (이 점수보다 낮은 기사는 노이즈로 판단)
                                 valid_indices = np.where(similarities >= threshold)[0]
 
                                 if len(valid_indices) > 0:
@@ -480,6 +516,19 @@ async def run_clustering_pipeline(min_article_count: int = 50, run_id: int | Non
                         country_code, len(valid_issues_data), sub_total, total_article_count,
                         _fmt(time.perf_counter() - t)
                     )
+
+                    # GNews 보강 후 최종 기사 수 기준으로 rank·레이블 재계산
+                    topic_id_to_title = {
+                        issue.topic_id: issue_final_titles[i]
+                        for i, issue in enumerate(valid_issues_data)
+                    }
+                    for new_rank, sd in enumerate(
+                        sorted(second_vis_data, key=lambda sd: len(sd["arts"]), reverse=True), start=1
+                    ):
+                        tid = sd["topic_id"]
+                        label = f"Top {new_rank}: {topic_id_to_title[tid]} ({len(sd['arts'])}건)"
+                        vis_topic_titles[tid] = label
+                        sd["root_title"] = label
 
                     # 국가별 통합 시각화 (1차 + 2차)
                     if vis_enabled:

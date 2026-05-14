@@ -2,6 +2,7 @@ import requests
 import json
 import re
 import logging
+import time
 from app.core.config import settings
 
 logger = logging.getLogger("ai_service")
@@ -41,8 +42,10 @@ class GeminiClient:
         2. search_query: 해당 뉴스 주제를 {current_country} 지역 GNews에서 검색하기 위한 **해당 국가 언어** 핵심 키워드
 
         ## 규칙 (우선순위 순)
-        1. **headline**: 
-        1-1. 반드시 한국어로만 작성하세요. 일본어·영어·아랍어 등은 반드시 한국어로 번역 후 요약하세요. 이름, 지역 등 무조건 한국말만 출력 가능합니다.
+        1. **headline**:
+        1-1. 반드시 한국어로만 작성하세요. 일본어·영어·아랍어 등은 반드시 한국어로 번역 후 요약하세요.
+             - 인명·드라마 제목·지명 등 **모든 고유명사도 한국어 발음으로 표기**하세요. 원문 글자(아랍어·일본어·영어 등)를 단 한 글자도 출력에 포함하지 마세요.
+             - (예) 아랍어 인명 'هاني شاكر' → '하니 샤케르' / 드라마 'باب الحارة' → '바브 알하라' / 일본어 가나 'タイガース' → '타이거스' / 일본어 한자+가나 '林家あんこ' → '하야시야 안코'
         1-2. **핵심 키워드 하나** — 가장 중요한 주제 하나만 선택하세요. 여러 주제 나열 금지.
         1-3. **10~15자 엄수** — 공백 포함 글자 수를 직접 세세요. 범위 벗어나면 다시 작성하세요.
         1-4. **명사로 끝내기** — 말줄임표(...) 및 문장 부호로 끝내는 것 금지.
@@ -74,19 +77,29 @@ class GeminiClient:
 
         payload = {"contents": [{"parts": [{"text": prompt}]}]}
 
-        try:
-            # 배칭 처리는 시간이 걸릴 수 있으므로 timeout을 넉넉히 잡습니다.
-            response = requests.post(self.url, headers=self.headers, json=payload, timeout=30)
-            response.raise_for_status()
+        max_retries = 2
+        for attempt in range(max_retries + 1):
+            try:
+                response = requests.post(self.url, headers=self.headers, json=payload, timeout=60)
+                response.raise_for_status()
 
-            res_data = response.json()
-            raw_text = res_data['candidates'][0]['content']['parts'][0]['text']
+                res_data = response.json()
+                raw_text = res_data['candidates'][0]['content']['parts'][0]['text']
+                logger.debug("[GeminiClient] [%s] 원본 응답: %s", current_country, raw_text[:200])
 
-            return self._parse_issue_summary_response(raw_text)
+                return self._parse_issue_summary_response(raw_text)
 
-        except Exception as e:
-            logger.error(f"[GeminiClient] [{current_country}] 배칭 호출 에러: {e}")
-            return []
+            except Exception as e:
+                if attempt < max_retries:
+                    wait = 2 ** attempt
+                    logger.warning(
+                        "[GeminiClient] [%s] 호출 실패 (시도 %d/%d) — %s | %ds 후 재시도",
+                        current_country, attempt + 1, max_retries, e, wait,
+                    )
+                    time.sleep(wait)
+                else:
+                    logger.error("[GeminiClient] [%s] 최종 실패 (시도 %d회): %s", current_country, max_retries + 1, e)
+                    return []
 
     def _parse_issue_summary_response(self, raw_text: str) -> list[dict]:
         normalized_text = raw_text.strip()

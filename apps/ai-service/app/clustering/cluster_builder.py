@@ -211,7 +211,7 @@ def _assign_noise_to_nearest(
     topics: list[int],
     embeddings: np.ndarray,
     results: list[ClusterResult],
-    threshold: float = 0.55,
+    threshold: float = 0.60,
 ) -> tuple[list[int], list[ClusterResult]]:
     """noise(-1) 기사를 가장 가까운 클러스터 centroid에 후처리 배정.
     threshold 미만이면 노이즈로 유지 — 완전히 무관한 기사가 억지로 배정되는 것을 방지.
@@ -256,6 +256,12 @@ def _assign_noise_to_nearest(
         "[cluster-noise] 노이즈 %d건 중 %d건 재배정 완료 (threshold=%.2f)",
         len(noise_indices), reassigned, threshold,
     )
+
+    # 노이즈 재배정 후 article_count가 바뀌므로 rank를 재정렬
+    updated.sort(key=lambda r: r.article_count, reverse=True)
+    for new_rank, r in enumerate(updated, start=1):
+        r.rank = new_rank
+
     return topics, updated
 
 
@@ -275,7 +281,7 @@ def build_issue_clusters(articles_by_country: dict[str, list[Article]], embeddin
             logger.warning("[cluster] %s 기사 수 부족 (%d건) — 최소 20건 필요, 건너뜀", country_name, len(texts))
             continue
 
-        min_size = 3
+        min_size = 5
 
         logger.info(f"[cluster] {country_name}({country_code}/{lang_code}) 분석 시작: {len(texts)}건")
         # embeddings = embed_documents(texts)

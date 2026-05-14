@@ -65,6 +65,20 @@ def _build_clean_text(title: str, content: str, lang: str) -> str:
     return f"{title} {title} {clean_content}".strip()
 
 
+# 제목 기반 노이즈 필터: 언어별 운세·점성술 키워드를 제목에 포함한 기사 제거
+_NOISE_TITLE_KEYWORDS: dict[str, list[str]] = {
+    "ar": ["أبراج", "حظك اليوم", "حظ اليوم", "توقعات الأبراج", "برج اليوم"],
+    "ko": ["오늘의 운세", "별자리 운세", "오늘의 별자리"],
+    "ja": ["今日の運勢", "星座占い", "血液型占い"],
+    "en": [],
+}
+
+
+def _is_noise_article(article: Article) -> bool:
+    keywords = _NOISE_TITLE_KEYWORDS.get(article.lang, [])
+    return any(kw in article.title for kw in keywords)
+
+
 def preprocess_articles(articles: list[Article]) -> list[Article]:
     # 1. URL 기준 중복 제거
     seen: set[str] = set()
@@ -77,10 +91,18 @@ def preprocess_articles(articles: list[Article]) -> list[Article]:
     # 2. 본문 40자 이하 제거 (광고, 동영상, 사진 기사)
     filtered = [a for a in deduped if a.content and len(a.content) > 40]
 
+    # 3. 노이즈 카테고리 제거 (운세·점성술 등 뉴스 서비스 부적합 기사)
+    noise_filtered = [a for a in filtered if not _is_noise_article(a)]
+    noise_removed = len(filtered) - len(noise_filtered)
+    if noise_removed:
+        logger.info("[preprocess] 노이즈 카테고리 제거: %d건", noise_removed)
+
     logger.info(
-        "[preprocess] %d → 중복제거 %d → 단문제거 %d",
-        len(articles), len(deduped), len(filtered),
+        "[preprocess] %d → 중복제거 %d → 단문제거 %d → 노이즈제거 %d",
+        len(articles), len(deduped), len(filtered), len(noise_filtered),
     )
+
+    filtered = noise_filtered
 
     # 3. clean_text 생성: 제목 2회 반복 + 노이즈 제거 본문 앞부분
     # Pydantic v2 frozen 모델이라 직접 할당 불가 → model_copy()로 업데이트

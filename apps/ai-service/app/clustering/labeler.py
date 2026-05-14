@@ -204,7 +204,46 @@ def generate_labeling_tool(
         silhouette=silhouette,
     )
     out_path.write_text(html, encoding="utf-8")
+
+    # HTML의 exportJSON()과 동일한 구조로 JSON 자동 저장
+    json_out = {
+        "meta": {
+            "country": country_name,
+            "exported_at": datetime.now().isoformat() + "Z",
+            "total": total,
+            "labeled": 0,
+        },
+        "clusters": [
+            {"id": c["id"], "label": c["label"], "count": c["count"], "is_root": c["is_root"]}
+            for c in cluster_list
+        ],
+        "labels": {
+            art["id"]: {
+                "idx": art["idx"],
+                "title": art["title"],
+                "cluster": art["cluster"],
+                "root_topic_id": art["root_topic_id"],
+                "sub_cluster": art["sub_cluster"],
+                "is_gnews": art["is_gnews"],
+                "verdict": None,
+                "true_cluster": None,
+            }
+            for art in articles_data
+        },
+    }
+
+    def _json_default(o):
+        if isinstance(o, np.integer): return int(o)
+        if isinstance(o, np.floating): return float(o)
+        return str(o)
+
+    json_str = json.dumps(json_out, ensure_ascii=False, indent=2, default=_json_default)
+    json_str = json_str.replace(chr(0x2028), " ").replace(chr(0x2029), " ")
+    json_path = out_dir / f"labels_{country_name}.json"
+    json_path.write_text(json_str, encoding="utf-8")
+
     logger.info("[labeler] %s 라벨링 도구 생성 완료: %s", country_name, out_path)
+    logger.info("[labeler] %s JSON 자동 저장 완료: %s", country_name, json_path)
     return out_path
 
 
