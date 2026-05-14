@@ -1,4 +1,3 @@
-import { PERSONALIZED_ISSUES_SCENARIO_DATA } from "@/features/main/components/modals/personalized-issues/personalized-issues.mock";
 import { WORLD_TOP_ISSUES_SCENARIO_DATA } from "@/features/main/components/modals/world-top-issues/world-top-issues.mock";
 import type { WeatherLocation } from "@/features/weather/types";
 
@@ -26,13 +25,6 @@ export function buildWorldTopIssueSpeechText() {
 }
 
 export function buildPersonalizedIssueSpeechText() {
-  const issues = PERSONALIZED_ISSUES_SCENARIO_DATA.success.issues;
-  const topIssue = issues[0];
-
-  if (!topIssue) {
-    return "현재 추천할 맞춤 이슈가 없습니다. 관심사를 설정하면 더 정확한 이슈를 안내해드릴게요.";
-  }
-
   return "관심사와 관련도가 높은 맞춤 이슈를 준비했습니다.";
 }
 

@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from app.api.chat import router as chat_router
+from app.api.embeddings import router as embeddings_router
 from app.api.issues import router as issues_router
 from app.api.personalization import router as personalization_router
 from app.api.summaries import router as summaries_router
@@ -86,6 +87,7 @@ app.add_middleware(
 )
 
 app.include_router(chat_router)
+app.include_router(embeddings_router)
 app.include_router(issues_router)
 app.include_router(summaries_router)
 app.include_router(personalization_router)

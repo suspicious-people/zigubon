@@ -1,12 +1,16 @@
+import type { ApiResponse } from "@/types/api";
+
 export type PersonalizedIssueScore = number;
 
 export type PersonalizedIssueApiItem = {
   issueId: string;
+  pipelineRunId: string;
   issueTitle: string;
-  issueSummary: string;
+  issueSummary: string | null;
   countryCode: string;
-  countryName: string;
-  category: string;
+  countryName: string | null;
+  category: string | null;
+  recommendationReason: string | null;
   relevanceScore: PersonalizedIssueScore;
   importanceScore: PersonalizedIssueScore;
 };
@@ -16,8 +20,12 @@ export type PersonalizedIssuesApiResponse = {
   issues: PersonalizedIssueApiItem[];
 };
 
+export type PersonalizedIssuesBackendResponse =
+  ApiResponse<PersonalizedIssuesApiResponse>;
+
 export type PersonalizedIssue = {
   id: string;
+  pipelineRunId: string;
   title: string;
   summary: string;
   country: {
@@ -25,6 +33,7 @@ export type PersonalizedIssue = {
     name: string;
   };
   category: string;
+  recommendationReason: string;
   relevanceScore: PersonalizedIssueScore;
   importanceScore: PersonalizedIssueScore;
 };
@@ -35,28 +44,24 @@ export type PersonalizedIssuesStatus =
   | "empty"
   | "error";
 
-export type PersonalizedIssuesMockScenario =
-  | "success"
-  | "loading"
-  | "empty"
-  | "error";
-
 export const normalizeIssueScore = (value: number) =>
   Math.min(100, Math.max(0, Math.round(value)));
 
 export const mapPersonalizedIssueFromApi = (
-  item: PersonalizedIssueApiItem,
+  issue: PersonalizedIssueApiItem,
 ): PersonalizedIssue => ({
-  id: item.issueId,
-  title: item.issueTitle,
-  summary: item.issueSummary,
+  id: issue.issueId,
+  pipelineRunId: issue.pipelineRunId,
+  title: issue.issueTitle,
+  summary: issue.issueSummary ?? "",
   country: {
-    code: item.countryCode,
-    name: item.countryName,
+    code: issue.countryCode,
+    name: issue.countryName ?? issue.countryCode,
   },
-  category: item.category,
-  relevanceScore: normalizeIssueScore(item.relevanceScore),
-  importanceScore: normalizeIssueScore(item.importanceScore),
+  category: issue.category ?? "기타",
+  recommendationReason: issue.recommendationReason ?? "",
+  relevanceScore: normalizeIssueScore(issue.relevanceScore),
+  importanceScore: normalizeIssueScore(issue.importanceScore),
 });
 
 export const mapPersonalizedIssuesFromApi = (

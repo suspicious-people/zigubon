@@ -7,19 +7,26 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import zigubon.backend.domain.ai.dto.request.AiTextEmbeddingRequest;
+import zigubon.backend.domain.ai.dto.response.AiTextEmbeddingResponse;
+import zigubon.backend.domain.ai.service.AiGatewayService;
 import zigubon.backend.domain.auth.dto.request.SignupOnboardingRequest;
 import zigubon.backend.domain.auth.dto.request.SignupOnboardingRequest.SelectedOptionRequest;
 import zigubon.backend.domain.auth.dto.response.OnboardingResponse;
 import zigubon.backend.domain.auth.dto.response.OnboardingResponse.JobCategoriesResponse;
 import zigubon.backend.domain.auth.dto.response.OnboardingResponse.SelectedOptionResponse;
 import zigubon.backend.domain.auth.dto.response.OnboardingResponse.UserProfileResponse;
+import zigubon.backend.domain.auth.repository.UserOnboardingEmbeddingRepository;
+import zigubon.backend.domain.auth.service.OnboardingProfileTextBuilder.BuiltProfileText;
 
+@Slf4j
 @Service
 public class OnboardingService {
 
@@ -43,11 +50,24 @@ public class OnboardingService {
     "EASY",
     "GENERAL"
   );
+  private static final int DEFAULT_BACKFILL_LIMIT = 100;
+  private static final int MAX_BACKFILL_LIMIT = 500;
 
   private final NamedParameterJdbcTemplate jdbcTemplate;
+  private final OnboardingProfileTextBuilder profileTextBuilder;
+  private final AiGatewayService aiGatewayService;
+  private final UserOnboardingEmbeddingRepository onboardingEmbeddingRepository;
 
-  public OnboardingService(NamedParameterJdbcTemplate jdbcTemplate) {
+  public OnboardingService(
+    NamedParameterJdbcTemplate jdbcTemplate,
+    OnboardingProfileTextBuilder profileTextBuilder,
+    AiGatewayService aiGatewayService,
+    UserOnboardingEmbeddingRepository onboardingEmbeddingRepository
+  ) {
     this.jdbcTemplate = jdbcTemplate;
+    this.profileTextBuilder = profileTextBuilder;
+    this.aiGatewayService = aiGatewayService;
+    this.onboardingEmbeddingRepository = onboardingEmbeddingRepository;
   }
 
   @Transactional
@@ -103,6 +123,53 @@ public class OnboardingService {
       "user_asset_topics",
       userId,
       resolveTopicIds(onboarding.assetTopics(), "ASSET", "assetTopics")
+    );
+    refreshOnboardingEmbedding(userId);
+  }
+
+  public OnboardingEmbeddingBackfillResult backfillOnboardingEmbeddings(
+    Integer limit
+  ) {
+    int normalizedLimit = normalizeBackfillLimit(limit);
+    List<UUID> userIds = onboardingEmbeddingRepository.findProfileUserIds(
+      normalizedLimit
+    );
+    int createdOrUpdatedCount = 0;
+    int skippedCount = 0;
+    int failedCount = 0;
+
+    log.info(
+      "[onboarding-embedding-backfill] started targetCount={} limit={}",
+      userIds.size(),
+      normalizedLimit
+    );
+
+    for (UUID userId : userIds) {
+      OnboardingEmbeddingRefreshStatus status = refreshOnboardingEmbedding(
+        userId
+      );
+      if (status == OnboardingEmbeddingRefreshStatus.REFRESHED) {
+        createdOrUpdatedCount++;
+      } else if (status == OnboardingEmbeddingRefreshStatus.SKIPPED) {
+        skippedCount++;
+      } else {
+        failedCount++;
+      }
+    }
+
+    log.info(
+      "[onboarding-embedding-backfill] completed targetCount={} refreshed={} skipped={} failed={}",
+      userIds.size(),
+      createdOrUpdatedCount,
+      skippedCount,
+      failedCount
+    );
+
+    return new OnboardingEmbeddingBackfillResult(
+      userIds.size(),
+      createdOrUpdatedCount,
+      skippedCount,
+      failedCount
     );
   }
 
@@ -314,6 +381,69 @@ public class OnboardingService {
     }
   }
 
+  private OnboardingEmbeddingRefreshStatus refreshOnboardingEmbedding(UUID userId) {
+    try {
+      OnboardingResponse savedOnboarding = getUserOnboarding(userId);
+      BuiltProfileText profileText = profileTextBuilder.build(savedOnboarding);
+
+      boolean unchanged = onboardingEmbeddingRepository
+        .findEmbeddingHash(userId)
+        .filter(profileText.embeddingHash()::equals)
+        .isPresent();
+      if (unchanged) {
+        log.info(
+          "[onboarding-embedding] skipped userId={} reason=hash_unchanged",
+          userId
+        );
+        return OnboardingEmbeddingRefreshStatus.SKIPPED;
+      }
+
+      AiTextEmbeddingResponse embeddingResponse =
+        aiGatewayService.createTextEmbedding(
+          new AiTextEmbeddingRequest(
+            profileText.embeddingText(),
+            AiTextEmbeddingRequest.DEFAULT_EMBEDDING_MODEL,
+            AiTextEmbeddingRequest.DEFAULT_EMBEDDING_VERSION
+          ),
+          "onboarding-embedding-" + userId,
+          "onboarding-embedding-" + userId,
+          userId.toString()
+        );
+
+      onboardingEmbeddingRepository.upsert(
+        userId,
+        embeddingResponse.embedding(),
+        profileText.embeddingText(),
+        profileText.embeddingHash(),
+        AiTextEmbeddingRequest.DEFAULT_EMBEDDING_VERSION,
+        normalizeOrDefault(
+          embeddingResponse.model(),
+          AiTextEmbeddingRequest.DEFAULT_EMBEDDING_MODEL
+        )
+      );
+      log.info("[onboarding-embedding] refreshed userId={}", userId);
+      return OnboardingEmbeddingRefreshStatus.REFRESHED;
+    } catch (RuntimeException exception) {
+      log.warn(
+        "[onboarding-embedding] refresh_failed userId={} error={}",
+        userId,
+        exception.getMessage(),
+        exception
+      );
+      return OnboardingEmbeddingRefreshStatus.FAILED;
+    }
+  }
+
+  private int normalizeBackfillLimit(Integer limit) {
+    if (limit == null) {
+      return DEFAULT_BACKFILL_LIMIT;
+    }
+    if (limit < 1) {
+      return 1;
+    }
+    return Math.min(limit, MAX_BACKFILL_LIMIT);
+  }
+
   private List<Long> resolveJobCategoryIds(
     List<SelectedOptionRequest> selections,
     String categoryType,
@@ -452,6 +582,13 @@ public class OnboardingService {
       : normalized.toUpperCase(Locale.ROOT);
   }
 
+  private String normalizeOrDefault(String value, String defaultValue) {
+    if (value == null || value.isBlank()) {
+      return defaultValue;
+    }
+    return value.trim();
+  }
+
   private String requireCode(String value, String message) {
     String normalized = normalizeCode(value);
     if (normalized == null) {
@@ -472,4 +609,17 @@ public class OnboardingService {
   private ResponseStatusException badRequest(String message) {
     return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
   }
+
+  private enum OnboardingEmbeddingRefreshStatus {
+    REFRESHED,
+    SKIPPED,
+    FAILED,
+  }
+
+  public record OnboardingEmbeddingBackfillResult(
+    int targetCount,
+    int createdOrUpdatedCount,
+    int skippedCount,
+    int failedCount
+  ) {}
 }

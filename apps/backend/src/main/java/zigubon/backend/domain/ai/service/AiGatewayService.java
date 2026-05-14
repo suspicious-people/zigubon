@@ -27,6 +27,7 @@ import zigubon.backend.domain.ai.dto.request.AiNewsSummaryRequest;
 import zigubon.backend.domain.ai.dto.request.AiGeneralQaRequest;
 import zigubon.backend.domain.ai.dto.request.AiIssueRelatedVideosRequest;
 import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest;
+import zigubon.backend.domain.ai.dto.request.AiTextEmbeddingRequest;
 import zigubon.backend.domain.ai.dto.request.AiWeatherQaRequest;
 import zigubon.backend.domain.ai.dto.request.AiWeatherSpeechSummaryRequest;
 import zigubon.backend.domain.ai.dto.response.AiChatIntentResponse;
@@ -34,6 +35,7 @@ import zigubon.backend.domain.ai.dto.response.AiNewsSummaryResponse;
 import zigubon.backend.domain.ai.dto.response.AiGeneralQaResponse;
 import zigubon.backend.domain.ai.dto.response.AiIssueRelatedVideosResponse;
 import zigubon.backend.domain.ai.dto.response.AiPersonalizedIssueSummaryResponse;
+import zigubon.backend.domain.ai.dto.response.AiTextEmbeddingResponse;
 import zigubon.backend.domain.ai.dto.response.AiWeatherQaResponse;
 import zigubon.backend.domain.ai.dto.response.AiWeatherSpeechSummaryResponse;
 import zigubon.backend.domain.ai.entity.TtsAudioCache;
@@ -60,6 +62,9 @@ public class AiGatewayService {
     "ISSUE_RELATED_VIDEOS";
   private static final String REQUEST_TYPE_PERSONALIZED_ISSUE_SUMMARY =
     "PERSONALIZED_ISSUE_SUMMARY";
+  private static final String REQUEST_TYPE_TEXT_EMBEDDING = "TEXT_EMBEDDING";
+  private static final int TEXT_EMBEDDING_DIMENSION = 384;
+  private static final int MAX_TEXT_EMBEDDING_INPUT_CHARS = 6000;
   private static final String TTS_CACHE_MODEL_SCOPE = "ai-service";
   private static final String TTS_CACHE_VOICE_SCOPE = "ai-service";
   private static final String TTS_CACHE_RESPONSE_FORMAT_SCOPE = "ai-service";
@@ -1090,6 +1095,126 @@ public class AiGatewayService {
         normalizedRequestId,
         normalizedUserId,
         REQUEST_TYPE_PERSONALIZED_ISSUE_SUMMARY,
+        normalizedTraceId,
+        System.currentTimeMillis() - startedAt,
+        exception.getMessage()
+      );
+      throw new BusinessException(AiErrorCode.AI_UPSTREAM_ERROR);
+    }
+  }
+
+  public AiTextEmbeddingResponse createTextEmbedding(
+    AiTextEmbeddingRequest payload,
+    String requestId,
+    String traceId,
+    String userId
+  ) {
+    if (payload == null || payload.text() == null || payload.text().isBlank()) {
+      throw new BusinessException(
+        AiErrorCode.AI_BAD_REQUEST,
+        "text is required."
+      );
+    }
+    if (payload.text().length() > MAX_TEXT_EMBEDDING_INPUT_CHARS) {
+      throw new BusinessException(
+        AiErrorCode.AI_BAD_REQUEST,
+        "text is too long."
+      );
+    }
+
+    String normalizedRequestId = normalizeOrDefault(
+      requestId,
+      "ai-" + UUID.randomUUID()
+    );
+    String normalizedTraceId = normalizeOrDefault(traceId, normalizedRequestId);
+    String normalizedUserId = normalizeOrDefault(userId, DEFAULT_USER_ID);
+    long startedAt = System.currentTimeMillis();
+
+    log.info(
+      "[ai-gateway] request_received requestId={} userId={} requestType={} traceId={} textLength={} model={} version={}",
+      normalizedRequestId,
+      normalizedUserId,
+      REQUEST_TYPE_TEXT_EMBEDDING,
+      normalizedTraceId,
+      payload.text().length(),
+      payload.embedding_model(),
+      payload.embedding_version()
+    );
+
+    try {
+      AiTextEmbeddingResponse response = restClient
+        .post()
+        .uri(aiServiceUrlResolver.buildUrl("/embeddings/text"))
+        .contentType(MediaType.APPLICATION_JSON)
+        .accept(MediaType.APPLICATION_JSON)
+        .header(HEADER_REQUEST_ID, normalizedRequestId)
+        .header(HEADER_TRACE_ID, normalizedTraceId)
+        .header(HEADER_USER_ID, normalizedUserId)
+        .header(HEADER_AI_REQUEST_TYPE, REQUEST_TYPE_TEXT_EMBEDDING)
+        .body(payload)
+        .retrieve()
+        .body(AiTextEmbeddingResponse.class);
+
+      if (
+        response == null ||
+        response.embedding() == null ||
+        response.dimension() == null ||
+        response.dimension() != TEXT_EMBEDDING_DIMENSION ||
+        response.embedding().size() != TEXT_EMBEDDING_DIMENSION
+      ) {
+        throw new BusinessException(AiErrorCode.AI_UPSTREAM_INVALID_RESPONSE);
+      }
+
+      log.info(
+        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result=success elapsedMs={} dimension={} model={}",
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_TEXT_EMBEDDING,
+        normalizedTraceId,
+        System.currentTimeMillis() - startedAt,
+        response.dimension(),
+        normalizeOrDefault(response.model(), "-")
+      );
+
+      return response;
+    } catch (RestClientResponseException exception) {
+      log.warn(
+        LOG_UPSTREAM_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_TEXT_EMBEDDING,
+        normalizedTraceId,
+        exception.getStatusCode().value(),
+        System.currentTimeMillis() - startedAt,
+        summarizeErrorMessage(exception.getResponseBodyAsString())
+      );
+      throw new BusinessException(
+        AiErrorCode.AI_UPSTREAM_ERROR,
+        ERR_UPSTREAM_STATUS.formatted(exception.getStatusCode().value())
+      );
+    } catch (ResourceAccessException exception) {
+      boolean timeout = isTimeout(exception);
+      log.warn(
+        LOG_CONNECTION_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_TEXT_EMBEDDING,
+        normalizedTraceId,
+        timeout ? RESULT_TIMEOUT : RESULT_CONNECTION_ERROR,
+        System.currentTimeMillis() - startedAt,
+        exception.getMessage()
+      );
+      throw new BusinessException(
+        timeout
+          ? AiErrorCode.AI_UPSTREAM_TIMEOUT
+          : AiErrorCode.AI_UPSTREAM_UNAVAILABLE
+      );
+    } catch (RestClientException exception) {
+      log.warn(
+        LOG_REST_CLIENT_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_TEXT_EMBEDDING,
         normalizedTraceId,
         System.currentTimeMillis() - startedAt,
         exception.getMessage()

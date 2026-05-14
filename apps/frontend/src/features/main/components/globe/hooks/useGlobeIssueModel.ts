@@ -33,6 +33,11 @@ type UseGlobeIssueModelParams = {
   getLocalizedCountryName: (country: CountryFeature) => string;
 };
 
+type CountryIssueRequestOptions = {
+  force?: boolean;
+  pipelineRunId?: string | number | null;
+};
+
 const COUNTRY_ISSUE_CACHE_TTL_MS = 10 * 60 * 1000;
 const ANALYZING_PLACEHOLDER_TITLE = "이슈 분석 중";
 const PENDING_SUMMARY_TEXT = "요약 정보가 아직 준비되지 않았습니다.";
@@ -228,8 +233,12 @@ export function useGlobeIssueModel({
   }, []);
 
   const requestCountryIssueFeed = useCallback(
-    (countryCode: string, options?: { force?: boolean }) => {
+    (countryCode: string, options?: CountryIssueRequestOptions) => {
       const normalizedCountryCode = countryCode.toUpperCase();
+      const normalizedPipelineRunId =
+        options?.pipelineRunId === null || options?.pipelineRunId === undefined
+          ? null
+          : String(options.pipelineRunId).trim() || null;
       const {
         countryIssueByIso,
         countryIssueFetchedAtByIso,
@@ -239,7 +248,11 @@ export function useGlobeIssueModel({
         markCountryIssueLoading,
         setCountryIssueData,
       } = useIssueStore.getState();
-      const requestKey = `${normalizedCountryCode}:${selectedDateTimeIso ?? "latest"}`;
+      const requestKey = `${normalizedCountryCode}:${
+        normalizedPipelineRunId
+          ? `run:${normalizedPipelineRunId}`
+          : (selectedDateTimeIso ?? "latest")
+      }`;
       const cachedCountryIssue = countryIssueByIso[normalizedCountryCode];
       const fetchedAt = countryIssueFetchedAtByIso[normalizedCountryCode] ?? 0;
       const cachedQueryKey = countryIssueQueryKeyByIso[normalizedCountryCode];
@@ -269,9 +282,12 @@ export function useGlobeIssueModel({
       requestedCountryCodeSetRef.current.add(requestKey);
       markCountryIssueLoading(normalizedCountryCode);
 
-      getCountryIssueFeed(normalizedCountryCode, {
-        asOf: selectedDateTimeIso,
-      })
+      getCountryIssueFeed(
+        normalizedCountryCode,
+        normalizedPipelineRunId
+          ? { pipelineRunId: normalizedPipelineRunId }
+          : { asOf: selectedDateTimeIso },
+      )
         .then((feed) => {
           setCountryIssueData(
             normalizedCountryCode,
@@ -601,6 +617,7 @@ export function useGlobeIssueModel({
     panelPersonalizedImpact,
     relatedCountries,
     relatedCountryCodes,
+    requestCountryIssueFeed,
     selectedCountryIssue,
     selectedIssue,
     selectedSubIssue,

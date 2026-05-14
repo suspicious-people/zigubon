@@ -34,6 +34,7 @@ export type InfoModalState = {
 export type PendingIssueFocus = {
   countryId: string;
   issueId: string;
+  pipelineRunId?: string | number | null;
 };
 
 export type PendingSubIssueFocus = {

@@ -668,6 +668,7 @@ export default function GlobeVisualization({
     panelSummaryGenerationState,
     relatedCountries,
     relatedCountryCodes,
+    requestCountryIssueFeed,
     selectedCountryIssue,
     selectedIssue,
   } = useGlobeIssueModel({
@@ -1148,13 +1149,23 @@ export default function GlobeVisualization({
       return;
     }
 
+    requestCountryIssueFeed(pendingIssueFocus.countryId, {
+      force: true,
+      pipelineRunId: pendingIssueFocus.pipelineRunId,
+    });
     focusOnCountry(targetCountry);
     setPendingModalIssueFocus({
       countryId: pendingIssueFocus.countryId,
       issueId: pendingIssueFocus.issueId,
     });
     clearPendingIssueFocus();
-  }, [clearPendingIssueFocus, countries, focusOnCountry, pendingIssueFocus]);
+  }, [
+    clearPendingIssueFocus,
+    countries,
+    focusOnCountry,
+    pendingIssueFocus,
+    requestCountryIssueFeed,
+  ]);
 
   useEffect(() => {
     if (!pendingSubIssueFocus || countries.length === 0) return;

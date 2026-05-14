@@ -26,8 +26,7 @@ const INFO_MODAL_CONTENTS: Record<InfoModalType, InfoModalContent> = {
   },
   personalized_issues: {
     title: "사용자 맞춤 이슈",
-    description:
-      "사용자 관심사를 반영한 이슈 목록입니다. 현재는 목업 데이터로 화면을 제공합니다.",
+    description: "사용자 관심사를 반영한 이슈 목록입니다.",
     body: null,
   },
   weather: {
@@ -48,6 +47,7 @@ export function InfoModalHost() {
     requestIssueFocus({
       countryId: issue.country.code,
       issueId: issue.id,
+      pipelineRunId: issue.pipelineRunId,
     });
     router.push("/main");
   };
