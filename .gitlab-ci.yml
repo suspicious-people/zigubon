@@ -62,25 +62,26 @@ frontend-validate:
     - pnpm install --frozen-lockfile --prefer-offline
     - pnpm run build
 
-frontend-sonarqube:
-  stage: validate
-  image: sonarsource/sonar-scanner-cli:latest
-  # master 브랜치를 타겟으로 하는 MR에서만 실행
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "master"'
-  script:
-    - |
-      if [ -n "$SONAR_TOKEN" ]; then
-        echo "Running SonarQube Analysis for Frontend..."
-        sonar-scanner \
-          -Dsonar.projectKey=zigubon-frontend \
-          -Dsonar.sources=apps/frontend/src \
-          -Dsonar.host.url=$SONAR_HOST_URL \
-          -Dsonar.token=$SONAR_TOKEN \
-          -Dsonar.exclusions="**/node_modules/**,**/.next/**,**/public/**,**/*.test.ts,**/*.test.tsx,**/*.spec.ts,**/*.spec.tsx"
-      else
-        echo "SONAR_TOKEN is not set. Skipping SonarQube analysis."
-      fi
+# SonarQube 서버 임시 중지로 인해 비활성화
+# frontend-sonarqube:
+#   stage: validate
+#   image: sonarsource/sonar-scanner-cli:latest
+#   # master 브랜치를 타겟으로 하는 MR에서만 실행
+#   rules:
+#     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "master"'
+#   script:
+#     - |
+#       if [ -n "$SONAR_TOKEN" ]; then
+#         echo "Running SonarQube Analysis for Frontend..."
+#         sonar-scanner \
+#           -Dsonar.projectKey=zigubon-frontend \
+#           -Dsonar.sources=apps/frontend/src \
+#           -Dsonar.host.url=$SONAR_HOST_URL \
+#           -Dsonar.token=$SONAR_TOKEN \
+#           -Dsonar.exclusions="**/node_modules/**,**/.next/**,**/public/**,**/*.test.ts,**/*.test.tsx,**/*.spec.ts,**/*.spec.tsx"
+#       else
+#         echo "SONAR_TOKEN is not set. Skipping SonarQube analysis."
+#       fi
 
 # 백엔드 공통 설정 (services/variables 중복 제거용 앵커)
 .backend-base: &backend-base
@@ -135,21 +136,21 @@ backend-validate:
       - apps/backend/.gradle/wrapper/
     policy: $BACKEND_CACHE_POLICY
 
-backend-sonarqube:
-  <<: *backend-base
-  stage: validate
-  # master 브랜치를 타겟으로 하는 MR에서만 실행
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "master"'
-  script:
-    - |
-      if [ -n "$SONAR_TOKEN" ]; then
-        echo "Running SonarQube Analysis for Backend..."
-        ./gradlew test jacocoTestReport sonar -Dsonar.host.url=$SONAR_HOST_URL
-      else
-        echo "SONAR_TOKEN is not set. Skipping SonarQube analysis."
-      fi
-
+# SonarQube 서버 임시 중지로 인해 비활성화
+# backend-sonarqube:
+#   <<: *backend-base
+#   stage: validate
+#   # master 브랜치를 타겟으로 하는 MR에서만 실행
+#   rules:
+#     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "master"'
+#   script:
+#     - |
+#       if [ -n "$SONAR_TOKEN" ]; then
+#         echo "Running SonarQube Analysis for Backend..."
+#         ./gradlew test jacocoTestReport sonar -Dsonar.host.url=$SONAR_HOST_URL
+#       else
+#         echo "SONAR_TOKEN is not set. Skipping SonarQube analysis."
+#       fi
 
 # ===========================================
 # DEPLOY STAGE (Master Only)
