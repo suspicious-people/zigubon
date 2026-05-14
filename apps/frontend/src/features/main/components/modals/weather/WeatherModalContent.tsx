@@ -50,6 +50,7 @@ import {
 
 const SEARCH_DEBOUNCE_MS = 350;
 const HOURLY_FORECAST_ITEMS_PER_DAY = 24;
+const HOURLY_TIME_REGEX = /T([01]\d|2[0-3]):[0-5]\d/;
 const DETAIL_NUMBER_FORMAT = new Intl.NumberFormat("ko-KR", {
   maximumFractionDigits: 1,
 });
@@ -104,13 +105,15 @@ function formatTemperature(value: number, digits = 1) {
   return `${value.toFixed(digits)}°C`;
 }
 
-function formatHourlyTimeLabel(time: string | null) {
-  if (!time || !time.includes("T")) {
-    return "--";
-  }
+function formatProbability(value: number | null | undefined) {
+  return typeof value === "number" && Number.isFinite(value)
+    ? value.toFixed(0)
+    : "--";
+}
 
-  const hourValue = Number(time.split("T")[1]?.slice(0, 2));
-  if (!Number.isFinite(hourValue)) {
+function formatHourlyTimeLabel(time: string | null) {
+  const hourValue = getHourlyForecastHour(time);
+  if (hourValue === null) {
     return "--";
   }
 
@@ -125,12 +128,61 @@ function filterHourlyForecastByDate(
 }
 
 function getHourlyForecastHour(time: string | null) {
-  if (!time || !time.includes("T")) {
+  const hourText = time?.match(HOURLY_TIME_REGEX)?.[1];
+  if (!hourText) {
     return null;
   }
 
-  const hourValue = Number(time.split("T")[1]?.slice(0, 2));
-  return Number.isFinite(hourValue) ? hourValue : null;
+  const hourValue = Number(hourText);
+  return hourValue >= 0 && hourValue <= 23 ? hourValue : null;
+}
+
+function getDateKeyInTimeZone(date: Date, timezone: string | null | undefined) {
+  if (!timezone) {
+    return formatLocalDateKey(date);
+  }
+
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      day: "2-digit",
+      month: "2-digit",
+      timeZone: timezone,
+      year: "numeric",
+    }).formatToParts(date);
+    const year = parts.find((part) => part.type === "year")?.value;
+    const month = parts.find((part) => part.type === "month")?.value;
+    const day = parts.find((part) => part.type === "day")?.value;
+
+    if (year && month && day) {
+      return `${year}-${month}-${day}`;
+    }
+  } catch {
+    // Fall back to the browser timezone when the API returns an invalid zone.
+  }
+
+  return formatLocalDateKey(date);
+}
+
+function getHourInTimeZone(date: Date, timezone: string | null | undefined) {
+  if (!timezone) {
+    return date.getHours();
+  }
+
+  try {
+    const hourText = new Intl.DateTimeFormat("en-US", {
+      hour: "2-digit",
+      hourCycle: "h23",
+      timeZone: timezone,
+    }).format(date);
+    const hourValue = Number(hourText);
+    if (Number.isInteger(hourValue) && hourValue >= 0 && hourValue <= 23) {
+      return hourValue;
+    }
+  } catch {
+    // Fall back to the browser timezone when the API returns an invalid zone.
+  }
+
+  return date.getHours();
 }
 
 function formatSunTime(time: string | null, timezone: string | null) {
@@ -248,14 +300,20 @@ export default function WeatherModalContent({
   const [weatherError, setWeatherError] = useState<string | null>(null);
   const [forecast, setForecast] = useState<WeatherForecast | null>(null);
   const [selectedDateKey, setSelectedDateKey] = useState(
-    () => initialDateKey ?? formatLocalDateKey(new Date()),
+    () =>
+      initialDateKey ??
+      getDateKeyInTimeZone(new Date(), initialLocation?.timezone),
   );
   const [currentDate, setCurrentDate] = useState(() => new Date());
   const [aliasResolvingQuery, setAliasResolvingQuery] = useState(
     initialQuery.trim(),
   );
   const currentHourlyForecastRef = useRef<HTMLDivElement | null>(null);
-  const forecastDateKeys = useMemo(() => getForecastDateKeys(), []);
+  const currentDateKey = formatLocalDateKey(currentDate);
+  const forecastDateKeys = useMemo(
+    () => getForecastDateKeys(new Date(`${currentDateKey}T00:00:00`)),
+    [currentDateKey],
+  );
 
   useEffect(() => {
     const timerId = window.setInterval(() => {
@@ -276,7 +334,10 @@ export default function WeatherModalContent({
     setSelectedLocation(initialLocation);
     setWeatherError(null);
     setForecast(null);
-    setSelectedDateKey(initialDateKey ?? formatLocalDateKey(new Date()));
+    setSelectedDateKey(
+      initialDateKey ??
+        getDateKeyInTimeZone(new Date(), initialLocation?.timezone),
+    );
   }, [initialDateKey, initialLocation, initialQuery]);
 
   useEffect(() => {
@@ -319,7 +380,9 @@ export default function WeatherModalContent({
         setWeatherError(response.error?.message ?? "날씨 조회에 실패했습니다.");
         return;
       }
-      const todayKey = initialDateKey ?? formatLocalDateKey(new Date());
+      const todayKey =
+        initialDateKey ??
+        getDateKeyInTimeZone(new Date(), response.data.location.timezone);
       const nextSelectedDateKey = response.data.dailyForecast.some(
         (item) => item.date === todayKey,
       )
@@ -478,10 +541,15 @@ export default function WeatherModalContent({
   const canMovePreviousDate = selectedDateIndex > 0;
   const canMoveNextDate =
     selectedDateIndex >= 0 && selectedDateIndex < forecastDateKeys.length - 1;
+  const forecastTimezone = forecast?.location.timezone ?? null;
+  const currentForecastDateKey = getDateKeyInTimeZone(
+    currentDate,
+    forecastTimezone,
+  );
   const isSelectedDateToday = selectedDailyForecast
-    ? getDateOffsetFromToday(selectedDailyForecast.date) === 0
+    ? selectedDailyForecast.date === currentForecastDateKey
     : false;
-  const currentHour = currentDate.getHours();
+  const currentHour = getHourInTimeZone(currentDate, forecastTimezone);
   const hourlyForecast = useMemo(() => {
     if (!forecast || !selectedDailyForecast) {
       return [];
@@ -812,7 +880,10 @@ export default function WeatherModalContent({
                         </p>
                         <div className="mt-0.5 flex items-center justify-center gap-0.5 text-[11px] font-semibold text-sky-100/85">
                           <Droplets className="size-3" />
-                          {hourlyItem.precipitationProbability.toFixed(0)}%
+                          {formatProbability(
+                            hourlyItem.precipitationProbability,
+                          )}
+                          %
                         </div>
                       </div>
                     );
