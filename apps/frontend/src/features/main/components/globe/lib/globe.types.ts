@@ -89,6 +89,7 @@ export interface IssueData {
 
 export interface IssueSummaryStatusData {
   status: string;
+  displayMessage?: string | null;
   failureReason?: string | null;
   failureMessage?: string | null;
   sourceArticleCount: number;
@@ -141,6 +142,10 @@ export interface ArticleSummaryData {
   source?: string;
   sourceName?: string;
   publishedAt?: string | null;
+  titleStatus?: {
+    status: string;
+    displayMessage: string;
+  } | null;
 }
 
 export interface StarData {

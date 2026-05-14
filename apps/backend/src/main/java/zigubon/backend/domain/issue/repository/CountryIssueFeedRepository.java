@@ -26,19 +26,6 @@ public class CountryIssueFeedRepository {
   private static final String COLUMN_SUMMARY_KO = "summary_ko";
   private static final String COLUMN_BACKGROUND_KO = "background_ko";
   private static final String COLUMN_HOT_SCORE = "hot_score";
-  private static final String ARTICLE_TITLE_TRANSLATION_PENDING =
-    "제목 번역 준비 중입니다.";
-  private static final String DISPLAY_ARTICLE_TITLE_EXPRESSION =
-    "CASE " +
-    "WHEN (COALESCE(LOWER(articles.original_language), '') = 'ko' " +
-    "OR articles.original_title ~ '[가-힣]') " +
-    "THEN articles.original_title " +
-    "WHEN articles.title_translation_status = 'COMPLETED' " +
-    "AND NULLIF(BTRIM(articles.translated_title_ko), '') IS NOT NULL " +
-    "THEN articles.translated_title_ko " +
-    "ELSE '" +
-    ARTICLE_TITLE_TRANSLATION_PENDING +
-    "' END";
   private static final int DISPLAY_ROOT_TARGET_COUNT = 10;
   private static final int SUMMARY_SOURCE_ARTICLE_PAGE_SIZE = 20;
 
@@ -435,7 +422,10 @@ public class CountryIssueFeedRepository {
       SELECT
         issue_summary_articles.issue_id,
         articles.id,
-        %s AS title,
+        articles.original_title,
+        articles.translated_title_ko,
+        articles.original_language,
+        COALESCE(articles.title_translation_status, 'PENDING') AS title_translation_status,
         articles.url,
         news_sources.name AS source_name,
         articles.published_at
@@ -444,7 +434,7 @@ public class CountryIssueFeedRepository {
       JOIN news_sources ON news_sources.id = articles.source_id
       WHERE issue_summary_articles.issue_id IN (:issueIds)
       ORDER BY issue_summary_articles.issue_id, issue_summary_articles.source_rank
-      """.formatted(DISPLAY_ARTICLE_TITLE_EXPRESSION);
+      """;
 
     return jdbcTemplate.query(
       sql,
@@ -467,7 +457,10 @@ public class CountryIssueFeedRepository {
       SELECT
         issue_summary_articles.issue_id AS child_issue_id,
         articles.id,
-        %s AS title,
+        articles.original_title,
+        articles.translated_title_ko,
+        articles.original_language,
+        COALESCE(articles.title_translation_status, 'PENDING') AS title_translation_status,
         articles.url,
         news_sources.name AS source_name,
         articles.published_at
@@ -477,7 +470,7 @@ public class CountryIssueFeedRepository {
       WHERE issue_summary_articles.issue_id IN (:subIssueIds)
       ORDER BY issue_summary_articles.issue_id,
         issue_summary_articles.source_rank
-      """.formatted(DISPLAY_ARTICLE_TITLE_EXPRESSION);
+      """;
 
     return jdbcTemplate.query(
       sql,
@@ -912,7 +905,10 @@ public class CountryIssueFeedRepository {
   private ArticleRow toArticleRow(ResultSet rs) throws SQLException {
     return new ArticleRow(
       rs.getObject("id", UUID.class),
-      rs.getString("title"),
+      rs.getString("original_title"),
+      rs.getString("translated_title_ko"),
+      rs.getString("original_language"),
+      rs.getString("title_translation_status"),
       rs.getString("url"),
       rs.getString("source_name"),
       getOffsetDateTime(rs, "published_at")
@@ -979,11 +975,24 @@ public class CountryIssueFeedRepository {
 
   public record ArticleRow(
     UUID id,
-    String title,
+    String originalTitle,
+    String translatedTitleKo,
+    String originalLanguage,
+    String titleTranslationStatus,
     String url,
     String sourceName,
     OffsetDateTime publishedAt
-  ) {}
+  ) {
+    public ArticleRow(
+      UUID id,
+      String title,
+      String url,
+      String sourceName,
+      OffsetDateTime publishedAt
+    ) {
+      this(id, title, null, "ko", "SKIPPED", url, sourceName, publishedAt);
+    }
+  }
 
   public record IssueArticleRow(UUID issueId, ArticleRow article) {}
 

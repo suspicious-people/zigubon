@@ -1,4 +1,4 @@
-import type { ArticleItem } from "@/features/article/types";
+import type { AiContentStatus, ArticleItem } from "@/features/article/types";
 import type { ApiResponse } from "@/types/api";
 
 export type IssueDetail = {
@@ -19,12 +19,22 @@ export type PipelineRun = {
 };
 
 export type IssueSummaryStatus = {
-  status: "READY" | "FAILED" | "PENDING" | "UNSUPPORTED" | string;
+  status:
+    | "READY"
+    | "PENDING"
+    | "PROCESSING"
+    | "FAILED"
+    | "SKIPPED"
+    | "UNSUPPORTED"
+    | string;
+  displayMessage?: string | null;
   failureReason?: string | null;
   failureMessage?: string | null;
   sourceArticleCount: number;
   usedArticleCount: number;
 };
+
+export type { AiContentStatus };
 
 export type SubIssueFeedItem = {
   id: string;

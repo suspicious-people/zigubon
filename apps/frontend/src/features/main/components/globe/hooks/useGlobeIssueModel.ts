@@ -116,6 +116,13 @@ function shouldRequestIssueSummaryGeneration(
     return false;
   }
 
+  if (
+    summaryStatus.status === "PROCESSING" ||
+    summaryStatus.status === "SKIPPED"
+  ) {
+    return false;
+  }
+
   if (summaryStatus.sourceArticleCount <= 0) {
     return false;
   }

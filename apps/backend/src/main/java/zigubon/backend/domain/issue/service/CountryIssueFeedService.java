@@ -9,6 +9,7 @@ import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import zigubon.backend.domain.issue.dto.response.AiContentStatusResponse;
 import zigubon.backend.domain.issue.dto.response.ArticleSummaryResponse;
 import zigubon.backend.domain.issue.dto.response.CountryCatalogResponse;
 import zigubon.backend.domain.issue.dto.response.CountryIssueFeedResponse;
@@ -36,10 +37,20 @@ public class CountryIssueFeedService {
     "요약 정보가 아직 준비되지 않았습니다.";
   private static final int SUMMARY_TITLE_FRAGMENT_MAX_LENGTH = 80;
   private static final String STATUS_READY = "READY";
+  private static final String STATUS_COMPLETED = "COMPLETED";
   private static final String STATUS_FAILED = "FAILED";
   private static final String STATUS_PENDING = "PENDING";
+  private static final String STATUS_PROCESSING = "PROCESSING";
+  private static final String STATUS_SKIPPED = "SKIPPED";
   private static final String ARTICLE_TITLE_TRANSLATION_PENDING =
     "제목 번역 준비 중입니다.";
+  private static final String TITLE_TRANSLATION_READY_MESSAGE = "번역 제목 표시";
+  private static final String TITLE_TRANSLATION_PENDING_MESSAGE = "번역 준비 중";
+  private static final String TITLE_TRANSLATION_FALLBACK_MESSAGE =
+    "원문 제목 표시";
+  private static final String SUMMARY_READY_MESSAGE = "요약 표시";
+  private static final String SUMMARY_PENDING_MESSAGE = "요약 준비 중";
+  private static final String SUMMARY_FALLBACK_MESSAGE = "가벼운 요약 표시";
   private static final String REASON_SUMMARY_GENERATION_FAILED =
     "ISSUE_SUMMARY_GENERATION_FAILED";
   private static final String REASON_UNSUPPORTED_ISSUE_TYPE =
@@ -207,8 +218,8 @@ public class CountryIssueFeedService {
 
   private IssueSummaryStatusResponse toRootIssueSummaryStatus(IssueRow issue) {
     if (isCurrentReadySummary(issue)) {
-      return new IssueSummaryStatusResponse(
-        STATUS_READY,
+      return issueSummaryStatus(
+        AiContentStatusResponse.ready(SUMMARY_READY_MESSAGE),
         null,
         null,
         issue.sourceArticleCount(),
@@ -221,8 +232,8 @@ public class CountryIssueFeedService {
         issue.failureReason(),
         issue.sourceArticleCount()
       );
-      return new IssueSummaryStatusResponse(
-        STATUS_FAILED,
+      return issueSummaryStatus(
+        AiContentStatusResponse.failed(SUMMARY_FALLBACK_MESSAGE),
         reason,
         failureMessage(reason),
         issue.sourceArticleCount(),
@@ -230,8 +241,29 @@ public class CountryIssueFeedService {
       );
     }
 
-    return new IssueSummaryStatusResponse(
-      STATUS_PENDING,
+    if (STATUS_PROCESSING.equals(issue.summaryStatus())) {
+      return issueSummaryStatus(
+        AiContentStatusResponse.processing(SUMMARY_PENDING_MESSAGE),
+        null,
+        null,
+        issue.sourceArticleCount(),
+        issue.usedArticleCount()
+      );
+    }
+
+    if (issue.sourceArticleCount() <= 0) {
+      String reason = IssueFeedErrorCode.ISSUE_SUMMARY_SOURCE_NOT_FOUND.getCode();
+      return issueSummaryStatus(
+        AiContentStatusResponse.skipped(SUMMARY_FALLBACK_MESSAGE),
+        reason,
+        failureMessage(reason),
+        issue.sourceArticleCount(),
+        issue.usedArticleCount()
+      );
+    }
+
+    return issueSummaryStatus(
+      AiContentStatusResponse.pending(SUMMARY_PENDING_MESSAGE),
       null,
       null,
       issue.sourceArticleCount(),
@@ -243,8 +275,8 @@ public class CountryIssueFeedService {
     SubIssueRow subIssue
   ) {
     if (isCurrentReadySubIssueSummary(subIssue)) {
-      return new IssueSummaryStatusResponse(
-        STATUS_READY,
+      return issueSummaryStatus(
+        AiContentStatusResponse.ready(SUMMARY_READY_MESSAGE),
         null,
         null,
         subIssue.sourceArticleCount(),
@@ -257,8 +289,8 @@ public class CountryIssueFeedService {
         subIssue.failureReason(),
         subIssue.sourceArticleCount()
       );
-      return new IssueSummaryStatusResponse(
-        STATUS_FAILED,
+      return issueSummaryStatus(
+        AiContentStatusResponse.failed(SUMMARY_FALLBACK_MESSAGE),
         reason,
         failureMessage(reason),
         subIssue.sourceArticleCount(),
@@ -266,12 +298,50 @@ public class CountryIssueFeedService {
       );
     }
 
-    return new IssueSummaryStatusResponse(
-      STATUS_PENDING,
+    if (STATUS_PROCESSING.equals(subIssue.summaryStatus())) {
+      return issueSummaryStatus(
+        AiContentStatusResponse.processing(SUMMARY_PENDING_MESSAGE),
+        null,
+        null,
+        subIssue.sourceArticleCount(),
+        subIssue.usedArticleCount()
+      );
+    }
+
+    if (subIssue.sourceArticleCount() <= 0) {
+      String reason = IssueFeedErrorCode.ISSUE_SUMMARY_SOURCE_NOT_FOUND.getCode();
+      return issueSummaryStatus(
+        AiContentStatusResponse.skipped(SUMMARY_FALLBACK_MESSAGE),
+        reason,
+        failureMessage(reason),
+        subIssue.sourceArticleCount(),
+        subIssue.usedArticleCount()
+      );
+    }
+
+    return issueSummaryStatus(
+      AiContentStatusResponse.pending(SUMMARY_PENDING_MESSAGE),
       null,
       null,
       subIssue.sourceArticleCount(),
       subIssue.usedArticleCount()
+    );
+  }
+
+  private IssueSummaryStatusResponse issueSummaryStatus(
+    AiContentStatusResponse contentStatus,
+    String failureReason,
+    String failureMessage,
+    int sourceArticleCount,
+    int usedArticleCount
+  ) {
+    return new IssueSummaryStatusResponse(
+      contentStatus.status(),
+      contentStatus.displayMessage(),
+      failureReason,
+      failureMessage,
+      sourceArticleCount,
+      usedArticleCount
     );
   }
 
@@ -393,6 +463,11 @@ public class CountryIssueFeedService {
     return value != null && !value.isBlank();
   }
 
+  private boolean isKoreanOriginal(String language, String title) {
+    return "ko".equalsIgnoreCase(language != null ? language.trim() : "") ||
+    containsHangul(title);
+  }
+
   private boolean containsHangul(String value) {
     return value != null && value.matches(".*[가-힣].*");
   }
@@ -409,13 +484,68 @@ public class CountryIssueFeedService {
   }
 
   private ArticleSummaryResponse toArticleSummaryResponse(ArticleRow article) {
+    ArticleTitleDisplay titleDisplay = resolveArticleTitleDisplay(article);
     return new ArticleSummaryResponse(
       article.id().toString(),
-      article.title(),
+      titleDisplay.title(),
       article.url(),
       article.sourceName(),
-      article.publishedAt()
+      article.publishedAt(),
+      titleDisplay.status()
     );
+  }
+
+  private ArticleTitleDisplay resolveArticleTitleDisplay(ArticleRow article) {
+    String storedStatus = normalizeStatus(article.titleTranslationStatus());
+    String originalTitle = normalizeDisplayText(article.originalTitle());
+    String translatedTitle = article.translatedTitleKo();
+
+    if (
+      (STATUS_COMPLETED.equals(storedStatus) || STATUS_READY.equals(storedStatus)) &&
+      hasText(translatedTitle)
+    ) {
+      return new ArticleTitleDisplay(
+        translatedTitle.trim(),
+        AiContentStatusResponse.ready(TITLE_TRANSLATION_READY_MESSAGE)
+      );
+    }
+
+    if (
+      STATUS_SKIPPED.equals(storedStatus) ||
+      isKoreanOriginal(article.originalLanguage(), article.originalTitle())
+    ) {
+      return new ArticleTitleDisplay(
+        originalTitle,
+        AiContentStatusResponse.skipped(TITLE_TRANSLATION_FALLBACK_MESSAGE)
+      );
+    }
+
+    if (STATUS_FAILED.equals(storedStatus)) {
+      return new ArticleTitleDisplay(
+        originalTitle,
+        AiContentStatusResponse.failed(TITLE_TRANSLATION_FALLBACK_MESSAGE)
+      );
+    }
+
+    if (STATUS_PROCESSING.equals(storedStatus)) {
+      return new ArticleTitleDisplay(
+        ARTICLE_TITLE_TRANSLATION_PENDING,
+        AiContentStatusResponse.processing(TITLE_TRANSLATION_PENDING_MESSAGE)
+      );
+    }
+
+    return new ArticleTitleDisplay(
+      ARTICLE_TITLE_TRANSLATION_PENDING,
+      AiContentStatusResponse.pending(TITLE_TRANSLATION_PENDING_MESSAGE)
+    );
+  }
+
+  private String normalizeStatus(String status) {
+    if (!hasText(status)) {
+      return STATUS_PENDING;
+    }
+
+    return status.trim().toUpperCase();
   }
 
   private CountryCatalogResponse toCountryCatalogResponse(
@@ -428,4 +558,9 @@ public class CountryIssueFeedService {
       country.nameEn()
     );
   }
+
+  private record ArticleTitleDisplay(
+    String title,
+    AiContentStatusResponse status
+  ) {}
 }

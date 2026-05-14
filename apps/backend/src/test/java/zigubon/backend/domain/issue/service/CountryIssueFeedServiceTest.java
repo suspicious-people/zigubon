@@ -190,6 +190,8 @@ class CountryIssueFeedServiceTest {
     assertThat(response.issues()).hasSize(1);
     assertThat(response.issues().getFirst().summaryStatus().status())
       .isEqualTo("FAILED");
+    assertThat(response.issues().getFirst().summaryStatus().displayMessage())
+      .isEqualTo("가벼운 요약 표시");
     assertThat(response.issues().getFirst().summaryStatus().failureReason())
       .isEqualTo("ISSUE_SUMMARY_SOURCE_NOT_FOUND");
     assertThat(response.issues().getFirst().summaryStatus().sourceArticleCount())
@@ -267,9 +269,65 @@ class CountryIssueFeedServiceTest {
         .subIssues()
         .getFirst()
         .summaryStatus()
+        .displayMessage()
+    )
+      .isEqualTo("요약 준비 중");
+    assertThat(
+      response
+        .issues()
+        .getFirst()
+        .subIssues()
+        .getFirst()
+        .summaryStatus()
         .sourceArticleCount()
     )
       .isEqualTo(2);
+  }
+
+  @Test
+  void pendingSummaryWithoutSourceArticlesReturnsSkippedStatus() {
+    UUID issueId = UUID.randomUUID();
+    OffsetDateTime runAt = OffsetDateTime.parse("2026-05-12T20:30:00+09:00");
+
+    when(repository.findCountryByIso3("USA"))
+      .thenReturn(Optional.of(new CountryRow(3L, "USA")));
+    when(repository.findLatestDisplayablePipelineRunForCountry(3L))
+      .thenReturn(Optional.of(new PipelineRunRow(34L, runAt)));
+    when(repository.findTopIssues(3L, 34L, PROMPT_VERSION))
+      .thenReturn(
+        List.of(
+          new IssueRow(
+            issueId,
+            "근거 부족 이슈",
+            null,
+            null,
+            BigDecimal.valueOf(70),
+            "PENDING",
+            null,
+            null,
+            null,
+            0,
+            0
+          )
+        )
+      );
+    when(repository.findSubIssues(List.of(issueId), PROMPT_VERSION))
+      .thenReturn(List.of());
+    when(repository.findIssueSummaryArticles(List.of(issueId))).thenReturn(List.of());
+    when(repository.findSubIssueSummaryArticles(List.of())).thenReturn(List.of());
+
+    CountryIssueFeedResponse response = service.getCountryIssueFeed(
+      "USA",
+      null,
+      null
+    );
+
+    assertThat(response.issues().getFirst().summaryStatus().status())
+      .isEqualTo("SKIPPED");
+    assertThat(response.issues().getFirst().summaryStatus().failureReason())
+      .isEqualTo("ISSUE_SUMMARY_SOURCE_NOT_FOUND");
+    assertThat(response.issues().getFirst().summaryStatus().displayMessage())
+      .isEqualTo("가벼운 요약 표시");
   }
 
   @Test
@@ -547,5 +605,122 @@ class CountryIssueFeedServiceTest {
     String summary = response.issues().getFirst().summary();
     assertThat(summary).contains("혼다 전동 어시스트 자전거 시스템 확대");
     assertThat(summary).doesNotContain("제목 번역 준비 중입니다.");
+  }
+
+  @Test
+  void summaryArticlesExposeTitleTranslationStatusAndSafeDisplayTitle() {
+    UUID issueId = UUID.randomUUID();
+    OffsetDateTime runAt = OffsetDateTime.parse("2026-05-12T19:00:00+09:00");
+
+    when(repository.findCountryByIso3("JPN"))
+      .thenReturn(Optional.of(new CountryRow(4L, "JPN")));
+    when(repository.findLatestDisplayablePipelineRunForCountry(4L))
+      .thenReturn(Optional.of(new PipelineRunRow(25L, runAt)));
+    when(repository.findTopIssues(4L, 25L, PROMPT_VERSION))
+      .thenReturn(
+        List.of(
+          new IssueRow(
+            issueId,
+            "일본 전기차 시장 변화",
+            "일본 전기차 시장의 신차 출시와 판매 흐름이 함께 다뤄지고 있어요.",
+            "일본 자동차 산업의 전동화 전환이 배경입니다.",
+            BigDecimal.valueOf(88),
+            "READY",
+            PROMPT_VERSION,
+            null,
+            null,
+            4,
+            4
+          )
+        )
+      );
+    when(repository.findSubIssues(List.of(issueId), PROMPT_VERSION))
+      .thenReturn(List.of());
+    when(repository.findIssueSummaryArticles(List.of(issueId)))
+      .thenReturn(
+        List.of(
+          new IssueArticleRow(
+            issueId,
+            new ArticleRow(
+              UUID.randomUUID(),
+              "日産、新型EVを発表",
+              "닛산, 신형 전기차 발표",
+              "ja",
+              "COMPLETED",
+              "https://example.com/ready",
+              "야후재팬",
+              runAt
+            )
+          ),
+          new IssueArticleRow(
+            issueId,
+            new ArticleRow(
+              UUID.randomUUID(),
+              "トヨタ販売店で予約開始",
+              null,
+              "ja",
+              "PENDING",
+              "https://example.com/pending",
+              "야후재팬",
+              runAt
+            )
+          ),
+          new IssueArticleRow(
+            issueId,
+            new ArticleRow(
+              UUID.randomUUID(),
+              "ホンダの翻訳失敗ケース",
+              null,
+              "ja",
+              "FAILED",
+              "https://example.com/failed",
+              "야후재팬",
+              runAt
+            )
+          ),
+          new IssueArticleRow(
+            issueId,
+            new ArticleRow(
+              UUID.randomUUID(),
+              "한국어 원문 기사",
+              null,
+              "ko",
+              "SKIPPED",
+              "https://example.com/skipped",
+              "테스트신문",
+              runAt
+            )
+          )
+        )
+      );
+    when(repository.findSubIssueSummaryArticles(List.of())).thenReturn(List.of());
+
+    CountryIssueFeedResponse response = service.getCountryIssueFeed(
+      "JPN",
+      null,
+      null
+    );
+
+    assertThat(response.issues().getFirst().summaryArticles())
+      .extracting(article -> article.titleStatus().status())
+      .containsExactly("READY", "PENDING", "FAILED", "SKIPPED");
+    assertThat(response.issues().getFirst().summaryArticles())
+      .extracting(article -> article.title())
+      .containsExactly(
+        "닛산, 신형 전기차 발표",
+        "제목 번역 준비 중입니다.",
+        "ホンダの翻訳失敗ケース",
+        "한국어 원문 기사"
+      );
+    assertThat(
+      response
+        .issues()
+        .getFirst()
+        .summaryArticles()
+        .get(1)
+        .titleStatus()
+        .displayMessage()
+    )
+      .isEqualTo("번역 준비 중");
   }
 }

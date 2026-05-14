@@ -205,7 +205,7 @@ class Settings:
         os.getenv("NEWS_SUMMARY_GENERATION_ENABLED", "true").lower() == "true"
     )
     news_summary_root_limit_per_country: int = int(
-        os.getenv("NEWS_SUMMARY_ROOT_LIMIT_PER_COUNTRY", "10")
+        os.getenv("NEWS_SUMMARY_ROOT_LIMIT_PER_COUNTRY", "3")
     )
     openai_weather_qa_model: str = os.getenv(
         "OPENAI_WEATHER_QA_MODEL",

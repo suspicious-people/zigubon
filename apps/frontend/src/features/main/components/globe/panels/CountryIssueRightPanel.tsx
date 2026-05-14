@@ -195,9 +195,14 @@ function getBackgroundFallbackMessage(
   }
 
   const reason = summaryStatus?.failureReason ?? "";
+  if (summaryStatus?.status === "PROCESSING") {
+    return "배경지식 생성을 요청했습니다. 잠시만 기다려 주세요.";
+  }
+
   if (
     summaryStatus?.status === "FAILED" ||
-    summaryStatus?.status === "PENDING"
+    summaryStatus?.status === "PENDING" ||
+    summaryStatus?.status === "SKIPPED"
   ) {
     if (
       reason === "ISSUE_SUMMARY_SOURCE_NOT_FOUND" ||

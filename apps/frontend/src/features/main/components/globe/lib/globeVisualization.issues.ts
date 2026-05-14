@@ -89,13 +89,18 @@ function buildArticleTitleSummary(
 ) {
   const title = normalizeDisplayText(issueTitle);
   const articleTitles = summaryArticles
+    .filter((article) => {
+      const status = article.titleStatus?.status;
+      return status !== "PENDING" && status !== "PROCESSING";
+    })
     .map((article) => normalizeDisplayText(article.title))
-    .filter(
-      (articleTitle) =>
+    .filter((articleTitle) => {
+      return (
         articleTitle !== "현재 이슈" &&
         articleTitle !== ARTICLE_TITLE_TRANSLATION_PENDING &&
-        HANGUL_PATTERN.test(articleTitle),
-    );
+        HANGUL_PATTERN.test(articleTitle)
+      );
+    });
 
   if (articleTitles.length >= 2) {
     return `"${title}" 이슈는 "${articleTitles[0]}" 흐름을 중심으로 다뤄지고 있어요. 함께 살펴볼 부분은 "${articleTitles[1]}" 쟁점이며, 현재 상황을 이해하려면 두 흐름을 같이 보는 것이 좋아요.`;
