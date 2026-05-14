@@ -158,10 +158,12 @@ def _synthesize_elevenlabs(
     if not settings.elevenlabs_api_key.strip():
         raise SpeechSynthesisServiceError("ELEVENLABS_API_KEY is not configured.")
 
-    voice_reference = settings.elevenlabs_voice_id or request_payload.voice or settings.elevenlabs_voice_name
+    voice_reference = _resolve_configured_elevenlabs_voice_reference(
+        request_payload.voice
+    )
     if not voice_reference:
         raise SpeechSynthesisServiceError(
-            "ELEVENLABS_VOICE_ID or ELEVENLABS_VOICE_NAME is required."
+            "ElevenLabs voice is required. Send a voice id from the backend voice settings."
         )
 
     voice_id = _resolve_elevenlabs_voice_id(voice_reference, trace_id=trace_id)
@@ -261,6 +263,10 @@ def _synthesize_elevenlabs(
         ) from exc
 
 
+def _resolve_configured_elevenlabs_voice_reference(requested_voice: str | None) -> str:
+    return (requested_voice or "").strip()
+
+
 def _build_elevenlabs_voice_settings() -> dict[str, object]:
     voice_settings: dict[str, object] = {}
     if settings.elevenlabs_stability is not None:
@@ -281,7 +287,7 @@ def _resolve_elevenlabs_voice_id(
     normalized_reference = voice_reference.strip()
     if not normalized_reference:
         raise SpeechSynthesisServiceError(
-            "ELEVENLABS_VOICE_ID or ELEVENLABS_VOICE_NAME is required."
+            "ElevenLabs voice is required. Send a voice id from the backend voice settings."
         )
 
     if _looks_like_elevenlabs_voice_id(normalized_reference):
@@ -339,7 +345,7 @@ def _resolve_elevenlabs_voice_id(
         raise SpeechSynthesisServiceError(
             "ElevenLabs voices HTTP error: "
             f"{exc.response.status_code} {error_body}. "
-            "Set ELEVENLABS_VOICE_ID directly if the API key cannot read voices."
+            "Send a direct ElevenLabs voice id from the backend voice settings if the API key cannot read voices."
         ) from exc
     except httpx.ReadTimeout as exc:
         raise SpeechSynthesisServiceError("ElevenLabs voices read timeout.") from exc
@@ -366,6 +372,7 @@ def _build_cache_path(payload: dict[str, str]) -> Path | None:
         return None
 
     response_format = payload["response_format"]
+    voice_segment = _cache_path_segment(payload["voice"])
     cache_payload = {
         "version": settings.openai_tts_cache_version,
         "provider": payload.get("provider", "openai"),
@@ -380,7 +387,18 @@ def _build_cache_path(payload: dict[str, str]) -> Path | None:
     serialized = json.dumps(cache_payload, ensure_ascii=False, sort_keys=True)
     digest = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
     extension = _extension_for_response_format(response_format)
-    return Path(settings.openai_tts_cache_dir) / response_format / f"{digest}.{extension}"
+    return (
+        Path(settings.openai_tts_cache_dir)
+        / settings.openai_tts_cache_version
+        / response_format
+        / voice_segment
+        / f"{digest}.{extension}"
+    )
+
+
+def _cache_path_segment(value: str) -> str:
+    normalized = value.strip() or "default"
+    return re.sub(r"[^A-Za-z0-9._-]", "_", normalized)
 
 
 def _normalize_provider(value: str) -> str:

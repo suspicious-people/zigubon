@@ -17,7 +17,7 @@ from app.core.config import settings
 logger = logging.getLogger("ai_service.chatbot.issue_related_videos")
 
 MIN_RELEVANCE_SCORE = 0.7
-MAX_RETURNED_VIDEOS = 2
+MAX_RETURNED_VIDEOS = 10
 MAX_QUERY_COUNT = 4
 SOURCE_NAME = "youtube-llm-filter-v1"
 
@@ -469,7 +469,7 @@ You select YouTube videos that are directly related to a news issue title.
 Rules:
 - Use issueTitle as the primary signal.
 - Consider issueSummary, issueBackground, the user's question, and source article titles only as supporting context.
-- Select at most 2 videos.
+- Select at most 10 videos.
 - Return an empty array when titles are generic, entertainment-only, unrelated, or only weakly connected.
 - Score 1.0 for very direct title matches, 0.7 for clearly related context matches, below 0.7 for weak matches.
 - The reason must be Korean and under 80 characters.

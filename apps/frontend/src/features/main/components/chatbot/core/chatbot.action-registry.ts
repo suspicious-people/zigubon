@@ -9,7 +9,6 @@ export type ChatbotActionId =
   | "CLOSE_ACTIVE_SURFACE"
   | "CLOSE_CHATBOT_PANEL"
   | "MINIMIZE_CHATBOT_PANEL"
-  | "CLOSE_MODAL_WITH_DIRTY_FORM"
   | "CLEAR_CHAT_MESSAGES"
   | "ENABLE_VOICE_MODE"
   | "DISABLE_VOICE_MODE"
@@ -48,6 +47,7 @@ export type ChatbotActionPolicyContext = {
   infoModal: InfoModalState;
   isLoggedIn: boolean;
   rightPanel: RightPanelState;
+  speechAnswerEnabled: boolean;
   voiceModeEnabled: boolean;
 };
 
@@ -66,11 +66,6 @@ export const CHATBOT_ACTION_REGISTRY = {
     actionId: "MINIMIZE_CHATBOT_PANEL",
     confirmationRequired: false,
     riskLevel: "low",
-  },
-  CLOSE_MODAL_WITH_DIRTY_FORM: {
-    actionId: "CLOSE_MODAL_WITH_DIRTY_FORM",
-    confirmationRequired: true,
-    riskLevel: "medium",
   },
   CLEAR_CHAT_MESSAGES: {
     actionId: "CLEAR_CHAT_MESSAGES",
@@ -198,31 +193,17 @@ export function getConfirmationPolicyForIntent(
     };
   }
 
-  if (intent.type === "CLOSE_MODAL") {
-    const hasClosableSurface =
-      context.infoModal.open ||
-      context.activeModal !== "none" ||
-      context.rightPanel.open ||
-      context.rightPanel.issueId !== null ||
-      context.rightPanel.subIssueId !== null;
-
-    if (!hasClosableSurface) {
+  if (intent.type === "READ_TEXT_ALOUD") {
+    if (context.speechAnswerEnabled) {
       return null;
     }
 
-    const mayLoseInput =
-      context.activeModal === "signup_step1" ||
-      context.activeModal === "signup_step2" ||
-      context.activeModal === "signup_step3" ||
-      context.activeModal === "mypage";
-
     return {
-      ...CHATBOT_ACTION_REGISTRY.CLOSE_MODAL_WITH_DIRTY_FORM,
-      message: mayLoseInput
-        ? "작성 중인 내용이 사라질 수 있어요. 닫을까요?"
-        : "열려 있는 창을 닫을까요?",
-      confirmLabel: "닫기",
-      cancelText: "닫기를 취소했습니다.",
+      ...CHATBOT_ACTION_REGISTRY.READ_TEXT_ALOUD,
+      confirmationRequired: true,
+      message: "음성답변이 꺼져 있어요. 음성답변을 켜고 읽어드릴까요?",
+      confirmLabel: "켜고 읽기",
+      cancelText: "문장 읽기를 취소했습니다.",
     };
   }
 

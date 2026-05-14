@@ -77,6 +77,18 @@ export type ChatRelatedVideo = {
   reason: string;
 };
 
+export type ChatRelatedVideoPlaybackRequest = {
+  messageId?: string;
+  mode?: "inline" | "modal" | "list" | "close-modal";
+  requestId: number;
+  videoId?: string;
+};
+
+export type ChatRelatedVideoPlaybackState = {
+  isModalOpen: boolean;
+  requestId: number;
+};
+
 export type ChatMessage = {
   id: string;
   role: "bot" | "user";
@@ -98,5 +110,9 @@ export type ChatbotRunResult = {
   botReply: ChatbotReply;
   forceSpeech?: boolean;
   handled: boolean;
+  relatedVideoPlayback?: {
+    mode?: "inline" | "modal" | "list" | "close-modal";
+    videoId?: string;
+  };
   resetMessagesBeforeAppend?: boolean;
 };

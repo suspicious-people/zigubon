@@ -2,6 +2,10 @@ import { create } from "zustand";
 import type { SignupStep } from "@/store/auth-store";
 import type { PlaceSearchResult } from "@/features/main/components/globe/lib/globe.types";
 import type { WeatherLocation } from "@/features/weather/types";
+import {
+  CHATBOT_TTS_DEFAULT_VOICE,
+  CHATBOT_TTS_DEFAULT_VOLUME,
+} from "@/features/main/components/chatbot/tts/chatbot.tts-settings";
 
 export type ActiveModal =
   | "none"
@@ -67,6 +71,8 @@ type UiState = {
   infoModal: InfoModalState;
   voiceModeEnabled: boolean;
   speechAnswerEnabled: boolean;
+  chatbotSpeechVoice: string;
+  chatbotSpeechVolume: number;
   speechAnswerPreviewRequestId: number;
   chatbotPanelOpen: boolean;
   onboardingModalOpen: boolean;
@@ -85,6 +91,8 @@ type UiState = {
   setActiveModal: (modal: ActiveModal) => void;
   setVoiceModeEnabled: (enabled: boolean) => void;
   setSpeechAnswerEnabled: (enabled: boolean) => void;
+  setChatbotSpeechVoice: (voice: string) => void;
+  setChatbotSpeechVolume: (volume: number) => void;
   requestSpeechAnswerPreview: () => void;
   setChatbotPanelOpen: (open: boolean) => void;
   openOnboardingModal: () => void;
@@ -147,6 +155,10 @@ const initialMapViewContext: MapViewContext = {
 
 export const VOICE_WAKE_STANDBY_STORAGE_KEY =
   "earth:voice-wake-standby-enabled:v1";
+export const CHATBOT_SPEECH_VOICE_STORAGE_KEY =
+  "earth:chatbot-speech-voice:v1";
+export const CHATBOT_SPEECH_VOLUME_STORAGE_KEY =
+  "earth:chatbot-speech-volume:v1";
 
 export function readVoiceWakeStandbyPreference() {
   if (typeof window === "undefined") {
@@ -164,6 +176,51 @@ function writeVoiceWakeStandbyPreference(enabled: boolean) {
   window.localStorage.setItem(
     VOICE_WAKE_STANDBY_STORAGE_KEY,
     enabled ? "true" : "false",
+  );
+}
+
+function readChatbotSpeechVoicePreference() {
+  if (typeof window === "undefined") {
+    return CHATBOT_TTS_DEFAULT_VOICE;
+  }
+
+  return (
+    window.localStorage.getItem(CHATBOT_SPEECH_VOICE_STORAGE_KEY) ||
+    CHATBOT_TTS_DEFAULT_VOICE
+  );
+}
+
+function writeChatbotSpeechVoicePreference(voice: string) {
+  if (typeof window === "undefined") {
+    return;
+  }
+
+  window.localStorage.setItem(CHATBOT_SPEECH_VOICE_STORAGE_KEY, voice);
+}
+
+function readChatbotSpeechVolumePreference() {
+  if (typeof window === "undefined") {
+    return CHATBOT_TTS_DEFAULT_VOLUME;
+  }
+
+  const storedValue = Number(
+    window.localStorage.getItem(CHATBOT_SPEECH_VOLUME_STORAGE_KEY),
+  );
+  if (Number.isNaN(storedValue)) {
+    return CHATBOT_TTS_DEFAULT_VOLUME;
+  }
+
+  return Math.min(1, Math.max(0, storedValue));
+}
+
+function writeChatbotSpeechVolumePreference(volume: number) {
+  if (typeof window === "undefined") {
+    return;
+  }
+
+  window.localStorage.setItem(
+    CHATBOT_SPEECH_VOLUME_STORAGE_KEY,
+    String(Math.min(1, Math.max(0, volume))),
   );
 }
 
@@ -217,6 +274,8 @@ export const useUiStore = create<UiState>((set) => ({
   infoModal: initialInfoModal,
   voiceModeEnabled: false,
   speechAnswerEnabled: false,
+  chatbotSpeechVoice: readChatbotSpeechVoicePreference(),
+  chatbotSpeechVolume: readChatbotSpeechVolumePreference(),
   speechAnswerPreviewRequestId: 0,
   chatbotPanelOpen: false,
   onboardingModalOpen: false,
@@ -238,6 +297,15 @@ export const useUiStore = create<UiState>((set) => ({
     set({ voiceModeEnabled: enabled });
   },
   setSpeechAnswerEnabled: (enabled) => set({ speechAnswerEnabled: enabled }),
+  setChatbotSpeechVoice: (voice) => {
+    writeChatbotSpeechVoicePreference(voice);
+    set({ chatbotSpeechVoice: voice });
+  },
+  setChatbotSpeechVolume: (volume) => {
+    const normalizedVolume = Math.min(1, Math.max(0, volume));
+    writeChatbotSpeechVolumePreference(normalizedVolume);
+    set({ chatbotSpeechVolume: normalizedVolume });
+  },
   requestSpeechAnswerPreview: () =>
     set((state) => ({
       speechAnswerPreviewRequestId: state.speechAnswerPreviewRequestId + 1,

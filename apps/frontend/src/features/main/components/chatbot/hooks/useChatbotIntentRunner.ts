@@ -24,6 +24,7 @@ import type {
 import type { ChatbotRecentWeatherContext } from "@/features/main/components/chatbot/core/chatbot.context";
 import { resolveChatbotInfoModalRequest } from "@/features/main/components/chatbot/core/chatbot.modal";
 import type {
+  ChatRelatedVideo,
   ChatbotReply,
   ChatbotRunResult,
 } from "@/features/main/components/chatbot/core/chatbot.types";
@@ -41,9 +42,7 @@ import type {
   RightPanelState,
 } from "@/store/ui-store";
 import type { InfoModalPayload } from "@/store/ui-store";
-import {
-  shouldEscalateUnknownToWeatherQa,
-} from "@/features/main/components/chatbot/hooks/useChatbotIntentRunner.helpers";
+import { shouldEscalateUnknownToWeatherQa } from "@/features/main/components/chatbot/hooks/useChatbotIntentRunner.helpers";
 import {
   buildDatedCountryIssueDetailReply,
   buildDatedCountryIssueListReply,
@@ -90,6 +89,15 @@ export type UseChatbotIntentRunnerOptions = {
   }) => void;
   lastWeather: ChatbotRecentWeatherContext | null;
   recentWeatherHistory: ChatbotRecentWeatherContext[];
+  getLatestRelatedVideoGroup: () => {
+    messageId: string;
+    videos: ChatRelatedVideo[];
+  } | null;
+  requestRelatedVideoPlayback: (payload: {
+    messageId?: string;
+    mode?: "inline" | "modal" | "list" | "close-modal";
+    videoId?: string;
+  }) => void;
   rememberExecutedAction: (
     actionId: string,
     params?: Record<string, unknown>,
@@ -154,6 +162,10 @@ function buildPermissionReply(
   };
 }
 
+function buildRelatedVideoTitle(video: ChatRelatedVideo) {
+  return video.title.replace(/\s+/g, " ").trim() || "추천 영상";
+}
+
 export function useChatbotIntentRunner(options: UseChatbotIntentRunnerOptions) {
   const runIntent = (
     intent: ChatIntent,
@@ -209,6 +221,7 @@ export function useChatbotIntentRunner(options: UseChatbotIntentRunnerOptions) {
         infoModal: options.infoModal,
         isLoggedIn: options.isLoggedIn,
         rightPanel: options.rightPanel,
+        speechAnswerEnabled: options.speechAnswerEnabled,
         voiceModeEnabled: options.voiceModeEnabled,
       });
 
@@ -383,9 +396,14 @@ export function useChatbotIntentRunner(options: UseChatbotIntentRunnerOptions) {
         result,
       });
     } else if (intent.type === "READ_TEXT_ALOUD") {
+      if (!options.speechAnswerEnabled) {
+        options.setSpeechAnswerEnabled(true);
+      }
       botReply = buildModalReply(intent);
       handled = true;
-      options.rememberExecutedAction("READ_TEXT_ALOUD");
+      options.rememberExecutedAction("READ_TEXT_ALOUD", {
+        enabledSpeechAnswer: !options.speechAnswerEnabled,
+      });
     } else if (intent.type === "CLEAR_CHAT_MESSAGES") {
       botReply = {
         text: "채팅 기록을 지웠습니다.",
@@ -394,11 +412,101 @@ export function useChatbotIntentRunner(options: UseChatbotIntentRunnerOptions) {
       handled = true;
       resetMessagesBeforeAppend = true;
       options.rememberExecutedAction("CLEAR_CHAT_MESSAGES");
+    } else if (intent.type === "SHOW_RELATED_VIDEO_LIST") {
+      const videoGroup = options.getLatestRelatedVideoGroup();
+      const videos = videoGroup?.videos ?? [];
+
+      if (!videoGroup || videos.length === 0) {
+        botReply = {
+          text: "아직 보여드릴 추천 영상이 없습니다. 먼저 이슈에 대해 질문하면 관련 영상을 찾아드릴게요.",
+          speechText:
+            "아직 보여드릴 추천 영상이 없습니다. 먼저 이슈에 대해 질문해 주세요.",
+        };
+      } else {
+        options.requestRelatedVideoPlayback({
+          messageId: videoGroup.messageId,
+          mode: "list",
+        });
+        const listCount = Math.min(10, videos.length);
+        botReply = {
+          text: `관련도순으로 추천 영상 ${listCount}개를 오른쪽 패널에 열었습니다.`,
+          speechText: `관련도순으로 추천 영상 ${listCount}개를 보여드릴게요.`,
+        };
+        options.rememberExecutedAction("SHOW_RELATED_VIDEO_LIST", {
+          messageId: videoGroup.messageId,
+          videoCount: videos.length,
+        });
+      }
+      handled = true;
+    } else if (intent.type === "PLAY_RELATED_VIDEO") {
+      if (intent.playbackMode === "close-modal") {
+        options.requestRelatedVideoPlayback({
+          mode: "close-modal",
+        });
+        botReply = {
+          text: "확대 영상을 닫고 원래 화면으로 돌아갑니다.",
+          speechText: "확대 영상을 닫습니다.",
+        };
+        handled = true;
+        options.rememberExecutedAction("CLOSE_RELATED_VIDEO_MODAL");
+      } else {
+        const videoGroup = options.getLatestRelatedVideoGroup();
+        const videos = videoGroup?.videos ?? [];
+
+        if (!videoGroup || videos.length === 0) {
+          botReply = {
+            text: "아직 재생할 수 있는 추천 영상이 없습니다. 먼저 이슈에 대해 질문하면 관련 영상을 찾아드릴게요.",
+            speechText:
+              "아직 재생할 수 있는 추천 영상이 없습니다. 먼저 이슈에 대해 질문해 주세요.",
+          };
+          handled = true;
+        } else {
+          const requestedVideoNumber = intent.videoNumber ?? 1;
+          const selectedVideo = videos[requestedVideoNumber - 1] ?? null;
+
+          if (
+            requestedVideoNumber < 1 ||
+            requestedVideoNumber > videos.length ||
+            !selectedVideo
+          ) {
+            botReply = {
+              text: `현재 재생할 수 있는 추천 영상은 ${videos.length}개입니다. ${videos.length === 1 ? '"영상 틀어줘"' : `"1번 영상 틀어줘"부터 "${videos.length}번 영상 틀어줘"`}처럼 말해 주세요.`,
+              speechText: `현재 재생할 수 있는 추천 영상은 ${videos.length}개입니다. 가능한 영상 번호로 다시 말해 주세요.`,
+            };
+            handled = true;
+          } else {
+            options.requestRelatedVideoPlayback({
+              messageId: videoGroup.messageId,
+              mode: "modal",
+              videoId: selectedVideo.videoId,
+            });
+            botReply = {
+              text:
+                videos.length === 1
+                  ? `"${buildRelatedVideoTitle(selectedVideo)}" 영상을 확대해서 재생합니다.`
+                  : `${videos.length}개 추천 영상 중 ${requestedVideoNumber}번 "${buildRelatedVideoTitle(selectedVideo)}" 영상을 확대해서 재생합니다.`,
+              speechText:
+                videos.length === 1
+                  ? "추천 영상을 확대해서 재생합니다."
+                  : `${requestedVideoNumber}번 추천 영상을 확대해서 재생합니다.`,
+            };
+            handled = true;
+            options.rememberExecutedAction("PLAY_RELATED_VIDEO", {
+              messageId: videoGroup.messageId,
+              mode: "modal",
+              videoId: selectedVideo.videoId,
+              videoNumber: requestedVideoNumber,
+              videoCount: videos.length,
+            });
+          }
+        }
+      }
     } else if (intent.type === "MAP_VIEW") {
       options.requestMapDisplayMode("map");
       botReply = {
         text: "현재 지구본 중심 기준으로 Google 지도 화면으로 전환했습니다.",
-        speechText: "현재 지구본 중심 기준으로 Google 지도 화면으로 전환했습니다.",
+        speechText:
+          "현재 지구본 중심 기준으로 Google 지도 화면으로 전환했습니다.",
       };
       handled = true;
       options.rememberExecutedAction("SWITCH_MAP_DISPLAY_MODE", {
@@ -474,7 +582,7 @@ export function useChatbotIntentRunner(options: UseChatbotIntentRunnerOptions) {
         } else {
           const currentCountry = await loadCurrentCountryIssueCatalog(
             intent.country,
-            null,
+            options.selectedDateTimeIso,
           );
           const currentIssue = resolveCurrentCountryIssue(
             intent,
@@ -571,7 +679,7 @@ export function useChatbotIntentRunner(options: UseChatbotIntentRunnerOptions) {
         } else {
           const currentCountry = await loadCurrentCountryIssueCatalog(
             intent.country,
-            null,
+            options.selectedDateTimeIso,
           );
           options.requestCountryFocus({
             countryId: currentCountry.countryId,

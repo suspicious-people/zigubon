@@ -61,6 +61,28 @@ const WEATHER_LOCATION_STOPWORDS = new Set([
   "좀",
 ]);
 
+const OTHER_ASSISTANT_WAKE_REGEX =
+  /^(하이|헤이|헬로|오케이|hey|hi|hello|ok)\s*(빅스비|시리|구글|알렉사|bixby|siri|google|alexa)(?:\s|$|[?!.,~])/i;
+
+function isOtherAssistantWakeInput(input: string) {
+  return OTHER_ASSISTANT_WAKE_REGEX.test(input.trim());
+}
+
+export function isWeatherLocationFollowUpRequest(input: string) {
+  const trimmedInput = input.trim();
+  if (!trimmedInput || isOtherAssistantWakeInput(trimmedInput)) {
+    return false;
+  }
+
+  if (LEADING_FOLLOW_UP_PREFIX_REGEX.test(trimmedInput)) {
+    return true;
+  }
+
+  return /(은|는|이|가|도|쪽|지역|위치|곳)\s*[?!.,~]*$/.test(
+    trimmedInput,
+  );
+}
+
 function extractQuotedText(input: string) {
   const quotedMatch = input.match(/["']([^"']+)["']/);
   return quotedMatch?.[1]?.trim() || null;
@@ -76,6 +98,10 @@ function cleanLocationCandidate(candidate: string | null) {
     .replace(WEATHER_DATE_TEXT_REGEX, " ")
     .replace(/\s+/g, " ")
     .replace(TRAILING_LOCATION_PARTICLE_REGEX, "");
+
+  if (OTHER_ASSISTANT_WAKE_REGEX.test(cleaned)) {
+    return null;
+  }
 
   if (!cleaned) {
     return null;
@@ -117,6 +143,10 @@ export function extractWeatherLocation(
   countryCatalog: CountryCatalogItem[],
   resolveCountry: CountryResolver,
 ) {
+  if (isOtherAssistantWakeInput(input)) {
+    return null;
+  }
+
   const locationInput = stripWeatherDateText(input);
   const resolvedCountry = resolveCountry(locationInput, countryCatalog);
   if (resolvedCountry) {
@@ -142,6 +172,10 @@ export function extractWeatherLocation(
 }
 
 export function extractWeatherLocationFromFollowUp(input: string) {
+  if (isOtherAssistantWakeInput(input)) {
+    return null;
+  }
+
   const quotedText = extractQuotedText(input);
   const cleanedQuotedText = cleanLocationCandidate(quotedText);
   if (cleanedQuotedText) {
@@ -164,6 +198,10 @@ export function extractWeatherQaComparisonLocation(
   countryCatalog: CountryCatalogItem[],
   resolveCountry: CountryResolver,
 ) {
+  if (isOtherAssistantWakeInput(input)) {
+    return null;
+  }
+
   const resolvedCountry = resolveCountry(input, countryCatalog);
   if (
     resolvedCountry &&

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useRef } from "react";
 import type { MutableRefObject } from "react";
 import type { ChatbotRequest } from "@/features/main/components/chatbot/core/chatbot.types";
 import {
+  isContextualVoiceCommandAlias,
   isVoiceCloseCommand,
   isVoiceWakeCommand,
   normalizeVoiceCommand,
@@ -141,8 +142,14 @@ export function useChatbotVoiceBridge({
   const handleVoiceTranscriptReady = useEffectEvent(
     (nextTranscript: string) => {
       const normalizedTranscript = normalizeVoiceCommand(nextTranscript);
-      const isCloseCommand = isVoiceCloseCommand(normalizedTranscript);
-      const isWakeCommand = isVoiceWakeCommand(normalizedTranscript);
+      const isContextualAlias =
+        isContextualVoiceCommandAlias(normalizedTranscript);
+      const isCloseCommand = isContextualAlias
+        ? !isStandbyMode
+        : isVoiceCloseCommand(normalizedTranscript);
+      const isWakeCommand = isContextualAlias
+        ? isStandbyMode
+        : isVoiceWakeCommand(normalizedTranscript);
 
       console.info("[voice][wake-check]", {
         rawTranscript: nextTranscript,
@@ -153,19 +160,6 @@ export function useChatbotVoiceBridge({
       });
 
       if (isStandbyMode) {
-        if (isCloseCommand) {
-          if (!shouldRunVoiceCommand("close", normalizedTranscript)) {
-            return;
-          }
-
-          playVoiceModeSound("/sounds/voice-off.mp3", 1);
-          stopVoiceMode();
-          console.info(
-            "[voice][wake-check] standby close command toggled voice mode off",
-          );
-          return;
-        }
-
         if (isWakeCommand) {
           if (!shouldRunVoiceCommand("wake", normalizedTranscript)) {
             enterStandbyMode();
@@ -180,19 +174,14 @@ export function useChatbotVoiceBridge({
           return;
         }
 
-        console.info("[voice][wake-check] standby mode ignored transcript");
-        enterStandbyMode();
-        return;
-      }
-
-      if (isCloseCommand) {
-        if (!shouldRunVoiceCommand("close", normalizedTranscript)) {
+        if (isCloseCommand) {
+          console.info("[voice][wake-check] standby close command ignored");
+          enterStandbyMode();
           return;
         }
 
-        playVoiceModeSound("/sounds/voice-off.mp3", 1);
-        stopVoiceMode();
-        console.info("[voice][wake-check] close command toggled voice mode off");
+        console.info("[voice][wake-check] standby mode ignored transcript");
+        enterStandbyMode();
         return;
       }
 
@@ -206,6 +195,19 @@ export function useChatbotVoiceBridge({
         completeVoiceTurn();
         console.info(
           "[voice][wake-check] wake command ignored while already active",
+        );
+        return;
+      }
+
+      if (isCloseCommand) {
+        if (!shouldRunVoiceCommand("close", normalizedTranscript)) {
+          return;
+        }
+
+        playVoiceModeSound("/sounds/voice-off.mp3", 1);
+        enterStandbyMode();
+        console.info(
+          "[voice][wake-check] close command returned to standby mode",
         );
         return;
       }

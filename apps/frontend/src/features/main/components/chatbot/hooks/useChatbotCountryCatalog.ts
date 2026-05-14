@@ -5,10 +5,20 @@ import { getCountryIssueFeed } from "@/features/issue/service";
 import { buildCountryCatalog } from "@/features/main/components/chatbot/intent/chatbot.intent.country";
 import type { CountryCatalogItem } from "@/features/main/components/chatbot/intent/chatbot.intent.types";
 import { mapCountryIssueFeedToCountryIssueData } from "@/features/main/components/globe/lib/globeVisualization.issues";
+import { useIssueStore } from "@/store/issue-store";
 
-type CountryIssueCatalogById = Record<string, CountryCatalogItem["issues"]>;
+type CountryIssueCatalogEntry = {
+  issues: CountryCatalogItem["issues"];
+  queryKey: string;
+};
 
-export function useChatbotCountryCatalog() {
+type CountryIssueCatalogById = Record<string, CountryIssueCatalogEntry>;
+
+function buildIssueCatalogQueryKey(countryId: string, asOf: string | null) {
+  return `${countryId.toUpperCase()}:${asOf ?? "latest"}`;
+}
+
+export function useChatbotCountryCatalog(selectedDateTimeIso: string | null) {
   const [activeCountries, setActiveCountries] = useState<
     ActiveCountry[] | undefined
   >(undefined);
@@ -18,14 +28,35 @@ export function useChatbotCountryCatalog() {
   );
   const [apiIssueCatalogByCountryId, setApiIssueCatalogByCountryId] =
     useState<CountryIssueCatalogById>({});
+  const countryIssueByIso = useIssueStore((state) => state.countryIssueByIso);
+  const countryIssueQueryKeyByIso = useIssueStore(
+    (state) => state.countryIssueQueryKeyByIso,
+  );
 
   const countryCatalog = useMemo(
     () =>
       baseCountryCatalog.map((country) => ({
         ...country,
-        issues: apiIssueCatalogByCountryId[country.countryId] ?? country.issues,
+        issues:
+          countryIssueQueryKeyByIso[country.countryId.toUpperCase()] ===
+            buildIssueCatalogQueryKey(country.countryId, selectedDateTimeIso) &&
+          countryIssueByIso[country.countryId.toUpperCase()]
+            ? countryIssueByIso[country.countryId.toUpperCase()].issues
+            : apiIssueCatalogByCountryId[country.countryId]?.queryKey ===
+                buildIssueCatalogQueryKey(
+                  country.countryId,
+                  selectedDateTimeIso,
+                )
+              ? apiIssueCatalogByCountryId[country.countryId].issues
+              : country.issues,
       })),
-    [apiIssueCatalogByCountryId, baseCountryCatalog],
+    [
+      apiIssueCatalogByCountryId,
+      baseCountryCatalog,
+      countryIssueByIso,
+      countryIssueQueryKeyByIso,
+      selectedDateTimeIso,
+    ],
   );
 
   const countryCatalogById = useMemo(
@@ -59,9 +90,15 @@ export function useChatbotCountryCatalog() {
 
     Promise.allSettled(
       baseCountryCatalog.map(async (country) => {
-        const feed = await getCountryIssueFeed(country.countryId);
+        const feed = await getCountryIssueFeed(country.countryId, {
+          asOf: selectedDateTimeIso,
+        });
         return {
           countryId: country.countryId,
+          queryKey: buildIssueCatalogQueryKey(
+            country.countryId,
+            selectedDateTimeIso,
+          ),
           issues: mapCountryIssueFeedToCountryIssueData(feed).issues,
         };
       }),
@@ -72,8 +109,10 @@ export function useChatbotCountryCatalog() {
 
       for (const result of results) {
         if (result.status !== "fulfilled") continue;
-        nextIssueCatalogByCountryId[result.value.countryId] =
-          result.value.issues;
+        nextIssueCatalogByCountryId[result.value.countryId] = {
+          issues: result.value.issues,
+          queryKey: result.value.queryKey,
+        };
       }
 
       setApiIssueCatalogByCountryId(nextIssueCatalogByCountryId);
@@ -82,7 +121,7 @@ export function useChatbotCountryCatalog() {
     return () => {
       cancelled = true;
     };
-  }, [baseCountryCatalog]);
+  }, [baseCountryCatalog, selectedDateTimeIso]);
 
   return {
     countryCatalog,

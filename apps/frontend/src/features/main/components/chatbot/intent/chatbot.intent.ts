@@ -23,6 +23,7 @@ import {
   hasIssueContextIntent,
   hasSubIssueNavigationContext,
   isBareCountryIssueListRequest,
+  isContextualIssueIdentityQuestion,
   isIssueCapabilityQuestion,
   isIssueListIntent,
   isIssueQaQuestion,
@@ -38,6 +39,7 @@ import {
   extractWeatherQaComparisonLocation,
   hasWeatherDateReference,
   isWeatherIntent,
+  isWeatherLocationFollowUpRequest,
   isWeatherQaQuestion,
 } from "@/features/main/components/chatbot/intent/chatbot.intent.weather";
 import { resolveWeatherDateRequest } from "@/features/weather/date-utils";
@@ -70,6 +72,30 @@ function isGeneralQaQuestion(input: string) {
   );
 }
 
+function isWeatherCapabilityHelpQuestion(input: string) {
+  return (
+    /(날씨|기온|온도)/.test(input) &&
+    /(어떻게|뭐라고|무엇을|예시|질문|물어|사용|써)/.test(input)
+  );
+}
+
+function isContextualIssueVideoRequest(input: string) {
+  return (
+    /(이슈|문제|항목|사안|내용)/.test(input) &&
+    /(관련|대한|영상|동영상|비디오|유튜브|youtube)/i.test(input)
+  );
+}
+
+function isGenericIssueVideoLookupRequest(input: string) {
+  return (
+    /(영상|동영상|비디오|유튜브|youtube)/i.test(input) &&
+    /(보여줘|보여 줘|열어줘|열어 줘|찾아줘|찾아 줘|목록|리스트)/.test(input) &&
+    !/(틀어줘|틀어 줘|틀어|재생해줘|재생해 줘|재생|play|확대|크게|키워줘|키워 줘)/i.test(
+      input,
+    )
+  );
+}
+
 export function detectChatIntent(
   input: string,
   options: DetectChatIntentOptions,
@@ -97,7 +123,29 @@ export function detectChatIntent(
     );
 
   const commandIntent = detectCommandIntent(trimmedInput);
-  if (commandIntent) {
+  const shouldDeferCapabilityHelpToWeather =
+    commandIntent?.type === "CAPABILITY_HELP" &&
+    isWeatherIntent(trimmedInput) &&
+    !isWeatherCapabilityHelpQuestion(trimmedInput);
+  const shouldDeferRelatedVideoListToIssueQa =
+    commandIntent?.type === "SHOW_RELATED_VIDEO_LIST" &&
+    (getExplicitIssueReference(trimmedInput).referenceType !== "none" ||
+      (Boolean(options.context?.selectedIssue?.issueId) &&
+        (isContextualIssueVideoRequest(trimmedInput) ||
+          isGenericIssueVideoLookupRequest(trimmedInput))));
+  const shouldDeferGenericVideoLookupToIssueQa =
+    commandIntent?.type === "PLAY_RELATED_VIDEO" &&
+    commandIntent.playbackMode !== "close-modal" &&
+    commandIntent.videoNumber === null &&
+    Boolean(options.context?.selectedIssue?.issueId) &&
+    isGenericIssueVideoLookupRequest(trimmedInput);
+
+  if (
+    commandIntent &&
+    !shouldDeferCapabilityHelpToWeather &&
+    !shouldDeferRelatedVideoListToIssueQa &&
+    !shouldDeferGenericVideoLookupToIssueQa
+  ) {
     return commandIntent;
   }
 
@@ -105,6 +153,46 @@ export function detectChatIntent(
     return {
       type: "GENERAL_QA",
       rawInput: trimmedInput,
+    };
+  }
+
+  const contextualIssue = getSelectedIssueFromContext(
+    options,
+    contextualCountry,
+  );
+
+  if (
+    contextualCountry &&
+    contextualIssue.issue &&
+    isContextualIssueIdentityQuestion(trimmedInput)
+  ) {
+    return {
+      type: "ISSUE_QA",
+      rawInput: trimmedInput,
+      country: contextualCountry,
+      issue: contextualIssue.issue,
+      issueNumber: contextualIssue.issueNumber,
+      referenceType: "none",
+      requestedIssueName: null,
+      subIssue: getSelectedSubIssueFromContext(options, contextualIssue.issue),
+    };
+  }
+
+  if (
+    !resolvedCountry &&
+    contextualCountry &&
+    contextualIssue.issue &&
+    isIssueQaQuestion(trimmedInput, true, false, true)
+  ) {
+    return {
+      type: "ISSUE_QA",
+      rawInput: trimmedInput,
+      country: contextualCountry,
+      issue: contextualIssue.issue,
+      issueNumber: contextualIssue.issueNumber,
+      referenceType: "none",
+      requestedIssueName: null,
+      subIssue: getSelectedSubIssueFromContext(options, contextualIssue.issue),
     };
   }
 
@@ -162,6 +250,7 @@ export function detectChatIntent(
   }
   const shouldOpenMatchedCatalogIssue =
     matchedCatalogIssue &&
+    getExplicitIssueReference(trimmedInput).referenceType === "none" &&
     !hasMultipleResolvedCountries &&
     (hasExplicitIssueIntent(trimmedInput) || isIssueListIntent(trimmedInput)) &&
     (!resolvedCountry ||
@@ -278,11 +367,6 @@ export function detectChatIntent(
       ),
     };
   }
-
-  const contextualIssue = getSelectedIssueFromContext(
-    options,
-    contextualCountry,
-  );
 
   if (
     contextualCountry &&
@@ -421,8 +505,7 @@ export function detectChatIntent(
       issue,
       issueNumber: issueNumber && issueNumber > 0 ? issueNumber : null,
       referenceType:
-        matchedIssueForQa?.referenceType ??
-        (issue ? "title" : "none"),
+        matchedIssueForQa?.referenceType ?? (issue ? "title" : "none"),
       requestedIssueName: matchedIssueForQa?.matchedTitle ?? null,
       subIssue: getSelectedSubIssueFromContext(options, issue),
     };
@@ -536,6 +619,7 @@ export function detectChatIntent(
 
   if (
     options.previousIntentType === "WEATHER" &&
+    isWeatherLocationFollowUpRequest(trimmedInput) &&
     !isPersonalIssueIntent(trimmedInput) &&
     !isWorldTopIssueIntent(trimmedInput) &&
     !hasExplicitIssueIntent(trimmedInput)
@@ -545,8 +629,7 @@ export function detectChatIntent(
         trimmedInput,
         options.countryCatalog,
         resolveCountryFromInput,
-      ) ??
-      extractWeatherLocationFromFollowUp(trimmedInput);
+      ) ?? extractWeatherLocationFromFollowUp(trimmedInput);
 
     if (locationName) {
       const weatherDateRequest = resolveWeatherDateRequest(trimmedInput);

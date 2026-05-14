@@ -14,17 +14,10 @@ import type {
 import type { InfoModalPayload } from "@/store/ui-store";
 import {
   buildGreetingSpeechText,
-  buildIssueOpenSpeechText,
   buildPersonalizedIssueSpeechText,
   buildWeatherLookupSpeechText,
   buildWorldTopIssueSpeechText,
 } from "@/features/main/components/chatbot/tts/chatbot.speech";
-
-const SUPPORTED_REQUEST_EXAMPLES = [
-  '"미국 이슈 알려줘"',
-  '"오늘 주요 이슈 보여줘"',
-  '"서울 날씨 어때?"',
-];
 
 const CAPABILITY_EXAMPLE_CARDS: ChatExampleCard[] = [
   {
@@ -32,7 +25,7 @@ const CAPABILITY_EXAMPLE_CARDS: ChatExampleCard[] = [
     description: "지도, 시간, 화면 설명",
     examples: [
       {
-        label: "화면 명령어 보기",
+        label: "화면 조작을 더 설명해줘",
         inputText: "화면 조작을 더 설명해줘",
       },
       { label: "지구본으로 보여줘", inputText: "지구본으로 보여줘" },
@@ -45,7 +38,7 @@ const CAPABILITY_EXAMPLE_CARDS: ChatExampleCard[] = [
     description: "나라별 이슈 열기",
     examples: [
       {
-        label: "이슈 명령어 보기",
+        label: "국가별 이슈를 어떻게 물어봐?",
         inputText: "국가별 이슈를 어떻게 물어봐?",
       },
       { label: "미국 이슈 알려줘", inputText: "미국 이슈 알려줘" },
@@ -65,7 +58,7 @@ const CAPABILITY_EXAMPLE_CARDS: ChatExampleCard[] = [
     description: "전체, 개인 맞춤",
     examples: [
       {
-        label: "추천 명령어 보기",
+        label: "주요 맞춤 이슈는 어떻게 물어봐?",
         inputText: "주요 맞춤 이슈는 어떻게 물어봐?",
       },
       { label: "오늘 주요 이슈 보여줘", inputText: "오늘 주요 이슈 보여줘" },
@@ -80,7 +73,7 @@ const CAPABILITY_EXAMPLE_CARDS: ChatExampleCard[] = [
     title: "날씨",
     description: "도시별 날씨 보기",
     examples: [
-      { label: "날씨 명령어 보기", inputText: "날씨는 어떻게 물어봐?" },
+      { label: "날씨는 어떻게 물어봐?", inputText: "날씨는 어떻게 물어봐?" },
       { label: "서울 날씨 어때?", inputText: "서울 날씨 어때?" },
       {
         label: "도쿄 내일 날씨 알려줘",
@@ -93,7 +86,7 @@ const CAPABILITY_EXAMPLE_CARDS: ChatExampleCard[] = [
     title: "음성 호출",
     description: "호출어, 음성답변",
     examples: [
-      { label: "음성 명령어 보기", inputText: "음성 호출은 어떻게 써?" },
+      { label: "음성 호출은 어떻게 써?", inputText: "음성 호출은 어떻게 써?" },
       { label: "하이 보니", inputText: "하이 보니" },
       { label: "바이 보니", inputText: "바이 보니" },
       { label: "음성모드 켜줘", inputText: "음성모드 켜줘" },
@@ -118,9 +111,9 @@ const CAPABILITY_HELP_DETAILS: Record<
   },
   "국가별 이슈": {
     guideText:
-      "국가별 이슈는 나라 이름을 함께 말하면 목록을 열고, 번호나 제목을 붙이면 바로 상세 이슈를 열 수 있습니다.",
+      "국가별 이슈는 나라 이름을 함께 말하면 목록을 열고, 번호나 제목을 붙이면 상세 이슈를 열 수 있습니다. 이슈를 열면 요약, 배경, 관련 영상을 바로 이어서 선택할 수 있습니다.",
     speechText:
-      "국가별 이슈는 나라 이름, 이슈 번호, 제목을 함께 말해서 사용할 수 있어요.",
+      "국가별 이슈는 나라 이름과 이슈 번호를 말해 열고, 요약이나 배경, 관련 영상을 이어서 볼 수 있어요.",
   },
   "주요/맞춤 이슈": {
     guideText:
@@ -136,8 +129,9 @@ const CAPABILITY_HELP_DETAILS: Record<
   },
   "음성 호출": {
     guideText:
-      "음성 호출은 호출어로 대화를 시작하고, 필요한 명령을 말한 뒤 다시 호출어로 종료하는 방식입니다. 호출어는 버튼이나 텍스트 입력이 아니라 마이크가 켜진 상태에서 직접 말해야 합니다.",
-    speechText: "음성 호출은 하이 보니로 시작하고 바이 보니로 끌 수 있어요.",
+      "음성 호출은 대기 상태에서 '하이 보니'로 듣기 모드를 켜고, 듣기 모드가 켜진 뒤 '바이 보니'로 호출 대기 상태에 돌아가는 방식입니다. 호출어는 버튼이나 텍스트 입력이 아니라 마이크가 켜진 상태에서 직접 말해야 합니다.",
+    speechText:
+      "음성 호출은 하이 보니로 듣기 모드를 켜고, 듣기 모드에서 바이 보니로 호출 대기에 돌아갈 수 있어요.",
   },
 };
 
@@ -262,18 +256,31 @@ export function buildSubIssueOpenReply(
   };
 }
 
+function buildIssueFollowUpActions(
+  country: CountryCatalogItem,
+  issueNumber: number,
+): ChatAction[] {
+  const issuePrefix = `${country.countryName} ${issueNumber}번 이슈`;
+  const summaryInput = `${issuePrefix} 요약해줘`;
+  const backgroundInput = `${issuePrefix} 배경 알려줘`;
+  const relatedVideoInput = `${issuePrefix} 관련 영상 보여줘`;
+
+  return [
+    createFollowUpIntentAction(summaryInput, summaryInput),
+    createFollowUpIntentAction(backgroundInput, backgroundInput),
+    createFollowUpIntentAction(relatedVideoInput, relatedVideoInput),
+  ];
+}
+
 export function buildIssueOpenReply(
   country: CountryCatalogItem,
   issue: IssueData,
   issueNumber: number,
 ) {
   return {
-    text: `${country.countryName}의 ${issueNumber}번 이슈 "${issue.title}"를 열었습니다.\n\n${issue.summary}\n\n오른쪽 패널에서 배경과 관련 내용을 이어서 확인할 수 있어요.`,
-    speechText: buildIssueOpenSpeechText(
-      country.countryName,
-      issue,
-      issueNumber,
-    ),
+    text: `${country.countryName}의 ${issueNumber}번 이슈는 "${issue.title}"입니다.`,
+    speechText: `${country.countryName}의 ${issueNumber}번 이슈는 ${issue.title}입니다. 요약이나 배경, 관련 영상을 이어서 물어봐 주세요.`,
+    actions: buildIssueFollowUpActions(country, issueNumber),
   };
 }
 
@@ -380,10 +387,6 @@ function createFollowUpIntentAction(
   };
 }
 
-function formatSupportedRequestExamples() {
-  return SUPPORTED_REQUEST_EXAMPLES.map((example) => `- ${example}`).join("\n");
-}
-
 function isVoiceOnlyWakeExample(example: ChatExampleCard["examples"][number]) {
   return /^(하이\s*보니|바이\s*보니)$/i.test(example.inputText.trim());
 }
@@ -488,6 +491,20 @@ export function summarizeIntent(intent: ChatIntent) {
 
   if (intent.type === "CLEAR_CHAT_MESSAGES") {
     return "채팅 기록 삭제";
+  }
+
+  if (intent.type === "PLAY_RELATED_VIDEO") {
+    const actionText =
+      intent.playbackMode === "close-modal"
+        ? "확대 닫기"
+        : "확대 재생";
+    return intent.videoNumber
+      ? `${intent.videoNumber}번 영상 ${actionText}`
+      : `추천 영상 ${actionText}`;
+  }
+
+  if (intent.type === "SHOW_RELATED_VIDEO_LIST") {
+    return "관련 영상 더보기";
   }
 
   if (intent.type === "MAP_VIEW") {
@@ -613,7 +630,7 @@ export function buildModalReply(
     }
 
     return {
-      text: "말로 처리할 수 있는 일을 대분류로 정리했어요.\n\n분류를 선택하면 바로 사용할 수 있는 명령어를 알려드릴게요.",
+      text: "현재 사용할 수 있는 명령어 목록이에요.\n\n분류를 선택하면 바로 실행 가능한 문장들을 볼 수 있어요.",
       speechText:
         "화면 조작, 국가별 이슈, 주요 이슈, 맞춤 이슈, 날씨, 음성 호출을 도와드릴 수 있어요.",
       exampleCards: CAPABILITY_EXAMPLE_CARDS,
@@ -767,7 +784,7 @@ export function buildModalReply(
   if (intent.type === "WEATHER") {
     if (intent.needsLocation) {
       return {
-        text: `어느 지역의 날씨가 궁금한지 알려주세요.\n\n예를 들어 ${SUPPORTED_REQUEST_EXAMPLES[2]}처럼 입력하면 바로 확인해드릴게요.`,
+        text: '어느 지역의 날씨가 궁금한지 알려주세요.\n\n예를 들어 "서울 날씨 어때?", "도쿄 내일 날씨 알려줘"처럼 입력하면 바로 확인해드릴게요.',
         speechText:
           "어느 지역의 날씨가 궁금한지 알려주시면 바로 확인해드릴게요.",
       };
@@ -806,9 +823,9 @@ export function buildModalReply(
   }
 
   return {
-    text: `아직 이 요청은 처리할 수 없습니다. 아래와 같은 요청을 지원하고 있어요.\n${formatSupportedRequestExamples()}`,
+    text: "요청을 정확히 이해하지 못했어요.\n\n대신 지금 사용할 수 있는 명령어 목록을 보여드릴게요. 분류를 선택하면 바로 실행 가능한 문장들을 볼 수 있어요.",
     speechText:
       "현재는 주요 이슈, 맞춤 이슈, 국가별 이슈, 날씨 요청을 안내할 수 있어요.",
-    actions: INFO_MODAL_ACTIONS,
+    exampleCards: CAPABILITY_EXAMPLE_CARDS,
   };
 }

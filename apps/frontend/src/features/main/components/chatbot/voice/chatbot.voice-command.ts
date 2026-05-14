@@ -37,6 +37,8 @@ const VOICE_CLOSE_PHRASES = [
   "아이보리",
 ];
 
+const VOICE_CONTEXTUAL_COMMAND_ALIASES = ["아이보리"];
+
 export function normalizeVoiceCommand(input: string) {
   return input
     .replace(/\s+/g, "")
@@ -103,15 +105,55 @@ function matchesExactVoicePhrase(normalizedInput: string, phrases: string[]) {
   return phrases.some((phrase) => normalizedInput.includes(phrase));
 }
 
+export function isContextualVoiceCommandAlias(normalizedInput: string) {
+  return matchesExactVoicePhrase(
+    normalizedInput,
+    VOICE_CONTEXTUAL_COMMAND_ALIASES,
+  );
+}
+
 export function isVoiceWakeCommand(normalizedInput: string) {
+  if (matchesExactVoicePhrase(normalizedInput, VOICE_CLOSE_PHRASES)) {
+    return false;
+  }
+
   return matchesVoicePhrase(normalizedInput, VOICE_WAKE_PHRASES, 2);
 }
 
 export function isVoiceCloseCommand(normalizedInput: string) {
+  if (matchesExactVoicePhrase(normalizedInput, VOICE_WAKE_PHRASES)) {
+    return false;
+  }
+
   return (
     matchesExactVoicePhrase(normalizedInput, VOICE_CLOSE_PHRASES) ||
     matchesVoicePhrase(normalizedInput, VOICE_CLOSE_PHRASES, 1)
   );
+}
+
+export function toVoiceCommandDisplayTranscript(
+  input: string,
+  options: { isStandbyMode: boolean },
+) {
+  const normalizedInput = normalizeVoiceCommand(input);
+
+  if (!normalizedInput) {
+    return input;
+  }
+
+  if (isContextualVoiceCommandAlias(normalizedInput)) {
+    return options.isStandbyMode ? "하이 보니" : "바이 보니";
+  }
+
+  if (isVoiceWakeCommand(normalizedInput)) {
+    return "하이 보니";
+  }
+
+  if (isVoiceCloseCommand(normalizedInput)) {
+    return "바이 보니";
+  }
+
+  return input;
 }
 
 export function playVoiceModeSound(src: string, volume = 0.8) {

@@ -11,10 +11,7 @@ import type {
 
 export type ConfirmationRequiredAction = Extract<
   ChatbotActionId,
-  | "CLEAR_CHAT_MESSAGES"
-  | "CLOSE_MODAL_WITH_DIRTY_FORM"
-  | "DISABLE_VOICE_MODE"
-  | "LOGOUT"
+  "CLEAR_CHAT_MESSAGES" | "DISABLE_VOICE_MODE" | "LOGOUT" | "READ_TEXT_ALOUD"
 >;
 
 export type ChatbotConfirmationDraft = {
@@ -34,7 +31,7 @@ export type PendingChatbotConfirmation = ChatbotConfirmationDraft & {
 const CONFIRMATION_ACCEPT_REGEX =
   /^(응|ㅇㅇ|어|네|넵|넹|예|옙|확인|좋아|그래|진행|실행|해줘|해)[\s.!?~]*$/i;
 const CONFIRMATION_ACTION_ACCEPT_REGEX =
-  /^(닫기|닫아|닫아줘|지우기|지워|지워줘|삭제|삭제해줘|정리|정리해줘|초기화|초기화해줘|비워|비워줘|끄기|꺼|꺼줘|로그아웃)[\s.!?~]*$/i;
+  /^(닫기|닫아|닫아줘|지우기|지워|지워줘|삭제|삭제해줘|정리|정리해줘|초기화|초기화해줘|비워|비워줘|끄기|꺼|꺼줘|켜기|켜|켜줘|읽기|읽어|읽어줘|켜고\s*읽기|켜고\s*읽어줘|로그아웃)[\s.!?~]*$/i;
 const CONFIRMATION_CANCEL_REGEX =
   /^(아니|ㄴㄴ|아니요|취소|그만|멈춰|하지마|안돼|보류|나중에)[\s.!?~]*$/i;
 

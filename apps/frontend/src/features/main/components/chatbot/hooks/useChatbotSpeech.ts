@@ -1,9 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { chatbotSpeechAdapter } from "@/features/main/components/chatbot/tts/chatbot.tts";
+import {
+  chatbotSpeechAdapter,
+  type SpeechPlaybackOptions,
+} from "@/features/main/components/chatbot/tts/chatbot.tts";
 
-export function useChatbotSpeech(enabled: boolean) {
+export function useChatbotSpeech(
+  enabled: boolean,
+  playbackOptions?: SpeechPlaybackOptions,
+) {
   const adapter = useMemo(() => chatbotSpeechAdapter, []);
   const [isSupported, setIsSupported] = useState(false);
 
@@ -38,9 +44,9 @@ export function useChatbotSpeech(enabled: boolean) {
         return Promise.resolve();
       }
 
-      return adapter.speak(text ?? "");
+      return adapter.speak(text ?? "", playbackOptions);
     },
-    [adapter, enabled],
+    [adapter, enabled, playbackOptions],
   );
 
   const forceSpeak = useCallback(
@@ -53,9 +59,9 @@ export function useChatbotSpeech(enabled: boolean) {
         return Promise.resolve();
       }
 
-      return adapter.speak(text ?? "");
+      return adapter.speak(text ?? "", playbackOptions);
     },
-    [adapter],
+    [adapter, playbackOptions],
   );
 
   return {

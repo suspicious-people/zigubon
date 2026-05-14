@@ -82,6 +82,7 @@ public class AiGatewayService {
   private final AiServiceUrlResolver aiServiceUrlResolver;
   private final TtsAudioCacheRepository ttsAudioCacheRepository;
   private final R2StorageService r2StorageService;
+  private final TtsVoicePreferenceService ttsVoicePreferenceService;
   private final boolean ttsCacheEnabled;
   private final String ttsCacheVersion;
   private final String ttsDefaultInstructions;
@@ -92,9 +93,10 @@ public class AiGatewayService {
     AiServiceUrlResolver aiServiceUrlResolver,
     TtsAudioCacheRepository ttsAudioCacheRepository,
     ObjectProvider<R2StorageService> r2StorageServiceProvider,
+    TtsVoicePreferenceService ttsVoicePreferenceService,
     @Value("${app.ai.timeout-millis:10000}") int timeoutMillis,
     @Value("${app.ai.tts.cache-enabled:true}") boolean ttsCacheEnabled,
-    @Value("${app.ai.tts.cache-version:v1}") String ttsCacheVersion,
+    @Value("${app.ai.tts.cache-version:v2}") String ttsCacheVersion,
     @Value("${app.ai.tts.default-instructions:}") String ttsDefaultInstructions
   ) {
     SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
@@ -106,8 +108,9 @@ public class AiGatewayService {
     this.aiServiceUrlResolver = aiServiceUrlResolver;
     this.ttsAudioCacheRepository = ttsAudioCacheRepository;
     this.r2StorageService = r2StorageServiceProvider.getIfAvailable();
+    this.ttsVoicePreferenceService = ttsVoicePreferenceService;
     this.ttsCacheEnabled = ttsCacheEnabled;
-    this.ttsCacheVersion = normalizeOrDefault(ttsCacheVersion, "v1");
+    this.ttsCacheVersion = normalizeOrDefault(ttsCacheVersion, "v2");
     this.ttsDefaultInstructions = normalizeNullable(ttsDefaultInstructions);
   }
 
@@ -263,7 +266,16 @@ public class AiGatewayService {
       payload.input().length()
     );
 
-    TtsCacheRequest cacheRequest = buildTtsCacheRequest(payload);
+    String resolvedVoice = ttsVoicePreferenceService.resolveSpeechVoice(
+      payload.voice(),
+      userId
+    );
+    AiChatSpeechRequest effectivePayload = new AiChatSpeechRequest(
+      payload.input(),
+      resolvedVoice,
+      payload.instructions()
+    );
+    TtsCacheRequest cacheRequest = buildTtsCacheRequest(effectivePayload);
     Optional<ResponseEntity<byte[]>> cachedResponse = readCachedSpeech(
       cacheRequest,
       normalizedRequestId,
@@ -1203,25 +1215,31 @@ public class AiGatewayService {
   private TtsCacheRequest buildTtsCacheRequest(AiChatSpeechRequest payload) {
     String inputText = payload.input().trim();
     String normalizedInput = normalizeCacheText(inputText);
+    String voice = normalizeNullable(payload.voice());
+    if (voice == null) {
+      voice = TTS_CACHE_VOICE_SCOPE;
+    }
     String instructions = normalizeNullable(payload.instructions());
     if (instructions == null) {
       instructions = ttsDefaultInstructions;
     }
+    String cacheVoiceScope = resolveTtsCacheVoiceScope(voice);
 
     String cacheKey = sha256Hex(
       String.join(
         "\n",
         ttsCacheVersion,
         TTS_CACHE_MODEL_SCOPE,
-        TTS_CACHE_VOICE_SCOPE,
+        cacheVoiceScope,
         TTS_CACHE_RESPONSE_FORMAT_SCOPE,
         instructions == null ? "" : instructions,
         normalizedInput
       )
     );
-    String objectKey = "tts/%s/%s/%s.%s".formatted(
+    String objectKey = "tts/%s/%s/%s/%s.%s".formatted(
       ttsCacheVersion,
       TTS_CACHE_RESPONSE_FORMAT_SCOPE,
+      sanitizeCachePathSegment(cacheVoiceScope),
       cacheKey,
       "mp3"
     );
@@ -1231,7 +1249,8 @@ public class AiGatewayService {
       inputText,
       normalizedInput,
       TTS_CACHE_MODEL_SCOPE,
-      TTS_CACHE_VOICE_SCOPE,
+      voice,
+      cacheVoiceScope,
       TTS_CACHE_RESPONSE_FORMAT_SCOPE,
       instructions,
       "audio/mpeg",
@@ -1270,6 +1289,19 @@ public class AiGatewayService {
 
   private String normalizeCacheText(String value) {
     return value.trim().replaceAll("\\s+", " ");
+  }
+
+  private String sanitizeCachePathSegment(String value) {
+    String normalized = normalizeOrDefault(value, "default");
+    return normalized.replaceAll("[^A-Za-z0-9._-]", "_");
+  }
+
+  private String resolveTtsCacheVoiceScope(String voice) {
+    if (voice == null || TTS_CACHE_VOICE_SCOPE.equals(voice)) {
+      return TTS_CACHE_VOICE_SCOPE;
+    }
+
+    return voice.trim();
   }
 
   private String sha256Hex(String value) {
@@ -1319,6 +1351,7 @@ public class AiGatewayService {
     String normalizedInput,
     String model,
     String voice,
+    String cacheVoiceScope,
     String responseFormat,
     String instructions,
     String contentType,
@@ -1327,6 +1360,7 @@ public class AiGatewayService {
     private AiChatSpeechRequest toSpeechRequest() {
       return new AiChatSpeechRequest(
         inputText,
+        voice.equals(TTS_CACHE_VOICE_SCOPE) ? null : voice,
         instructions
       );
     }

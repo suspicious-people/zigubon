@@ -2,6 +2,8 @@ package zigubon.backend.domain.chatbot.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -13,6 +15,7 @@ import zigubon.backend.domain.ai.dto.response.AiIssueRelatedVideosResponse;
 import zigubon.backend.domain.ai.service.AiGatewayService;
 import zigubon.backend.domain.chatbot.dto.request.ChatbotIssueQaRequest;
 import zigubon.backend.domain.chatbot.dto.response.ChatbotIssueQaResponse;
+import zigubon.backend.domain.chatbot.dto.response.ChatbotIssueRelatedVideosResponse;
 import zigubon.backend.domain.issue.dto.response.ArticleSummaryResponse;
 import zigubon.backend.domain.issue.dto.response.CountryIssueFeedResponse;
 import zigubon.backend.domain.issue.dto.response.IssueFeedItemResponse;
@@ -77,6 +80,72 @@ class IssueGroundedQaServiceTest {
     assertThat(response.answer()).contains("원인과 배경");
     assertThat(response.answer()).contains("https://example.com/treasury");
     assertThat(response.sources()).containsExactly(source);
+    assertThat(response.relatedVideos()).isEmpty();
+    verify(aiGatewayService, never()).findIssueRelatedVideos(any(), any(), any(), any());
+  }
+
+  @Test
+  void fetchesRelatedVideosOnlyThroughRelatedVideoPath() {
+    ArticleSummaryResponse source = new ArticleSummaryResponse(
+      "article-1",
+      "코스피 상승 전환",
+      "https://example.com/kospi",
+      "Example News",
+      OffsetDateTime.parse("2026-05-01T00:00:00Z")
+    );
+    IssueFeedItemResponse issue = new IssueFeedItemResponse(
+      "real-issue-id",
+      "코스피 장중 상승 전환",
+      "코스피가 장중 상승 전환했습니다.",
+      "유가와 수출 변수가 시장 흐름에 영향을 주고 있습니다.",
+      readySummaryStatus(),
+      BigDecimal.TEN,
+      List.of(source),
+      List.of()
+    );
+    when(countryIssueFeedService.getCountryIssueFeed("KOR", null, null)).thenReturn(
+      new CountryIssueFeedResponse("KOR", null, List.of(issue))
+    );
+    when(aiGatewayService.findIssueRelatedVideos(any(), any(), any(), any())).thenReturn(
+      new AiIssueRelatedVideosResponse(
+        List.of(
+          new AiIssueRelatedVideosResponse.Video(
+            "video-1",
+            "코스피 상승 전환 뉴스",
+            "YTN",
+            "코스피 관련 뉴스",
+            "2026-05-01T00:00:00Z",
+            "https://example.com/thumb.jpg",
+            "https://youtu.be/video-1",
+            "https://www.youtube.com/embed/video-1",
+            0.9,
+            "이슈 제목과 관련된 영상"
+          )
+        ),
+        "youtube-llm-filter-v1",
+        "코스피 장중 상승 전환"
+      )
+    );
+
+    ChatbotIssueRelatedVideosResponse response = service.findIssueRelatedVideos(
+      new ChatbotIssueQaRequest(
+        "KOR",
+        "screen-issue-id",
+        issue.title(),
+        null,
+        null,
+        "관련 영상 보여줘",
+        null,
+        null
+      )
+    );
+
+    assertThat(response.issueId()).isEqualTo("real-issue-id");
+    assertThat(response.relatedVideos()).hasSize(1);
+    assertThat(response.relatedVideos().get(0).videoId()).isEqualTo("video-1");
+    assertThat(response.relatedVideos().get(0).title()).isEqualTo(
+      "코스피 상승 전환 뉴스"
+    );
   }
 
   @Test

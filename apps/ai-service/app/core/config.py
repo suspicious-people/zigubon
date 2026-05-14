@@ -55,14 +55,15 @@ class Settings:
         os.getenv("OPENAI_TTS_CACHE_ENABLED", "true").lower() == "true"
     )
     openai_tts_cache_dir: str = os.getenv("OPENAI_TTS_CACHE_DIR", ".tts-cache")
-    openai_tts_cache_version: str = os.getenv("OPENAI_TTS_CACHE_VERSION", "v1")
+    openai_tts_cache_version: str = os.getenv(
+        "TTS_CACHE_VERSION",
+        os.getenv("OPENAI_TTS_CACHE_VERSION", "v2"),
+    )
     elevenlabs_base_url: str = os.getenv(
         "ELEVENLABS_BASE_URL",
         "https://api.elevenlabs.io",
     )
     elevenlabs_api_key: str = os.getenv("ELEVENLABS_API_KEY", "")
-    elevenlabs_voice_id: str = os.getenv("ELEVENLABS_VOICE_ID", "")
-    elevenlabs_voice_name: str = os.getenv("ELEVENLABS_VOICE_NAME", "KOREAN HANA LEE")
     elevenlabs_model_id: str = os.getenv(
         "ELEVENLABS_MODEL_ID",
         "eleven_multilingual_v2",
@@ -199,7 +200,7 @@ class Settings:
         "https://www.googleapis.com/youtube/v3/search",
     )
     youtube_related_video_max_candidates: int = int(
-        os.getenv("YOUTUBE_RELATED_VIDEO_MAX_CANDIDATES", "8")
+        os.getenv("YOUTUBE_RELATED_VIDEO_MAX_CANDIDATES", "10")
     )
     youtube_related_video_recent_days: int = int(
         os.getenv("YOUTUBE_RELATED_VIDEO_RECENT_DAYS", "90")

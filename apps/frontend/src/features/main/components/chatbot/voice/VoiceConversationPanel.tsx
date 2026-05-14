@@ -14,6 +14,7 @@ import {
   chatSurfaceClassName,
 } from "@/features/main/components/chatbot/chatbot-panel-styles";
 import { cn } from "@/lib/utils";
+import { toVoiceCommandDisplayTranscript } from "@/features/main/components/chatbot/voice/chatbot.voice-command";
 import type { VoiceAgentStatus } from "@/features/main/components/chatbot/voice/useVoiceConversation";
 
 type VoiceConversationPanelProps = {
@@ -100,24 +101,40 @@ function getCaption({
   VoiceConversationPanelProps,
   "errorMessage" | "interimTranscript" | "isVoiceMode" | "status" | "transcript"
 >) {
+  const isStandbyStatus = status === "STANDBY";
+  const displayInterimTranscript = interimTranscript
+    ? toVoiceCommandDisplayTranscript(interimTranscript, {
+        isStandbyMode: isStandbyStatus,
+      })
+    : "";
+  const displayTranscript = transcript
+    ? toVoiceCommandDisplayTranscript(transcript, {
+        isStandbyMode: isStandbyStatus,
+      })
+    : "";
+
   if (status === "STANDBY") {
-    return "'하이 보니'로 시작하고 '바이 보니'로 끌 수 있습니다.";
+    if (displayTranscript !== transcript) {
+      return displayTranscript;
+    }
+
+    return "'하이 보니'라고 말하면 듣기 모드가 켜집니다.";
   }
 
   if (errorMessage) {
     return errorMessage;
   }
 
-  if (interimTranscript) {
-    return interimTranscript;
+  if (displayInterimTranscript) {
+    return displayInterimTranscript;
   }
 
-  if (transcript) {
-    return transcript;
+  if (displayTranscript) {
+    return displayTranscript;
   }
 
   if (isVoiceMode) {
-    return "질문을 말씀해 주세요.";
+    return "질문을 말씀해 주세요. '바이 보니'라고 말하면 호출 대기로 돌아갑니다.";
   }
 
   return "버튼을 누르면 음성 대화를 시작합니다.";

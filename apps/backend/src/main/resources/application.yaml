@@ -68,7 +68,7 @@ app:
     timeout-millis: ${APP_AI_TIMEOUT_MILLIS:30000}
     tts:
       cache-enabled: ${APP_AI_TTS_CACHE_ENABLED:true}
-      cache-version: ${APP_AI_TTS_CACHE_VERSION:v1}
+      cache-version: ${TTS_CACHE_VERSION:${APP_AI_TTS_CACHE_VERSION:v2}}
   issue-summary:
     prompt-version: ${APP_ISSUE_SUMMARY_PROMPT_VERSION:news-summary-v8}
     bootstrap:

@@ -8,6 +8,7 @@ import zigubon.backend.domain.ai.dto.response.AiIssueRelatedVideosResponse;
 import zigubon.backend.domain.ai.service.AiGatewayService;
 import zigubon.backend.domain.chatbot.dto.request.ChatbotIssueQaRequest;
 import zigubon.backend.domain.chatbot.dto.response.ChatbotIssueQaResponse;
+import zigubon.backend.domain.chatbot.dto.response.ChatbotIssueRelatedVideosResponse;
 import zigubon.backend.domain.chatbot.dto.response.ChatbotRelatedVideoResponse;
 import zigubon.backend.domain.issue.dto.response.ArticleSummaryResponse;
 import zigubon.backend.domain.issue.dto.response.CountryIssueFeedResponse;
@@ -35,6 +36,48 @@ public class IssueGroundedQaService {
   }
 
   public ChatbotIssueQaResponse answerIssueQuestion(ChatbotIssueQaRequest request) {
+    IssueMatchContext context = resolveIssueMatchContext(request);
+    MatchedIssue matched = context.matched();
+    List<ArticleSummaryResponse> sources = resolveSources(matched);
+
+    return new ChatbotIssueQaResponse(
+      context.countryCode(),
+      matched.issue().id(),
+      matched.issue().title(),
+      matched.subIssue() == null ? null : matched.subIssue().id(),
+      matched.subIssue() == null ? null : matched.subIssue().title(),
+      buildAnswer(context.countryCode(), request.question(), matched, sources),
+      sources,
+      List.of(),
+      RESPONSE_SOURCE
+    );
+  }
+
+  public ChatbotIssueRelatedVideosResponse findIssueRelatedVideos(
+    ChatbotIssueQaRequest request
+  ) {
+    IssueMatchContext context = resolveIssueMatchContext(request);
+    MatchedIssue matched = context.matched();
+    List<ArticleSummaryResponse> sources = resolveSources(matched);
+    List<ChatbotRelatedVideoResponse> relatedVideos = resolveRelatedVideos(
+      context.countryCode(),
+      request,
+      matched,
+      sources
+    );
+
+    return new ChatbotIssueRelatedVideosResponse(
+      context.countryCode(),
+      matched.issue().id(),
+      matched.issue().title(),
+      matched.subIssue() == null ? null : matched.subIssue().id(),
+      matched.subIssue() == null ? null : matched.subIssue().title(),
+      relatedVideos,
+      RESPONSE_SOURCE
+    );
+  }
+
+  private IssueMatchContext resolveIssueMatchContext(ChatbotIssueQaRequest request) {
     if (request.countryCode() == null) {
       throw new BusinessException(IssueFeedErrorCode.COUNTRY_NOT_FOUND);
     }
@@ -45,25 +88,8 @@ public class IssueGroundedQaService {
       request.asOf()
     );
     MatchedIssue matched = resolveMatchedIssue(feed.issues(), request);
-    List<ArticleSummaryResponse> sources = resolveSources(matched);
-    List<ChatbotRelatedVideoResponse> relatedVideos = resolveRelatedVideos(
-      feed.countryCode(),
-      request,
-      matched,
-      sources
-    );
 
-    return new ChatbotIssueQaResponse(
-      feed.countryCode(),
-      matched.issue().id(),
-      matched.issue().title(),
-      matched.subIssue() == null ? null : matched.subIssue().id(),
-      matched.subIssue() == null ? null : matched.subIssue().title(),
-      buildAnswer(feed.countryCode(), request.question(), matched, sources),
-      sources,
-      relatedVideos,
-      RESPONSE_SOURCE
-    );
+    return new IssueMatchContext(feed.countryCode(), matched);
   }
 
   private List<ChatbotRelatedVideoResponse> resolveRelatedVideos(
@@ -487,4 +513,6 @@ public class IssueGroundedQaService {
     SubIssueFeedItemResponse subIssue,
     int score
   ) {}
+
+  private record IssueMatchContext(String countryCode, MatchedIssue matched) {}
 }

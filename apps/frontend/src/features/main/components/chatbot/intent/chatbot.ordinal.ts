@@ -3,6 +3,7 @@ import { normalizeKoreanTypos } from "@/features/main/components/chatbot/intent/
 
 export const KOREAN_UNIT_NUMBER_BY_TEXT = new Map<string, number>([
   ["첫", 1],
+  ["일", 1],
   ["한", 1],
   ["하나", 1],
   ["두", 2],
@@ -35,14 +36,15 @@ export const KOREAN_NUMBER_TEXT_PATTERN =
   "(?:첫|한|하나|두|둘|세|셋|네|넷|다섯|여섯|일곱|여덟|아홉|열|스무|스물|서른|마흔|쉰|예순|일흔|여든|아흔)(?:한|하나|두|둘|세|셋|네|넷|다섯|여섯|일곱|여덟|아홉)?";
 
 export const ORDINAL_SUFFIX_TEXT = "(?:번\\s*째|번째|번|째)";
+export const NUMERIC_RANK_SUFFIX_TEXT = "위";
 export const NUMERIC_ORDINAL_REGEX = new RegExp(
-  `(?:^|[^\\d])(\\d{1,3})\\s*(?:${ORDINAL_SUFFIX_TEXT})?(?=\\s*(?:이슈|하위\\s*이슈|서브\\s*이슈|세부\\s*이슈|항목|거|것|보여|열어|자세|설명|$))`,
+  `(?:^|[^\\d])(\\d{1,3})\\s*(?:(?:${ORDINAL_SUFFIX_TEXT})|${NUMERIC_RANK_SUFFIX_TEXT})?(?=\\s*(?:이슈|하위\\s*이슈|서브\\s*이슈|세부\\s*이슈|항목|거|것|보여|열어|자세|설명|$))`,
 );
 export const KOREAN_ORDINAL_REGEX = new RegExp(
   `(${KOREAN_NUMBER_TEXT_PATTERN})${ORDINAL_SUFFIX_TEXT}`,
 );
 export const ANY_NUMERIC_ORDINAL_REGEX = new RegExp(
-  `\\d{1,3}\\s*${ORDINAL_SUFFIX_TEXT}`,
+  `\\d{1,3}\\s*(?:${ORDINAL_SUFFIX_TEXT}|${NUMERIC_RANK_SUFFIX_TEXT})`,
   "g",
 );
 export const ANY_KOREAN_ORDINAL_REGEX = new RegExp(

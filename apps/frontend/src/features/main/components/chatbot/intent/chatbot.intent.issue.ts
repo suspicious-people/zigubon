@@ -19,7 +19,6 @@ import {
   ISSUE_DATE_TEXT_REGEX,
   ISSUE_INTENT_REGEX,
   ISSUE_LIST_REGEX,
-  ISSUE_QA_EXPLICIT_SUBJECT_REGEX,
   QA_TRIGGER_REGEX,
   SUB_ISSUE_BACK_REGEX,
 } from "@/features/main/components/chatbot/intent/chatbot.intent.regex";
@@ -76,6 +75,13 @@ const ISSUE_LIST_SCAFFOLD_WORDS = [
   "news",
   "topic",
   "topics",
+  "보여",
+  "보여줘",
+  "알려",
+  "알려줘",
+  "열어",
+  "열어줘",
+  "줘",
 ];
 
 type IssueTitleMatch = {
@@ -167,6 +173,10 @@ export function extractUnsupportedCountryNamesFromIssueRequest(
 
   const subject = input.slice(0, issueKeywordMatch.index).trim();
   if (!subject) {
+    return [];
+  }
+
+  if (ISSUE_CONTEXT_REFERENCE_REGEX.test(subject)) {
     return [];
   }
 
@@ -575,11 +585,20 @@ function isContextualIssueFollowUpQuestion(input: string) {
   return remainingText.length === 0;
 }
 
+export function isContextualIssueIdentityQuestion(input: string) {
+  return (
+    ISSUE_CONTEXT_REFERENCE_REGEX.test(input) &&
+    /(무슨|무엇|뭐|어떤).{0,8}(이슈|문제|항목|사안|내용)|(?:이슈|문제|항목|사안|내용).{0,8}(무슨|무엇|뭐|어떤)/.test(
+      input,
+    )
+  );
+}
+
 export function isIssueQaQuestion(
   input: string,
   hasContextualIssue: boolean,
   hasResolvedIssue: boolean,
-  hasContextualCountry: boolean,
+  _hasContextualCountry: boolean,
 ) {
   if (!QA_TRIGGER_REGEX.test(input)) {
     return false;
@@ -587,8 +606,7 @@ export function isIssueQaQuestion(
 
   return (
     hasResolvedIssue ||
-    (hasContextualIssue && isContextualIssueFollowUpQuestion(input)) ||
-    (hasContextualCountry && ISSUE_QA_EXPLICIT_SUBJECT_REGEX.test(input))
+    (hasContextualIssue && isContextualIssueFollowUpQuestion(input))
   );
 }
 

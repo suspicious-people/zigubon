@@ -11,6 +11,7 @@ import zigubon.backend.domain.ai.dto.request.AiChatIntentRequest;
 import zigubon.backend.domain.ai.service.AiRequestPrincipalResolver;
 import zigubon.backend.domain.auth.security.JwtTokenProvider;
 import zigubon.backend.domain.chatbot.dto.request.ChatbotIssueQaRequest;
+import zigubon.backend.domain.chatbot.dto.response.ChatbotIssueRelatedVideosResponse;
 import zigubon.backend.domain.chatbot.dto.response.ChatbotIssueQaResponse;
 import zigubon.backend.domain.chatbot.dto.response.ChatbotOrchestrateResponse;
 import zigubon.backend.domain.chatbot.service.ChatbotOrchestratorService;
@@ -64,6 +65,15 @@ public class ChatbotController {
   ) {
     return ApiResponse.success(
       issueGroundedQaService.answerIssueQuestion(payload)
+    );
+  }
+
+  @PostMapping("/issues/related-videos")
+  public ApiResponse<ChatbotIssueRelatedVideosResponse> findIssueRelatedVideos(
+    @RequestBody ChatbotIssueQaRequest payload
+  ) {
+    return ApiResponse.success(
+      issueGroundedQaService.findIssueRelatedVideos(payload)
     );
   }
 }

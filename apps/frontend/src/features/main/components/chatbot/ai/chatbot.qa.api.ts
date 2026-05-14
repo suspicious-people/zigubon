@@ -43,6 +43,11 @@ type ChatbotIssueQaResponse = {
   source: string;
 };
 
+type ChatbotIssueRelatedVideosResponse = Omit<
+  ChatbotIssueQaResponse,
+  "answer" | "sources"
+>;
+
 type ChatbotIssueQaApiResponse = {
   success: boolean;
   data: ChatbotIssueQaResponse | null;
@@ -52,7 +57,19 @@ type ChatbotIssueQaApiResponse = {
   } | null;
 };
 
-export function answerIssueQuestion(payload: ChatbotIssueQaRequest, traceId?: string) {
+type ChatbotIssueRelatedVideosApiResponse = {
+  success: boolean;
+  data: ChatbotIssueRelatedVideosResponse | null;
+  error?: {
+    code: string;
+    message: string;
+  } | null;
+};
+
+export function answerIssueQuestion(
+  payload: ChatbotIssueQaRequest,
+  traceId?: string,
+) {
   return requestBackend<ChatbotIssueQaApiResponse>("/api/chatbot/issues/qa", {
     method: "POST",
     headers: traceId
@@ -62,6 +79,24 @@ export function answerIssueQuestion(payload: ChatbotIssueQaRequest, traceId?: st
       : undefined,
     body: JSON.stringify(payload),
   });
+}
+
+export function fetchIssueRelatedVideos(
+  payload: ChatbotIssueQaRequest,
+  traceId?: string,
+) {
+  return requestBackend<ChatbotIssueRelatedVideosApiResponse>(
+    "/api/chatbot/issues/related-videos",
+    {
+      method: "POST",
+      headers: traceId
+        ? {
+            "x-chatbot-trace-id": traceId,
+          }
+        : undefined,
+      body: JSON.stringify(payload),
+    },
+  );
 }
 
 type ChatbotWeatherQaRequest = {

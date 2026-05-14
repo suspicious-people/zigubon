@@ -16,14 +16,17 @@ import {
   MAP_VIEW_REGEX,
   MINIMIZE_CHATBOT_PANEL_REGEX,
   PERSONAL_ISSUE_REGEX,
+  PLAY_RELATED_VIDEO_REGEX,
   QUOTED_READ_TEXT_ALOUD_REGEX,
   READ_TEXT_ALOUD_REGEX,
   REQUEST_MICROPHONE_PERMISSION_REGEX,
   REQUEST_NOTIFICATION_PERMISSION_REGEX,
   RESET_GLOBE_VIEW_REGEX,
+  SHOW_RELATED_VIDEO_LIST_REGEX,
   THANKS_REGEX,
   WORLD_TOP_ISSUE_REGEX,
 } from "@/features/main/components/chatbot/intent/chatbot.intent.regex";
+import { parseOrdinalIndex } from "@/features/main/components/chatbot/intent/chatbot.reference-resolver";
 
 type CommandIntent = Extract<
   ChatIntent,
@@ -44,6 +47,8 @@ type CommandIntent = Extract<
       | "REQUEST_MICROPHONE_PERMISSION"
       | "REQUEST_NOTIFICATION_PERMISSION"
       | "CLEAR_CHAT_MESSAGES"
+      | "PLAY_RELATED_VIDEO"
+      | "SHOW_RELATED_VIDEO_LIST"
       | "MAP_VIEW"
       | "GLOBE_VIEW"
       | "RESET_GLOBE_VIEW"
@@ -62,6 +67,51 @@ function parseReadTextAloud(input: string) {
   const textToRead = match?.[1]?.trim().replace(/\s+/g, " ") ?? "";
 
   return textToRead || null;
+}
+
+function parseRelatedVideoNumber(input: string) {
+  const normalizedInput = input.trim();
+  const compactInput = normalizedInput.replace(/\s+/g, "");
+  const secondVideoVoiceMatch = normalizedInput.match(
+    /(?:^|[^\d])(이\s*번|이번)\s*(?:유튜브|youtube|영상|동영상|비디오|video)/i,
+  );
+  const numericBeforeVideoMatch = normalizedInput.match(
+    /(?:^|[^\d])(\d{1,3})\s*(?:번\s*)?(?:유튜브|youtube|영상|동영상|비디오|video)/i,
+  );
+  const numericAfterVideoMatch = normalizedInput.match(
+    /(?:유튜브|youtube|영상|동영상|비디오|video).{0,12}?(\d{1,3})\s*(?:번|번째)?/i,
+  );
+  const numericValue =
+    numericBeforeVideoMatch?.[1] ?? numericAfterVideoMatch?.[1];
+
+  if (secondVideoVoiceMatch || compactInput.includes("이번영상")) {
+    return 2;
+  }
+
+  if (numericValue) {
+    return Number(numericValue);
+  }
+
+  return parseOrdinalIndex(
+    normalizedInput.replace(
+      /(유튜브|youtube|영상|동영상|비디오|video)/gi,
+      "항목",
+    ),
+  );
+}
+
+function parseRelatedVideoPlaybackMode(
+  input: string,
+): "inline" | "modal" | "close-modal" {
+  if (
+    /(닫아줘|닫아 줘|닫아|꺼줘|꺼 줘|꺼|멈춰줘|멈춰 줘|멈춰|중지|정지|스톱|stop|종료|나가줘|나가 줘|나가|풀어줘|풀어 줘|풀어|작게|줄여줘|줄여 줘|원래대로)/i.test(
+      input,
+    )
+  ) {
+    return "close-modal";
+  }
+
+  return "modal";
 }
 
 export function detectCommandIntent(input: string): CommandIntent | null {
@@ -106,6 +156,22 @@ export function detectCommandIntent(input: string): CommandIntent | null {
     return {
       type: "CLEAR_CHAT_MESSAGES",
       rawInput: trimmedInput,
+    };
+  }
+
+  if (SHOW_RELATED_VIDEO_LIST_REGEX.test(trimmedInput)) {
+    return {
+      type: "SHOW_RELATED_VIDEO_LIST",
+      rawInput: trimmedInput,
+    };
+  }
+
+  if (PLAY_RELATED_VIDEO_REGEX.test(trimmedInput)) {
+    return {
+      type: "PLAY_RELATED_VIDEO",
+      playbackMode: parseRelatedVideoPlaybackMode(trimmedInput),
+      rawInput: trimmedInput,
+      videoNumber: parseRelatedVideoNumber(trimmedInput),
     };
   }
 

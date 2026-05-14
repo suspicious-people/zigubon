@@ -40,6 +40,8 @@ import type {
 import type {
   ChatbotReply,
   ChatbotRequest,
+  ChatRelatedVideoPlaybackState,
+  ChatRelatedVideoPlaybackRequest,
   ChatMessage,
 } from "@/features/main/components/chatbot/core/chatbot.types";
 import { normalizeCompact } from "@/features/main/components/chatbot/intent/chatbot.text-normalizer";
@@ -309,6 +311,8 @@ export function MainChatbotPanel() {
   const voiceModeEnabled = useUiStore((state) => state.voiceModeEnabled);
   const setVoiceModeEnabled = useUiStore((state) => state.setVoiceModeEnabled);
   const speechAnswerEnabled = useUiStore((state) => state.speechAnswerEnabled);
+  const chatbotSpeechVoice = useUiStore((state) => state.chatbotSpeechVoice);
+  const chatbotSpeechVolume = useUiStore((state) => state.chatbotSpeechVolume);
   const setSpeechAnswerEnabled = useUiStore(
     (state) => state.setSpeechAnswerEnabled,
   );
@@ -365,10 +369,17 @@ export function MainChatbotPanel() {
   const [pendingCountryChoice, setPendingCountryChoice] =
     useState<PendingCountryChoice | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
+  const [relatedVideoPlaybackRequest, setRelatedVideoPlaybackRequest] =
+    useState<ChatRelatedVideoPlaybackRequest | null>(null);
+  const [relatedVideoPlaybackState, setRelatedVideoPlaybackState] =
+    useState<ChatRelatedVideoPlaybackState>({
+      isModalOpen: false,
+      requestId: 0,
+    });
   const [chatbotSessionReady, setChatbotSessionReady] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
   const [panelPosition, setPanelPosition] = useState({
-    x: 86,
+    x: 91,
     y: 24,
   });
   const [panelHeight, setPanelHeight] = useState<number | null>(null);
@@ -390,7 +401,10 @@ export function MainChatbotPanel() {
     isSupported: isSpeechSupported,
     speak: speakChatbotReply,
     stop: stopChatbotSpeech,
-  } = useChatbotSpeech(speechAnswerEnabled);
+  } = useChatbotSpeech(speechAnswerEnabled, {
+    voice: chatbotSpeechVoice,
+    volume: chatbotSpeechVolume,
+  });
   const voiceBridge = useChatbotVoiceBridge({
     forceSpeakChatbotReply,
     speechAnswerEnabled,
@@ -402,7 +416,8 @@ export function MainChatbotPanel() {
     submitChatRequestRef,
     voiceModeEnabled,
   });
-  const { countryCatalog, countryCatalogById } = useChatbotCountryCatalog();
+  const { countryCatalog, countryCatalogById } =
+    useChatbotCountryCatalog(selectedDateTimeIso);
 
   useEffect(() => {
     const storedSession = loadStoredChatbotSession();
@@ -486,6 +501,48 @@ export function MainChatbotPanel() {
     setRecentWeatherHistory((current) =>
       [...current, context].slice(-WEATHER_HISTORY_LIMIT),
     );
+  };
+
+  const getLatestRelatedVideoGroup = () => {
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const message = messages[index];
+      if (
+        message?.role === "bot" &&
+        message.relatedVideos &&
+        message.relatedVideos.length > 0
+      ) {
+        return {
+          messageId: message.id,
+          videos: message.relatedVideos,
+        };
+      }
+    }
+
+    return null;
+  };
+
+  const requestRelatedVideoPlayback = (payload: {
+    messageId?: string;
+    mode?: "inline" | "modal" | "list" | "close-modal";
+    videoId?: string;
+  }) => {
+    setIsMinimized(false);
+    setChatbotPanelOpen(true);
+    setRelatedVideoPlaybackRequest({
+      ...payload,
+      requestId: Date.now(),
+    });
+  };
+
+  const closeRelatedVideoPlayback = () => {
+    setRelatedVideoPlaybackState({
+      isModalOpen: false,
+      requestId: Date.now(),
+    });
+    setRelatedVideoPlaybackRequest({
+      mode: "close-modal",
+      requestId: Date.now(),
+    });
   };
 
   const closeChatbotPanelFromIntent = () => {
@@ -643,6 +700,8 @@ export function MainChatbotPanel() {
     openInfoModal,
     openSubIssueRightPanel,
     recentWeatherHistory,
+    getLatestRelatedVideoGroup,
+    requestRelatedVideoPlayback,
     rememberExecutedAction,
     rememberWeatherContext,
     rememberIntentContext,
@@ -822,9 +881,12 @@ export function MainChatbotPanel() {
     const userMessage = createMessage("user", trimmedInput, undefined, {
       source,
     });
-    const typingMessage = createTypingMessage();
-    pendingBotMessageIdRef.current = typingMessage.id;
-    setMessages((current) => [...current, userMessage, typingMessage]);
+    const shouldShowPendingTurn = source === "TEXT";
+    const typingMessage = shouldShowPendingTurn ? createTypingMessage() : null;
+    pendingBotMessageIdRef.current = typingMessage?.id ?? null;
+    if (typingMessage) {
+      setMessages((current) => [...current, userMessage, typingMessage]);
+    }
     if (source === "TEXT") {
       setInput("");
     }
@@ -855,6 +917,8 @@ export function MainChatbotPanel() {
           elapsed_ms: (performance.now() - submitStartedAt).toFixed(1),
           mode,
         });
+
+        return botMessage;
       };
 
       const appendIntentResult = async (
@@ -870,10 +934,17 @@ export function MainChatbotPanel() {
           result.resetMessagesBeforeAppend &&
           (source === "VOICE" || voiceBridge.isVoiceMode);
 
-        await appendBotReply(result.botReply, mode, {
+        const botMessage = await appendBotReply(result.botReply, mode, {
           forceSpeech: result.forceSpeech || shouldForceClearSpeechFeedback,
           resetMessagesBeforeAppend: result.resetMessagesBeforeAppend,
         });
+
+        if (result.relatedVideoPlayback) {
+          requestRelatedVideoPlayback({
+            messageId: botMessage.id,
+            ...result.relatedVideoPlayback,
+          });
+        }
       };
       const appendMultiIntentResult = async (
         currentIntent: ChatIntent,
@@ -902,7 +973,59 @@ export function MainChatbotPanel() {
         });
       };
 
+      const discardVoiceNoiseTurn = (intent: ChatIntent) => {
+        pendingBotMessageIdRef.current = null;
+        if (typingMessage) {
+          setMessages((current) =>
+            current.filter(
+              (chatMessage) =>
+                chatMessage.id !== userMessage.id &&
+                chatMessage.id !== typingMessage.id,
+            ),
+          );
+        }
+        logChatbotTiming(traceId, "voice_noise_discarded", {
+          intent: intent.type,
+        });
+      };
+
+      const chatbotContext = createChatbotContextSnapshot();
+
+      if (relatedVideoPlaybackState.isModalOpen) {
+        const closeVideoIntent = detectIntent(trimmedInput, chatbotContext);
+        const shouldCloseVideoPlayback =
+          closeVideoIntent.type === "CLOSE_MODAL" ||
+          (closeVideoIntent.type === "PLAY_RELATED_VIDEO" &&
+            closeVideoIntent.playbackMode === "close-modal");
+
+        if (shouldCloseVideoPlayback) {
+          setPendingConfirmation(null);
+          closeRelatedVideoPlayback();
+          await appendBotReply(
+            {
+              text: "확대 영상을 닫았습니다.",
+              speechText: "확대 영상을 닫았습니다.",
+            },
+            "related_video_modal_closed",
+          );
+          return;
+        }
+      }
+
       if (pendingConfirmation) {
+        const pendingInterruptIntent = detectIntent(trimmedInput, chatbotContext);
+        if (pendingInterruptIntent.type === "CLOSE_MODAL") {
+          setPendingConfirmation(null);
+          await appendIntentResult(
+            pendingInterruptIntent,
+            "confirmation_interrupted_by_close",
+            {
+              skipConfirmation: true,
+            },
+          );
+          return;
+        }
+
         const confirmationDecision = parseConfirmationDecision(trimmedInput, {
           allowActionEcho: true,
         });
@@ -976,7 +1099,6 @@ export function MainChatbotPanel() {
         return;
       }
 
-      const chatbotContext = createChatbotContextSnapshot();
       const deterministicRoute = routeChatInputDeterministically(trimmedInput, {
         detectIntent: (segment) => detectIntent(segment, chatbotContext),
       });
@@ -1068,6 +1190,12 @@ export function MainChatbotPanel() {
         deterministicRoute.intents.length === 1
           ? deterministicRoute.intents[0]
           : detectIntent(trimmedInput, chatbotContext);
+
+      if (source === "VOICE" && fallbackIntent.type === "UNKNOWN") {
+        discardVoiceNoiseTurn(fallbackIntent);
+        return;
+      }
+
       await appendIntentResult(fallbackIntent, "deterministic_single_fallback");
     } catch {
       const botMessage = createMessage(
@@ -1103,10 +1231,28 @@ export function MainChatbotPanel() {
   };
 
   const handleClearChatMessages = () => {
-    void submitChatRequest({
-      message: "채팅 기록 정리해줘",
-      source: "TEXT",
+    const clearedText = "채팅 기록을 지웠습니다.";
+
+    stopChatbotSpeech();
+    pendingBotMessageIdRef.current = null;
+    setPendingConfirmation(null);
+    setPendingCountryChoice(null);
+    setLastExecutedAction({
+      actionId: "CLEAR_CHAT_MESSAGES",
+      executedAt: new Date().toISOString(),
     });
+
+    if (!speechAnswerEnabled) {
+      setMessages(INITIAL_MESSAGES);
+      return;
+    }
+
+    const botMessage = createMessage("bot", clearedText, undefined, {
+      speechText: clearedText,
+    });
+
+    setMessages([...INITIAL_MESSAGES, botMessage]);
+    void voiceBridge.speakWithPlaybackTracking(botMessage.speechText);
   };
 
   const handleClosePanel = () => {
@@ -1449,6 +1595,8 @@ export function MainChatbotPanel() {
 
         <ChatbotMessageList
           messages={messages}
+          onRelatedVideoPlaybackStateChange={setRelatedVideoPlaybackState}
+          relatedVideoPlaybackRequest={relatedVideoPlaybackRequest}
           onActionClick={handleActionClick}
           messageListRef={messageListRef}
         />

@@ -1,11 +1,25 @@
 "use client";
 
 import { API_BASE_URL } from "@/lib/constants";
+import {
+  CHATBOT_TTS_DEFAULT_VOLUME,
+} from "@/features/main/components/chatbot/tts/chatbot.tts-settings";
+export {
+  CHATBOT_TTS_DEFAULT_VOICE,
+  CHATBOT_TTS_DEFAULT_VOLUME,
+  CHATBOT_TTS_VOICE_OPTIONS,
+  type ChatbotTtsVoiceOption,
+} from "@/features/main/components/chatbot/tts/chatbot.tts-settings";
 
 export type SpeechAdapter = {
   isSupported: () => boolean;
-  speak: (text: string) => Promise<void>;
+  speak: (text: string, options?: SpeechPlaybackOptions) => Promise<void>;
   stop: () => void;
+};
+
+export type SpeechPlaybackOptions = {
+  voice?: string | null;
+  volume?: number | null;
 };
 
 type BrowserWindowWithSpeechSynthesis = Window & {
@@ -20,6 +34,14 @@ function getSpeechSynthesis() {
   return (window as BrowserWindowWithSpeechSynthesis).speechSynthesis ?? null;
 }
 
+function clampVolume(volume: number | null | undefined) {
+  if (typeof volume !== "number" || Number.isNaN(volume)) {
+    return CHATBOT_TTS_DEFAULT_VOLUME;
+  }
+
+  return Math.min(1, Math.max(0, volume));
+}
+
 export class BrowserSpeechAdapter implements SpeechAdapter {
   private activeUtterance: SpeechSynthesisUtterance | null = null;
   private activeResolve: (() => void) | null = null;
@@ -30,7 +52,7 @@ export class BrowserSpeechAdapter implements SpeechAdapter {
     );
   }
 
-  speak(text: string) {
+  speak(text: string, options?: SpeechPlaybackOptions) {
     const speechSynthesis = getSpeechSynthesis();
     if (!speechSynthesis || typeof SpeechSynthesisUtterance === "undefined") {
       console.info("[chatbot][tts] unsupported");
@@ -64,6 +86,7 @@ export class BrowserSpeechAdapter implements SpeechAdapter {
       utterance.lang = "ko-KR";
       utterance.rate = 1;
       utterance.pitch = 1;
+      utterance.volume = clampVolume(options?.volume);
       utterance.onend = finish;
       utterance.onerror = finish;
       speechSynthesis.resume();
@@ -103,7 +126,7 @@ class OpenAiSpeechAdapter implements SpeechAdapter {
     );
   }
 
-  async speak(text: string) {
+  async speak(text: string, options?: SpeechPlaybackOptions) {
     const trimmedText = text.trim();
     if (!trimmedText) {
       console.info("[chatbot][tts] empty_text");
@@ -115,7 +138,7 @@ class OpenAiSpeechAdapter implements SpeechAdapter {
       typeof URL === "undefined" ||
       typeof fetch === "undefined"
     ) {
-      return this.fallbackAdapter.speak(trimmedText);
+      return this.fallbackAdapter.speak(trimmedText, options);
     }
 
     this.stop();
@@ -135,6 +158,7 @@ class OpenAiSpeechAdapter implements SpeechAdapter {
         credentials: "include",
         body: JSON.stringify({
           input: trimmedText,
+          voice: options?.voice || undefined,
         }),
         cache: "no-store",
         signal: abortController.signal,
@@ -155,6 +179,7 @@ class OpenAiSpeechAdapter implements SpeechAdapter {
 
       const objectUrl = URL.createObjectURL(audioBlob);
       const audio = new Audio(objectUrl);
+      audio.volume = clampVolume(options?.volume);
       this.activeAudio = audio;
       this.activeObjectUrl = objectUrl;
 
@@ -182,7 +207,7 @@ class OpenAiSpeechAdapter implements SpeechAdapter {
 
       console.warn("[chatbot][tts] ai_speech_failed_fallback", error);
       this.cleanupActivePlayback();
-      await this.fallbackAdapter.speak(trimmedText);
+      await this.fallbackAdapter.speak(trimmedText, options);
     }
   }
 

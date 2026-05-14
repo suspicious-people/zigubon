@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   Bell,
   ChevronRight,
@@ -13,17 +13,35 @@ import {
   MessageCircleMore,
   Mic,
   Newspaper,
+  Play,
   Settings,
   SlidersHorizontal,
   Sparkles,
+  Square,
   User,
   Volume2,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Switch } from "@/components/ui/form/switch";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/overlay/dialog";
 import { LoginModal } from "@/features/auth/components/LoginModal";
 import { SignupModal } from "@/features/auth/components/SignupModal";
 import { MyPageModal } from "@/features/profile/components/MyPageModal";
+import {
+  CHATBOT_TTS_VOICE_OPTIONS,
+  chatbotSpeechAdapter,
+} from "@/features/main/components/chatbot/tts/chatbot.tts";
+import {
+  fetchChatbotTtsVoiceSettings,
+  updateChatbotTtsVoicePreference,
+} from "@/features/main/components/chatbot/tts/chatbot.tts-settings.api";
+import type { ChatbotTtsVoiceOption } from "@/features/main/components/chatbot/tts/chatbot.tts-settings";
 import { API_BASE_URL } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth-store";
@@ -87,7 +105,7 @@ const MENU_GROUPS: MenuGroup[] = [
   },
   {
     key: "voice",
-    label: "음성",
+    label: "도우미",
     description: "말하기와 답변",
     icon: Mic,
     accentClassName:
@@ -245,6 +263,12 @@ export default function FloatingAuthControls() {
     useState<SettingStatus>("idle");
   const [notificationStatus, setNotificationStatus] =
     useState<SettingStatus>("idle");
+  const [isTestingVoice, setIsTestingVoice] = useState(false);
+  const [isVoiceSettingsOpen, setIsVoiceSettingsOpen] = useState(false);
+  const [voiceOptions, setVoiceOptions] = useState<ChatbotTtsVoiceOption[]>(
+    CHATBOT_TTS_VOICE_OPTIONS,
+  );
+  const [voiceSettingsStatus, setVoiceSettingsStatus] = useState("");
 
   const isLoggedIn = useAuthStore((state) => state.isLoggedIn);
   const signupStep = useAuthStore((state) => state.signupStep);
@@ -255,8 +279,16 @@ export default function FloatingAuthControls() {
   const voiceModeEnabled = useUiStore((state) => state.voiceModeEnabled);
   const setVoiceModeEnabled = useUiStore((state) => state.setVoiceModeEnabled);
   const speechAnswerEnabled = useUiStore((state) => state.speechAnswerEnabled);
+  const chatbotSpeechVoice = useUiStore((state) => state.chatbotSpeechVoice);
+  const chatbotSpeechVolume = useUiStore((state) => state.chatbotSpeechVolume);
   const setSpeechAnswerEnabled = useUiStore(
     (state) => state.setSpeechAnswerEnabled,
+  );
+  const setChatbotSpeechVoice = useUiStore(
+    (state) => state.setChatbotSpeechVoice,
+  );
+  const setChatbotSpeechVolume = useUiStore(
+    (state) => state.setChatbotSpeechVolume,
   );
   const requestSpeechAnswerPreview = useUiStore(
     (state) => state.requestSpeechAnswerPreview,
@@ -275,6 +307,41 @@ export default function FloatingAuthControls() {
   const isSignupModalOpen = isSignupModalActive(activeModal);
   const activeGroupMeta =
     MENU_GROUPS.find((group) => group.key === activeGroup) ?? null;
+  const selectedVoiceOption =
+    voiceOptions.find((voice) => voice.id === chatbotSpeechVoice) ??
+    voiceOptions[0] ??
+    null;
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadVoiceSettings = async () => {
+      try {
+        const settings = await fetchChatbotTtsVoiceSettings();
+        if (cancelled) {
+          return;
+        }
+
+        if (settings.voices.length > 0) {
+          setVoiceOptions(settings.voices);
+        }
+        if (settings.selectedVoiceKey) {
+          setChatbotSpeechVoice(settings.selectedVoiceKey);
+        }
+        setVoiceSettingsStatus("");
+      } catch {
+        if (!cancelled) {
+          setVoiceSettingsStatus("기본 설정 사용 중");
+        }
+      }
+    };
+
+    void loadVoiceSettings();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoggedIn, setChatbotSpeechVoice]);
 
   const closeFloatingMenu = () => {
     setIsMenuVisible(false);
@@ -320,6 +387,57 @@ export default function FloatingAuthControls() {
     if (enabled) {
       requestSpeechAnswerPreview();
     }
+  };
+
+  const handleVoiceTest = async () => {
+    chatbotSpeechAdapter.stop();
+    setIsTestingVoice(true);
+    try {
+      await chatbotSpeechAdapter.speak(
+        "안녕하세요. 지금 선택한 보이스와 볼륨으로 들려드리고 있어요.",
+        {
+          voice: chatbotSpeechVoice,
+          volume: chatbotSpeechVolume,
+        },
+      );
+    } finally {
+      setIsTestingVoice(false);
+    }
+  };
+
+  const handleVoiceTestStop = () => {
+    chatbotSpeechAdapter.stop();
+    setIsTestingVoice(false);
+  };
+
+  const handleVoiceChange = async (voiceKey: string) => {
+    setChatbotSpeechVoice(voiceKey);
+    setVoiceSettingsStatus(isLoggedIn ? "저장 중" : "현재 기기에 저장됨");
+
+    if (!isLoggedIn) {
+      return;
+    }
+
+    try {
+      const settings = await updateChatbotTtsVoicePreference(voiceKey);
+      if (settings.voices.length > 0) {
+        setVoiceOptions(settings.voices);
+      }
+      if (settings.selectedVoiceKey) {
+        setChatbotSpeechVoice(settings.selectedVoiceKey);
+      }
+      setVoiceSettingsStatus("저장됨");
+    } catch {
+      setVoiceSettingsStatus("저장 실패");
+    }
+  };
+
+  const handleVoiceSettingsOpenChange = (open: boolean) => {
+    if (!open) {
+      handleVoiceTestStop();
+    }
+
+    setIsVoiceSettingsOpen(open);
   };
 
   const handleMyPage = () => {
@@ -469,6 +587,12 @@ export default function FloatingAuthControls() {
     return (
       <DetailPanel group={activeGroupMeta}>
         <DetailAction
+          icon={Volume2}
+          label="음성 설정"
+          description="보이스와 음량"
+          onClick={runDetailAction(() => setIsVoiceSettingsOpen(true))}
+        />
+        <DetailAction
           icon={SlidersHorizontal}
           label="마이크 설정"
           description="브라우저 권한 확인"
@@ -611,6 +735,116 @@ export default function FloatingAuthControls() {
         open={isMyPageModalOpen}
         onOpenChange={(open) => (open ? openMyPageModal() : closeModal())}
       />
+      <Dialog
+        open={isVoiceSettingsOpen}
+        onOpenChange={handleVoiceSettingsOpenChange}
+      >
+        <DialogContent
+          className="w-[min(27rem,calc(100vw-2rem))] border border-cyan-100/18 bg-[#071221] p-0 text-white shadow-[0_28px_90px_rgba(2,8,23,0.72)]"
+          overlayClassName="bg-black/45"
+        >
+          <div className="border-b border-white/10 px-5 py-4">
+            <DialogHeader className="gap-1 text-left">
+              <DialogTitle className="text-xl font-bold text-white">
+                음성 설정
+              </DialogTitle>
+              <DialogDescription className="text-sm text-white/55">
+                답변을 읽어줄 목소리와 음량을 조정할 수 있어요.
+              </DialogDescription>
+            </DialogHeader>
+          </div>
+          <div className="space-y-4 px-5 pb-5">
+            <label className="block rounded-2xl border border-white/10 bg-white/[0.045] p-4">
+              <span className="mb-3 flex items-center gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-cyan-100/20 bg-cyan-300/12 text-cyan-100">
+                  <Volume2 className="h-4.5 w-4.5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold text-white/92">
+                    보이스 선택
+                  </span>
+                  <span className="block text-xs text-white/48">
+                    원하는 말투로 답변을 들어보세요.
+                  </span>
+                </span>
+              </span>
+              <select
+                value={chatbotSpeechVoice}
+                onChange={(event) => {
+                  void handleVoiceChange(event.target.value);
+                }}
+                className="h-10 w-full rounded-xl border border-white/12 bg-slate-950/80 px-3 text-sm font-semibold text-white outline-none focus:border-cyan-200/55"
+                aria-label="음성 답변 보이스 선택"
+              >
+                {voiceOptions.map((voice) => (
+                  <option key={voice.id} value={voice.id}>
+                    {voice.label}
+                  </option>
+                ))}
+              </select>
+              <span className="mt-2 block truncate text-xs text-white/45">
+                {selectedVoiceOption?.description}
+              </span>
+              {voiceSettingsStatus ? (
+                <span className="mt-1 block text-xs font-semibold text-cyan-100/65">
+                  {voiceSettingsStatus}
+                </span>
+              ) : null}
+            </label>
+
+            <label className="block rounded-2xl border border-white/10 bg-white/[0.045] p-4">
+              <span className="mb-3 flex items-center justify-between gap-3">
+                <span className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/12 bg-white/8 text-white/76">
+                    <SlidersHorizontal className="h-4.5 w-4.5" />
+                  </span>
+                  <span>
+                    <span className="block text-sm font-semibold text-white/92">
+                      음량
+                    </span>
+                    <span className="block text-xs text-white/48">
+                      소리 테스트와 음성 답변에 적용돼요.
+                    </span>
+                  </span>
+                </span>
+                <span className="rounded-lg border border-white/10 bg-white/7 px-2 py-1 text-[0.6875rem] font-semibold text-white/58">
+                  {Math.round(chatbotSpeechVolume * 100)}%
+                </span>
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={Math.round(chatbotSpeechVolume * 100)}
+                onChange={(event) =>
+                  setChatbotSpeechVolume(Number(event.target.value) / 100)
+                }
+                className="w-full accent-cyan-300"
+                aria-label="음성 답변 음량"
+              />
+            </label>
+
+            <button
+              type="button"
+              onClick={isTestingVoice ? handleVoiceTestStop : handleVoiceTest}
+              className={cn(
+                "flex w-full items-center justify-center gap-2 rounded-2xl border px-4 py-3 text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200/35",
+                isTestingVoice
+                  ? "border-rose-200/30 bg-rose-400/14 text-rose-50 hover:bg-rose-400/20"
+                  : "border-cyan-100/22 bg-cyan-300/14 text-cyan-50 hover:bg-cyan-300/20",
+              )}
+            >
+              {isTestingVoice ? (
+                <Square className="h-4 w-4" />
+              ) : (
+                <Play className="h-4 w-4" />
+              )}
+              {isTestingVoice ? "테스트 중지" : "소리 테스트"}
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

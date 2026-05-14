@@ -83,6 +83,31 @@ def test_keyword_fallback_filters_unrelated_candidates(monkeypatch):
     assert [video.videoId for video in result.videos] == ["direct"]
 
 
+def test_keyword_fallback_returns_up_to_ten_videos(monkeypatch):
+    monkeypatch.setattr(
+        service,
+        "settings",
+        SimpleNamespace(llm_provider="stub", gms_key=""),
+    )
+    monkeypatch.setattr(
+        service,
+        "_search_youtube_videos_with_fallbacks",
+        lambda queries, trace_id=None: [
+            _candidate(f"direct-{index}", f"한국 반도체 수출 회복 뉴스 {index}")
+            for index in range(12)
+        ],
+    )
+
+    result = service.find_issue_related_videos(
+        service.IssueRelatedVideosRequest(issueTitle="한국 반도체 수출 회복"),
+    )
+
+    assert len(result.videos) == 10
+    assert [video.videoId for video in result.videos] == [
+        f"direct-{index}" for index in range(10)
+    ]
+
+
 def test_build_search_queries_starts_with_issue_title():
     request = service.IssueRelatedVideosRequest(issueTitle="  한국 반도체 수출 회복  ")
 

@@ -20,6 +20,8 @@ export type IntentType =
   | "REQUEST_NOTIFICATION_PERMISSION"
   | "READ_TEXT_ALOUD"
   | "CLEAR_CHAT_MESSAGES"
+  | "PLAY_RELATED_VIDEO"
+  | "SHOW_RELATED_VIDEO_LIST"
   | "MAP_VIEW"
   | "GLOBE_VIEW"
   | "RESET_GLOBE_VIEW"
@@ -126,6 +128,16 @@ export type ReadTextAloudIntent = BaseIntent & {
 
 export type ClearChatMessagesIntent = BaseIntent & {
   type: "CLEAR_CHAT_MESSAGES";
+};
+
+export type PlayRelatedVideoIntent = BaseIntent & {
+  type: "PLAY_RELATED_VIDEO";
+  playbackMode: "inline" | "modal" | "close-modal";
+  videoNumber: number | null;
+};
+
+export type ShowRelatedVideoListIntent = BaseIntent & {
+  type: "SHOW_RELATED_VIDEO_LIST";
 };
 
 export type MapViewIntent = BaseIntent & {
@@ -244,6 +256,8 @@ export type ChatIntent =
   | RequestNotificationPermissionIntent
   | ReadTextAloudIntent
   | ClearChatMessagesIntent
+  | PlayRelatedVideoIntent
+  | ShowRelatedVideoListIntent
   | MapViewIntent
   | GlobeViewIntent
   | ResetGlobeViewIntent
