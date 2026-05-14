@@ -19,6 +19,8 @@ public class DatabaseInitConfig {
   private static final String DEVELOPMENT_NEWS_SEED =
     "db/seed/seed-news-runs120-121.sql";
   private static final String DEVELOPMENT_NEWS_SEED_RUN_IDS = "120, 121";
+  private static final String DEVELOPMENT_NEWS_SEED_COMMENT_PREFIX =
+    "-- development-seed-comment:";
 
   @Bean
   @ConditionalOnProperty(
@@ -40,15 +42,27 @@ public class DatabaseInitConfig {
       );
 
       flyway.migrate();
+      int normalizedArticleTitleCount = normalizeArticleTitleTranslationStatuses(
+        jdbcTemplate
+      );
 
       if (shouldLoadDevelopmentNewsSeed(jdbcTemplate)) {
         loadDevelopmentNewsSeed(dataSource);
+        normalizedArticleTitleCount += normalizeArticleTitleTranslationStatuses(
+          jdbcTemplate
+        );
         resetSequenceToMax(jdbcTemplate, "pipeline_runs", "id");
-        log.info("Database init completed with development news seed loaded");
+        log.info(
+          "Database init completed with development news seed loaded, normalizedArticleTitles={}",
+          normalizedArticleTitleCount
+        );
         return;
       }
 
-      log.info("Database init completed without development data loading");
+      log.info(
+        "Database init completed without development data loading, normalizedArticleTitles={}",
+        normalizedArticleTitleCount
+      );
     };
   }
 
@@ -109,8 +123,81 @@ public class DatabaseInitConfig {
 
     ResourceDatabasePopulator populator = new ResourceDatabasePopulator();
     populator.setSqlScriptEncoding("UTF-8");
+    // Article bodies in the seed can contain lines starting with "--".
+    populator.setCommentPrefixes(DEVELOPMENT_NEWS_SEED_COMMENT_PREFIX);
     populator.addScript(seedResource);
     populator.execute(dataSource);
+  }
+
+  private int normalizeArticleTitleTranslationStatuses(
+    JdbcTemplate jdbcTemplate
+  ) {
+    return jdbcTemplate.update(
+      """
+      WITH article_title_translation_quality AS (
+        SELECT
+          id,
+          COALESCE(LOWER(original_language), '') = 'ko'
+            OR original_title ~ '[가-힣]' AS is_korean_original,
+          NULLIF(BTRIM(translated_title_ko), '') IS NOT NULL
+            AND translated_title_ko ~ '[가-힣]'
+            AND translated_title_ko !~ '[ぁ-ゟ゠-ヿ؀-ۿ]'
+            AND (
+              cjk_non_abbreviation_count < 4
+              OR cjk_non_abbreviation_count * 4 < GREATEST(compact_title_length, 1)
+            ) AS has_valid_translation
+        FROM (
+          SELECT
+            id,
+            original_language,
+            original_title,
+            translated_title_ko,
+            LENGTH(
+              REGEXP_REPLACE(
+                REGEXP_REPLACE(COALESCE(translated_title_ko, ''), '[^一-龯]', '', 'g'),
+                '[美中日北]',
+                '',
+                'g'
+              )
+            ) AS cjk_non_abbreviation_count,
+            LENGTH(
+              REGEXP_REPLACE(COALESCE(translated_title_ko, ''), '[[:space:]]+', '', 'g')
+            ) AS compact_title_length
+          FROM articles
+        ) AS article_title_features
+      ),
+      normalized_article_titles AS (
+        SELECT
+          id,
+          CASE
+            WHEN is_korean_original THEN 'SKIPPED'
+            WHEN has_valid_translation THEN 'COMPLETED'
+            ELSE NULL
+          END AS normalized_status
+        FROM article_title_translation_quality
+        WHERE is_korean_original OR has_valid_translation
+      )
+      UPDATE articles
+      SET
+        title_translation_status = normalized_article_titles.normalized_status,
+        title_translation_failure_reason = NULL,
+        title_translation_failure_detail = NULL,
+        title_translation_updated_at = COALESCE(
+          articles.title_translation_updated_at,
+          articles.updated_at,
+          NOW()
+        )
+      FROM normalized_article_titles
+      WHERE articles.id = normalized_article_titles.id
+        AND normalized_article_titles.normalized_status IS NOT NULL
+        AND (
+          articles.title_translation_status IS DISTINCT FROM normalized_article_titles.normalized_status
+          OR articles.title_translation_failure_reason IS NOT NULL
+          OR articles.title_translation_failure_detail IS NOT NULL
+          OR articles.title_translation_updated_at IS NULL
+        )
+      """
+    );
   }
 
   private void resetSequenceToMax(

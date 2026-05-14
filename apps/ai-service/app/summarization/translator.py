@@ -12,7 +12,6 @@ from app.core.config import settings
 
 logger = logging.getLogger("ai_service.translation")
 
-TITLE_TRANSLATION_BATCH_SIZE = 40
 MAX_TRANSLATED_TITLE_CHARS = 180
 JAPANESE_SCRIPT_PATTERN = re.compile(r"[\u3040-\u30ff\u31f0-\u31ff]")
 JAPANESE_CJK_PATTERN = re.compile(r"[\u4e00-\u9fff]")
@@ -60,37 +59,17 @@ def translate_titles_to_ko(items: list[TitleTranslationItem]) -> dict[int, str]:
         return {}
 
     translations: dict[int, str] = {}
-    for offset in range(0, len(candidates), TITLE_TRANSLATION_BATCH_SIZE):
-        batch = candidates[offset : offset + TITLE_TRANSLATION_BATCH_SIZE]
-        translations.update(_request_title_translation_batch_with_item_retry(batch, offset))
-
-    return translations
-
-
-def _request_title_translation_batch_with_item_retry(
-    items: list[TitleTranslationItem],
-    offset: int,
-) -> dict[int, str]:
-    try:
-        return _request_title_translation_batch(items)
-    except Exception as exc:
-        logger.warning(
-            "[translation] title translation batch failed offset=%d size=%d error=%s",
-            offset,
-            len(items),
-            exc,
-        )
-
-    translations: dict[int, str] = {}
-    for item in items:
+    batch_size = max(1, settings.openai_title_translation_batch_size)
+    for offset in range(0, len(candidates), batch_size):
+        batch = candidates[offset : offset + batch_size]
         try:
-            translations.update(_request_title_translation_batch([item]))
+            translations.update(_request_title_translation_batch(batch))
         except Exception as exc:
             logger.warning(
-                "[translation] title translation item failed index=%d language=%s error=%s",
-                item.index,
-                item.language,
-                exc,
+                "[translation] title translation batch skipped offset=%d size=%d error=%s",
+                offset,
+                len(batch),
+                _summarize_exception(exc),
             )
 
     return translations
@@ -99,49 +78,35 @@ def _request_title_translation_batch_with_item_retry(
 def _request_title_translation_batch(
     items: list[TitleTranslationItem],
 ) -> dict[int, str]:
-    errors: list[str] = []
-    for response_format, include_reasoning_effort in (
-        ("json_schema", True),
-        ("json_schema", False),
-        ("json_object", False),
-        ("plain_json", False),
-    ):
-        payload = _build_title_translation_payload(
-            items,
-            response_format=response_format,
-            include_reasoning_effort=include_reasoning_effort,
+    payload = _build_title_translation_payload(items)
+    response_payload = _post_title_translation_payload(payload)
+    content = _extract_message_content(response_payload)
+    translations = _parse_title_translation_content(content, items)
+    if len(translations) < len(items):
+        logger.warning(
+            "[translation] title translation returned partial result size=%d translated=%d missing=%s",
+            len(items),
+            len(translations),
+            ",".join(
+                str(item.index)
+                for item in items
+                if item.index not in translations
+            ),
         )
-        try:
-            response_payload = _post_title_translation_payload(payload)
-            content = _extract_message_content(response_payload)
-            translations = _parse_title_translation_content(content, items)
-            _validate_complete_translation_result(items, translations)
-            return translations
-        except Exception as exc:
-            error = _summarize_exception(exc)
-            errors.append(error)
-            logger.warning(
-                "[translation] title translation request failed variant=%s reasoning_effort=%s size=%d error=%s",
-                response_format,
-                include_reasoning_effort,
-                len(items),
-                error,
-            )
-
-    raise ValueError("title translation request failed: " + " | ".join(errors))
+    return translations
 
 
 def _build_title_translation_payload(
     items: list[TitleTranslationItem],
-    *,
-    response_format: str,
-    include_reasoning_effort: bool,
 ) -> dict[str, object]:
+    min_tokens = max(1, settings.openai_title_translation_min_completion_tokens)
+    max_tokens = max(min_tokens, settings.openai_title_translation_max_completion_tokens)
+    per_item_tokens = max(20, settings.openai_title_translation_completion_tokens_per_item)
     payload: dict[str, object] = {
-        "model": settings.openai_news_summary_repair_model,
-        "max_completion_tokens": max(
-            300,
-            min(1800, 90 * len(items)),
+        "model": settings.openai_title_translation_model,
+        "max_completion_tokens": min(
+            max_tokens,
+            max(min_tokens, per_item_tokens * len(items)),
         ),
         "messages": [
             {
@@ -153,6 +118,7 @@ def _build_title_translation_payload(
                     "일본어, 중국어, 아랍어 문자를 남기지 말고 한자 약어는 한국어로 풀어 쓰세요. "
                     "예: 美는 미국, 中은 중국, 日은 일본, 北은 북한으로 씁니다. "
                     "내용을 요약하거나 새로운 사실을 추가하지 말고, 원제의 핵심 의미를 유지하세요. "
+                    "확실히 번역 가능한 항목만 translations 배열에 담으세요. "
                     "반드시 {\"translations\":[{\"index\":0,\"title_ko\":\"...\"}]} 형태의 JSON 객체만 반환하세요."
                 ),
             },
@@ -173,20 +139,15 @@ def _build_title_translation_payload(
                 ),
             },
         ],
-    }
-
-    if include_reasoning_effort:
-        payload["reasoning_effort"] = (
-            settings.openai_news_summary_repair_reasoning_effort
-        )
-
-    if response_format == "json_schema":
-        payload["response_format"] = {
+        "response_format": {
             "type": "json_schema",
             "json_schema": _title_translation_response_schema(),
-        }
-    elif response_format == "json_object":
-        payload["response_format"] = {"type": "json_object"}
+        },
+    }
+
+    reasoning_effort = settings.openai_title_translation_reasoning_effort.strip()
+    if reasoning_effort:
+        payload["reasoning_effort"] = reasoning_effort
 
     return payload
 
@@ -262,22 +223,6 @@ def _parse_title_translation_content(
             result[index] = title
 
     return result
-
-
-def _validate_complete_translation_result(
-    items: list[TitleTranslationItem],
-    translations: dict[int, str],
-) -> None:
-    missing_indexes = [
-        item.index
-        for item in items
-        if item.index not in translations
-    ]
-    if missing_indexes:
-        raise ValueError(
-            "translation response missing valid indexes="
-            + ",".join(str(index) for index in missing_indexes)
-        )
 
 
 def _summarize_exception(exc: Exception) -> str:

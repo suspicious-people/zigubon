@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from dataclasses import replace
 
+from app.collection.models import Article
+from app.db.repos import article_repo
 from app.summarization import translator
 from app.summarization.translator import (
     TitleTranslationItem,
@@ -51,6 +54,63 @@ def test_translate_titles_to_ko_requests_only_non_korean_titles(monkeypatch):
         2: "번역된 제목 2",
         3: "번역된 제목 3",
     }
+
+
+def test_translate_titles_to_ko_calls_api_once_for_40_item_batch(monkeypatch):
+    monkeypatch.setattr(
+        translator,
+        "settings",
+        replace(
+            translator.settings,
+            llm_provider="openai",
+            gms_key="test-key",
+            openai_title_translation_batch_size=40,
+        ),
+    )
+    calls: list[list[int]] = []
+
+    def fake_post_title_translation_payload(
+        payload: dict[str, object],
+    ) -> dict[str, object]:
+        items = json.loads(payload["messages"][1]["content"])["items"]
+        indexes = [item["index"] for item in items]
+        calls.append(indexes)
+        return {
+            "choices": [
+                {
+                    "message": {
+                        "content": json.dumps(
+                            {
+                                "translations": [
+                                    {
+                                        "index": index,
+                                        "title_ko": f"번역된 제목 {index}",
+                                    }
+                                    for index in indexes
+                                ]
+                            },
+                            ensure_ascii=False,
+                        )
+                    }
+                }
+            ]
+        }
+
+    monkeypatch.setattr(
+        translator,
+        "_post_title_translation_payload",
+        fake_post_title_translation_payload,
+    )
+
+    result = translate_titles_to_ko(
+        [
+            TitleTranslationItem(index, f"Oil price headline {index}", "en")
+            for index in range(40)
+        ]
+    )
+
+    assert calls == [list(range(40))]
+    assert len(result) == 40
 
 
 def test_translate_titles_to_ko_skips_when_llm_unavailable(monkeypatch):
@@ -171,15 +231,13 @@ def test_parse_title_translation_content_rejects_dense_cjk_leftovers():
     }
 
 
-def test_title_translation_batch_retries_with_more_compatible_payload(monkeypatch):
+def test_title_translation_batch_uses_single_structured_payload(monkeypatch):
     calls: list[dict[str, object]] = []
 
     def fake_post_title_translation_payload(
         payload: dict[str, object],
     ) -> dict[str, object]:
         calls.append(payload)
-        if len(calls) < 3:
-            raise RuntimeError("unsupported option")
         return {
             "choices": [
                 {
@@ -211,21 +269,95 @@ def test_title_translation_batch_retries_with_more_compatible_payload(monkeypatc
     )
 
     assert result == {1: "국제 유가 상승"}
+    assert len(calls) == 1
     assert calls[0]["response_format"] == {
         "type": "json_schema",
         "json_schema": translator._title_translation_response_schema(),
     }
     assert "reasoning_effort" in calls[0]
-    assert calls[1]["response_format"] == {
-        "type": "json_schema",
-        "json_schema": translator._title_translation_response_schema(),
-    }
-    assert "reasoning_effort" not in calls[1]
-    assert calls[2]["response_format"] == {"type": "json_object"}
-    assert "reasoning_effort" not in calls[2]
 
 
-def test_translate_titles_to_ko_retries_invalid_batch_items(monkeypatch):
+def test_translate_titles_to_ko_does_not_retry_invalid_json(monkeypatch):
+    monkeypatch.setattr(
+        translator,
+        "settings",
+        replace(translator.settings, llm_provider="openai", gms_key="test-key"),
+    )
+    calls = 0
+
+    def fake_post_title_translation_payload(
+        payload: dict[str, object],
+    ) -> dict[str, object]:
+        nonlocal calls
+        calls += 1
+        return {
+            "choices": [
+                {
+                    "message": {
+                        "content": "{not json",
+                    }
+                }
+            ]
+        }
+
+    monkeypatch.setattr(
+        translator,
+        "_post_title_translation_payload",
+        fake_post_title_translation_payload,
+    )
+
+    result = translate_titles_to_ko(
+        [
+            TitleTranslationItem(1, "Oil prices rise", "en"),
+            TitleTranslationItem(2, "Stocks fall", "en"),
+        ]
+    )
+
+    assert result == {}
+    assert calls == 1
+
+
+def test_translate_titles_to_ko_does_not_retry_empty_content(monkeypatch):
+    monkeypatch.setattr(
+        translator,
+        "settings",
+        replace(translator.settings, llm_provider="openai", gms_key="test-key"),
+    )
+    calls = 0
+
+    def fake_post_title_translation_payload(
+        payload: dict[str, object],
+    ) -> dict[str, object]:
+        nonlocal calls
+        calls += 1
+        return {
+            "choices": [
+                {
+                    "message": {
+                        "content": "",
+                    }
+                }
+            ]
+        }
+
+    monkeypatch.setattr(
+        translator,
+        "_post_title_translation_payload",
+        fake_post_title_translation_payload,
+    )
+
+    result = translate_titles_to_ko(
+        [
+            TitleTranslationItem(1, "Oil prices rise", "en"),
+            TitleTranslationItem(2, "Stocks fall", "en"),
+        ]
+    )
+
+    assert result == {}
+    assert calls == 1
+
+
+def test_translate_titles_to_ko_keeps_partial_batch_without_item_retry(monkeypatch):
     monkeypatch.setattr(
         translator,
         "settings",
@@ -239,31 +371,16 @@ def test_translate_titles_to_ko_retries_invalid_batch_items(monkeypatch):
         items = json.loads(payload["messages"][1]["content"])["items"]
         indexes = [item["index"] for item in items]
         calls.append(indexes)
-        if indexes == [1, 2]:
-            translations = [
-                {
-                    "index": 1,
-                    "title_ko": "혼다 전동 어시스트 자전거 시스템 확대",
-                },
-                {
-                    "index": 2,
-                    "title_ko": "알아흘리 충격 소식: با مواجهة التعاون",
-                },
-            ]
-        elif indexes == [1]:
-            translations = [
-                {
-                    "index": 1,
-                    "title_ko": "혼다 전동 어시스트 자전거 시스템 확대",
-                }
-            ]
-        else:
-            translations = [
-                {
-                    "index": 2,
-                    "title_ko": "알아흘리, 알타아원전 앞두고 충격 소식",
-                }
-            ]
+        translations = [
+            {
+                "index": 1,
+                "title_ko": "혼다 전동 어시스트 자전거 시스템 확대",
+            },
+            {
+                "index": 2,
+                "title_ko": "알아흘리 충격 소식: با مواجهة التعاون",
+            },
+        ]
         return {
             "choices": [
                 {
@@ -292,10 +409,38 @@ def test_translate_titles_to_ko_retries_invalid_batch_items(monkeypatch):
 
     assert result == {
         1: "혼다 전동 어시스트 자전거 시스템 확대",
-        2: "알아흘리, 알타아원전 앞두고 충격 소식",
     }
-    assert [1, 2] in calls
-    assert [2] in calls
+    assert calls == [[1, 2]]
+
+
+def test_translate_article_titles_skips_inline_translation_by_default(monkeypatch):
+    monkeypatch.setattr(
+        article_repo,
+        "settings",
+        replace(article_repo.settings, article_title_translation_inline_enabled=False),
+    )
+
+    def fail_translate_titles_to_ko(items):
+        raise AssertionError("inline translation should be disabled")
+
+    monkeypatch.setattr(
+        article_repo,
+        "translate_titles_to_ko",
+        fail_translate_titles_to_ko,
+    )
+
+    article = _article(title="Oil prices rise", language="en")
+
+    result = article_repo._translate_article_titles([article])
+    metadata = article_repo._title_translation_metadata(article, None)
+
+    assert result == {}
+    assert metadata == (
+        article_repo.TITLE_TRANSLATION_PENDING,
+        None,
+        None,
+        None,
+    )
 
 
 def test_backfill_article_title_translations_updates_existing_rows(monkeypatch):
@@ -334,6 +479,17 @@ def test_backfill_article_title_translations_updates_existing_rows(monkeypatch):
         "update_article_translated_titles",
         fake_update,
     )
+    captured_failures: list[str] = []
+
+    def fake_mark_failures(article_ids: list[str]) -> int:
+        captured_failures.extend(article_ids)
+        return len(article_ids)
+
+    monkeypatch.setattr(
+        title_backfill,
+        "mark_article_title_translation_failures",
+        fake_mark_failures,
+    )
 
     updated = title_backfill.backfill_article_title_translations(limit=20)
 
@@ -342,3 +498,91 @@ def test_backfill_article_title_translations_updates_existing_rows(monkeypatch):
         "article-ja": "포피 플레이타임 의류 2탄 출시",
         "article-ar": "국제 유가 상승",
     }
+    assert captured_failures == []
+
+
+def test_backfill_article_title_translations_caps_requested_limit(monkeypatch):
+    monkeypatch.setattr(
+        title_backfill,
+        "settings",
+        replace(title_backfill.settings, article_title_translation_max_items_per_run=10),
+    )
+    captured_limits: list[int] = []
+
+    def fake_find_articles_missing_translated_titles(limit: int):
+        captured_limits.append(limit)
+        return []
+
+    monkeypatch.setattr(
+        title_backfill,
+        "find_articles_missing_translated_titles",
+        fake_find_articles_missing_translated_titles,
+    )
+
+    updated = title_backfill.backfill_article_title_translations(limit=50)
+
+    assert updated == 0
+    assert captured_limits == [10]
+
+
+def test_backfill_article_title_translations_marks_untranslated_rows_failed(monkeypatch):
+    monkeypatch.setattr(
+        title_backfill,
+        "find_articles_missing_translated_titles",
+        lambda limit: [
+            {
+                "id": "article-ja",
+                "title": "『Poppy Playtime』アパレル第2弾が登場",
+                "language": "ja",
+            },
+            {
+                "id": "article-ar",
+                "title": "أسعار النفط ترتفع",
+                "language": "ar",
+            },
+        ],
+    )
+    monkeypatch.setattr(
+        title_backfill,
+        "translate_titles_to_ko",
+        lambda items: {
+            0: "포피 플레이타임 의류 2탄 출시",
+        },
+    )
+    monkeypatch.setattr(
+        title_backfill,
+        "update_article_translated_titles",
+        lambda translations: len(translations),
+    )
+    captured_failures: list[str] = []
+
+    def fake_mark_failures(article_ids: list[str]) -> int:
+        captured_failures.extend(article_ids)
+        return len(article_ids)
+
+    monkeypatch.setattr(
+        title_backfill,
+        "mark_article_title_translation_failures",
+        fake_mark_failures,
+    )
+
+    updated = title_backfill.backfill_article_title_translations(limit=20)
+
+    assert updated == 1
+    assert captured_failures == ["article-ar"]
+
+
+def _article(title: str, language: str) -> Article:
+    now = datetime(2026, 5, 14, 12, 0, 0)
+    return Article(
+        title=title,
+        content=f"{title} content",
+        url=f"https://example.com/{language}/{abs(hash(title))}",
+        category="경제",
+        published_at=now,
+        collected_at=now,
+        source_name="GNews",
+        country="United States",
+        country_code="USA",
+        lang=language,
+    )

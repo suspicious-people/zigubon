@@ -30,6 +30,8 @@ MAX_TITLE_CHARS = 260
 MAX_SUMMARY_CHARS = 420
 MAX_BACKGROUND_CHARS = 1300
 BACKGROUND_BLOCK_COUNT = 3
+DETERMINISTIC_RELEVANCE_MIN_SCORE = 0.35
+SIMILARITY_STOPWORDS = {"기사", "관련", "대한", "있다", "했다", "한다"}
 BACKGROUND_STAGE_NAMES = (
     "배경",
     "전개",
@@ -882,6 +884,13 @@ def _filter_relevant_prompt_articles(
     if not candidate_articles:
         raise NewsSummaryServiceError("No prompt articles are available.")
 
+    if not settings.news_summary_relevance_llm_enabled:
+        return _select_deterministic_prompt_articles(
+            request_payload,
+            candidate_articles,
+            trace_id=trace_id,
+        )
+
     warnings = ["article_relevance_llm_checked"]
     relevant_candidates: list[RelevantArticleCandidate] = []
     checked_count = 0
@@ -984,6 +993,63 @@ def _filter_relevant_prompt_articles(
     return summary_articles, warnings
 
 
+def _select_deterministic_prompt_articles(
+    request_payload: NewsSummaryRequest,
+    candidate_articles: list[NewsSummaryArticlePayload],
+    trace_id: str | None = None,
+) -> tuple[list[NewsSummaryArticlePayload], list[str]]:
+    warnings = ["article_relevance_deterministic"]
+    scored_candidates = [
+        RelevantArticleCandidate(
+            article=article,
+            confidence=_deterministic_relevance_score(
+                request_payload,
+                article,
+                rank=index,
+            ),
+            connection_type="lexical_or_rank",
+            reason="deterministic preselection",
+        )
+        for index, article in enumerate(candidate_articles)
+    ]
+    relevant_candidates = [
+        candidate
+        for candidate in scored_candidates
+        if candidate.confidence >= DETERMINISTIC_RELEVANCE_MIN_SCORE
+    ]
+    if relevant_candidates:
+        if len(relevant_candidates) < len(scored_candidates):
+            warnings.append("irrelevant_articles_removed")
+    else:
+        relevant_candidates = scored_candidates[:MAX_SUMMARY_ARTICLES_FOR_PROMPT]
+        warnings.append("deterministic_relevance_fallback")
+
+    selected_candidates = _select_diverse_relevant_articles(relevant_candidates)
+    if len(selected_candidates) < len(relevant_candidates):
+        warnings.append("summary_article_limit_applied")
+
+    summary_articles = [
+        candidate.article.model_copy(
+            update={
+                "content": _extract_issue_relevant_snippet(
+                    request_payload,
+                    candidate.article,
+                )
+            }
+        )
+        for candidate in selected_candidates
+    ]
+    logger.info(
+        "[summary][%s] deterministic_relevance_done issue_id=%s candidates=%s relevant=%s selected=%s",
+        trace_id or "-",
+        request_payload.issue_id,
+        len(candidate_articles),
+        len(relevant_candidates),
+        len(summary_articles),
+    )
+    return summary_articles, warnings
+
+
 def _request_article_relevance_decisions(
     request_payload: NewsSummaryRequest,
     prompt_articles: list[NewsSummaryArticlePayload],
@@ -1063,12 +1129,55 @@ def _mmr_score(
 
 
 def _article_similarity_tokens(article: NewsSummaryArticlePayload) -> set[str]:
-    text = f"{article.title} {article.content or ''}".lower()
+    return _text_similarity_tokens(f"{article.title} {article.content or ''}")
+
+
+def _issue_similarity_tokens(request_payload: NewsSummaryRequest) -> set[str]:
+    return _text_similarity_tokens(
+        " ".join(
+            [
+                request_payload.title,
+                " ".join(request_payload.keywords),
+                request_payload.country_name or "",
+                request_payload.country_code or "",
+            ]
+        )
+    )
+
+
+def _text_similarity_tokens(value: str) -> set[str]:
     return {
         token
-        for token in re.findall(r"[0-9a-zA-Z가-힣]{2,}", text)
-        if token not in {"기사", "관련", "대한", "있다", "했다", "한다"}
+        for token in re.findall(r"[0-9a-zA-Z가-힣]{2,}", str(value or "").lower())
+        if token not in SIMILARITY_STOPWORDS
     }
+
+
+def _deterministic_relevance_score(
+    request_payload: NewsSummaryRequest,
+    article: NewsSummaryArticlePayload,
+    rank: int,
+) -> float:
+    issue_tokens = _issue_similarity_tokens(request_payload)
+    article_tokens = _article_similarity_tokens(article)
+    title_tokens = _text_similarity_tokens(article.title)
+    keyword_tokens = _text_similarity_tokens(" ".join(request_payload.keywords))
+    overlap = len(issue_tokens & article_tokens)
+    keyword_overlap = len(keyword_tokens & article_tokens)
+    title_overlap = len(issue_tokens & title_tokens)
+    rank_score = 1.0 / (rank + 1)
+
+    if overlap == 0 and keyword_overlap == 0:
+        return 0.18 * rank_score
+
+    return min(
+        1.0,
+        0.48
+        + 0.08 * min(overlap, 5)
+        + 0.08 * min(keyword_overlap, 3)
+        + 0.05 * min(title_overlap, 3)
+        + 0.08 * rank_score,
+    )
 
 
 def _jaccard_similarity(left: set[str], right: set[str]) -> float:
@@ -1122,10 +1231,7 @@ def _extract_issue_relevant_snippet(
 
 
 def _snippet_overlap_score(sentence: str, issue_tokens: set[str]) -> int:
-    sentence_tokens = {
-        token
-        for token in re.findall(r"[0-9a-zA-Z가-힣]{2,}", sentence.lower())
-    }
+    sentence_tokens = _text_similarity_tokens(sentence)
     return len(sentence_tokens & issue_tokens)
 
 

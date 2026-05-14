@@ -36,6 +36,46 @@ def find_display_issue_summary_candidates(
             WHERE issues.pipeline_run_id = %s
               AND issues.issue_type = 'ROOT'
               AND countries.is_active = TRUE
+        ),
+        display_roots AS (
+            SELECT
+                id,
+                issue_type,
+                title_ko,
+                article_count,
+                hot_score,
+                country_code,
+                country_name,
+                country_rank
+            FROM ranked_roots
+            WHERE country_rank <= %s
+        ),
+        summary_candidates AS (
+            SELECT
+                id,
+                issue_type,
+                title_ko,
+                article_count,
+                hot_score,
+                country_code,
+                country_name,
+                country_rank,
+                0 AS issue_type_rank
+            FROM display_roots
+            UNION ALL
+            SELECT
+                child_issues.id,
+                child_issues.issue_type,
+                child_issues.title_ko,
+                child_issues.article_count,
+                child_issues.hot_score,
+                display_roots.country_code,
+                display_roots.country_name,
+                display_roots.country_rank,
+                1 AS issue_type_rank
+            FROM issues child_issues
+            JOIN display_roots ON display_roots.id = child_issues.parent_id
+            WHERE child_issues.issue_type = 'SUB'
         )
         SELECT
             id,
@@ -45,9 +85,8 @@ def find_display_issue_summary_candidates(
             hot_score,
             country_code,
             country_name
-        FROM ranked_roots
-        WHERE country_rank <= %s
-        ORDER BY country_code, country_rank, hot_score DESC
+        FROM summary_candidates
+        ORDER BY country_code, country_rank, issue_type_rank, hot_score DESC
     """
 
     with get_connection() as conn:

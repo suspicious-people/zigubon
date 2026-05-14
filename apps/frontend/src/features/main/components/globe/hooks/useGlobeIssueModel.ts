@@ -74,20 +74,40 @@ function isUuid(value: string | null | undefined) {
   return Boolean(value && UUID_PATTERN.test(value));
 }
 
-function hasReadyStoredSummary(issue: IssueData) {
+type SummaryGenerationTarget = Pick<
+  IssueData | SubIssueData,
+  "background" | "summary" | "summaryArticles" | "summaryStatus"
+>;
+
+function hasReadyStoredSummary(
+  target: SummaryGenerationTarget,
+  requiresBackground: boolean,
+) {
+  if (target.summaryStatus) {
+    return (
+      target.summaryStatus.status === "READY" &&
+      (!requiresBackground || Boolean(target.background?.trim()))
+    );
+  }
+
+  const summary = target.summary?.trim() ?? "";
   return (
-    issue.summary.trim() !== PENDING_SUMMARY_TEXT &&
-    Boolean(issue.background?.trim()) &&
-    Boolean(issue.summaryArticles?.length)
+    summary !== "" &&
+    summary !== PENDING_SUMMARY_TEXT &&
+    (!requiresBackground || Boolean(target.background?.trim())) &&
+    Boolean(target.summaryArticles?.length)
   );
 }
 
-function shouldRequestIssueSummaryGeneration(issue: IssueData) {
-  if (hasReadyStoredSummary(issue)) {
+function shouldRequestIssueSummaryGeneration(
+  target: SummaryGenerationTarget,
+  requiresBackground: boolean,
+) {
+  if (hasReadyStoredSummary(target, requiresBackground)) {
     return false;
   }
 
-  const summaryStatus = issue.summaryStatus;
+  const summaryStatus = target.summaryStatus;
   if (!summaryStatus) {
     return true;
   }
@@ -410,17 +430,19 @@ export function useGlobeIssueModel({
   }, [selectedIssue, selectedSubIssueId]);
 
   useEffect(() => {
+    const summaryTarget = selectedSubIssue ?? selectedIssue;
+    const requiresBackground = !selectedSubIssue;
+
     if (
       !selectedCountryIso ||
-      !selectedIssue ||
-      selectedSubIssue ||
-      !isUuid(selectedIssue.id) ||
-      !shouldRequestIssueSummaryGeneration(selectedIssue)
+      !summaryTarget ||
+      !isUuid(summaryTarget.id) ||
+      !shouldRequestIssueSummaryGeneration(summaryTarget, requiresBackground)
     ) {
       return;
     }
 
-    const requestKey = `${selectedCountryIso}:${selectedIssue.id}:${selectedDateTimeIso ?? "latest"}`;
+    const requestKey = `${selectedCountryIso}:${summaryTarget.id}:${selectedDateTimeIso ?? "latest"}`;
     if (requestedSummaryIssueIdSetRef.current.has(requestKey)) {
       return;
     }
@@ -428,16 +450,16 @@ export function useGlobeIssueModel({
     requestedSummaryIssueIdSetRef.current.add(requestKey);
     setIssueSummaryGenerationStateByIssueId((previousState) => ({
       ...previousState,
-      [selectedIssue.id]: { status: "loading" },
+      [summaryTarget.id]: { status: "loading" },
     }));
 
-    fetchIssueSummaryGeneration(selectedIssue.id)
+    fetchIssueSummaryGeneration(summaryTarget.id)
       .then((response) => {
         if (!isMountedRef.current) return;
         if (!response.success) {
           setIssueSummaryGenerationStateByIssueId((previousState) => ({
             ...previousState,
-            [selectedIssue.id]: {
+            [summaryTarget.id]: {
               status: "failed",
               code: response.error?.code,
               message: response.error?.message,
@@ -448,7 +470,7 @@ export function useGlobeIssueModel({
 
         setIssueSummaryGenerationStateByIssueId((previousState) => ({
           ...previousState,
-          [selectedIssue.id]: { status: "idle" },
+          [summaryTarget.id]: { status: "idle" },
         }));
         requestCountryIssueFeed(selectedCountryIso, { force: true });
       })
@@ -457,7 +479,7 @@ export function useGlobeIssueModel({
         const apiError = parseApiError(error);
         setIssueSummaryGenerationStateByIssueId((previousState) => ({
           ...previousState,
-          [selectedIssue.id]: {
+          [summaryTarget.id]: {
             status: "failed",
             code: apiError.code,
             message: apiError.message,
@@ -541,11 +563,12 @@ export function useGlobeIssueModel({
 
   const panelSummaryGenerationState =
     useMemo<IssueSummaryGenerationState>(() => {
-      if (!selectedIssue || selectedSubIssue) {
+      const summaryTargetId = selectedSubIssue?.id ?? selectedIssue?.id;
+      if (!summaryTargetId) {
         return { status: "idle" };
       }
       return (
-        issueSummaryGenerationStateByIssueId[selectedIssue.id] ?? {
+        issueSummaryGenerationStateByIssueId[summaryTargetId] ?? {
           status: "idle",
         }
       );

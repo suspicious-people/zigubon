@@ -21,6 +21,7 @@ import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.Countr
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueArticleRow;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueRow;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.PipelineRunRow;
+import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.SubIssueRow;
 
 class CountryIssueFeedServiceTest {
 
@@ -195,6 +196,146 @@ class CountryIssueFeedServiceTest {
       .isZero();
     assertThat(response.issues().getFirst().summaryStatus().usedArticleCount())
       .isZero();
+  }
+
+  @Test
+  void subIssuePendingSummaryStatusStaysPendingBecauseSummaryIsGenerationTarget() {
+    UUID issueId = UUID.randomUUID();
+    UUID subIssueId = UUID.randomUUID();
+    OffsetDateTime runAt = OffsetDateTime.parse("2026-05-12T20:00:00+09:00");
+
+    when(repository.findCountryByIso3("USA"))
+      .thenReturn(Optional.of(new CountryRow(3L, "USA")));
+    when(repository.findLatestDisplayablePipelineRunForCountry(3L))
+      .thenReturn(Optional.of(new PipelineRunRow(32L, runAt)));
+    when(repository.findTopIssues(3L, 32L, PROMPT_VERSION))
+      .thenReturn(
+        List.of(
+          new IssueRow(
+            issueId,
+            "미국 선거 제도 논쟁",
+            "상위 요약",
+            "상위 배경",
+            BigDecimal.valueOf(89),
+            "READY",
+            PROMPT_VERSION,
+            null,
+            null,
+            3,
+            1
+          )
+        )
+      );
+    when(repository.findSubIssues(List.of(issueId), PROMPT_VERSION))
+      .thenReturn(
+        List.of(
+          new SubIssueRow(
+            subIssueId,
+            issueId,
+            "우편투표 세부 쟁점",
+            null,
+            null,
+            BigDecimal.valueOf(71),
+            "PENDING",
+            null,
+            null,
+            null,
+            2,
+            0
+          )
+        )
+      );
+    when(repository.findIssueSummaryArticles(List.of(issueId))).thenReturn(List.of());
+    when(repository.findSubIssueSummaryArticles(List.of(subIssueId)))
+      .thenReturn(List.of());
+
+    CountryIssueFeedResponse response = service.getCountryIssueFeed(
+      "USA",
+      null,
+      null
+    );
+
+    assertThat(response.issues().getFirst().subIssues()).hasSize(1);
+    assertThat(
+      response.issues().getFirst().subIssues().getFirst().summaryStatus().status()
+    )
+      .isEqualTo("PENDING");
+    assertThat(
+      response
+        .issues()
+        .getFirst()
+        .subIssues()
+        .getFirst()
+        .summaryStatus()
+        .sourceArticleCount()
+    )
+      .isEqualTo(2);
+  }
+
+  @Test
+  void subIssueReadySummaryDoesNotRequireBackgroundKnowledge() {
+    UUID issueId = UUID.randomUUID();
+    UUID subIssueId = UUID.randomUUID();
+    OffsetDateTime runAt = OffsetDateTime.parse("2026-05-12T21:00:00+09:00");
+
+    when(repository.findCountryByIso3("USA"))
+      .thenReturn(Optional.of(new CountryRow(3L, "USA")));
+    when(repository.findLatestDisplayablePipelineRunForCountry(3L))
+      .thenReturn(Optional.of(new PipelineRunRow(33L, runAt)));
+    when(repository.findTopIssues(3L, 33L, PROMPT_VERSION))
+      .thenReturn(
+        List.of(
+          new IssueRow(
+            issueId,
+            "미국 선거 제도 논쟁",
+            "상위 요약",
+            "상위 배경",
+            BigDecimal.valueOf(89),
+            "READY",
+            PROMPT_VERSION,
+            null,
+            null,
+            3,
+            1
+          )
+        )
+      );
+    when(repository.findSubIssues(List.of(issueId), PROMPT_VERSION))
+      .thenReturn(
+        List.of(
+          new SubIssueRow(
+            subIssueId,
+            issueId,
+            "우편투표 세부 쟁점",
+            "우편투표 절차와 검증 방식을 둘러싼 논쟁이 이어지고 있어요.",
+            null,
+            BigDecimal.valueOf(71),
+            "READY",
+            PROMPT_VERSION,
+            null,
+            null,
+            2,
+            1
+          )
+        )
+      );
+    when(repository.findIssueSummaryArticles(List.of(issueId))).thenReturn(List.of());
+    when(repository.findSubIssueSummaryArticles(List.of(subIssueId)))
+      .thenReturn(List.of());
+
+    CountryIssueFeedResponse response = service.getCountryIssueFeed(
+      "USA",
+      null,
+      null
+    );
+
+    assertThat(response.issues().getFirst().subIssues()).hasSize(1);
+    assertThat(
+      response.issues().getFirst().subIssues().getFirst().summaryStatus().status()
+    )
+      .isEqualTo("READY");
+    assertThat(response.issues().getFirst().subIssues().getFirst().background())
+      .isNull();
   }
 
   @Test

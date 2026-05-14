@@ -256,14 +256,14 @@ function getArticleEmptyStateFromReason(
   isSubIssue: boolean,
 ) {
   if (
-    isSubIssue ||
     summaryStatus?.status === "UNSUPPORTED" ||
     reason === "ISSUE_SUMMARY_UNSUPPORTED_ISSUE_TYPE"
   ) {
     return {
-      title: "서브이슈 기사 근거는 아직 준비 전입니다.",
-      message:
-        "현재 기사 검증과 배경지식 생성은 상위 이슈를 기준으로 먼저 수행됩니다.",
+      title: isSubIssue
+        ? "이 항목의 요약 상태를 확인할 수 없습니다."
+        : "요약 근거 생성을 지원하지 않습니다.",
+      message: "현재 이 항목은 자동 요약 생성 대상에 포함되지 않습니다.",
     };
   }
 

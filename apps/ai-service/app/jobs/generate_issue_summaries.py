@@ -68,7 +68,7 @@ def generate_pipeline_summaries(pipeline_run_id: int) -> IssueSummaryPipelineRep
                 failed += 1
                 continue
 
-            if _is_reusable_summary(issue_id, source_article_ids):
+            if _is_reusable_summary(candidate["issue_type"], issue_id, source_article_ids):
                 skipped += 1
                 continue
 
@@ -148,13 +148,18 @@ def _failure_reason_from_summary_error(exc: NewsSummaryServiceError) -> str:
     return REASON_AI_ERROR
 
 
-def _is_reusable_summary(issue_id: str, source_article_ids: list[str]) -> bool:
+def _is_reusable_summary(
+    issue_type: str,
+    issue_id: str,
+    source_article_ids: list[str],
+) -> bool:
     state = find_issue_summary_state(issue_id)
+    requires_background = issue_type != "SUB"
     if (
         state is None
         or state["status"] != "READY"
         or not state["has_summary"]
-        or not state["has_background"]
+        or (requires_background and not state["has_background"])
         or state["prompt_version"] != NEWS_SUMMARY_PROMPT_VERSION
     ):
         return False

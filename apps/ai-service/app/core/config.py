@@ -135,6 +135,38 @@ class Settings:
         "OPENAI_NEWS_SUMMARY_REPAIR_REASONING_EFFORT",
         "minimal",
     )
+    openai_title_translation_model: str = os.getenv(
+        "OPENAI_TITLE_TRANSLATION_MODEL",
+        os.getenv(
+            "OPENAI_NEWS_SUMMARY_REPAIR_MODEL",
+            os.getenv("OPENAI_INTENT_MODEL", os.getenv("OPENAI_MODEL", "gpt-5-nano")),
+        ),
+    )
+    openai_title_translation_batch_size: int = int(
+        os.getenv("OPENAI_TITLE_TRANSLATION_BATCH_SIZE", "25")
+    )
+    article_title_translation_max_items_per_run: int = int(
+        os.getenv("ARTICLE_TITLE_TRANSLATION_MAX_ITEMS_PER_RUN", "100")
+    )
+    openai_title_translation_min_completion_tokens: int = int(
+        os.getenv("OPENAI_TITLE_TRANSLATION_MIN_COMPLETION_TOKENS", "300")
+    )
+    openai_title_translation_max_completion_tokens: int = int(
+        os.getenv("OPENAI_TITLE_TRANSLATION_MAX_COMPLETION_TOKENS", "1600")
+    )
+    openai_title_translation_completion_tokens_per_item: int = int(
+        os.getenv("OPENAI_TITLE_TRANSLATION_COMPLETION_TOKENS_PER_ITEM", "60")
+    )
+    openai_title_translation_reasoning_effort: str = os.getenv(
+        "OPENAI_TITLE_TRANSLATION_REASONING_EFFORT",
+        "minimal",
+    )
+    article_title_translation_inline_enabled: bool = (
+        os.getenv("ARTICLE_TITLE_TRANSLATION_INLINE_ENABLED", "false").lower() == "true"
+    )
+    article_title_translation_retry_failed: bool = (
+        os.getenv("ARTICLE_TITLE_TRANSLATION_RETRY_FAILED", "false").lower() == "true"
+    )
     openai_news_summary_relevance_model: str = os.getenv(
         "OPENAI_NEWS_SUMMARY_RELEVANCE_MODEL",
         os.getenv(
@@ -162,6 +194,9 @@ class Settings:
     openai_news_summary_relevance_review_reasoning_effort: str = os.getenv(
         "OPENAI_NEWS_SUMMARY_RELEVANCE_REVIEW_REASONING_EFFORT",
         "minimal",
+    )
+    news_summary_relevance_llm_enabled: bool = (
+        os.getenv("NEWS_SUMMARY_RELEVANCE_LLM_ENABLED", "false").lower() == "true"
     )
     openai_news_summary_timeout_seconds: float = float(
         os.getenv("OPENAI_NEWS_SUMMARY_TIMEOUT_SECONDS", "20")

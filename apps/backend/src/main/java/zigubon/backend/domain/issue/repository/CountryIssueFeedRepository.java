@@ -369,13 +369,47 @@ public class CountryIssueFeedRepository {
         FROM issues
         WHERE issues.pipeline_run_id = :pipelineRunId
           AND issues.issue_type = 'ROOT'
+      ),
+      display_roots AS (
+        SELECT
+          id,
+          issue_type,
+          title_ko,
+          representative_country_id,
+          hot_score,
+          country_rank
+        FROM ranked_roots
+        WHERE country_rank <= :rootLimitPerCountry
+      ),
+      summary_candidates AS (
+        SELECT
+          id,
+          issue_type,
+          title_ko,
+          representative_country_id,
+          country_rank,
+          0 AS issue_type_rank,
+          hot_score
+        FROM display_roots
+        UNION ALL
+        SELECT
+          child_issues.id,
+          child_issues.issue_type,
+          child_issues.title_ko,
+          display_roots.representative_country_id,
+          display_roots.country_rank,
+          1 AS issue_type_rank,
+          child_issues.hot_score
+        FROM issues child_issues
+        JOIN display_roots ON display_roots.id = child_issues.parent_id
+        WHERE child_issues.issue_type = 'SUB'
       )
       SELECT id, issue_type, title_ko
-      FROM ranked_roots
-      WHERE country_rank <= :rootLimitPerCountry
+      FROM summary_candidates
       ORDER BY
         representative_country_id NULLS LAST,
         country_rank,
+        issue_type_rank,
         hot_score DESC
       """;
 

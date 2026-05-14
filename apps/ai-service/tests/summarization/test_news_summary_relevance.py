@@ -345,11 +345,55 @@ def test_article_relevance_prompt_filters_only_clearly_unrelated_articles():
     assert "애매하면 제외" not in system_prompt
 
 
+def test_summarize_news_issue_uses_deterministic_relevance_by_default(monkeypatch):
+    monkeypatch.setattr(
+        summarizer,
+        "settings",
+        replace(
+            summarizer.settings,
+            llm_provider="openai",
+            gms_key="test-key",
+            news_summary_relevance_llm_enabled=False,
+        ),
+    )
+    captured_summary_article_ids: list[str] = []
+
+    def fail_relevance_completion(*args, **kwargs):
+        raise AssertionError("LLM relevance should be disabled by default")
+
+    def fake_summary_completion(
+        request_payload: NewsSummaryRequest,
+        prompt_articles: list[summarizer.NewsSummaryArticlePayload],
+        trace_id: str | None = None,
+    ) -> dict[str, object]:
+        captured_summary_article_ids.extend(article.id for article in prompt_articles)
+        return _summary_response()
+
+    monkeypatch.setattr(
+        summarizer,
+        "_request_article_relevance_completion",
+        fail_relevance_completion,
+    )
+    monkeypatch.setattr(summarizer, "_request_chat_completion", fake_summary_completion)
+
+    result = summarize_news_issue(_request(), trace_id="test-deterministic")
+
+    assert captured_summary_article_ids == ["article-1"]
+    assert result.used_article_ids == ["article-1"]
+    assert "article_relevance_deterministic" in result.warnings
+    assert "article_relevance_llm_checked" not in result.warnings
+
+
 def _enable_llm(monkeypatch):
     monkeypatch.setattr(
         summarizer,
         "settings",
-        replace(summarizer.settings, llm_provider="openai", gms_key="test-key"),
+        replace(
+            summarizer.settings,
+            llm_provider="openai",
+            gms_key="test-key",
+            news_summary_relevance_llm_enabled=True,
+        ),
     )
 
 

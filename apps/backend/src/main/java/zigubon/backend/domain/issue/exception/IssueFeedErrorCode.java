@@ -27,7 +27,7 @@ public enum IssueFeedErrorCode implements ErrorCode {
   ISSUE_SUMMARY_UNSUPPORTED_ISSUE_TYPE(
     "ISSUE_SUMMARY_UNSUPPORTED_ISSUE_TYPE",
     HttpStatus.BAD_REQUEST,
-    "일반 AI 요약은 상위 이슈에 대해서만 생성할 수 있습니다."
+    "요약 생성을 지원하지 않는 이슈 유형입니다."
   ),
   PIPELINE_RUN_NOT_FOUND(
     "PIPELINE_RUN_NOT_FOUND",

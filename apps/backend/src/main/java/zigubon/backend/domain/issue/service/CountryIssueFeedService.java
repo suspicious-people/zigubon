@@ -38,7 +38,6 @@ public class CountryIssueFeedService {
   private static final String STATUS_READY = "READY";
   private static final String STATUS_FAILED = "FAILED";
   private static final String STATUS_PENDING = "PENDING";
-  private static final String STATUS_UNSUPPORTED = "UNSUPPORTED";
   private static final String ARTICLE_TITLE_TRANSLATION_PENDING =
     "제목 번역 준비 중입니다.";
   private static final String REASON_SUMMARY_GENERATION_FAILED =
@@ -243,7 +242,7 @@ public class CountryIssueFeedService {
   private IssueSummaryStatusResponse toSubIssueSummaryStatus(
     SubIssueRow subIssue
   ) {
-    if (isCurrentReadySummary(subIssue)) {
+    if (isCurrentReadySubIssueSummary(subIssue)) {
       return new IssueSummaryStatusResponse(
         STATUS_READY,
         null,
@@ -268,9 +267,9 @@ public class CountryIssueFeedService {
     }
 
     return new IssueSummaryStatusResponse(
-      STATUS_UNSUPPORTED,
-      REASON_UNSUPPORTED_ISSUE_TYPE,
-      "서브이슈 요약 근거는 아직 별도 생성 대상이 아닙니다.",
+      STATUS_PENDING,
+      null,
+      null,
       subIssue.sourceArticleCount(),
       subIssue.usedArticleCount()
     );
@@ -285,12 +284,11 @@ public class CountryIssueFeedService {
     );
   }
 
-  private boolean isCurrentReadySummary(SubIssueRow subIssue) {
+  private boolean isCurrentReadySubIssueSummary(SubIssueRow subIssue) {
     return (
       STATUS_READY.equals(subIssue.summaryStatus()) &&
       newsSummaryPromptVersion.equals(subIssue.promptVersion()) &&
-      hasDisplayableSummary(subIssue.summary()) &&
-      hasText(subIssue.background())
+      hasDisplayableSummary(subIssue.summary())
     );
   }
 
@@ -320,7 +318,7 @@ public class CountryIssueFeedService {
       return IssueFeedErrorCode.ISSUE_SUMMARY_RELEVANT_SOURCE_NOT_FOUND.getMessage();
     }
     if (REASON_UNSUPPORTED_ISSUE_TYPE.equals(reason)) {
-      return "서브이슈 요약 근거는 아직 별도 생성 대상이 아닙니다.";
+      return IssueFeedErrorCode.ISSUE_SUMMARY_UNSUPPORTED_ISSUE_TYPE.getMessage();
     }
     if (reason != null && reason.startsWith("AI-")) {
       return "AI 요약 서버 응답이 불안정합니다.";

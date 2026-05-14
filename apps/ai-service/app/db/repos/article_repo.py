@@ -3,6 +3,7 @@ import logging
 import re
 
 from app.collection.models import Article
+from app.core.config import settings
 from app.db.postgres import get_connection
 from psycopg2.extras import execute_values
 from app.summarization.translator import TitleTranslationItem, translate_titles_to_ko
@@ -326,16 +327,28 @@ def save_extra_articles_to_db(cur, articles: list[Article], country_id: int, cat
     return article_ids
 
 
-def find_articles_missing_translated_titles(limit: int = 500) -> list[dict[str, object]]:
+def find_articles_missing_translated_titles(
+    limit: int = 500,
+    retry_failed: bool | None = None,
+) -> list[dict[str, object]]:
+    should_retry_failed = (
+        settings.article_title_translation_retry_failed
+        if retry_failed is None
+        else retry_failed
+    )
     query = """
         SELECT id,
                original_title,
                original_language
         FROM articles
-        WHERE (
-            COALESCE(title_translation_status, 'PENDING') <> 'COMPLETED'
-            OR NULLIF(BTRIM(translated_title_ko), '') IS NULL
-        )
+        WHERE NULLIF(BTRIM(translated_title_ko), '') IS NULL
+          AND (
+              COALESCE(title_translation_status, 'PENDING') = 'PENDING'
+              OR (
+                  %s
+                  AND COALESCE(title_translation_status, 'PENDING') = 'FAILED'
+              )
+          )
           AND NULLIF(BTRIM(original_title), '') IS NOT NULL
           AND COALESCE(LOWER(original_language), '') <> 'ko'
           AND original_title !~ '[가-힣]'
@@ -344,7 +357,7 @@ def find_articles_missing_translated_titles(limit: int = 500) -> list[dict[str, 
     """
     with get_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute(query, (limit,))
+            cur.execute(query, (should_retry_failed, limit))
             return [
                 {
                     "id": str(row[0]),
@@ -391,7 +404,53 @@ def update_article_translated_titles(translations: dict[str, str]) -> int:
             return cur.rowcount
 
 
+def mark_article_title_translation_failures(
+    article_ids: list[str],
+    detail: str = TITLE_TRANSLATION_FAILED_DETAIL,
+) -> int:
+    rows = [
+        (article_id, TITLE_TRANSLATION_FAILED_REASON, detail)
+        for article_id in article_ids
+        if article_id
+    ]
+    if not rows:
+        return 0
+
+    query = """
+        UPDATE articles AS a
+        SET title_translation_status = 'FAILED',
+            title_translation_failure_reason = v.failure_reason,
+            title_translation_failure_detail = v.failure_detail,
+            title_translation_updated_at = NOW(),
+            updated_at = NOW()
+        FROM (VALUES %s) AS v(id, failure_reason, failure_detail)
+        WHERE a.id = v.id::uuid
+          AND COALESCE(a.title_translation_status, 'PENDING') <> 'COMPLETED'
+          AND NULLIF(BTRIM(a.translated_title_ko), '') IS NULL
+    """
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            execute_values(
+                cur,
+                query,
+                rows,
+                template="(%s, %s, %s)",
+                page_size=len(rows),
+            )
+            return cur.rowcount
+
+
 def _translate_article_titles(articles: list[Article]) -> dict[int, str]:
+    if not settings.article_title_translation_inline_enabled:
+        pending_count = sum(1 for article in articles if _needs_title_translation(article))
+        if pending_count:
+            logger.info(
+                "[article_repo] skipped inline title translation reason=inline_disabled pending=%d total=%d",
+                pending_count,
+                len(articles),
+            )
+        return {}
+
     items = [
         TitleTranslationItem(index=index, title=article.title, language=article.lang)
         for index, article in enumerate(articles)
@@ -425,10 +484,10 @@ def _title_translation_metadata(
             article.collected_at,
         )
     return (
-        TITLE_TRANSLATION_FAILED,
-        TITLE_TRANSLATION_FAILED_REASON,
-        TITLE_TRANSLATION_FAILED_DETAIL,
-        article.collected_at,
+        TITLE_TRANSLATION_PENDING,
+        None,
+        None,
+        None,
     )
 
 

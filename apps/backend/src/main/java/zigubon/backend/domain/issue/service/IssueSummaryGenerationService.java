@@ -57,7 +57,7 @@ public class IssueSummaryGenerationService {
     IssueSummaryTargetRow issue = countryIssueFeedRepository
       .findIssueSummaryTarget(issueId)
       .orElseThrow(() -> new BusinessException(IssueFeedErrorCode.ISSUE_NOT_FOUND));
-    validateRootIssue(issue);
+    validateSupportedIssue(issue);
 
     List<IssueSummarySourceArticleRow> sourceArticles = findCurrentSourceArticles(
       issueId
@@ -94,7 +94,7 @@ public class IssueSummaryGenerationService {
     IssueSummaryTargetRow issue = countryIssueFeedRepository
       .findIssueSummaryTarget(issueId)
       .orElseThrow(() -> new BusinessException(IssueFeedErrorCode.ISSUE_NOT_FOUND));
-    validateRootIssue(issue);
+    validateSupportedIssue(issue);
 
     List<IssueSummarySourceArticleRow> sourceArticles = findCurrentSourceArticles(
       issueId
@@ -106,7 +106,7 @@ public class IssueSummaryGenerationService {
       .orElse(null);
 
     boolean issueArticlesChangedAfterSummary =
-      hasIssueArticlesChangedAfterSummary(issueId, summaryState);
+      hasIssueArticlesChangedAfterSummary(issue, summaryState);
     if (issueArticlesChangedAfterSummary) {
       List<IssueSummarySourceArticleRow> latestClusterArticles =
         countryIssueFeedRepository.findIssueClusterArticles(
@@ -120,7 +120,7 @@ public class IssueSummaryGenerationService {
     }
 
     if (sourceArticles.isEmpty()) {
-      if (isReady(summaryState)) {
+      if (isReady(issue, summaryState)) {
         return new IssueSummaryEnsureResult(
           issueId,
           STATUS_SKIPPED,
@@ -146,7 +146,7 @@ public class IssueSummaryGenerationService {
 
     if (
       !issueArticlesChangedAfterSummary &&
-      isReusableSummary(issueId, summaryState, currentArticleIds)
+      isReusableSummary(issue, summaryState, currentArticleIds)
     ) {
       return new IssueSummaryEnsureResult(
         issueId,
@@ -301,13 +301,13 @@ public class IssueSummaryGenerationService {
   }
 
   private boolean hasIssueArticlesChangedAfterSummary(
-    UUID issueId,
+    IssueSummaryTargetRow issue,
     IssueSummaryStateRow summaryState
   ) {
     return (
-      isReady(summaryState) &&
+      isReady(issue, summaryState) &&
       countryIssueFeedRepository.existsIssueArticleChangedAfter(
-        issueId,
+        issue.id(),
         summaryState.updatedAt()
       )
     );
@@ -322,8 +322,8 @@ public class IssueSummaryGenerationService {
     );
   }
 
-  private void validateRootIssue(IssueSummaryTargetRow issue) {
-    if (!"ROOT".equals(issue.issueType())) {
+  private void validateSupportedIssue(IssueSummaryTargetRow issue) {
+    if (!"ROOT".equals(issue.issueType()) && !"SUB".equals(issue.issueType())) {
       throw new BusinessException(
         IssueFeedErrorCode.ISSUE_SUMMARY_UNSUPPORTED_ISSUE_TYPE
       );
@@ -331,11 +331,11 @@ public class IssueSummaryGenerationService {
   }
 
   private boolean isReusableSummary(
-    UUID issueId,
+    IssueSummaryTargetRow issue,
     IssueSummaryStateRow summaryState,
     List<UUID> currentArticleIds
   ) {
-    if (!isReady(summaryState)) {
+    if (!isReady(issue, summaryState)) {
       return false;
     }
     if (!newsSummaryPromptVersion.equals(summaryState.promptVersion())) {
@@ -354,19 +354,22 @@ public class IssueSummaryGenerationService {
     // source_article_ids_hash가 없는 기존 데이터에 대해서만 이전 기준을 사용한다.
     List<UUID> previousArticleIds =
       countryIssueFeedRepository.findIssueSummaryArticleIds(
-        issueId,
+        issue.id(),
         SUMMARY_SOURCE_ARTICLE_LIMIT
       );
 
     return previousArticleIds.equals(currentArticleIds);
   }
 
-  private boolean isReady(IssueSummaryStateRow summaryState) {
+  private boolean isReady(
+    IssueSummaryTargetRow issue,
+    IssueSummaryStateRow summaryState
+  ) {
     return (
       summaryState != null &&
       "READY".equals(summaryState.status()) &&
       summaryState.hasSummary() &&
-      summaryState.hasBackground()
+      ("SUB".equals(issue.issueType()) || summaryState.hasBackground())
     );
   }
 

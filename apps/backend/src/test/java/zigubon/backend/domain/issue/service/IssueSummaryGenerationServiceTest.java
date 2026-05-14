@@ -123,6 +123,50 @@ class IssueSummaryGenerationServiceTest {
   }
 
   @Test
+  void ensureIssueSummarySkipsReadySubIssueSummaryWithoutBackgroundWhenSourceHashMatches() {
+    UUID issueId = UUID.randomUUID();
+    IssueSummarySourceArticleRow article = article(UUID.randomUUID(), "서브 쟁점 기사");
+    IssueSummaryStateRow readySummaryOnlyState = new IssueSummaryStateRow(
+      "READY",
+      true,
+      false,
+      PROMPT_VERSION,
+      sourceArticleIdsHash(List.of(article.id())),
+      null,
+      OffsetDateTime.parse("2026-05-07T12:00:00+09:00")
+    );
+
+    when(repository.findIssueSummaryTarget(issueId))
+      .thenReturn(Optional.of(target(issueId, "SUB")));
+    when(
+      repository.findCurrentIssueSummarySourceArticles(
+        issueId,
+        SOURCE_ARTICLE_LIMIT
+      )
+    )
+      .thenReturn(List.of(article));
+    when(repository.findIssueSummaryState(issueId))
+      .thenReturn(Optional.of(readySummaryOnlyState));
+    when(
+      repository.existsIssueArticleChangedAfter(
+        issueId,
+        readySummaryOnlyState.updatedAt()
+      )
+    )
+      .thenReturn(false);
+
+    IssueSummaryGenerationService.IssueSummaryEnsureResult result =
+      service.ensureIssueSummary(issueId, "request-sub-ready", "trace-sub-ready", null);
+
+    assertThat(result.status()).isEqualTo("SKIPPED");
+    assertThat(result.reason()).isEqualTo("READY_SUMMARY_SOURCE_UNCHANGED");
+    verify(repository, never())
+      .findIssueSummaryArticleIds(issueId, SOURCE_ARTICLE_LIMIT);
+    verify(aiGatewayService, never())
+      .summarizeNewsIssue(any(AiNewsSummaryRequest.class), any(), any(), any());
+  }
+
+  @Test
   void ensureIssueSummaryRegeneratesReadySummaryWhenPromptVersionChanged() {
     UUID issueId = UUID.randomUUID();
     IssueSummarySourceArticleRow article = article(UUID.randomUUID(), "기존 기사");
@@ -401,21 +445,75 @@ class IssueSummaryGenerationServiceTest {
   }
 
   @Test
-  void generateIssueSummaryRejectsSubIssueTarget() {
+  void generateIssueSummaryAllowsSubIssueTarget() {
     UUID issueId = UUID.randomUUID();
+    IssueSummarySourceArticleRow article = article(
+      UUID.randomUUID(),
+      "우편투표 세부 쟁점"
+    );
     when(repository.findIssueSummaryTarget(issueId))
       .thenReturn(Optional.of(target(issueId, "SUB")));
-
-    assertThatThrownBy(() ->
-        service.generateIssueSummary(issueId, "request-sub", "trace-sub", null)
+    when(
+      repository.findCurrentIssueSummarySourceArticles(
+        issueId,
+        SOURCE_ARTICLE_LIMIT
       )
-      .isInstanceOf(BusinessException.class)
-      .hasMessageContaining("일반 AI 요약은 상위 이슈");
+    )
+      .thenReturn(List.of(article));
+    when(repository.findIssueKeywords(issueId)).thenReturn(List.of("우편투표"));
+    when(
+      aiGatewayService.summarizeNewsIssue(
+        any(AiNewsSummaryRequest.class),
+        eq("request-sub"),
+        eq("trace-sub"),
+        isNull()
+      )
+    )
+      .thenReturn(
+        new AiNewsSummaryResponse(
+          issueId.toString(),
+          "SUB",
+          "우편투표 절차와 검증 방식을 둘러싼 논쟁이 이어지고 있어요.",
+          null,
+          PROMPT_VERSION,
+          "test-model",
+          List.of(article.id().toString()),
+          List.of()
+        )
+      );
 
-    verify(repository, never())
-      .findCurrentIssueSummarySourceArticles(issueId, SOURCE_ARTICLE_LIMIT);
-    verify(aiGatewayService, never())
-      .summarizeNewsIssue(any(AiNewsSummaryRequest.class), any(), any(), any());
+    IssueSummaryGenerationResponse response = service.generateIssueSummary(
+      issueId,
+      "request-sub",
+      "trace-sub",
+      null
+    );
+
+    assertThat(response.issueType()).isEqualTo("SUB");
+    assertThat(response.summary()).contains("우편투표");
+    assertThat(response.background()).isNull();
+
+    ArgumentCaptor<AiNewsSummaryRequest> requestCaptor = ArgumentCaptor.forClass(
+      AiNewsSummaryRequest.class
+    );
+    verify(aiGatewayService)
+      .summarizeNewsIssue(
+        requestCaptor.capture(),
+        eq("request-sub"),
+        eq("trace-sub"),
+        isNull()
+      );
+    assertThat(requestCaptor.getValue().issue_type()).isEqualTo("SUB");
+    verify(repository)
+      .upsertIssueSummary(
+        eq(issueId),
+        eq("우편투표 절차와 검증 방식을 둘러싼 논쟁이 이어지고 있어요."),
+        isNull(),
+        eq(PROMPT_VERSION),
+        eq("test-model"),
+        eq(sourceArticleIdsHash(List.of(article.id())))
+      );
+    verify(repository).replaceIssueSummaryArticles(issueId, List.of(article.id()));
   }
 
   private IssueSummaryTargetRow target(UUID issueId) {
