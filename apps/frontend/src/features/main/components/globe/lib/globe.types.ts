@@ -89,9 +89,16 @@ export interface IssueData {
   subIssues: SubIssueData[];
 }
 
+export type IssueSummaryFallbackTypeData =
+  | "NORMAL"
+  | "EXTRACTIVE_FALLBACK"
+  | "EMPTY_FALLBACK"
+  | string;
+
 export interface IssueSummaryStatusData {
   status: string;
   displayMessage?: string | null;
+  fallbackType?: IssueSummaryFallbackTypeData | null;
   failureReason?: string | null;
   failureMessage?: string | null;
   sourceArticleCount: number;

@@ -158,6 +158,7 @@ def find_issue_summary_state(issue_id: str) -> dict[str, Any] | None:
             background_ko,
             prompt_version,
             model,
+            fallback_type,
             source_article_ids_hash,
             updated_at
         FROM issue_summaries
@@ -176,8 +177,9 @@ def find_issue_summary_state(issue_id: str) -> dict[str, Any] | None:
                 "has_background": bool(row[2] and str(row[2]).strip()),
                 "prompt_version": row[3],
                 "model": row[4],
-                "source_article_ids_hash": row[5],
-                "updated_at": row[6],
+                "fallback_type": row[5],
+                "source_article_ids_hash": row[6],
+                "updated_at": row[7],
             }
 
 
@@ -188,6 +190,7 @@ def upsert_issue_summary(
     prompt_version: str,
     model: str,
     source_article_ids_hash: str,
+    fallback_type: str = "NORMAL",
 ) -> None:
     sql = """
         INSERT INTO issue_summaries (
@@ -196,6 +199,7 @@ def upsert_issue_summary(
             background_ko,
             prompt_version,
             model,
+            fallback_type,
             source_article_ids_hash,
             failure_reason,
             failure_detail,
@@ -203,13 +207,14 @@ def upsert_issue_summary(
             created_at,
             updated_at
         )
-        VALUES (%s, %s, %s, %s, %s, %s, NULL, NULL, 'READY', NOW(), NOW())
+        VALUES (%s, %s, %s, %s, %s, %s, %s, NULL, NULL, 'READY', NOW(), NOW())
         ON CONFLICT (issue_id) DO UPDATE
         SET
             summary_ko = EXCLUDED.summary_ko,
             background_ko = EXCLUDED.background_ko,
             prompt_version = EXCLUDED.prompt_version,
             model = EXCLUDED.model,
+            fallback_type = EXCLUDED.fallback_type,
             source_article_ids_hash = EXCLUDED.source_article_ids_hash,
             failure_reason = NULL,
             failure_detail = NULL,
@@ -219,6 +224,7 @@ def upsert_issue_summary(
            OR issue_summaries.summary_ko IS NULL
            OR issue_summaries.background_ko IS NULL
            OR issue_summaries.prompt_version IS DISTINCT FROM EXCLUDED.prompt_version
+           OR issue_summaries.fallback_type IS DISTINCT FROM EXCLUDED.fallback_type
            OR issue_summaries.source_article_ids_hash IS DISTINCT FROM EXCLUDED.source_article_ids_hash
     """
 
@@ -232,6 +238,7 @@ def upsert_issue_summary(
                     background,
                     prompt_version,
                     model,
+                    fallback_type,
                     source_article_ids_hash,
                 ),
             )

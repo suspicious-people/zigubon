@@ -135,6 +135,9 @@ class Settings:
         "OPENAI_NEWS_SUMMARY_REPAIR_REASONING_EFFORT",
         "minimal",
     )
+    openai_news_summary_repair_max_attempts: int = int(
+        os.getenv("OPENAI_NEWS_SUMMARY_REPAIR_MAX_ATTEMPTS", "1")
+    )
     openai_title_translation_model: str = os.getenv(
         "OPENAI_TITLE_TRANSLATION_MODEL",
         os.getenv(
@@ -167,6 +170,9 @@ class Settings:
     article_title_translation_retry_failed: bool = (
         os.getenv("ARTICLE_TITLE_TRANSLATION_RETRY_FAILED", "false").lower() == "true"
     )
+    article_title_translation_processing_timeout_minutes: int = int(
+        os.getenv("ARTICLE_TITLE_TRANSLATION_PROCESSING_TIMEOUT_MINUTES", "30")
+    )
     openai_news_summary_relevance_model: str = os.getenv(
         "OPENAI_NEWS_SUMMARY_RELEVANCE_MODEL",
         os.getenv(
@@ -176,6 +182,15 @@ class Settings:
     )
     openai_news_summary_relevance_max_completion_tokens: int = int(
         os.getenv("OPENAI_NEWS_SUMMARY_RELEVANCE_MAX_COMPLETION_TOKENS", "900")
+    )
+    news_summary_relevance_max_candidate_articles: int = int(
+        os.getenv("NEWS_SUMMARY_RELEVANCE_MAX_CANDIDATE_ARTICLES", "100")
+    )
+    news_summary_relevance_batch_articles: int = int(
+        os.getenv("NEWS_SUMMARY_RELEVANCE_BATCH_ARTICLES", "12")
+    )
+    news_summary_max_articles_for_prompt: int = int(
+        os.getenv("NEWS_SUMMARY_MAX_ARTICLES_FOR_PROMPT", "8")
     )
     openai_news_summary_relevance_reasoning_effort: str = os.getenv(
         "OPENAI_NEWS_SUMMARY_RELEVANCE_REASONING_EFFORT",

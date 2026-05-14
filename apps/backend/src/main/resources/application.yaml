@@ -73,7 +73,8 @@ app:
     prompt-version: ${APP_ISSUE_SUMMARY_PROMPT_VERSION:news-summary-v8}
     bootstrap:
       enabled: ${APP_ISSUE_SUMMARY_BOOTSTRAP_ENABLED:true}
-      root-limit-per-country: ${APP_ISSUE_SUMMARY_BOOTSTRAP_ROOT_LIMIT_PER_COUNTRY:10}
+      root-limit-per-country: ${APP_ISSUE_SUMMARY_BOOTSTRAP_ROOT_LIMIT_PER_COUNTRY:3}
+      max-total: ${APP_ISSUE_SUMMARY_BOOTSTRAP_MAX_TOTAL:12}
   weather:
     geocoding-base-url: ${APP_WEATHER_GEOCODING_BASE_URL:https://geocoding-api.open-meteo.com}
     forecast-base-url: ${APP_WEATHER_FORECAST_BASE_URL:https://api.open-meteo.com}

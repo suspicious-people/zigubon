@@ -1,6 +1,7 @@
 package zigubon.backend.domain.issue.service;
 
 import java.util.List;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository;
@@ -13,19 +14,26 @@ public class IssueSummaryBootstrapService {
   private final CountryIssueFeedRepository countryIssueFeedRepository;
   private final IssueSummaryGenerationService issueSummaryGenerationService;
   private final int rootLimitPerCountry;
+  private final int maxTotal;
 
   public IssueSummaryBootstrapService(
     CountryIssueFeedRepository countryIssueFeedRepository,
     IssueSummaryGenerationService issueSummaryGenerationService,
-    @Value("${app.issue-summary.bootstrap.root-limit-per-country:10}")
-    int rootLimitPerCountry
+    @Value("${app.issue-summary.bootstrap.root-limit-per-country:3}")
+    int rootLimitPerCountry,
+    @Value("${app.issue-summary.bootstrap.max-total:12}") int maxTotal
   ) {
     this.countryIssueFeedRepository = countryIssueFeedRepository;
     this.issueSummaryGenerationService = issueSummaryGenerationService;
-    this.rootLimitPerCountry = rootLimitPerCountry;
+    this.rootLimitPerCountry = Math.max(0, rootLimitPerCountry);
+    this.maxTotal = Math.max(0, maxTotal);
   }
 
   public IssueSummaryBootstrapReport ensureLatestPipelineSummaries() {
+    if (maxTotal == 0 || rootLimitPerCountry == 0) {
+      return new IssueSummaryBootstrapReport(0, 0, 0, 0);
+    }
+
     PipelineRunRow pipelineRun = countryIssueFeedRepository
       .findLatestPipelineRun()
       .orElse(null);
@@ -37,7 +45,10 @@ public class IssueSummaryBootstrapService {
       countryIssueFeedRepository.findDisplayIssueSummaryCandidates(
         pipelineRun.id(),
         rootLimitPerCountry
-      );
+      )
+        .stream()
+        .limit(maxTotal)
+        .collect(Collectors.toList());
 
     int generated = 0;
     int skipped = 0;

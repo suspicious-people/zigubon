@@ -413,20 +413,11 @@ def test_translate_titles_to_ko_keeps_partial_batch_without_item_retry(monkeypat
     assert calls == [[1, 2]]
 
 
-def test_translate_article_titles_skips_inline_translation_by_default(monkeypatch):
+def test_translate_article_titles_blocks_inline_translation_during_ingestion(monkeypatch):
     monkeypatch.setattr(
         article_repo,
         "settings",
-        replace(article_repo.settings, article_title_translation_inline_enabled=False),
-    )
-
-    def fail_translate_titles_to_ko(items):
-        raise AssertionError("inline translation should be disabled")
-
-    monkeypatch.setattr(
-        article_repo,
-        "translate_titles_to_ko",
-        fail_translate_titles_to_ko,
+        replace(article_repo.settings, article_title_translation_inline_enabled=True),
     )
 
     article = _article(title="Oil prices rise", language="en")
@@ -499,6 +490,64 @@ def test_backfill_article_title_translations_updates_existing_rows(monkeypatch):
         "article-ar": "국제 유가 상승",
     }
     assert captured_failures == []
+
+
+def test_backfill_article_title_translations_logs_metrics(monkeypatch):
+    monkeypatch.setattr(
+        title_backfill,
+        "settings",
+        replace(
+            title_backfill.settings,
+            llm_provider="openai",
+            gms_key="test-key",
+            openai_title_translation_batch_size=2,
+            article_title_translation_max_items_per_run=10,
+        ),
+    )
+    monkeypatch.setattr(
+        title_backfill,
+        "find_articles_missing_translated_titles",
+        lambda limit: [
+            {"id": "article-1", "title": "Oil prices rise", "language": "en"},
+            {"id": "article-2", "title": "Stocks climb", "language": "en"},
+            {"id": "article-3", "title": "円安進行", "language": "ja"},
+        ],
+    )
+    monkeypatch.setattr(
+        title_backfill,
+        "translate_titles_to_ko",
+        lambda items: {
+            0: "국제 유가 상승",
+            2: "엔화 약세 진행",
+        },
+    )
+    monkeypatch.setattr(
+        title_backfill,
+        "update_article_translated_titles",
+        lambda translations: len(translations),
+    )
+    monkeypatch.setattr(
+        title_backfill,
+        "mark_article_title_translation_failures",
+        lambda article_ids: len(article_ids),
+    )
+
+    logged_messages: list[str] = []
+
+    def fake_log_info(message: str, *args: object) -> None:
+        logged_messages.append(message % args)
+
+    monkeypatch.setattr(title_backfill.logger, "info", fake_log_info)
+
+    updated = title_backfill.backfill_article_title_translations(limit=10)
+
+    assert updated == 2
+    metrics_log = "\n".join(logged_messages)
+    assert "selected_count=3" in metrics_log
+    assert "api_call_count=2" in metrics_log
+    assert "completed_count=2" in metrics_log
+    assert "failed_count=1" in metrics_log
+    assert "skipped_count=0" in metrics_log
 
 
 def test_backfill_article_title_translations_caps_requested_limit(monkeypatch):

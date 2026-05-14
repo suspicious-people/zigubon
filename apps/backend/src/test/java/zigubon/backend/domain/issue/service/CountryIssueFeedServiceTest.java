@@ -150,7 +150,7 @@ class CountryIssueFeedServiceTest {
   }
 
   @Test
-  void issueFeedExposesSummaryFailureReasonAndCounts() {
+  void issueFeedMapsSourceMissingFailureToSkippedStatus() {
     UUID issueId = UUID.randomUUID();
     OffsetDateTime runAt = OffsetDateTime.parse("2026-05-12T19:00:00+09:00");
 
@@ -189,15 +189,63 @@ class CountryIssueFeedServiceTest {
 
     assertThat(response.issues()).hasSize(1);
     assertThat(response.issues().getFirst().summaryStatus().status())
-      .isEqualTo("FAILED");
+      .isEqualTo("SKIPPED");
     assertThat(response.issues().getFirst().summaryStatus().displayMessage())
       .isEqualTo("가벼운 요약 표시");
+    assertThat(response.issues().getFirst().summaryStatus().fallbackType())
+      .isEqualTo("EMPTY_FALLBACK");
     assertThat(response.issues().getFirst().summaryStatus().failureReason())
       .isEqualTo("ISSUE_SUMMARY_SOURCE_NOT_FOUND");
     assertThat(response.issues().getFirst().summaryStatus().sourceArticleCount())
       .isZero();
     assertThat(response.issues().getFirst().summaryStatus().usedArticleCount())
       .isZero();
+  }
+
+  @Test
+  void issueFeedMapsRelevantSourceMissingFailureToSkippedStatus() {
+    UUID issueId = UUID.randomUUID();
+    OffsetDateTime runAt = OffsetDateTime.parse("2026-05-12T19:10:00+09:00");
+
+    when(repository.findCountryByIso3("USA"))
+      .thenReturn(Optional.of(new CountryRow(3L, "USA")));
+    when(repository.findLatestDisplayablePipelineRunForCountry(3L))
+      .thenReturn(Optional.of(new PipelineRunRow(32L, runAt)));
+    when(repository.findTopIssues(3L, 32L, PROMPT_VERSION))
+      .thenReturn(
+        List.of(
+          new IssueRow(
+            issueId,
+            "머스크 OpenAI 증인 신문",
+            null,
+            null,
+            BigDecimal.valueOf(91),
+            "FAILED",
+            "legacy",
+            "ISSUE_SUMMARY_RELEVANT_SOURCE_NOT_FOUND",
+            "직접 연결되는 근거 기사가 없습니다.",
+            3,
+            0
+          )
+        )
+      );
+    when(repository.findSubIssues(List.of(issueId), PROMPT_VERSION))
+      .thenReturn(List.of());
+    when(repository.findIssueSummaryArticles(List.of(issueId))).thenReturn(List.of());
+    when(repository.findSubIssueSummaryArticles(List.of())).thenReturn(List.of());
+
+    CountryIssueFeedResponse response = service.getCountryIssueFeed(
+      "USA",
+      null,
+      null
+    );
+
+    assertThat(response.issues().getFirst().summaryStatus().status())
+      .isEqualTo("SKIPPED");
+    assertThat(response.issues().getFirst().summaryStatus().fallbackType())
+      .isEqualTo("EMPTY_FALLBACK");
+    assertThat(response.issues().getFirst().summaryStatus().failureReason())
+      .isEqualTo("ISSUE_SUMMARY_RELEVANT_SOURCE_NOT_FOUND");
   }
 
   @Test

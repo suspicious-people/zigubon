@@ -238,6 +238,7 @@ public class CountryIssueFeedRepository {
         issues.hot_score,
         COALESCE(issue_summaries.status, 'PENDING') AS summary_status,
         issue_summaries.prompt_version,
+        COALESCE(issue_summaries.fallback_type, 'NORMAL') AS summary_fallback_type,
         issue_summaries.failure_reason,
         issue_summaries.failure_detail,
         (
@@ -282,6 +283,7 @@ public class CountryIssueFeedRepository {
         rs.getBigDecimal(COLUMN_HOT_SCORE),
         rs.getString("summary_status"),
         rs.getString("prompt_version"),
+        rs.getString("summary_fallback_type"),
         rs.getString("failure_reason"),
         rs.getString("failure_detail"),
         rs.getInt("source_article_count"),
@@ -316,6 +318,7 @@ public class CountryIssueFeedRepository {
         child_issues.hot_score,
         COALESCE(issue_summaries.status, 'PENDING') AS summary_status,
         issue_summaries.prompt_version,
+        COALESCE(issue_summaries.fallback_type, 'NORMAL') AS summary_fallback_type,
         issue_summaries.failure_reason,
         issue_summaries.failure_detail,
         (
@@ -349,6 +352,7 @@ public class CountryIssueFeedRepository {
         rs.getBigDecimal(COLUMN_HOT_SCORE),
         rs.getString("summary_status"),
         rs.getString("prompt_version"),
+        rs.getString("summary_fallback_type"),
         rs.getString("failure_reason"),
         rs.getString("failure_detail"),
         rs.getInt("source_article_count"),
@@ -739,7 +743,8 @@ public class CountryIssueFeedRepository {
     String background,
     String promptVersion,
     String model,
-    String sourceArticleIdsHash
+    String sourceArticleIdsHash,
+    String fallbackType
   ) {
     String sql = """
       INSERT INTO issue_summaries (
@@ -748,6 +753,7 @@ public class CountryIssueFeedRepository {
         background_ko,
         prompt_version,
         model,
+        fallback_type,
         source_article_ids_hash,
         failure_reason,
         failure_detail,
@@ -761,6 +767,7 @@ public class CountryIssueFeedRepository {
         :background,
         :promptVersion,
         :model,
+        :fallbackType,
         :sourceArticleIdsHash,
         NULL,
         NULL,
@@ -774,6 +781,7 @@ public class CountryIssueFeedRepository {
         background_ko = EXCLUDED.background_ko,
         prompt_version = EXCLUDED.prompt_version,
         model = EXCLUDED.model,
+        fallback_type = EXCLUDED.fallback_type,
         source_article_ids_hash = EXCLUDED.source_article_ids_hash,
         failure_reason = NULL,
         failure_detail = NULL,
@@ -783,6 +791,7 @@ public class CountryIssueFeedRepository {
          OR issue_summaries.summary_ko IS NULL
          OR issue_summaries.background_ko IS NULL
          OR issue_summaries.prompt_version IS DISTINCT FROM EXCLUDED.prompt_version
+         OR issue_summaries.fallback_type IS DISTINCT FROM EXCLUDED.fallback_type
          OR issue_summaries.source_article_ids_hash IS DISTINCT FROM EXCLUDED.source_article_ids_hash
       """;
 
@@ -794,7 +803,27 @@ public class CountryIssueFeedRepository {
         .addValue("background", background)
         .addValue("promptVersion", promptVersion)
         .addValue("model", model)
+        .addValue("fallbackType", fallbackType)
         .addValue("sourceArticleIdsHash", sourceArticleIdsHash)
+    );
+  }
+
+  public void upsertIssueSummary(
+    UUID issueId,
+    String summary,
+    String background,
+    String promptVersion,
+    String model,
+    String sourceArticleIdsHash
+  ) {
+    upsertIssueSummary(
+      issueId,
+      summary,
+      background,
+      promptVersion,
+      model,
+      sourceArticleIdsHash,
+      "NORMAL"
     );
   }
 
@@ -973,11 +1002,41 @@ public class CountryIssueFeedRepository {
     BigDecimal hotScore,
     String summaryStatus,
     String promptVersion,
+    String summaryFallbackType,
     String failureReason,
     String failureDetail,
     int sourceArticleCount,
     int usedArticleCount
-  ) {}
+  ) {
+    public IssueRow(
+      UUID id,
+      String title,
+      String summary,
+      String background,
+      BigDecimal hotScore,
+      String summaryStatus,
+      String promptVersion,
+      String failureReason,
+      String failureDetail,
+      int sourceArticleCount,
+      int usedArticleCount
+    ) {
+      this(
+        id,
+        title,
+        summary,
+        background,
+        hotScore,
+        summaryStatus,
+        promptVersion,
+        "NORMAL",
+        failureReason,
+        failureDetail,
+        sourceArticleCount,
+        usedArticleCount
+      );
+    }
+  }
 
   public record SubIssueRow(
     UUID id,
@@ -988,11 +1047,43 @@ public class CountryIssueFeedRepository {
     BigDecimal hotScore,
     String summaryStatus,
     String promptVersion,
+    String summaryFallbackType,
     String failureReason,
     String failureDetail,
     int sourceArticleCount,
     int usedArticleCount
-  ) {}
+  ) {
+    public SubIssueRow(
+      UUID id,
+      UUID issueId,
+      String title,
+      String summary,
+      String background,
+      BigDecimal hotScore,
+      String summaryStatus,
+      String promptVersion,
+      String failureReason,
+      String failureDetail,
+      int sourceArticleCount,
+      int usedArticleCount
+    ) {
+      this(
+        id,
+        issueId,
+        title,
+        summary,
+        background,
+        hotScore,
+        summaryStatus,
+        promptVersion,
+        "NORMAL",
+        failureReason,
+        failureDetail,
+        sourceArticleCount,
+        usedArticleCount
+      );
+    }
+  }
 
   public record ArticleRow(
     UUID id,

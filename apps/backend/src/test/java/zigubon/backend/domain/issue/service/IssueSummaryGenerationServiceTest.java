@@ -77,7 +77,7 @@ class IssueSummaryGenerationServiceTest {
     verify(aiGatewayService, never())
       .summarizeNewsIssue(any(AiNewsSummaryRequest.class), any(), any(), any());
     verify(repository, never())
-      .upsertIssueSummary(any(), any(), any(), any(), any(), any());
+      .upsertIssueSummary(any(), any(), any(), any(), any(), any(), any());
   }
 
   @Test
@@ -224,7 +224,8 @@ class IssueSummaryGenerationServiceTest {
         eq("새 배경"),
         eq(PROMPT_VERSION),
         eq("test-model"),
-        any()
+        any(),
+        eq("NORMAL")
       );
   }
 
@@ -305,7 +306,8 @@ class IssueSummaryGenerationServiceTest {
         eq("새 배경"),
         eq(PROMPT_VERSION),
         eq("test-model"),
-        any()
+        any(),
+        eq("NORMAL")
       );
     verify(repository).replaceIssueSummaryArticles(
       issueId,
@@ -354,6 +356,7 @@ class IssueSummaryGenerationServiceTest {
           "새 배경",
           PROMPT_VERSION,
           "test-model",
+          "EXTRACTIVE_FALLBACK",
           List.of(
             externalArticleId.toString(),
             firstArticle.id().toString(),
@@ -373,6 +376,7 @@ class IssueSummaryGenerationServiceTest {
 
     assertThat(response.sourceArticleCount()).isEqualTo(2);
     assertThat(response.usedArticleCount()).isEqualTo(1);
+    assertThat(response.fallbackType()).isEqualTo("EXTRACTIVE_FALLBACK");
     verify(repository)
       .upsertIssueSummary(
         eq(issueId),
@@ -380,7 +384,8 @@ class IssueSummaryGenerationServiceTest {
         eq("새 배경"),
         eq(PROMPT_VERSION),
         eq("test-model"),
-        eq(sourceArticleIdsHash(List.of(firstArticle.id(), secondArticle.id())))
+        eq(sourceArticleIdsHash(List.of(firstArticle.id(), secondArticle.id()))),
+        eq("EXTRACTIVE_FALLBACK")
       );
     verify(repository).replaceIssueSummaryArticles(
       issueId,
@@ -440,7 +445,7 @@ class IssueSummaryGenerationServiceTest {
         any()
       );
     verify(repository, never())
-      .upsertIssueSummary(any(), any(), any(), any(), any(), any());
+      .upsertIssueSummary(any(), any(), any(), any(), any(), any(), any());
     verify(repository, never()).replaceIssueSummaryArticles(any(), any());
   }
 
@@ -511,7 +516,8 @@ class IssueSummaryGenerationServiceTest {
         isNull(),
         eq(PROMPT_VERSION),
         eq("test-model"),
-        eq(sourceArticleIdsHash(List.of(article.id())))
+        eq(sourceArticleIdsHash(List.of(article.id()))),
+        eq("NORMAL")
       );
     verify(repository).replaceIssueSummaryArticles(issueId, List.of(article.id()));
   }

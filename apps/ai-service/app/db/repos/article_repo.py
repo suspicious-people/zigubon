@@ -6,10 +6,10 @@ from app.collection.models import Article
 from app.core.config import settings
 from app.db.postgres import get_connection
 from psycopg2.extras import execute_values
-from app.summarization.translator import TitleTranslationItem, translate_titles_to_ko
 logger = logging.getLogger("ai_service")
 
 TITLE_TRANSLATION_PENDING = "PENDING"
+TITLE_TRANSLATION_PROCESSING = "PROCESSING"
 TITLE_TRANSLATION_COMPLETED = "COMPLETED"
 TITLE_TRANSLATION_FAILED = "FAILED"
 TITLE_TRANSLATION_SKIPPED = "SKIPPED"
@@ -336,6 +336,10 @@ def find_articles_missing_translated_titles(
         if retry_failed is None
         else retry_failed
     )
+    processing_timeout_minutes = max(
+        0,
+        settings.article_title_translation_processing_timeout_minutes,
+    )
     query = """
         SELECT id,
                original_title,
@@ -348,6 +352,16 @@ def find_articles_missing_translated_titles(
                   %s
                   AND COALESCE(title_translation_status, 'PENDING') = 'FAILED'
               )
+              OR (
+                  %s > 0
+                  AND COALESCE(title_translation_status, 'PENDING') = 'PROCESSING'
+                  AND COALESCE(
+                      title_translation_updated_at,
+                      updated_at,
+                      created_at,
+                      TIMESTAMPTZ 'epoch'
+                  ) < NOW() - (%s * INTERVAL '1 minute')
+              )
           )
           AND NULLIF(BTRIM(original_title), '') IS NOT NULL
           AND COALESCE(LOWER(original_language), '') <> 'ko'
@@ -357,7 +371,15 @@ def find_articles_missing_translated_titles(
     """
     with get_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute(query, (should_retry_failed, limit))
+            cur.execute(
+                query,
+                (
+                    should_retry_failed,
+                    processing_timeout_minutes,
+                    processing_timeout_minutes,
+                    limit,
+                ),
+            )
             return [
                 {
                     "id": str(row[0]),
@@ -366,6 +388,107 @@ def find_articles_missing_translated_titles(
                 }
                 for row in cur.fetchall()
             ]
+
+
+def find_article_title_translation_state(article_id: str) -> dict[str, object] | None:
+    query = """
+        SELECT id,
+               original_title,
+               original_language,
+               translated_title_ko,
+               COALESCE(title_translation_status, 'PENDING') AS title_translation_status
+        FROM articles
+        WHERE id = %s::uuid
+    """
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(query, (article_id,))
+            row = cur.fetchone()
+            if row is None:
+                return None
+            return {
+                "id": str(row[0]),
+                "title": row[1],
+                "language": row[2],
+                "translated_title_ko": row[3],
+                "status": row[4],
+            }
+
+
+def transition_article_title_translation_to_processing(
+    article_id: str,
+    retry_failed: bool = False,
+) -> dict[str, object] | None:
+    processing_timeout_minutes = max(
+        0,
+        settings.article_title_translation_processing_timeout_minutes,
+    )
+    query = """
+        WITH candidate AS (
+            SELECT id,
+                   original_title,
+                   original_language,
+                   COALESCE(title_translation_status, 'PENDING') AS previous_status
+            FROM articles
+            WHERE id = %s::uuid
+              AND NULLIF(BTRIM(translated_title_ko), '') IS NULL
+              AND NULLIF(BTRIM(original_title), '') IS NOT NULL
+              AND COALESCE(LOWER(original_language), '') <> 'ko'
+              AND original_title !~ '[가-힣]'
+              AND (
+                  COALESCE(title_translation_status, 'PENDING') = 'PENDING'
+                  OR (
+                      %s
+                      AND COALESCE(title_translation_status, 'PENDING') = 'FAILED'
+                  )
+                  OR (
+                      %s > 0
+                      AND COALESCE(title_translation_status, 'PENDING') = 'PROCESSING'
+                      AND COALESCE(
+                          title_translation_updated_at,
+                          updated_at,
+                          created_at,
+                          TIMESTAMPTZ 'epoch'
+                      ) < NOW() - (%s * INTERVAL '1 minute')
+                  )
+              )
+            FOR UPDATE
+        )
+        UPDATE articles AS a
+        SET title_translation_status = 'PROCESSING',
+            title_translation_failure_reason = NULL,
+            title_translation_failure_detail = NULL,
+            title_translation_updated_at = NOW(),
+            updated_at = NOW()
+        FROM candidate
+        WHERE a.id = candidate.id
+        RETURNING a.id,
+                  candidate.original_title,
+                  candidate.original_language,
+                  candidate.previous_status,
+                  a.title_translation_status
+    """
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                query,
+                (
+                    article_id,
+                    retry_failed,
+                    processing_timeout_minutes,
+                    processing_timeout_minutes,
+                ),
+            )
+            row = cur.fetchone()
+            if row is None:
+                return None
+            return {
+                "id": str(row[0]),
+                "title": row[1],
+                "language": row[2],
+                "previous_status": row[3],
+                "status": row[4],
+            }
 
 
 def update_article_translated_titles(translations: dict[str, str]) -> int:
@@ -441,28 +564,14 @@ def mark_article_title_translation_failures(
 
 
 def _translate_article_titles(articles: list[Article]) -> dict[int, str]:
-    if not settings.article_title_translation_inline_enabled:
-        pending_count = sum(1 for article in articles if _needs_title_translation(article))
-        if pending_count:
-            logger.info(
-                "[article_repo] skipped inline title translation reason=inline_disabled pending=%d total=%d",
-                pending_count,
-                len(articles),
-            )
-        return {}
-
-    items = [
-        TitleTranslationItem(index=index, title=article.title, language=article.lang)
-        for index, article in enumerate(articles)
-    ]
-    translated_title_map = translate_titles_to_ko(items)
-    if translated_title_map:
+    pending_count = sum(1 for article in articles if _needs_title_translation(article))
+    if pending_count:
         logger.info(
-            "[article_repo] translated_title_ko 생성: %d/%d건",
-            len(translated_title_map),
+            "[article_repo] skipped inline title translation reason=ingestion_ai_disabled pending=%d total=%d",
+            pending_count,
             len(articles),
         )
-    return translated_title_map
+    return {}
 
 
 def _title_translation_metadata(

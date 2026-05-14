@@ -18,10 +18,12 @@ logger = logging.getLogger("ai_service.summarization")
 
 IssueType = Literal["ROOT", "SUB"]
 RelevanceDecision = Literal["include", "exclude", "uncertain"]
+SummaryFallbackType = Literal["NORMAL", "EXTRACTIVE_FALLBACK", "EMPTY_FALLBACK"]
 
 NEWS_SUMMARY_PROMPT_VERSION = "news-summary-v8"
 MAX_RELEVANCE_CANDIDATE_ARTICLES = 100
 MAX_RELEVANCE_BATCH_ARTICLES = 12
+MIN_SUMMARY_ARTICLES_FOR_PROMPT = 3
 MAX_SUMMARY_ARTICLES_FOR_PROMPT = 8
 MAX_ARTICLE_CONTENT_CHARS = 2200
 MAX_RELEVANCE_ARTICLE_CONTENT_CHARS = 900
@@ -30,7 +32,8 @@ MAX_TITLE_CHARS = 260
 MAX_SUMMARY_CHARS = 420
 MAX_BACKGROUND_CHARS = 1300
 BACKGROUND_BLOCK_COUNT = 3
-DETERMINISTIC_RELEVANCE_MIN_SCORE = 0.35
+DETERMINISTIC_RELEVANCE_MIN_SCORE = 0.25
+DETERMINISTIC_RELEVANCE_FALLBACK_MIN_SCORE = 0.12
 SIMILARITY_STOPWORDS = {"기사", "관련", "대한", "있다", "했다", "한다"}
 BACKGROUND_STAGE_NAMES = (
     "배경",
@@ -107,6 +110,18 @@ class RelevantArticleCandidate:
     confidence: float
     connection_type: str
     reason: str
+
+
+@dataclass
+class NewsSummaryGenerationMetrics:
+    """llm_call_count includes relevance checks, summary generation, and repair calls."""
+
+    candidate_count: int
+    selected_count: int = 0
+    used_article_count: int = 0
+    fallback_type: SummaryFallbackType = "NORMAL"
+    llm_call_count: int = 0
+    repair_call_count: int = 0
 
 
 class NewsSummaryArticlePayload(BaseModel):
@@ -218,6 +233,7 @@ class NewsSummaryResponse(BaseModel):
     background_ko: str
     prompt_version: str = NEWS_SUMMARY_PROMPT_VERSION
     model: str
+    fallback_type: SummaryFallbackType = "NORMAL"
     used_article_ids: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
 
@@ -239,26 +255,106 @@ def summarize_news_issue(
     candidate_articles = _select_relevance_candidate_articles(
         request_payload.articles
     )
+    metrics = NewsSummaryGenerationMetrics(candidate_count=len(candidate_articles))
 
-    if settings.llm_provider.lower() == "stub":
-        raise NewsSummaryServiceError(
-            "LLM_PROVIDER=stub cannot create displayable news summaries."
+    if not candidate_articles:
+        return _with_summary_generation_metrics(
+            _build_empty_fallback_summary(
+                request_payload,
+                warnings=["source_articles_not_found", "empty_fallback"],
+            ),
+            request_payload,
+            metrics,
+            started_at,
+            trace_id,
         )
 
+    llm_unavailable_warnings: list[str] = []
+    if settings.llm_provider.lower() == "stub":
+        llm_unavailable_warnings.append("llm_provider_stub")
     if not settings.gms_key.strip():
-        raise NewsSummaryServiceError("GMS_KEY is not configured.")
+        llm_unavailable_warnings.append("gms_key_missing")
 
-    prompt_articles, relevance_warnings = _filter_relevant_prompt_articles(
-        request_payload,
-        candidate_articles,
-        trace_id=trace_id,
-    )
+    if llm_unavailable_warnings:
+        prompt_articles, relevance_warnings = _select_deterministic_prompt_articles(
+            request_payload,
+            candidate_articles,
+            trace_id=trace_id,
+        )
+        metrics.selected_count = len(prompt_articles)
+        validated_request_payload = request_payload.model_copy(
+            update={"articles": prompt_articles}
+        )
+        return _with_summary_generation_metrics(
+            _build_extractive_fallback_summary(
+                validated_request_payload,
+                [article.id for article in prompt_articles],
+                warnings=[
+                    *relevance_warnings,
+                    *llm_unavailable_warnings,
+                    "extractive_fallback",
+                ],
+            ),
+            validated_request_payload,
+            metrics,
+            started_at,
+            trace_id,
+        )
+
+    try:
+        prompt_articles, relevance_warnings = _filter_relevant_prompt_articles(
+            request_payload,
+            candidate_articles,
+            trace_id=trace_id,
+            metrics=metrics,
+        )
+    except NewsSummaryServiceError as exc:
+        prompt_articles, relevance_warnings = _select_deterministic_prompt_articles(
+            request_payload,
+            candidate_articles,
+            trace_id=trace_id,
+        )
+        metrics.selected_count = len(prompt_articles)
+        validated_request_payload = request_payload.model_copy(
+            update={"articles": prompt_articles}
+        )
+        relevance_failure_warning = (
+            "relevance_rejected_all"
+            if "rejected all" in str(exc).lower()
+            else "relevance_validation_failed"
+        )
+        logger.warning(
+            "[summary][%s] relevance_validation_failed issue_id=%s reason=%s fallback=extractive",
+            trace_id or "-",
+            request_payload.issue_id,
+            str(exc),
+        )
+        return _with_summary_generation_metrics(
+            _build_extractive_fallback_summary(
+                validated_request_payload,
+                [article.id for article in prompt_articles],
+                warnings=[
+                    "article_relevance_llm_checked",
+                    relevance_failure_warning,
+                    *relevance_warnings,
+                    "extractive_fallback",
+                ],
+            ),
+            validated_request_payload,
+            metrics,
+            started_at,
+            trace_id,
+        )
+
     validated_request_payload = request_payload.model_copy(
         update={"articles": prompt_articles}
     )
     used_article_ids = [article.id for article in prompt_articles]
+    metrics.selected_count = len(prompt_articles)
+    metrics.used_article_count = len(used_article_ids)
 
     try:
+        metrics.llm_call_count += 1
         response_payload = _request_chat_completion(
             validated_request_payload,
             prompt_articles,
@@ -272,38 +368,59 @@ def summarize_news_issue(
             request_payload.issue_id,
             str(exc),
         )
-        return _build_extractive_fallback_summary(
-            validated_request_payload,
-            used_article_ids,
-            warnings=[
-                *relevance_warnings,
-                "llm_request_failed",
-                "extractive_fallback",
-            ],
-        )
-
-    try:
-        summary_text, background_text = _parse_summary_json(content)
-        warnings: list[str] = [*relevance_warnings]
-    except NewsSummaryServiceError:
-        repaired = _repair_generated_summary(
-            validated_request_payload,
-            raw_output=content,
-            summary_text="",
-            background_text="",
-            reason="json_parse_failed",
-            trace_id=trace_id,
-        )
-        if repaired is None:
-            return _build_extractive_fallback_summary(
+        return _with_summary_generation_metrics(
+            _build_extractive_fallback_summary(
                 validated_request_payload,
                 used_article_ids,
                 warnings=[
                     *relevance_warnings,
-                    "llm_json_invalid",
-                    "repair_failed",
+                    "llm_request_failed",
                     "extractive_fallback",
                 ],
+            ),
+            validated_request_payload,
+            metrics,
+            started_at,
+            trace_id,
+        )
+
+    repair_attempts_remaining = max(0, settings.openai_news_summary_repair_max_attempts)
+    try:
+        summary_text, background_text = _parse_summary_json(content)
+        warnings: list[str] = [*relevance_warnings]
+    except NewsSummaryServiceError:
+        repair_warnings: list[str] = []
+        if repair_attempts_remaining > 0:
+            repair_attempts_remaining -= 1
+            repaired = _repair_generated_summary(
+                validated_request_payload,
+                raw_output=content,
+                summary_text="",
+                background_text="",
+                reason="json_parse_failed",
+                trace_id=trace_id,
+                metrics=metrics,
+            )
+        else:
+            repaired = None
+            repair_warnings.append("repair_skipped_limit_reached")
+        if repaired is None:
+            return _with_summary_generation_metrics(
+                _build_extractive_fallback_summary(
+                    validated_request_payload,
+                    used_article_ids,
+                    warnings=[
+                        *relevance_warnings,
+                        "llm_json_invalid",
+                        *repair_warnings,
+                        "repair_failed",
+                        "extractive_fallback",
+                    ],
+                ),
+                validated_request_payload,
+                metrics,
+                started_at,
+                trace_id,
             )
         summary_text, background_text = repaired
         warnings = [
@@ -328,15 +445,21 @@ def summarize_news_issue(
         warning for warning in quality_warnings if warning in BLOCKING_QUALITY_WARNINGS
     ]
     if blocking_warnings:
-        warnings.append("repair_attempted")
-        repaired = _repair_generated_summary(
-            validated_request_payload,
-            raw_output="",
-            summary_text=summary_text,
-            background_text=background_text,
-            reason=",".join(blocking_warnings),
-            trace_id=trace_id,
-        )
+        if repair_attempts_remaining > 0:
+            warnings.append("repair_attempted")
+            repair_attempts_remaining -= 1
+            repaired = _repair_generated_summary(
+                validated_request_payload,
+                raw_output="",
+                summary_text=summary_text,
+                background_text=background_text,
+                reason=",".join(blocking_warnings),
+                trace_id=trace_id,
+                metrics=metrics,
+            )
+        else:
+            repaired = None
+            warnings.append("repair_skipped_limit_reached")
         if repaired is not None:
             repaired_summary, repaired_background = repaired
             (
@@ -370,10 +493,16 @@ def summarize_news_issue(
 
     warnings.extend(quality_warnings)
     if not summary_text or not background_text or blocking_warnings:
-        return _build_extractive_fallback_summary(
+        return _with_summary_generation_metrics(
+            _build_extractive_fallback_summary(
+                validated_request_payload,
+                used_article_ids,
+                warnings=[*warnings, "extractive_fallback"],
+            ),
             validated_request_payload,
-            used_article_ids,
-            warnings=[*warnings, "extractive_fallback"],
+            metrics,
+            started_at,
+            trace_id,
         )
 
     result = NewsSummaryResponse(
@@ -382,6 +511,7 @@ def summarize_news_issue(
         summary_ko=_limit_text(summary_text, MAX_SUMMARY_CHARS),
         background_ko=_limit_display_text(background_text, MAX_BACKGROUND_CHARS),
         model=settings.openai_news_summary_model,
+        fallback_type="NORMAL",
         used_article_ids=used_article_ids,
         warnings=list(dict.fromkeys(warnings)),
     )
@@ -395,7 +525,39 @@ def summarize_news_issue(
         len(result.background_ko),
         ",".join(warnings) or "-",
     )
-    return result
+    return _with_summary_generation_metrics(
+        result,
+        validated_request_payload,
+        metrics,
+        started_at,
+        trace_id,
+    )
+
+
+def _with_summary_generation_metrics(
+    response: NewsSummaryResponse,
+    request_payload: NewsSummaryRequest,
+    metrics: NewsSummaryGenerationMetrics,
+    started_at: float,
+    trace_id: str | None = None,
+) -> NewsSummaryResponse:
+    metrics.fallback_type = response.fallback_type
+    metrics.used_article_count = len(response.used_article_ids)
+    logger.info(
+        "[summary][%s] generation_metrics issue_id=%s issue_type=%s candidate_count=%d selected_count=%d used_article_count=%d fallback_type=%s llm_call_count=%d repair_call_count=%d elapsed_ms=%.1f warnings=%s",
+        trace_id or "-",
+        request_payload.issue_id,
+        request_payload.issue_type,
+        metrics.candidate_count,
+        metrics.selected_count,
+        metrics.used_article_count,
+        metrics.fallback_type,
+        metrics.llm_call_count,
+        metrics.repair_call_count,
+        (time.perf_counter() - started_at) * 1000,
+        ",".join(response.warnings) or "-",
+    )
+    return response
 
 
 def _request_chat_completion(
@@ -873,13 +1035,14 @@ def _select_relevance_candidate_articles(
         for article in articles
         if (article.content and article.content.strip()) or article.title
     ]
-    return with_content[:MAX_RELEVANCE_CANDIDATE_ARTICLES]
+    return with_content[:_max_relevance_candidate_articles()]
 
 
 def _filter_relevant_prompt_articles(
     request_payload: NewsSummaryRequest,
     candidate_articles: list[NewsSummaryArticlePayload],
     trace_id: str | None = None,
+    metrics: NewsSummaryGenerationMetrics | None = None,
 ) -> tuple[list[NewsSummaryArticlePayload], list[str]]:
     if not candidate_articles:
         raise NewsSummaryServiceError("No prompt articles are available.")
@@ -899,12 +1062,13 @@ def _filter_relevant_prompt_articles(
 
     for batch_articles in _chunk_articles(
         candidate_articles,
-        MAX_RELEVANCE_BATCH_ARTICLES,
+        _max_relevance_batch_articles(),
     ):
         decisions = _request_article_relevance_decisions(
             request_payload,
             batch_articles,
             trace_id=trace_id,
+            metrics=metrics,
         )
         uncertain_decisions = [
             decision for decision in decisions if decision.decision == "uncertain"
@@ -920,6 +1084,7 @@ def _filter_relevant_prompt_articles(
                 review_articles,
                 trace_id=trace_id,
                 final_review=True,
+                metrics=metrics,
             )
             review_by_id = {
                 decision.article_id: decision for decision in reviewed_decisions
@@ -948,7 +1113,7 @@ def _filter_relevant_prompt_articles(
                 )
             )
 
-        if len(relevant_candidates) >= MAX_SUMMARY_ARTICLES_FOR_PROMPT:
+        if len(relevant_candidates) >= _max_summary_articles_for_prompt():
             break
 
     if not relevant_candidates:
@@ -1020,8 +1185,13 @@ def _select_deterministic_prompt_articles(
     if relevant_candidates:
         if len(relevant_candidates) < len(scored_candidates):
             warnings.append("irrelevant_articles_removed")
+        relevant_candidates = _backfill_minimum_prompt_candidates(
+            relevant_candidates,
+            scored_candidates,
+            warnings,
+        )
     else:
-        relevant_candidates = scored_candidates[:MAX_SUMMARY_ARTICLES_FOR_PROMPT]
+        relevant_candidates = scored_candidates[:_max_summary_articles_for_prompt()]
         warnings.append("deterministic_relevance_fallback")
 
     selected_candidates = _select_diverse_relevant_articles(relevant_candidates)
@@ -1050,13 +1220,82 @@ def _select_deterministic_prompt_articles(
     return summary_articles, warnings
 
 
+def _backfill_minimum_prompt_candidates(
+    relevant_candidates: list[RelevantArticleCandidate],
+    scored_candidates: list[RelevantArticleCandidate],
+    warnings: list[str],
+) -> list[RelevantArticleCandidate]:
+    minimum_articles = min(
+        MIN_SUMMARY_ARTICLES_FOR_PROMPT,
+        _max_summary_articles_for_prompt(),
+    )
+    if len(relevant_candidates) >= minimum_articles:
+        return relevant_candidates
+
+    selected_ids = {candidate.article.id for candidate in relevant_candidates}
+    backfilled_candidates = list(relevant_candidates)
+    for candidate in scored_candidates:
+        if len(backfilled_candidates) >= minimum_articles:
+            break
+        if candidate.article.id in selected_ids:
+            continue
+        if candidate.confidence < DETERMINISTIC_RELEVANCE_FALLBACK_MIN_SCORE:
+            continue
+        selected_ids.add(candidate.article.id)
+        backfilled_candidates.append(
+            RelevantArticleCandidate(
+                article=candidate.article,
+                confidence=candidate.confidence,
+                connection_type="ranked_fallback",
+                reason="ranked source article backfill",
+            )
+        )
+
+    if len(backfilled_candidates) > len(relevant_candidates):
+        warnings.append("summary_candidate_minimum_fallback")
+
+    return backfilled_candidates
+
+
+def _max_relevance_candidate_articles() -> int:
+    return _positive_int_setting(
+        settings.news_summary_relevance_max_candidate_articles,
+        MAX_RELEVANCE_CANDIDATE_ARTICLES,
+    )
+
+
+def _max_relevance_batch_articles() -> int:
+    return _positive_int_setting(
+        settings.news_summary_relevance_batch_articles,
+        MAX_RELEVANCE_BATCH_ARTICLES,
+    )
+
+
+def _max_summary_articles_for_prompt() -> int:
+    return _positive_int_setting(
+        settings.news_summary_max_articles_for_prompt,
+        MAX_SUMMARY_ARTICLES_FOR_PROMPT,
+    )
+
+
+def _positive_int_setting(value: object, fallback: int) -> int:
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        parsed = fallback
+    return max(1, parsed)
+
+
 def _request_article_relevance_decisions(
     request_payload: NewsSummaryRequest,
     prompt_articles: list[NewsSummaryArticlePayload],
     trace_id: str | None = None,
     final_review: bool = False,
+    metrics: NewsSummaryGenerationMetrics | None = None,
 ) -> list[ArticleRelevanceResult]:
     try:
+        if metrics is not None:
+            metrics.llm_call_count += 1
         response_payload = (
             _request_article_relevance_review_completion(
                 request_payload,
@@ -1089,7 +1328,8 @@ def _request_article_relevance_decisions(
 def _select_diverse_relevant_articles(
     candidates: list[RelevantArticleCandidate],
 ) -> list[RelevantArticleCandidate]:
-    if len(candidates) <= MAX_SUMMARY_ARTICLES_FOR_PROMPT:
+    max_articles = _max_summary_articles_for_prompt()
+    if len(candidates) <= max_articles:
         return candidates
 
     selected: list[RelevantArticleCandidate] = []
@@ -1098,7 +1338,7 @@ def _select_diverse_relevant_articles(
         candidate.article.id: _article_similarity_tokens(candidate.article)
         for candidate in candidates
     }
-    while remaining and len(selected) < MAX_SUMMARY_ARTICLES_FOR_PROMPT:
+    while remaining and len(selected) < max_articles:
         best_candidate = max(
             remaining,
             key=lambda candidate: _mmr_score(candidate, selected, token_cache),
@@ -1392,8 +1632,12 @@ def _repair_generated_summary(
     background_text: str,
     reason: str,
     trace_id: str | None = None,
+    metrics: NewsSummaryGenerationMetrics | None = None,
 ) -> tuple[str, str] | None:
     try:
+        if metrics is not None:
+            metrics.repair_call_count += 1
+            metrics.llm_call_count += 1
         response_payload = _request_repair_completion(
             request_payload,
             raw_output=raw_output,
@@ -1758,8 +2002,47 @@ def _build_extractive_fallback_summary(
         summary_ko=_limit_text(summary, MAX_SUMMARY_CHARS),
         background_ko=_limit_display_text(background, MAX_BACKGROUND_CHARS),
         model="extractive-fallback",
+        fallback_type="EXTRACTIVE_FALLBACK",
         used_article_ids=used_article_ids,
         warnings=deduped_warnings,
+    )
+
+
+def _build_empty_fallback_summary(
+    request_payload: NewsSummaryRequest,
+    warnings: list[str],
+) -> NewsSummaryResponse:
+    topic = _issue_topic(request_payload)
+    background = _render_background_blocks(
+        [
+            BackgroundBlock(
+                title=_fallback_background_title(request_payload, "배경"),
+                stage="배경",
+                content=f"{topic} 사안은 아직 화면에 표시할 기사 근거가 정리되지 않았어요.",
+            ),
+            BackgroundBlock(
+                title=_fallback_background_title(request_payload, "전개"),
+                stage="전개",
+                content="현재는 제목과 키워드를 기준으로 기본 상태만 표시하고 있어요.",
+            ),
+            BackgroundBlock(
+                title=_fallback_background_title(request_payload, "현재 상황"),
+                stage="현재 상황",
+                content="근거 기사가 연결되면 자세한 요약을 다시 제공할 수 있어요.",
+            ),
+        ]
+    )
+    return NewsSummaryResponse(
+        issue_id=request_payload.issue_id,
+        issue_type=request_payload.issue_type,
+        summary_ko=(
+            f"{topic} 사안은 아직 요약에 사용할 기사 근거가 정리되지 않았어요."
+        ),
+        background_ko=_limit_display_text(background, MAX_BACKGROUND_CHARS),
+        model="empty-fallback",
+        fallback_type="EMPTY_FALLBACK",
+        used_article_ids=[],
+        warnings=list(dict.fromkeys(warnings)),
     )
 
 
@@ -1770,7 +2053,7 @@ def _collect_evidence_sentences(
     seen: set[str] = set()
 
     candidate_articles = _select_relevance_candidate_articles(articles)
-    for article in candidate_articles[:MAX_SUMMARY_ARTICLES_FOR_PROMPT]:
+    for article in candidate_articles[:_max_summary_articles_for_prompt()]:
         candidates: list[str] = []
         if article.title:
             candidates.append(article.title)

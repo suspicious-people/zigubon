@@ -53,6 +53,9 @@ public class CountryIssueFeedService {
   private static final String SUMMARY_READY_MESSAGE = "요약 표시";
   private static final String SUMMARY_PENDING_MESSAGE = "요약 준비 중";
   private static final String SUMMARY_FALLBACK_MESSAGE = "가벼운 요약 표시";
+  private static final String FALLBACK_TYPE_NORMAL = "NORMAL";
+  private static final String FALLBACK_TYPE_EXTRACTIVE = "EXTRACTIVE_FALLBACK";
+  private static final String FALLBACK_TYPE_EMPTY = "EMPTY_FALLBACK";
   private static final String REASON_SUMMARY_GENERATION_FAILED =
     "ISSUE_SUMMARY_GENERATION_FAILED";
   private static final String REASON_UNSUPPORTED_ISSUE_TYPE =
@@ -242,6 +245,7 @@ public class CountryIssueFeedService {
     if (isCurrentReadySummary(issue)) {
       return issueSummaryStatus(
         AiContentStatusResponse.ready(SUMMARY_READY_MESSAGE),
+        normalizeSummaryFallbackType(issue.summaryFallbackType()),
         null,
         null,
         issue.sourceArticleCount(),
@@ -254,8 +258,19 @@ public class CountryIssueFeedService {
         issue.failureReason(),
         issue.sourceArticleCount()
       );
+      if (isEmptySummaryFailure(reason, issue.sourceArticleCount())) {
+        return issueSummaryStatus(
+          AiContentStatusResponse.skipped(SUMMARY_FALLBACK_MESSAGE),
+          FALLBACK_TYPE_EMPTY,
+          reason,
+          failureMessage(reason),
+          issue.sourceArticleCount(),
+          issue.usedArticleCount()
+        );
+      }
       return issueSummaryStatus(
         AiContentStatusResponse.failed(SUMMARY_FALLBACK_MESSAGE),
+        fallbackTypeForFailure(reason, issue.sourceArticleCount()),
         reason,
         failureMessage(reason),
         issue.sourceArticleCount(),
@@ -277,6 +292,7 @@ public class CountryIssueFeedService {
       String reason = IssueFeedErrorCode.ISSUE_SUMMARY_SOURCE_NOT_FOUND.getCode();
       return issueSummaryStatus(
         AiContentStatusResponse.skipped(SUMMARY_FALLBACK_MESSAGE),
+        FALLBACK_TYPE_EMPTY,
         reason,
         failureMessage(reason),
         issue.sourceArticleCount(),
@@ -299,6 +315,7 @@ public class CountryIssueFeedService {
     if (isCurrentReadySubIssueSummary(subIssue)) {
       return issueSummaryStatus(
         AiContentStatusResponse.ready(SUMMARY_READY_MESSAGE),
+        normalizeSummaryFallbackType(subIssue.summaryFallbackType()),
         null,
         null,
         subIssue.sourceArticleCount(),
@@ -311,8 +328,19 @@ public class CountryIssueFeedService {
         subIssue.failureReason(),
         subIssue.sourceArticleCount()
       );
+      if (isEmptySummaryFailure(reason, subIssue.sourceArticleCount())) {
+        return issueSummaryStatus(
+          AiContentStatusResponse.skipped(SUMMARY_FALLBACK_MESSAGE),
+          FALLBACK_TYPE_EMPTY,
+          reason,
+          failureMessage(reason),
+          subIssue.sourceArticleCount(),
+          subIssue.usedArticleCount()
+        );
+      }
       return issueSummaryStatus(
         AiContentStatusResponse.failed(SUMMARY_FALLBACK_MESSAGE),
+        fallbackTypeForFailure(reason, subIssue.sourceArticleCount()),
         reason,
         failureMessage(reason),
         subIssue.sourceArticleCount(),
@@ -334,6 +362,7 @@ public class CountryIssueFeedService {
       String reason = IssueFeedErrorCode.ISSUE_SUMMARY_SOURCE_NOT_FOUND.getCode();
       return issueSummaryStatus(
         AiContentStatusResponse.skipped(SUMMARY_FALLBACK_MESSAGE),
+        FALLBACK_TYPE_EMPTY,
         reason,
         failureMessage(reason),
         subIssue.sourceArticleCount(),
@@ -357,14 +386,65 @@ public class CountryIssueFeedService {
     int sourceArticleCount,
     int usedArticleCount
   ) {
-    return new IssueSummaryStatusResponse(
-      contentStatus.status(),
-      contentStatus.displayMessage(),
+    return issueSummaryStatus(
+      contentStatus,
+      null,
       failureReason,
       failureMessage,
       sourceArticleCount,
       usedArticleCount
     );
+  }
+
+  private IssueSummaryStatusResponse issueSummaryStatus(
+    AiContentStatusResponse contentStatus,
+    String fallbackType,
+    String failureReason,
+    String failureMessage,
+    int sourceArticleCount,
+    int usedArticleCount
+  ) {
+    return new IssueSummaryStatusResponse(
+      contentStatus.status(),
+      contentStatus.displayMessage(),
+      fallbackType,
+      failureReason,
+      failureMessage,
+      sourceArticleCount,
+      usedArticleCount
+    );
+  }
+
+  private String normalizeSummaryFallbackType(String fallbackType) {
+    if (FALLBACK_TYPE_EXTRACTIVE.equals(fallbackType)) {
+      return FALLBACK_TYPE_EXTRACTIVE;
+    }
+    if (FALLBACK_TYPE_EMPTY.equals(fallbackType)) {
+      return FALLBACK_TYPE_EMPTY;
+    }
+    return FALLBACK_TYPE_NORMAL;
+  }
+
+  private boolean isEmptySummaryFailure(String reason, int sourceArticleCount) {
+    return (
+      sourceArticleCount <= 0 ||
+      IssueFeedErrorCode.ISSUE_SUMMARY_SOURCE_NOT_FOUND.getCode().equals(reason) ||
+      IssueFeedErrorCode.ISSUE_SUMMARY_RELEVANT_SOURCE_NOT_FOUND.getCode()
+        .equals(reason)
+    );
+  }
+
+  private String fallbackTypeForFailure(String reason, int sourceArticleCount) {
+    if (sourceArticleCount <= 0) {
+      return FALLBACK_TYPE_EMPTY;
+    }
+    if (
+      IssueFeedErrorCode.ISSUE_SUMMARY_RELEVANT_SOURCE_NOT_FOUND.getCode()
+        .equals(reason)
+    ) {
+      return FALLBACK_TYPE_EMPTY;
+    }
+    return FALLBACK_TYPE_EXTRACTIVE;
   }
 
   private boolean isCurrentReadySummary(IssueRow issue) {

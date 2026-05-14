@@ -123,6 +123,7 @@ function shouldRequestIssueSummaryGeneration(
 
   if (
     summaryStatus.status === "PROCESSING" ||
+    summaryStatus.status === "FAILED" ||
     summaryStatus.status === "SKIPPED"
   ) {
     return false;
@@ -138,7 +139,7 @@ function shouldRequestIssueSummaryGeneration(
     return false;
   }
 
-  return true;
+  return summaryStatus.status === "PENDING";
 }
 
 function parseApiError(error: unknown): { code?: string; message?: string } {

@@ -18,6 +18,12 @@ export type PipelineRun = {
   runAt: string;
 };
 
+export type IssueSummaryFallbackType =
+  | "NORMAL"
+  | "EXTRACTIVE_FALLBACK"
+  | "EMPTY_FALLBACK"
+  | string;
+
 export type IssueSummaryStatus = {
   status:
     | "READY"
@@ -28,6 +34,7 @@ export type IssueSummaryStatus = {
     | "UNSUPPORTED"
     | string;
   displayMessage?: string | null;
+  fallbackType?: IssueSummaryFallbackType | null;
   failureReason?: string | null;
   failureMessage?: string | null;
   sourceArticleCount: number;
@@ -78,6 +85,7 @@ export type IssueSummaryGeneration = {
   status: string;
   promptVersion: string;
   model: string;
+  fallbackType?: IssueSummaryFallbackType | null;
   sourceArticleCount: number;
   usedArticleCount: number;
   warnings: string[];

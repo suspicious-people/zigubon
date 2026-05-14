@@ -105,6 +105,7 @@ def generate_pipeline_summaries(pipeline_run_id: int) -> IssueSummaryPipelineRep
                 response.prompt_version,
                 response.model,
                 _source_article_ids_hash(source_article_ids),
+                fallback_type=response.fallback_type,
             )
             replace_issue_summary_articles(issue_id, used_article_ids)
 

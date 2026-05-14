@@ -10,7 +10,35 @@ public record IssueSummaryGenerationResponse(
   String status,
   String promptVersion,
   String model,
+  String fallbackType,
   int sourceArticleCount,
   int usedArticleCount,
   List<String> warnings
-) {}
+) {
+  public IssueSummaryGenerationResponse(
+    String issueId,
+    String issueType,
+    String summary,
+    String background,
+    String status,
+    String promptVersion,
+    String model,
+    int sourceArticleCount,
+    int usedArticleCount,
+    List<String> warnings
+  ) {
+    this(
+      issueId,
+      issueType,
+      summary,
+      background,
+      status,
+      promptVersion,
+      model,
+      "NORMAL",
+      sourceArticleCount,
+      usedArticleCount,
+      warnings
+    );
+  }
+}

@@ -23,17 +23,18 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import zigubon.backend.domain.ai.dto.request.AiChatIntentRequest;
 import zigubon.backend.domain.ai.dto.request.AiChatSpeechRequest;
-import zigubon.backend.domain.ai.dto.request.AiNewsSummaryRequest;
 import zigubon.backend.domain.ai.dto.request.AiGeneralQaRequest;
 import zigubon.backend.domain.ai.dto.request.AiIssueRelatedVideosRequest;
+import zigubon.backend.domain.ai.dto.request.AiNewsSummaryRequest;
 import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest;
 import zigubon.backend.domain.ai.dto.request.AiTextEmbeddingRequest;
 import zigubon.backend.domain.ai.dto.request.AiWeatherQaRequest;
 import zigubon.backend.domain.ai.dto.request.AiWeatherSpeechSummaryRequest;
+import zigubon.backend.domain.ai.dto.response.AiArticleTitleTranslationRequestResponse;
 import zigubon.backend.domain.ai.dto.response.AiChatIntentResponse;
-import zigubon.backend.domain.ai.dto.response.AiNewsSummaryResponse;
 import zigubon.backend.domain.ai.dto.response.AiGeneralQaResponse;
 import zigubon.backend.domain.ai.dto.response.AiIssueRelatedVideosResponse;
+import zigubon.backend.domain.ai.dto.response.AiNewsSummaryResponse;
 import zigubon.backend.domain.ai.dto.response.AiPersonalizedIssueSummaryResponse;
 import zigubon.backend.domain.ai.dto.response.AiTextEmbeddingResponse;
 import zigubon.backend.domain.ai.dto.response.AiWeatherQaResponse;
@@ -62,6 +63,8 @@ public class AiGatewayService {
     "ISSUE_RELATED_VIDEOS";
   private static final String REQUEST_TYPE_PERSONALIZED_ISSUE_SUMMARY =
     "PERSONALIZED_ISSUE_SUMMARY";
+  private static final String REQUEST_TYPE_ARTICLE_TITLE_TRANSLATION =
+    "ARTICLE_TITLE_TRANSLATION";
   private static final String REQUEST_TYPE_TEXT_EMBEDDING = "TEXT_EMBEDDING";
   private static final int TEXT_EMBEDDING_DIMENSION = 384;
   private static final int MAX_TEXT_EMBEDDING_INPUT_CHARS = 6000;
@@ -815,6 +818,133 @@ public class AiGatewayService {
         exception.getMessage()
       );
       return AiIssueRelatedVideosResponse.empty();
+    }
+  }
+
+  public Optional<AiArticleTitleTranslationRequestResponse> requestArticleTitleTranslation(
+    UUID articleId,
+    String requestId,
+    String traceId,
+    String userId
+  ) {
+    if (articleId == null) {
+      return Optional.empty();
+    }
+
+    String normalizedRequestId = normalizeOrDefault(
+      requestId,
+      "ai-" + UUID.randomUUID()
+    );
+    String normalizedTraceId = normalizeOrDefault(traceId, normalizedRequestId);
+    String normalizedUserId = normalizeOrDefault(userId, DEFAULT_USER_ID);
+    long startedAt = System.currentTimeMillis();
+
+    log.info(
+      "[ai-gateway] request_received requestId={} userId={} requestType={} traceId={} articleId={}",
+      normalizedRequestId,
+      normalizedUserId,
+      REQUEST_TYPE_ARTICLE_TITLE_TRANSLATION,
+      normalizedTraceId,
+      articleId
+    );
+
+    try {
+      AiArticleTitleTranslationRequestResponse response = restClient
+        .post()
+        .uri(
+          aiServiceUrlResolver.buildUrl(
+            "/articles/%s/title-translation/request".formatted(articleId)
+          )
+        )
+        .contentType(MediaType.APPLICATION_JSON)
+        .accept(MediaType.APPLICATION_JSON)
+        .header(HEADER_REQUEST_ID, normalizedRequestId)
+        .header(HEADER_TRACE_ID, normalizedTraceId)
+        .header(HEADER_USER_ID, normalizedUserId)
+        .header(
+          HEADER_AI_REQUEST_TYPE,
+          REQUEST_TYPE_ARTICLE_TITLE_TRANSLATION
+        )
+        .body("{}")
+        .retrieve()
+        .body(AiArticleTitleTranslationRequestResponse.class);
+
+      if (response == null) {
+        throw new BusinessException(AiErrorCode.AI_UPSTREAM_INVALID_RESPONSE);
+      }
+
+      log.info(
+        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result=success articleId={} previousStatus={} nextStatus={} jobCreated={} duplicatePrevented={} retryable={} elapsedMs={}",
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_ARTICLE_TITLE_TRANSLATION,
+        normalizedTraceId,
+        articleId,
+        response.previous_status(),
+        response.next_status(),
+        response.job_created(),
+        response.duplicate_prevented(),
+        response.retryable(),
+        System.currentTimeMillis() - startedAt
+      );
+
+      return Optional.of(response);
+    } catch (RestClientResponseException exception) {
+      if (exception.getStatusCode().value() == 404) {
+        log.info(
+          "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result=not_found articleId={} elapsedMs={}",
+          normalizedRequestId,
+          normalizedUserId,
+          REQUEST_TYPE_ARTICLE_TITLE_TRANSLATION,
+          normalizedTraceId,
+          articleId,
+          System.currentTimeMillis() - startedAt
+        );
+        return Optional.empty();
+      }
+
+      log.warn(
+        LOG_UPSTREAM_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_ARTICLE_TITLE_TRANSLATION,
+        normalizedTraceId,
+        exception.getStatusCode().value(),
+        System.currentTimeMillis() - startedAt,
+        summarizeErrorMessage(exception.getResponseBodyAsString())
+      );
+      throw new BusinessException(
+        AiErrorCode.AI_UPSTREAM_ERROR,
+        ERR_UPSTREAM_STATUS.formatted(exception.getStatusCode().value())
+      );
+    } catch (ResourceAccessException exception) {
+      boolean timeout = isTimeout(exception);
+      log.warn(
+        LOG_CONNECTION_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_ARTICLE_TITLE_TRANSLATION,
+        normalizedTraceId,
+        timeout ? RESULT_TIMEOUT : RESULT_CONNECTION_ERROR,
+        System.currentTimeMillis() - startedAt,
+        exception.getMessage()
+      );
+      throw new BusinessException(
+        timeout
+          ? AiErrorCode.AI_UPSTREAM_TIMEOUT
+          : AiErrorCode.AI_UPSTREAM_UNAVAILABLE
+      );
+    } catch (RestClientException exception) {
+      log.warn(
+        LOG_REST_CLIENT_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_ARTICLE_TITLE_TRANSLATION,
+        normalizedTraceId,
+        System.currentTimeMillis() - startedAt,
+        exception.getMessage()
+      );
+      throw new BusinessException(AiErrorCode.AI_UPSTREAM_ERROR);
     }
   }
 

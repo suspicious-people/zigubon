@@ -29,6 +29,12 @@ public class IssueSummaryGenerationService {
   private static final String DEFAULT_NEWS_SUMMARY_PROMPT_VERSION =
     "news-summary-v8";
   private static final String STATUS_SKIPPED = "SKIPPED";
+  private static final String FALLBACK_TYPE_NORMAL = "NORMAL";
+  private static final Set<String> SUMMARY_FALLBACK_TYPES = Set.of(
+    FALLBACK_TYPE_NORMAL,
+    "EXTRACTIVE_FALLBACK",
+    "EMPTY_FALLBACK"
+  );
 
   private final CountryIssueFeedRepository countryIssueFeedRepository;
   private final AiGatewayService aiGatewayService;
@@ -218,13 +224,16 @@ public class IssueSummaryGenerationService {
       );
     }
 
+    String fallbackType = normalizeFallbackType(aiResponse.fallback_type());
+
     countryIssueFeedRepository.upsertIssueSummary(
       issue.id(),
       aiResponse.summary_ko(),
       aiResponse.background_ko(),
       normalizePromptVersion(aiResponse.prompt_version()),
       aiResponse.model(),
-      sourceArticleIdsHash(sourceArticleIds)
+      sourceArticleIdsHash(sourceArticleIds),
+      fallbackType
     );
     countryIssueFeedRepository.replaceIssueSummaryArticles(
       issue.id(),
@@ -244,6 +253,7 @@ public class IssueSummaryGenerationService {
         "READY",
         aiResponse.prompt_version(),
         aiResponse.model(),
+        fallbackType,
         sourceArticles.size(),
         usedArticleIds.size(),
         warnings
@@ -275,6 +285,17 @@ public class IssueSummaryGenerationService {
     }
 
     return List.copyOf(usedArticleIds);
+  }
+
+  private String normalizeFallbackType(String fallbackType) {
+    if (fallbackType == null || fallbackType.isBlank()) {
+      return FALLBACK_TYPE_NORMAL;
+    }
+    String normalized = fallbackType.trim();
+    if (SUMMARY_FALLBACK_TYPES.contains(normalized)) {
+      return normalized;
+    }
+    return FALLBACK_TYPE_NORMAL;
   }
 
   private void markIssueSummaryFailed(

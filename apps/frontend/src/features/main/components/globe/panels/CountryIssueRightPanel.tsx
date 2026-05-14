@@ -1,6 +1,7 @@
 import { ArrowLeft, ExternalLink, Loader2, PlayCircle, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/action/button";
+import { requestArticleTitleTranslation } from "@/features/article/api.client";
 import { fetchPersonalizedIssueSummary } from "@/features/issue/api.client";
 import { fetchIssueRelatedVideos } from "@/features/main/components/chatbot/ai/chatbot.qa.api";
 import type { ChatRelatedVideo } from "@/features/main/components/chatbot/core/chatbot.types";
@@ -370,6 +371,19 @@ function buildYoutubeEmbedSrc(embedUrl: string) {
     const separator = embedUrl.includes("?") ? "&" : "?";
     return `${embedUrl}${separator}playsinline=1&rel=0`;
   }
+}
+
+function requestPendingArticleTitleTranslations(
+  articles: {
+    id: string;
+    titleStatus?: { status?: string | null } | null;
+  }[],
+) {
+  articles
+    .filter((article) => article.titleStatus?.status === "PENDING")
+    .forEach((article) => {
+      void requestArticleTitleTranslation(article.id).catch(() => undefined);
+    });
 }
 
 export default function CountryIssueRightPanel({
@@ -905,7 +919,10 @@ export default function CountryIssueRightPanel({
                 관련영상 보기
               </Button>
               <Button
-                onClick={() => setIsArticleListOpen(true)}
+                onClick={() => {
+                  setIsArticleListOpen(true);
+                  requestPendingArticleTitleTranslations(selectedSummaryArticles);
+                }}
                 variant="outline"
                 size="sm"
                 className="border-border/80 bg-background/20 text-foreground shadow-none hover:bg-background/35 hover:text-foreground"

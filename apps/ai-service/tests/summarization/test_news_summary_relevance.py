@@ -3,8 +3,6 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 
-import pytest
-
 from app.summarization import summarizer
 from app.summarization.summarizer import (
     NewsSummaryRequest,
@@ -63,6 +61,55 @@ def test_summarize_news_issue_uses_only_relevance_approved_articles(monkeypatch)
     assert result.used_article_ids == ["article-1"]
     assert "article_relevance_llm_checked" in result.warnings
     assert "irrelevant_articles_removed" in result.warnings
+
+
+def test_summarize_news_issue_logs_generation_metrics(monkeypatch):
+    _enable_llm(monkeypatch)
+
+    def fake_relevance_completion(
+        request_payload: NewsSummaryRequest,
+        prompt_articles: list[summarizer.NewsSummaryArticlePayload],
+        trace_id: str | None = None,
+    ) -> dict[str, object]:
+        return _llm_response(
+            {
+                "article_relevance_results": [
+                    _decision("article-1", "include"),
+                    _decision("article-2", "exclude"),
+                ]
+            }
+        )
+
+    def fake_summary_completion(
+        request_payload: NewsSummaryRequest,
+        prompt_articles: list[summarizer.NewsSummaryArticlePayload],
+        trace_id: str | None = None,
+    ) -> dict[str, object]:
+        return _summary_response()
+
+    monkeypatch.setattr(
+        summarizer,
+        "_request_article_relevance_completion",
+        fake_relevance_completion,
+    )
+    monkeypatch.setattr(summarizer, "_request_chat_completion", fake_summary_completion)
+    logged_messages: list[str] = []
+
+    def fake_log_info(message: str, *args: object) -> None:
+        logged_messages.append(message % args)
+
+    monkeypatch.setattr(summarizer.logger, "info", fake_log_info)
+
+    result = summarize_news_issue(_request(), trace_id="test-summary-metrics")
+
+    assert result.fallback_type == "NORMAL"
+    metrics_log = "\n".join(logged_messages)
+    assert "candidate_count=2" in metrics_log
+    assert "selected_count=1" in metrics_log
+    assert "used_article_count=1" in metrics_log
+    assert "fallback_type=NORMAL" in metrics_log
+    assert "llm_call_count=2" in metrics_log
+    assert "repair_call_count=0" in metrics_log
 
 
 def test_relevance_continues_until_summary_article_target_is_filled(monkeypatch):
@@ -244,7 +291,7 @@ def test_uncertain_articles_are_reviewed_before_summary(monkeypatch):
     assert "uncertain_articles_reviewed" in result.warnings
 
 
-def test_summarize_news_issue_fails_when_relevance_rejects_every_article(
+def test_summarize_news_issue_returns_extractive_fallback_when_relevance_rejects_every_article(
     monkeypatch,
 ):
     _enable_llm(monkeypatch)
@@ -280,10 +327,13 @@ def test_summarize_news_issue_fails_when_relevance_rejects_every_article(
     )
     monkeypatch.setattr(summarizer, "_request_chat_completion", fake_summary_completion)
 
-    with pytest.raises(NewsSummaryServiceError, match="rejected all"):
-        summarize_news_issue(_request(), trace_id="test-relevance-empty")
+    result = summarize_news_issue(_request(), trace_id="test-relevance-empty")
 
     assert summary_called is False
+    assert result.fallback_type == "EXTRACTIVE_FALLBACK"
+    assert result.used_article_ids == ["article-1"]
+    assert "relevance_rejected_all" in result.warnings
+    assert "extractive_fallback" in result.warnings
 
 
 def test_extractive_fallback_uses_only_relevance_approved_articles(monkeypatch):
@@ -321,10 +371,110 @@ def test_extractive_fallback_uses_only_relevance_approved_articles(monkeypatch):
     generated_text = f"{result.summary_ko}\n{result.background_ko}"
 
     assert result.used_article_ids == ["article-1"]
+    assert result.fallback_type == "EXTRACTIVE_FALLBACK"
     assert "llm_request_failed" in result.warnings
     assert "extractive_fallback" in result.warnings
     assert "배우" not in generated_text
     assert "드라마" not in generated_text
+
+
+def test_summarize_news_issue_uses_extractive_fallback_when_llm_is_unavailable(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        summarizer,
+        "settings",
+        replace(
+            summarizer.settings,
+            llm_provider="stub",
+            gms_key="",
+            news_summary_relevance_llm_enabled=True,
+        ),
+    )
+
+    def fail_relevance_completion(*args, **kwargs):
+        raise AssertionError("LLM relevance should not run without GMS")
+
+    def fail_summary_completion(*args, **kwargs):
+        raise AssertionError("LLM summary should not run without GMS")
+
+    monkeypatch.setattr(
+        summarizer,
+        "_request_article_relevance_completion",
+        fail_relevance_completion,
+    )
+    monkeypatch.setattr(summarizer, "_request_chat_completion", fail_summary_completion)
+
+    result = summarize_news_issue(_request(), trace_id="test-llm-unavailable")
+
+    assert result.fallback_type == "EXTRACTIVE_FALLBACK"
+    assert result.used_article_ids == ["article-1"]
+    assert "llm_provider_stub" in result.warnings
+    assert "gms_key_missing" in result.warnings
+    assert "extractive_fallback" in result.warnings
+
+
+def test_summarize_news_issue_limits_repair_to_one_attempt(monkeypatch):
+    _enable_llm(monkeypatch)
+    repair_calls = 0
+
+    def fake_relevance_completion(
+        request_payload: NewsSummaryRequest,
+        prompt_articles: list[summarizer.NewsSummaryArticlePayload],
+        trace_id: str | None = None,
+    ) -> dict[str, object]:
+        return _llm_response(
+            {
+                "article_relevance_results": [
+                    _decision("article-1", "include"),
+                    _decision("article-2", "exclude"),
+                ]
+            }
+        )
+
+    def fake_summary_completion(
+        request_payload: NewsSummaryRequest,
+        prompt_articles: list[summarizer.NewsSummaryArticlePayload],
+        trace_id: str | None = None,
+    ) -> dict[str, object]:
+        return _llm_response("not-json")
+
+    def fake_repair_completion(
+        request_payload: NewsSummaryRequest,
+        raw_output: str,
+        summary_text: str,
+        background_text: str,
+        reason: str,
+        trace_id: str | None = None,
+    ) -> dict[str, object]:
+        nonlocal repair_calls
+        repair_calls += 1
+        return _llm_response(
+            {
+                "summary_ko": "Plain English summary.",
+                "background_ko": BACKGROUND_TEXT,
+            }
+        )
+
+    monkeypatch.setattr(
+        summarizer,
+        "_request_article_relevance_completion",
+        fake_relevance_completion,
+    )
+    monkeypatch.setattr(summarizer, "_request_chat_completion", fake_summary_completion)
+    monkeypatch.setattr(
+        summarizer,
+        "_request_repair_completion",
+        fake_repair_completion,
+    )
+
+    result = summarize_news_issue(_request(), trace_id="test-repair-limit")
+
+    assert repair_calls == 1
+    assert result.fallback_type == "EXTRACTIVE_FALLBACK"
+    assert "repair_succeeded" in result.warnings
+    assert "repair_skipped_limit_reached" in result.warnings
+    assert "extractive_fallback" in result.warnings
 
 
 def test_article_relevance_prompt_filters_only_clearly_unrelated_articles():
@@ -380,6 +530,7 @@ def test_summarize_news_issue_uses_deterministic_relevance_by_default(monkeypatc
 
     assert captured_summary_article_ids == ["article-1"]
     assert result.used_article_ids == ["article-1"]
+    assert result.fallback_type == "NORMAL"
     assert "article_relevance_deterministic" in result.warnings
     assert "article_relevance_llm_checked" not in result.warnings
 

@@ -6,6 +6,7 @@ import type {
 import type {
   CountryIssueFeed,
   IssueFeedItem,
+  IssueSummaryStatus,
   SubIssueFeedItem,
 } from "@/features/issue/types";
 
@@ -117,7 +118,15 @@ function normalizeSummary(
   value: string | null | undefined,
   issueTitle: string,
   summaryArticles: IssueFeedItem["summaryArticles"],
+  summaryStatus: IssueSummaryStatus | null | undefined,
 ) {
+  if (
+    summaryStatus?.status === "PENDING" ||
+    summaryStatus?.status === "PROCESSING"
+  ) {
+    return summaryStatus.displayMessage?.trim() || "요약 준비 중";
+  }
+
   const normalized = value?.trim() ?? "";
   return normalized || buildArticleTitleSummary(issueTitle, summaryArticles);
 }
@@ -127,6 +136,7 @@ function mapSubIssueFeedItem(subIssue: SubIssueFeedItem): SubIssueData {
     subIssue.summary,
     subIssue.title,
     subIssue.summaryArticles,
+    subIssue.summaryStatus,
   );
 
   return {
@@ -148,6 +158,7 @@ function mapIssueFeedItem(issue: IssueFeedItem): IssueData {
       issue.summary,
       issue.title,
       issue.summaryArticles,
+      issue.summaryStatus,
     ),
     background: issue.background?.trim() || undefined,
     summaryStatus: issue.summaryStatus ?? null,
