@@ -84,6 +84,18 @@ export type IssueSummaryGeneration = {
 };
 
 export type CountryIssueFeedApiResponse = ApiResponse<CountryIssueFeed>;
+export type PipelineRunTimeline = {
+  runs: PipelineRun[];
+};
+
+export type PipelineRunTimelineQuery = {
+  from?: string | null;
+  to?: string | null;
+};
+
+export type PipelineRunTimelineApiResponse =
+  ApiResponse<PipelineRunTimeline>;
+
 export type IssueSummaryGenerationApiResponse =
   ApiResponse<IssueSummaryGeneration>;
 export type PersonalizedIssueSummaryApiResponse =

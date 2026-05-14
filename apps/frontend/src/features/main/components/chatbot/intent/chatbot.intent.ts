@@ -96,6 +96,23 @@ function isGenericIssueVideoLookupRequest(input: string) {
   );
 }
 
+function shouldTreatNumberedVideoRequestAsIssueVideo(
+  input: string,
+  options: DetectChatIntentOptions,
+) {
+  const activePanelType = options.context?.activePanel?.type ?? null;
+
+  return (
+    activePanelType !== "relatedVideo" &&
+    (activePanelType === "countryIssues" ||
+      activePanelType === "issueDetail" ||
+      activePanelType === "subIssueDetail") &&
+    Boolean(options.context?.selectedCountry?.countryId ?? options.activeCountryId) &&
+    /(영상|동영상|비디오|유튜브|youtube)/i.test(input) &&
+    getExplicitIssueReference(input).referenceType !== "none"
+  );
+}
+
 export function detectChatIntent(
   input: string,
   options: DetectChatIntentOptions,
@@ -139,12 +156,18 @@ export function detectChatIntent(
     commandIntent.videoNumber === null &&
     Boolean(options.context?.selectedIssue?.issueId) &&
     isGenericIssueVideoLookupRequest(trimmedInput);
+  const shouldDeferNumberedVideoLookupToIssueQa =
+    commandIntent?.type === "PLAY_RELATED_VIDEO" &&
+    commandIntent.playbackMode !== "close-modal" &&
+    commandIntent.videoNumber !== null &&
+    shouldTreatNumberedVideoRequestAsIssueVideo(trimmedInput, options);
 
   if (
     commandIntent &&
     !shouldDeferCapabilityHelpToWeather &&
     !shouldDeferRelatedVideoListToIssueQa &&
-    !shouldDeferGenericVideoLookupToIssueQa
+    !shouldDeferGenericVideoLookupToIssueQa &&
+    !shouldDeferNumberedVideoLookupToIssueQa
   ) {
     return commandIntent;
   }
@@ -193,6 +216,24 @@ export function detectChatIntent(
       referenceType: "none",
       requestedIssueName: null,
       subIssue: getSelectedSubIssueFromContext(options, contextualIssue.issue),
+    };
+  }
+
+  if (
+    !resolvedCountry &&
+    contextualCountry &&
+    !contextualIssue.issue &&
+    isIssueQaQuestion(trimmedInput, true, false, true)
+  ) {
+    return {
+      type: "ISSUE_QA",
+      rawInput: trimmedInput,
+      country: contextualCountry,
+      issue: null,
+      issueNumber: null,
+      referenceType: "none",
+      requestedIssueName: null,
+      subIssue: null,
     };
   }
 

@@ -40,7 +40,13 @@ export type ChatbotActiveModalContext = {
 };
 
 export type ChatbotActivePanelContext = {
-  type: "countryIssues" | "issueDetail" | "subIssueDetail" | "chatbot" | null;
+  type:
+    | "countryIssues"
+    | "issueDetail"
+    | "subIssueDetail"
+    | "relatedVideo"
+    | "chatbot"
+    | null;
   isOpen: boolean;
 };
 
@@ -94,6 +100,7 @@ type BuildChatbotContextOptions = {
   infoModal: InfoModalState;
   lastExecutedAction?: ChatbotExecutedActionContext | null;
   lastWeather?: ChatbotRecentWeatherContext | null;
+  relatedVideoPlaybackOpen?: boolean;
   rightPanel: RightPanelState;
   selectedDateIso?: string | null;
   selectedDateTimeIso?: string | null;
@@ -136,7 +143,15 @@ function buildActiveModalContext(
 function buildActivePanelContext(
   rightPanel: RightPanelState,
   chatbotPanelOpen: boolean,
+  relatedVideoPlaybackOpen: boolean,
 ): ChatbotActivePanelContext {
+  if (relatedVideoPlaybackOpen) {
+    return {
+      type: "relatedVideo",
+      isOpen: true,
+    };
+  }
+
   if (rightPanel.open && rightPanel.subIssueId) {
     return {
       type: "subIssueDetail",
@@ -246,6 +261,7 @@ export function buildChatbotContext(
     activePanel: buildActivePanelContext(
       options.rightPanel,
       options.chatbotPanelOpen,
+      Boolean(options.relatedVideoPlaybackOpen),
     ),
     visibleIssueList:
       visibleIssueList.length > 0 ? visibleIssueList : undefined,

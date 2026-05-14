@@ -279,6 +279,16 @@ export type ChatIntent =
 export type DetectChatIntentOptions = {
   activeCountryId?: string | null;
   context?: {
+    activePanel?: {
+      type:
+        | "countryIssues"
+        | "issueDetail"
+        | "subIssueDetail"
+        | "relatedVideo"
+        | "chatbot"
+        | null;
+      isOpen: boolean;
+    };
     selectedCountry?: {
       countryId: string;
     };

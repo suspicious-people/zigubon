@@ -20,10 +20,12 @@ export function ModeSwitchingCalendar({
   date,
   setDate,
   availableDateRange,
+  availableDateKeys,
 }: {
   date: Date;
   setDate: (d: Date) => void;
   availableDateRange?: WeatherDateRange;
+  availableDateKeys?: Set<string>;
 }) {
   const [mode, setMode] = useState<CalendarMode>("days");
   const [currentDate, setCurrentDate] = useState<Date>(date);
@@ -33,55 +35,82 @@ export function ModeSwitchingCalendar({
   const startYear = Math.floor(year / 10) * 10;
   const previousMonth = addMonths(currentDate, -1);
   const nextMonth = addMonths(currentDate, 1);
-  const canGoToPreviousMonth = isWeatherMonthInRange(
+  const canGoToPreviousMonth = isCalendarMonthAvailable(
     previousMonth,
     availableDateRange,
+    availableDateKeys,
   );
-  const canGoToNextMonth = isWeatherMonthInRange(
+  const canGoToNextMonth = isCalendarMonthAvailable(
     nextMonth,
     availableDateRange,
+    availableDateKeys,
   );
-  const canGoToPreviousYear = isWeatherYearInRange(
+  const canGoToPreviousYear = isCalendarYearAvailable(
     year - 1,
     availableDateRange,
+    availableDateKeys,
   );
-  const canGoToNextYear = isWeatherYearInRange(year + 1, availableDateRange);
-  const canGoToPreviousDecade = isWeatherYearSpanInRange(
+  const canGoToNextYear = isCalendarYearAvailable(
+    year + 1,
+    availableDateRange,
+    availableDateKeys,
+  );
+  const canGoToPreviousDecade = isCalendarYearSpanAvailable(
     startYear - 10,
     startYear - 1,
     availableDateRange,
+    availableDateKeys,
   );
-  const canGoToNextDecade = isWeatherYearSpanInRange(
+  const canGoToNextDecade = isCalendarYearSpanAvailable(
     startYear + 10,
     startYear + 19,
     availableDateRange,
+    availableDateKeys,
   );
 
   const years = Array.from({ length: 12 }, (_, i) => startYear - 1 + i);
 
   const handleMonthSelect = (m: number) => {
     const nextDate = setMonth(currentDate, m);
-    if (!isWeatherMonthInRange(nextDate, availableDateRange)) {
-      return;
-    }
-
-    setCurrentDate(clampWeatherDateToRange(nextDate, availableDateRange));
-    setMode("days");
-  };
-
-  const handleYearSelect = (y: number) => {
-    if (!isWeatherYearInRange(y, availableDateRange)) {
+    if (
+      !isCalendarMonthAvailable(
+        nextDate,
+        availableDateRange,
+        availableDateKeys,
+      )
+    ) {
       return;
     }
 
     setCurrentDate(
-      clampWeatherDateToRange(setYear(currentDate, y), availableDateRange),
+      clampToFirstAvailableDate(nextDate, availableDateRange, availableDateKeys),
+    );
+    setMode("days");
+  };
+
+  const handleYearSelect = (y: number) => {
+    if (!isCalendarYearAvailable(y, availableDateRange, availableDateKeys)) {
+      return;
+    }
+
+    setCurrentDate(
+      clampToFirstAvailableDate(
+        setYear(currentDate, y),
+        availableDateRange,
+        availableDateKeys,
+      ),
     );
     setMode("months");
   };
 
   const handleDateSelect = (newDate: Date) => {
-    if (!isWeatherDateInRange(newDate, availableDateRange)) {
+    if (
+      !isCalendarDateAvailable(
+        newDate,
+        availableDateRange,
+        availableDateKeys,
+      )
+    ) {
       return;
     }
 
@@ -100,9 +129,10 @@ export function ModeSwitchingCalendar({
             onClick={() => {
               if (!canGoToPreviousYear) return;
               setCurrentDate(
-                clampWeatherDateToRange(
+                clampToFirstAvailableDate(
                   setYear(currentDate, year - 1),
                   availableDateRange,
+                  availableDateKeys,
                 ),
               );
             }}
@@ -122,9 +152,10 @@ export function ModeSwitchingCalendar({
             onClick={() => {
               if (!canGoToNextYear) return;
               setCurrentDate(
-                clampWeatherDateToRange(
+                clampToFirstAvailableDate(
                   setYear(currentDate, year + 1),
                   availableDateRange,
+                  availableDateKeys,
                 ),
               );
             }}
@@ -134,9 +165,10 @@ export function ModeSwitchingCalendar({
         </div>
         <div className="grid grid-cols-3 gap-2">
           {Array.from({ length: 12 }).map((_, i) => {
-            const isAvailable = isWeatherMonthInRange(
+            const isAvailable = isCalendarMonthAvailable(
               new Date(year, i, 1),
               availableDateRange,
+              availableDateKeys,
             );
 
             return (
@@ -171,9 +203,10 @@ export function ModeSwitchingCalendar({
             onClick={() => {
               if (!canGoToPreviousDecade) return;
               setCurrentDate(
-                clampWeatherDateToRange(
+                clampToFirstAvailableDate(
                   setYear(currentDate, startYear - 10),
                   availableDateRange,
+                  availableDateKeys,
                 ),
               );
             }}
@@ -190,9 +223,10 @@ export function ModeSwitchingCalendar({
             onClick={() => {
               if (!canGoToNextDecade) return;
               setCurrentDate(
-                clampWeatherDateToRange(
+                clampToFirstAvailableDate(
                   setYear(currentDate, startYear + 10),
                   availableDateRange,
+                  availableDateKeys,
                 ),
               );
             }}
@@ -202,7 +236,11 @@ export function ModeSwitchingCalendar({
         </div>
         <div className="grid grid-cols-3 gap-2">
           {years.map((y) => {
-            const isAvailable = isWeatherYearInRange(y, availableDateRange);
+            const isAvailable = isCalendarYearAvailable(
+              y,
+              availableDateRange,
+              availableDateKeys,
+            );
 
             return (
               <Button
@@ -235,7 +273,11 @@ export function ModeSwitchingCalendar({
         onClick={() => {
           if (!canGoToPreviousMonth) return;
           setCurrentDate(
-            clampWeatherDateToRange(previousMonth, availableDateRange),
+            clampToFirstAvailableDate(
+              previousMonth,
+              availableDateRange,
+              availableDateKeys,
+            ),
           );
         }}
         aria-label="이전 달"
@@ -249,7 +291,13 @@ export function ModeSwitchingCalendar({
         disabled={!canGoToNextMonth}
         onClick={() => {
           if (!canGoToNextMonth) return;
-          setCurrentDate(clampWeatherDateToRange(nextMonth, availableDateRange));
+          setCurrentDate(
+            clampToFirstAvailableDate(
+              nextMonth,
+              availableDateRange,
+              availableDateKeys,
+            ),
+          );
         }}
         aria-label="다음 달"
       >
@@ -260,16 +308,35 @@ export function ModeSwitchingCalendar({
         selected={date}
         disabled={(day) =>
           day.getMonth() !== currentDate.getMonth() ||
-          !isWeatherDateInRange(day, availableDateRange)
+          !isCalendarDateAvailable(
+            day,
+            availableDateRange,
+            availableDateKeys,
+          )
         }
         onSelect={(newDate) => {
-          if (newDate && isWeatherDateInRange(newDate, availableDateRange)) {
+          if (
+            newDate &&
+            isCalendarDateAvailable(
+              newDate,
+              availableDateRange,
+              availableDateKeys,
+            )
+          ) {
             handleDateSelect(newDate);
           }
         }}
         onDayClick={(newDate) => {
           if (newDate.getMonth() !== currentDate.getMonth()) return;
-          if (!isWeatherDateInRange(newDate, availableDateRange)) return;
+          if (
+            !isCalendarDateAvailable(
+              newDate,
+              availableDateRange,
+              availableDateKeys,
+            )
+          ) {
+            return;
+          }
           handleDateSelect(newDate);
         }}
         month={currentDate}
@@ -311,4 +378,108 @@ export function ModeSwitchingCalendar({
       />
     </div>
   );
+}
+
+function formatLocalDateKey(date: Date) {
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+
+function isCalendarDateAvailable(
+  date: Date,
+  range?: WeatherDateRange,
+  availableDateKeys?: Set<string>,
+) {
+  if (!isWeatherDateInRange(date, range)) {
+    return false;
+  }
+
+  return !availableDateKeys || availableDateKeys.has(formatLocalDateKey(date));
+}
+
+function isCalendarMonthAvailable(
+  date: Date,
+  range?: WeatherDateRange,
+  availableDateKeys?: Set<string>,
+) {
+  if (!isWeatherMonthInRange(date, range)) {
+    return false;
+  }
+
+  if (!availableDateKeys) {
+    return true;
+  }
+
+  const monthKey = `${date.getFullYear()}-${String(
+    date.getMonth() + 1,
+  ).padStart(2, "0")}`;
+  return Array.from(availableDateKeys).some((dateKey) =>
+    dateKey.startsWith(monthKey),
+  );
+}
+
+function isCalendarYearAvailable(
+  year: number,
+  range?: WeatherDateRange,
+  availableDateKeys?: Set<string>,
+) {
+  if (!isWeatherYearInRange(year, range)) {
+    return false;
+  }
+
+  if (!availableDateKeys) {
+    return true;
+  }
+
+  return Array.from(availableDateKeys).some((dateKey) =>
+    dateKey.startsWith(`${year}-`),
+  );
+}
+
+function isCalendarYearSpanAvailable(
+  startYear: number,
+  endYear: number,
+  range?: WeatherDateRange,
+  availableDateKeys?: Set<string>,
+) {
+  if (!isWeatherYearSpanInRange(startYear, endYear, range)) {
+    return false;
+  }
+
+  if (!availableDateKeys) {
+    return true;
+  }
+
+  return Array.from(availableDateKeys).some((dateKey) => {
+    const year = Number(dateKey.slice(0, 4));
+    return year >= startYear && year <= endYear;
+  });
+}
+
+function clampToFirstAvailableDate(
+  date: Date,
+  range?: WeatherDateRange,
+  availableDateKeys?: Set<string>,
+) {
+  const clampedDate = clampWeatherDateToRange(date, range);
+  if (!availableDateKeys || availableDateKeys.size === 0) {
+    return clampedDate;
+  }
+
+  const targetMonth = clampedDate.getMonth();
+  const targetYear = clampedDate.getFullYear();
+  const monthDateKeys = Array.from(availableDateKeys)
+    .map((dateKey) => new Date(`${dateKey}T00:00:00`))
+    .filter(
+      (availableDate) =>
+        availableDate.getFullYear() === targetYear &&
+        availableDate.getMonth() === targetMonth &&
+        isWeatherDateInRange(availableDate, range),
+    )
+    .sort((left, right) => left.getTime() - right.getTime());
+
+  return monthDateKeys[0] ?? clampedDate;
 }

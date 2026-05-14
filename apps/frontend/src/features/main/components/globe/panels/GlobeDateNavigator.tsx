@@ -17,11 +17,13 @@ import {
   getTodayWeatherDateRange,
   isWeatherDateInRange,
 } from "@/features/weather/date-range";
+import type { PipelineRun } from "@/features/issue/types";
 
 type GlobeDateNavigatorProps = {
   visible: boolean;
   date: Date;
   isSubdued?: boolean;
+  availableRuns?: PipelineRun[];
   onDateChange: (date: Date) => void;
 };
 
@@ -32,10 +34,83 @@ function formatMeridiemHour(date: Date) {
   return String(date.getHours() % 12).padStart(2, "0");
 }
 
+function formatLocalDateKey(date: Date) {
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+
+function startOfLocalDay(date: Date) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+function endOfLocalDay(date: Date) {
+  return new Date(
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate(),
+    23,
+    59,
+    59,
+    999,
+  );
+}
+
+function isSameLocalDate(left: Date, right: Date) {
+  return formatLocalDateKey(left) === formatLocalDateKey(right);
+}
+
+function findClosestRunIndex(
+  runs: Array<PipelineRun & { runDate: Date }>,
+  targetDate: Date,
+) {
+  if (runs.length === 0) {
+    return 0;
+  }
+
+  let bestIndex = 0;
+  let bestDistance = Number.POSITIVE_INFINITY;
+
+  runs.forEach((run, index) => {
+    const distance = Math.abs(run.runDate.getTime() - targetDate.getTime());
+    if (distance < bestDistance) {
+      bestIndex = index;
+      bestDistance = distance;
+    }
+  });
+
+  return bestIndex;
+}
+
+function resolveRunForDate(
+  runs: Array<PipelineRun & { runDate: Date }>,
+  targetDate: Date,
+) {
+  const sameDayRuns = runs.filter((run) => isSameLocalDate(run.runDate, targetDate));
+  if (sameDayRuns.length === 0) {
+    return null;
+  }
+
+  return sameDayRuns.reduce((closestRun, run) => {
+    const closestDistance = Math.abs(
+      closestRun.runDate.getTime() - targetDate.getTime(),
+    );
+    const runDistance = Math.abs(run.runDate.getTime() - targetDate.getTime());
+    return runDistance < closestDistance ? run : closestRun;
+  }, sameDayRuns[0]);
+}
+
+function getLatestAvailableTime(runs: Array<PipelineRun & { runDate: Date }>) {
+  return runs.at(-1)?.runDate ?? startOfHour(new Date());
+}
+
 export function GlobeDateNavigator({
   visible,
   date,
   isSubdued = false,
+  availableRuns,
   onDateChange,
 }: GlobeDateNavigatorProps) {
   const [isMounted, setIsMounted] = useState(false);
@@ -49,12 +124,68 @@ export function GlobeDateNavigator({
   } | null>(null);
   const wheelAccumulatorRef = useRef(0);
   const currentHour = startOfHour(new Date());
-  const visibleHours = useMemo(
+  const parsedAvailableRuns = useMemo(
     () =>
-      Array.from({ length: HOUR_ARC_HALF_RANGE * 2 + 1 }, (_, index) =>
-        addHours(date, index - HOUR_ARC_HALF_RANGE),
-      ),
-    [date],
+      (availableRuns ?? [])
+        .map((run) => {
+          const runDate = new Date(run.runAt);
+          return Number.isNaN(runDate.getTime())
+            ? null
+            : { ...run, runDate: startOfHour(runDate) };
+        })
+        .filter((run): run is PipelineRun & { runDate: Date } =>
+          Boolean(run),
+        )
+        .sort((left, right) => left.runDate.getTime() - right.runDate.getTime()),
+    [availableRuns],
+  );
+  const hasAvailableRuns = parsedAvailableRuns.length > 0;
+  const availableDateKeys = useMemo(() => {
+    if (!hasAvailableRuns) {
+      return undefined;
+    }
+
+    return new Set(parsedAvailableRuns.map((run) => formatLocalDateKey(run.runDate)));
+  }, [hasAvailableRuns, parsedAvailableRuns]);
+  const availableDateRange = useMemo(() => {
+    if (!hasAvailableRuns) {
+      return weatherDateRange;
+    }
+
+    const firstRun = parsedAvailableRuns[0].runDate;
+    const lastRun = parsedAvailableRuns[parsedAvailableRuns.length - 1].runDate;
+
+    return {
+      from: startOfLocalDay(firstRun),
+      to: endOfLocalDay(lastRun),
+    };
+  }, [hasAvailableRuns, parsedAvailableRuns, weatherDateRange]);
+  const visibleHourItems = useMemo(
+    () => {
+      if (!hasAvailableRuns) {
+        return Array.from({ length: HOUR_ARC_HALF_RANGE * 2 + 1 }, (_, index) =>
+          ({
+            item: addHours(date, index - HOUR_ARC_HALF_RANGE),
+            hourOffset: index - HOUR_ARC_HALF_RANGE,
+          }),
+        );
+      }
+
+      const selectedRunIndex = findClosestRunIndex(parsedAvailableRuns, date);
+      const startIndex = Math.max(0, selectedRunIndex - HOUR_ARC_HALF_RANGE);
+      const endIndex = Math.min(
+        parsedAvailableRuns.length,
+        selectedRunIndex + HOUR_ARC_HALF_RANGE + 1,
+      );
+
+      return parsedAvailableRuns
+        .slice(startIndex, endIndex)
+        .map((run, index) => ({
+          item: run.runDate,
+          hourOffset: startIndex + index - selectedRunIndex,
+        }));
+    },
+    [date, hasAvailableRuns, parsedAvailableRuns],
   );
   const arcPoints = useMemo(() => {
     const centerX = 290;
@@ -62,8 +193,7 @@ export function GlobeDateNavigator({
     const radiusX = 282;
     const radiusY = 116;
 
-    return visibleHours.map((item, index) => {
-      const hourOffset = index - HOUR_ARC_HALF_RANGE;
+    return visibleHourItems.map(({ item, hourOffset }) => {
       const angle =
         Math.PI * (0.5 + (hourOffset / HOUR_ARC_HALF_RANGE) * 0.39);
       const x = centerX + radiusX * Math.cos(angle);
@@ -79,7 +209,7 @@ export function GlobeDateNavigator({
         emphasis,
       };
     });
-  }, [visibleHours]);
+  }, [visibleHourItems]);
 
   useEffect(() => {
     setIsMounted(true);
@@ -90,25 +220,50 @@ export function GlobeDateNavigator({
       return;
     }
 
-    const latestAvailableTime = startOfHour(new Date());
+    const latestAvailableTime = getLatestAvailableTime(parsedAvailableRuns);
+    const selectedRun = hasAvailableRuns
+      ? resolveRunForDate(parsedAvailableRuns, date)
+      : null;
 
     if (
-      isWeatherDateInRange(date, weatherDateRange) &&
-      date <= latestAvailableTime
+      isWeatherDateInRange(date, availableDateRange) &&
+      date <= latestAvailableTime &&
+      (!hasAvailableRuns || isSameHour(date, selectedRun?.runDate ?? date))
     ) {
       return;
     }
 
-    onDateChange(latestAvailableTime);
-  }, [date, isMounted, onDateChange, visible, weatherDateRange]);
+    const nextDate = selectedRun?.runDate ?? latestAvailableTime;
+    if (!isSameHour(date, nextDate)) {
+      onDateChange(nextDate);
+    }
+  }, [
+    availableDateRange,
+    date,
+    hasAvailableRuns,
+    isMounted,
+    onDateChange,
+    parsedAvailableRuns,
+    visible,
+  ]);
 
   if (!visible || !isMounted) return null;
 
   const commitDateChange = (nextDate: Date) => {
-    const latestAvailableTime = startOfHour(new Date());
+    if (hasAvailableRuns) {
+      const nextRun = resolveRunForDate(parsedAvailableRuns, nextDate);
+      if (!nextRun) {
+        return false;
+      }
+
+      onDateChange(nextRun.runDate);
+      return true;
+    }
+
+    const latestAvailableTime = getLatestAvailableTime(parsedAvailableRuns);
 
     if (
-      !isWeatherDateInRange(nextDate, weatherDateRange) ||
+      !isWeatherDateInRange(nextDate, availableDateRange) ||
       nextDate > latestAvailableTime
     ) {
       return false;
@@ -119,6 +274,19 @@ export function GlobeDateNavigator({
   };
 
   const commitHourOffset = (baseDate: Date, offset: number) => {
+    if (hasAvailableRuns) {
+      const currentIndex = findClosestRunIndex(parsedAvailableRuns, baseDate);
+      const nextIndex = Math.min(
+        parsedAvailableRuns.length - 1,
+        Math.max(0, currentIndex + offset),
+      );
+      const nextRun = parsedAvailableRuns[nextIndex];
+      if (nextRun && !isSameHour(nextRun.runDate, date)) {
+        onDateChange(nextRun.runDate);
+      }
+      return;
+    }
+
     commitDateChange(startOfHour(addHours(baseDate, offset)));
   };
 
@@ -175,7 +343,7 @@ export function GlobeDateNavigator({
     wheelAccumulatorRef.current = 0;
   };
   const returnToCurrentHour = () => {
-    commitDateChange(startOfHour(new Date()));
+    commitDateChange(getLatestAvailableTime(parsedAvailableRuns));
   };
   const selectCalendarDate = (nextDate: Date) => {
     const mergedDate = new Date(nextDate);
@@ -184,7 +352,10 @@ export function GlobeDateNavigator({
       setIsCalendarOpen(false);
     }
   };
-  const isCurrentHourSelected = isSameHour(date, currentHour);
+  const currentFocusDate = hasAvailableRuns
+    ? getLatestAvailableTime(parsedAvailableRuns)
+    : currentHour;
+  const isCurrentHourSelected = isSameHour(date, currentFocusDate);
   const restingClassName = isSubdued ? "-translate-y-12" : "-translate-y-7";
   const orbitClassName = isSubdued
     ? "opacity-45 group-hover:opacity-100 group-focus-within:opacity-100"
@@ -317,7 +488,8 @@ export function GlobeDateNavigator({
                 <ModeSwitchingCalendar
                   date={date}
                   setDate={selectCalendarDate}
-                  availableDateRange={weatherDateRange}
+                  availableDateRange={availableDateRange}
+                  availableDateKeys={availableDateKeys}
                 />
               </PopoverContent>
             </Popover>

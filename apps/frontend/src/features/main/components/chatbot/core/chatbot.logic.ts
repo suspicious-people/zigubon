@@ -428,6 +428,22 @@ function buildCapabilityCommandHelpReply(
   };
 }
 
+function isWakeGreetingInput(input: string) {
+  return /^하이\s*보니[\s.!?~]*$/i.test(input.trim());
+}
+
+function buildGreetingCapabilityReply(): Pick<
+  ChatMessage,
+  "text" | "actions" | "exampleCards" | "speechText"
+> {
+  return {
+    text: "안녕하세요. 저는 보니예요.\n\n국가별 이슈, 주요/맞춤 이슈, 날씨, 화면 조작, 음성 호출을 도와드릴 수 있어요. 아래 분류를 누르면 바로 쓸 수 있는 예시 문장을 보여드릴게요.",
+    speechText: buildGreetingSpeechText(),
+    actions: INFO_MODAL_ACTIONS,
+    exampleCards: CAPABILITY_EXAMPLE_CARDS,
+  };
+}
+
 export function summarizeIntent(intent: ChatIntent) {
   if (intent.type === "CAPABILITY_HELP") {
     return "도움말";
@@ -624,6 +640,10 @@ export function buildModalReply(
   intent: ChatIntent,
 ): Pick<ChatMessage, "text" | "actions" | "exampleCards" | "speechText"> {
   if (intent.type === "CAPABILITY_HELP") {
+    if (isWakeGreetingInput(intent.rawInput)) {
+      return buildGreetingCapabilityReply();
+    }
+
     const commandHelpReply = buildCapabilityCommandHelpReply(intent.rawInput);
     if (commandHelpReply) {
       return commandHelpReply;
@@ -647,11 +667,7 @@ export function buildModalReply(
   }
 
   if (intent.type === "GREETING") {
-    return {
-      text: '안녕하세요. 국가별 이슈와 날씨를 빠르게 안내해드릴게요.\n\n"오늘 주요 이슈 보여줘", "서울 날씨 어때?", "나에게 중요한 이슈 보여줘"처럼 입력해 보세요.',
-      speechText: buildGreetingSpeechText(),
-      actions: INFO_MODAL_ACTIONS,
-    };
+    return buildGreetingCapabilityReply();
   }
 
   if (intent.type === "THANKS") {

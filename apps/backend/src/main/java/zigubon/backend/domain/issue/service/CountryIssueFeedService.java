@@ -1,6 +1,7 @@
 package zigubon.backend.domain.issue.service;
 
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -16,6 +17,7 @@ import zigubon.backend.domain.issue.dto.response.CountryIssueFeedResponse;
 import zigubon.backend.domain.issue.dto.response.IssueFeedItemResponse;
 import zigubon.backend.domain.issue.dto.response.IssueSummaryStatusResponse;
 import zigubon.backend.domain.issue.dto.response.PipelineRunResponse;
+import zigubon.backend.domain.issue.dto.response.PipelineRunTimelineResponse;
 import zigubon.backend.domain.issue.dto.response.SubIssueFeedItemResponse;
 import zigubon.backend.domain.issue.exception.IssueFeedErrorCode;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository;
@@ -55,6 +57,8 @@ public class CountryIssueFeedService {
     "ISSUE_SUMMARY_GENERATION_FAILED";
   private static final String REASON_UNSUPPORTED_ISSUE_TYPE =
     "ISSUE_SUMMARY_UNSUPPORTED_ISSUE_TYPE";
+  private static final ZoneId RESPONSE_ZONE = ZoneId.of("Asia/Seoul");
+  private static final int DEFAULT_TIMELINE_DAYS = 30;
 
   private final CountryIssueFeedRepository countryIssueFeedRepository;
   private final String newsSummaryPromptVersion;
@@ -113,6 +117,24 @@ public class CountryIssueFeedService {
       .stream()
       .map(this::toCountryCatalogResponse)
       .toList();
+  }
+
+  public PipelineRunTimelineResponse getPipelineRunTimeline(
+    OffsetDateTime from,
+    OffsetDateTime to
+  ) {
+    OffsetDateTime resolvedTo =
+      to != null ? to : OffsetDateTime.now(RESPONSE_ZONE);
+    OffsetDateTime resolvedFrom =
+      from != null ? from : resolvedTo.minusDays(DEFAULT_TIMELINE_DAYS);
+
+    return new PipelineRunTimelineResponse(
+      countryIssueFeedRepository
+        .findCompletedPipelineRunsBetween(resolvedFrom, resolvedTo)
+        .stream()
+        .map(this::toPipelineRunResponse)
+        .toList()
+    );
   }
 
   private PipelineRunRow resolvePipelineRun(

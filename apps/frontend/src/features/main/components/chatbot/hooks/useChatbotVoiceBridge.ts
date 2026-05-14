@@ -5,6 +5,7 @@ import {
   isContextualVoiceCommandAlias,
   isVoiceCloseCommand,
   isVoiceWakeCommand,
+  normalizeVoiceChatTranscript,
   normalizeVoiceCommand,
   playVoiceModeSound,
 } from "@/features/main/components/chatbot/voice/chatbot.voice-command";
@@ -17,6 +18,7 @@ const VOICE_COMMAND_DEBOUNCE_MS = 1400;
 type SubmitChatRequest = (request: ChatbotRequest) => Promise<void>;
 
 type UseChatbotVoiceBridgeParams = {
+  onWakeCommand?: () => Promise<void>;
   speechAnswerEnabled: boolean;
   speechAnswerPreviewRequestId: number;
   forceSpeakChatbotReply: (text: string | null | undefined) => Promise<void>;
@@ -25,6 +27,7 @@ type UseChatbotVoiceBridgeParams = {
   speakChatbotReply: (text: string | null | undefined) => Promise<void>;
   stopChatbotSpeech: () => void;
   submitChatRequestRef: MutableRefObject<SubmitChatRequest>;
+  voiceTranscriptCountryAliases?: string[];
   voiceModeEnabled: boolean;
 };
 
@@ -50,6 +53,7 @@ async function hasGrantedMicrophonePermission() {
 }
 
 export function useChatbotVoiceBridge({
+  onWakeCommand,
   speechAnswerEnabled,
   speechAnswerPreviewRequestId,
   forceSpeakChatbotReply,
@@ -58,6 +62,7 @@ export function useChatbotVoiceBridge({
   speakChatbotReply,
   stopChatbotSpeech,
   submitChatRequestRef,
+  voiceTranscriptCountryAliases,
   voiceModeEnabled,
 }: UseChatbotVoiceBridgeParams) {
   const handledVoiceTranscriptVersionRef = useRef(0);
@@ -99,6 +104,25 @@ export function useChatbotVoiceBridge({
     },
     [forceSpeakChatbotReply, speakChatbotReply],
   );
+
+  const acknowledgeWakeCommand = useEffectEvent(async () => {
+    await pauseListeningForSpeech();
+    await delay(220);
+
+    if (!onWakeCommand) {
+      completeVoiceTurn();
+      return;
+    }
+
+    isSpeechPlaybackActiveRef.current = true;
+    try {
+      await onWakeCommand();
+    } finally {
+      isSpeechPlaybackActiveRef.current = false;
+    }
+
+    completeVoiceTurn();
+  });
 
   const startVoiceMode = useCallback(async () => {
     stopChatbotSpeech();
@@ -170,6 +194,7 @@ export function useChatbotVoiceBridge({
           setVoiceModeEnabled(true);
           resumeActiveMode();
           playVoiceModeSound("/sounds/voice-on.mp3", 0.75);
+          void acknowledgeWakeCommand();
           console.info("[voice][wake-check] wake command toggled voice mode on");
           return;
         }
@@ -214,7 +239,9 @@ export function useChatbotVoiceBridge({
 
       console.info("[voice][wake-check] forwarding transcript to chatbot");
       void submitChatRequestRef.current({
-        message: nextTranscript,
+        message: normalizeVoiceChatTranscript(nextTranscript, {
+          countryAliases: voiceTranscriptCountryAliases,
+        }),
         source: "VOICE",
       });
     },

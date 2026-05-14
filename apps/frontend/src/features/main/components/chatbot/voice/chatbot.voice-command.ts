@@ -27,6 +27,7 @@ const VOICE_CLOSE_PHRASES = [
   "바이보니",
   "바이본이",
   "바이보닝",
+  "바이오니아",
   "바이버니",
   "바이번이",
   "빠이보니",
@@ -38,12 +39,70 @@ const VOICE_CLOSE_PHRASES = [
 ];
 
 const VOICE_CONTEXTUAL_COMMAND_ALIASES = ["아이보리"];
+const VOICE_ISSUE_TYPO_REGEX =
+  /(^|[^가-힣])이\s*수(?=\s*(?:좀\s*)?(?:알려|보여|열어|목록|브리핑|현황|소식|뉴스|요약|배경|관련|설명|\d+\s*번|[일이삼사오육칠팔구십한두세네넷다섯여섯일곱여덟아홉열]\s*번|$|[?!.,~]))/g;
+const VOICE_ISSUE_SUMMARY_TYPO_REGEX =
+  /((?:이슈|문제|항목).{0,14})연락\s*해/g;
+const KOREAN_ORDINAL_PATTERN =
+  "[일이삼사오육칠팔구십한두세네넷다섯여섯일곱여덟아홉열]+";
 
 export function normalizeVoiceCommand(input: string) {
   return input
     .replace(/\s+/g, "")
     .replace(/[?!.,~"'“”‘’]/g, "")
     .trim();
+}
+
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function toFlexiblePhrasePattern(value: string) {
+  return value
+    .trim()
+    .split("")
+    .map((character) => `${escapeRegExp(character)}\\s*`)
+    .join("");
+}
+
+function buildCountryIssueSummaryTypoRegex(countryAliases: string[]) {
+  const aliasPattern = Array.from(
+    new Set(
+      countryAliases
+        .map((alias) => alias.trim())
+        .filter((alias) => alias.length >= 2),
+    ),
+  )
+    .sort((left, right) => right.length - left.length)
+    .map(toFlexiblePhrasePattern)
+    .join("|");
+
+  if (!aliasPattern) {
+    return null;
+  }
+
+  return new RegExp(
+    `((?:${aliasPattern})(?:의\\s*)?(?:\\d{1,3}|${KOREAN_ORDINAL_PATTERN})\\s*(?:번|번째)\\s*)이\\s*수\\s*역(?=\\s*(?:해|해줘|해\\s*줘|줘|요약|알려|설명|$|[?!.,~]))`,
+    "gi",
+  );
+}
+
+export function normalizeVoiceChatTranscript(
+  input: string,
+  options?: {
+    countryAliases?: string[];
+  },
+) {
+  const issueSummaryTypoRegex = buildCountryIssueSummaryTypoRegex(
+    options?.countryAliases ?? [],
+  );
+  const issueSummaryNormalized = issueSummaryTypoRegex
+    ? input.replace(issueSummaryTypoRegex, "$1이슈 요약")
+    : input;
+
+  return issueSummaryNormalized
+    .replace(VOICE_ISSUE_SUMMARY_TYPO_REGEX, "$1요약해")
+    .replace(VOICE_ISSUE_TYPO_REGEX, "$1이슈");
 }
 
 function getEditDistance(left: string, right: string) {
@@ -153,7 +212,7 @@ export function toVoiceCommandDisplayTranscript(
     return "바이 보니";
   }
 
-  return input;
+  return normalizeVoiceChatTranscript(input);
 }
 
 export function playVoiceModeSound(src: string, volume = 0.8) {

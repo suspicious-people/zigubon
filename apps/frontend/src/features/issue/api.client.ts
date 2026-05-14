@@ -6,6 +6,8 @@ import {
   IssueSummaryGenerationApiResponse,
   IssueDetail,
   PersonalizedIssueSummaryApiResponse,
+  PipelineRunTimelineApiResponse,
+  PipelineRunTimelineQuery,
 } from "@/features/issue/types";
 
 export function getIssueDetailFromApi(issueId: string) {
@@ -22,6 +24,20 @@ export function getCountryIssueFeedFromApi(
       query: {
         pipelineRunId: query?.pipelineRunId,
         asOf: query?.asOf,
+      },
+    },
+  );
+}
+
+export function getPipelineRunTimelineFromApi(
+  query?: PipelineRunTimelineQuery,
+) {
+  return requestBackend<PipelineRunTimelineApiResponse>(
+    "/api/v1/pipeline-runs/timeline",
+    {
+      query: {
+        from: query?.from,
+        to: query?.to,
       },
     },
   );

@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent,
+} from "react";
 import { Globe2, Minus, Sparkles, Trash2, X } from "lucide-react";
 import { parseChatIntentWithAi } from "@/features/main/components/chatbot/ai/chatbot.ai.api";
 import {
@@ -405,8 +411,43 @@ export function MainChatbotPanel() {
     voice: chatbotSpeechVoice,
     volume: chatbotSpeechVolume,
   });
+  const { countryCatalog, countryCatalogById } =
+    useChatbotCountryCatalog(selectedDateTimeIso);
+  const voiceTranscriptCountryAliases = useMemo(
+    () =>
+      countryCatalog.flatMap((country) => [
+        country.countryId,
+        country.countryName,
+        ...country.aliases,
+      ]),
+    [countryCatalog],
+  );
+  const handleVoiceWakeCommand = async () => {
+    const wakeExampleText = "여기에서 뭘 할 수 있어?";
+    const wakeText = `네, 듣고 있어요. 질문을 말씀해 주세요.\n\nEX) ${wakeExampleText}`;
+    const wakeSpeechText =
+      "네, 듣고 있어요. 질문을 말씀해 주세요. 예를 들어, 여기에서 뭘 할 수 있어? 라고 물어볼 수 있어요.";
+    const botMessage = createMessage(
+      "bot",
+      wakeText,
+      [
+        {
+          kind: "follow-up-intent",
+          label: wakeExampleText,
+          inputText: wakeExampleText,
+        },
+      ],
+      {
+        speechText: wakeSpeechText,
+      },
+    );
+
+    setMessages((current) => [...current, botMessage]);
+    await forceSpeakChatbotReply(botMessage.speechText);
+  };
   const voiceBridge = useChatbotVoiceBridge({
     forceSpeakChatbotReply,
+    onWakeCommand: handleVoiceWakeCommand,
     speechAnswerEnabled,
     speechAnswerPreviewRequestId,
     setChatbotPanelOpen,
@@ -414,10 +455,9 @@ export function MainChatbotPanel() {
     speakChatbotReply,
     stopChatbotSpeech,
     submitChatRequestRef,
+    voiceTranscriptCountryAliases,
     voiceModeEnabled,
   });
-  const { countryCatalog, countryCatalogById } =
-    useChatbotCountryCatalog(selectedDateTimeIso);
 
   useEffect(() => {
     const storedSession = loadStoredChatbotSession();
@@ -480,6 +520,7 @@ export function MainChatbotPanel() {
       infoModal,
       lastExecutedAction,
       lastWeather,
+      relatedVideoPlaybackOpen: relatedVideoPlaybackState.isModalOpen,
       rightPanel,
       selectedDateIso,
       selectedDateTimeIso,
@@ -797,6 +838,7 @@ export function MainChatbotPanel() {
     userMessage: ChatMessage,
     botMessage: ChatMessage,
     options?: {
+      afterMessageAppend?: () => void;
       delayBeforeSpeechMs?: number;
       forceSpeech?: boolean;
       resetMessagesBeforeAppend?: boolean;
@@ -819,6 +861,7 @@ export function MainChatbotPanel() {
       );
     });
     pendingBotMessageIdRef.current = null;
+    options?.afterMessageAppend?.();
     console.info("TTS가 읽어야 하는 문장:", botMessage.speechText ?? "(없음)");
 
     if (speechAnswerEnabled && !botMessage.speechText?.trim()) {
@@ -901,12 +944,14 @@ export function MainChatbotPanel() {
         reply: ChatbotReply,
         mode: string,
         options?: {
+          afterMessageAppend?: (botMessage: ChatMessage) => void;
           forceSpeech?: boolean;
           resetMessagesBeforeAppend?: boolean;
         },
       ) => {
         const botMessage = createBotMessageFromReply(reply);
         await appendChatTurn(userMessage, botMessage, {
+          afterMessageAppend: () => options?.afterMessageAppend?.(botMessage),
           delayBeforeSpeechMs:
             source === "VOICE" ? voiceBridge.voiceTtsStartDelayMs : undefined,
           forceSpeech: options?.forceSpeech,
@@ -934,17 +979,18 @@ export function MainChatbotPanel() {
           result.resetMessagesBeforeAppend &&
           (source === "VOICE" || voiceBridge.isVoiceMode);
 
-        const botMessage = await appendBotReply(result.botReply, mode, {
+        await appendBotReply(result.botReply, mode, {
+          afterMessageAppend: result.relatedVideoPlayback
+            ? (messageToOpen) => {
+                requestRelatedVideoPlayback({
+                  messageId: messageToOpen.id,
+                  ...result.relatedVideoPlayback,
+                });
+              }
+            : undefined,
           forceSpeech: result.forceSpeech || shouldForceClearSpeechFeedback,
           resetMessagesBeforeAppend: result.resetMessagesBeforeAppend,
         });
-
-        if (result.relatedVideoPlayback) {
-          requestRelatedVideoPlayback({
-            messageId: botMessage.id,
-            ...result.relatedVideoPlayback,
-          });
-        }
       };
       const appendMultiIntentResult = async (
         currentIntent: ChatIntent,

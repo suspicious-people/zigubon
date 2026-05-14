@@ -4,6 +4,7 @@ import {
   buildModalReply,
 } from "@/features/main/components/chatbot/core/chatbot.logic";
 import { detectChatIntent } from "@/features/main/components/chatbot/intent/chatbot.intent";
+import { normalizeVoiceChatTranscript } from "@/features/main/components/chatbot/voice/chatbot.voice-command";
 import type {
   CountryCatalogItem,
   DetectChatIntentOptions,
@@ -126,6 +127,58 @@ describe("detectChatIntent", () => {
 
     expect(intent.type).toBe("CAPABILITY_HELP");
   });
+
+  it("다른 기능을 묻는 후속 질문은 사용 가능 기능 안내로 분류한다", () => {
+    const intent = detectChatIntent("다른 건 뭐 있어", createOptions());
+
+    expect(intent.type).toBe("CAPABILITY_HELP");
+  });
+
+  it("현재 이슈가 선택된 상황에서도 다른 기능 질문은 이슈 Q&A가 아니라 기능 안내로 분류한다", () => {
+    const intent = detectChatIntent(
+      "다른 건 뭐 있어",
+      createOptions({
+        activeCountryId: "SAU",
+        context: {
+          selectedCountry: {
+            countryId: "SAU",
+          },
+          selectedIssue: {
+            issueId: "sau-6",
+          },
+        },
+      }),
+    );
+
+    expect(intent.type).toBe("CAPABILITY_HELP");
+  });
+
+  it("시동어 응답의 예시 질문은 명령어 도움말로 분류한다", () => {
+    const intent = detectChatIntent(
+      "여기에서 뭘 할 수 있어?",
+      createOptions(),
+    );
+
+    expect(intent.type).toBe("CAPABILITY_HELP");
+  });
+
+  it.each([["하이"], ["하이 보니"]])(
+    "인사 응답은 사용 가능한 기능 카드를 함께 제공한다: %s",
+    (input) => {
+      const intent = detectChatIntent(input, createOptions());
+      const reply = buildModalReply(intent);
+
+      expect(reply.text).toContain("안녕하세요");
+      expect(reply.text).toContain("도와드릴 수 있어요");
+      expect(reply.exampleCards?.map((card) => card.title)).toEqual([
+        "화면 조작",
+        "국가별 이슈",
+        "주요/맞춤 이슈",
+        "날씨",
+        "음성 호출",
+      ]);
+    },
+  );
 
   it.each([
     ["집사람은"],
@@ -314,6 +367,158 @@ describe("detectChatIntent", () => {
     }
 
     expect(intent.country?.countryId).toBe("SAU");
+  });
+
+  it("음성 보정된 이수 요청은 특정 이슈 제목이 아니라 국가 이슈 목록으로 분류한다", () => {
+    const intent = detectChatIntent(
+      normalizeVoiceChatTranscript("사우디의 이수 알려 줘"),
+      createOptions(),
+    );
+
+    expect(intent.type).toBe("COUNTRY_ISSUE_LIST");
+    if (intent.type !== "COUNTRY_ISSUE_LIST") {
+      return;
+    }
+
+    expect(intent.country?.countryId).toBe("SAU");
+  });
+
+  it("현재 선택 이슈가 있어도 국가명이 있는 이수 음성 보정 요청은 국가 이슈 목록으로 분류한다", () => {
+    const intent = detectChatIntent(
+      normalizeVoiceChatTranscript("사우디의 이수 알려 줘"),
+      createOptions({
+        activeCountryId: "SAU",
+        context: {
+          selectedCountry: {
+            countryId: "SAU",
+          },
+          selectedIssue: {
+            issueId: "sau-6",
+          },
+        },
+      }),
+    );
+
+    expect(intent.type).toBe("COUNTRY_ISSUE_LIST");
+    if (intent.type !== "COUNTRY_ISSUE_LIST") {
+      return;
+    }
+
+    expect(intent.country?.countryId).toBe("SAU");
+  });
+
+  it("현재 선택 이슈가 있으면 이수 요약 요청은 이슈 요약 요청으로 보정해 처리한다", () => {
+    const intent = detectChatIntent(
+      normalizeVoiceChatTranscript("이수 요약해줘"),
+      createOptions({
+        activeCountryId: "SAU",
+        context: {
+          selectedCountry: {
+            countryId: "SAU",
+          },
+          selectedIssue: {
+            issueId: "sau-6",
+          },
+        },
+      }),
+    );
+
+    expect(intent.type).toBe("ISSUE_QA");
+    if (intent.type !== "ISSUE_QA") {
+      return;
+    }
+
+    expect(intent.country?.countryId).toBe("SAU");
+    expect(intent.issue?.id).toBe("sau-6");
+  });
+
+  it("나라명과 번호가 있는 이수역 음성 보정 요청은 해당 국가 이슈 요약으로 분류한다", () => {
+    const intent = detectChatIntent(
+      normalizeVoiceChatTranscript("일본 2번 이수역 해 줘", {
+        countryAliases: ["일본", "JPN"],
+      }),
+      createOptions(),
+    );
+
+    expect(intent.type).toBe("ISSUE_QA");
+    if (intent.type !== "ISSUE_QA") {
+      return;
+    }
+
+    expect(intent.country?.countryId).toBe("JPN");
+    expect(intent.issueNumber).toBe(2);
+    expect(intent.issue?.id).toBe("jpn-2");
+  });
+
+  it("현재 국가 문맥에서 이번 이슈 연락해 오인식은 2번 이슈 요약으로 분류한다", () => {
+    const intent = detectChatIntent(
+      normalizeVoiceChatTranscript("이번 이슈 연락해 주면 안 돼"),
+      createOptions({
+        activeCountryId: "JPN",
+        context: {
+          selectedCountry: {
+            countryId: "JPN",
+          },
+        },
+      }),
+    );
+
+    expect(intent.type).toBe("ISSUE_QA");
+    if (intent.type !== "ISSUE_QA") {
+      return;
+    }
+
+    expect(intent.country?.countryId).toBe("JPN");
+    expect(intent.issueNumber).toBe(2);
+    expect(intent.issue?.id).toBe("jpn-2");
+  });
+
+  it("현재 선택 이슈가 있으면 이슈 요약 부탁은 현재 이슈 Q&A로 분류한다", () => {
+    const intent = detectChatIntent(
+      "이슈 요약 부탁",
+      createOptions({
+        activeCountryId: "JPN",
+        context: {
+          selectedCountry: {
+            countryId: "JPN",
+          },
+          selectedIssue: {
+            issueId: "jpn-2",
+          },
+        },
+      }),
+    );
+
+    expect(intent.type).toBe("ISSUE_QA");
+    if (intent.type !== "ISSUE_QA") {
+      return;
+    }
+
+    expect(intent.country?.countryId).toBe("JPN");
+    expect(intent.issue?.id).toBe("jpn-2");
+  });
+
+  it("현재 국가만 있으면 이슈 요약 부탁은 목록 재조회가 아니라 이슈 선택 요청으로 분류한다", () => {
+    const intent = detectChatIntent(
+      "이슈 요약 부탁",
+      createOptions({
+        activeCountryId: "JPN",
+        context: {
+          selectedCountry: {
+            countryId: "JPN",
+          },
+        },
+      }),
+    );
+
+    expect(intent.type).toBe("ISSUE_QA");
+    if (intent.type !== "ISSUE_QA") {
+      return;
+    }
+
+    expect(intent.country?.countryId).toBe("JPN");
+    expect(intent.issue).toBeNull();
+    expect(intent.issueNumber).toBeNull();
   });
 
   it("현재 국가 문맥에서 순번 설명 요청은 해당 순번 이슈 QA로 분류한다", () => {
@@ -552,6 +757,91 @@ describe("detectChatIntent", () => {
     expect(intent.issue?.id).toBe("kor-2");
   });
 
+  it("국가 이슈 목록 화면의 번호 영상 요청은 해당 번호 이슈의 관련 영상 요청으로 분류한다", () => {
+    const intent = detectChatIntent(
+      "6번 영상 보여줘",
+      createOptions({
+        activeCountryId: "SAU",
+        context: {
+          activePanel: {
+            isOpen: true,
+            type: "countryIssues",
+          },
+          selectedCountry: {
+            countryId: "SAU",
+          },
+        },
+      }),
+    );
+
+    expect(intent.type).toBe("ISSUE_QA");
+    if (intent.type !== "ISSUE_QA") {
+      return;
+    }
+
+    expect(intent.country?.countryId).toBe("SAU");
+    expect(intent.issueNumber).toBe(6);
+    expect(intent.issue?.id).toBe("sau-6");
+  });
+
+  it("이슈 상세 화면의 번호 영상 요청도 해당 번호 이슈의 관련 영상 요청으로 분류한다", () => {
+    const intent = detectChatIntent(
+      "6번 영상 보여줘",
+      createOptions({
+        activeCountryId: "SAU",
+        context: {
+          activePanel: {
+            isOpen: true,
+            type: "issueDetail",
+          },
+          selectedCountry: {
+            countryId: "SAU",
+          },
+          selectedIssue: {
+            issueId: "sau-6",
+          },
+        },
+      }),
+    );
+
+    expect(intent.type).toBe("ISSUE_QA");
+    if (intent.type !== "ISSUE_QA") {
+      return;
+    }
+
+    expect(intent.country?.countryId).toBe("SAU");
+    expect(intent.issueNumber).toBe(6);
+    expect(intent.issue?.id).toBe("sau-6");
+  });
+
+  it("관련 영상 모달 맥락의 번호 영상 요청은 추천 영상 번호 재생으로 유지한다", () => {
+    const intent = detectChatIntent(
+      "6번 영상 보여줘",
+      createOptions({
+        activeCountryId: "SAU",
+        context: {
+          activePanel: {
+            isOpen: true,
+            type: "relatedVideo",
+          },
+          selectedCountry: {
+            countryId: "SAU",
+          },
+          selectedIssue: {
+            issueId: "sau-6",
+          },
+        },
+      }),
+    );
+
+    expect(intent.type).toBe("PLAY_RELATED_VIDEO");
+    if (intent.type !== "PLAY_RELATED_VIDEO") {
+      return;
+    }
+
+    expect(intent.videoNumber).toBe(6);
+  });
+
   it("영상 산업 영향처럼 재생 요청이 아닌 문장은 관련 영상 요청으로 보지 않는다", () => {
     const intent = detectChatIntent(
       "영상 산업 영향 설명해줘",
@@ -598,6 +888,25 @@ describe("detectChatIntent", () => {
     "영상 맥락이 없는 닫기 요청은 일반 닫기 intent로 남긴다: %s",
     (input) => {
       const intent = detectChatIntent(input, createOptions());
+
+      expect(intent.type).toBe("CLOSE_MODAL");
+    },
+  );
+
+  it.each([["그만해"], ["그만 보여 줘"], ["그만해 그만 보여 줘"]])(
+    "현재 국가 문맥에서도 중단 표현은 이슈 목록 재조회 대신 닫기로 분류한다: %s",
+    (input) => {
+      const intent = detectChatIntent(
+        input,
+        createOptions({
+          activeCountryId: "SAU",
+          context: {
+            selectedCountry: {
+              countryId: "SAU",
+            },
+          },
+        }),
+      );
 
       expect(intent.type).toBe("CLOSE_MODAL");
     },

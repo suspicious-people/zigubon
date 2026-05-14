@@ -38,7 +38,7 @@ export const KOREAN_NUMBER_TEXT_PATTERN =
 export const ORDINAL_SUFFIX_TEXT = "(?:번\\s*째|번째|번|째)";
 export const NUMERIC_RANK_SUFFIX_TEXT = "위";
 export const NUMERIC_ORDINAL_REGEX = new RegExp(
-  `(?:^|[^\\d])(\\d{1,3})\\s*(?:(?:${ORDINAL_SUFFIX_TEXT})|${NUMERIC_RANK_SUFFIX_TEXT})?(?=\\s*(?:이슈|하위\\s*이슈|서브\\s*이슈|세부\\s*이슈|항목|거|것|보여|열어|자세|설명|$))`,
+  `(?:^|[^\\d])(\\d{1,3})\\s*(?:(?:${ORDINAL_SUFFIX_TEXT})|${NUMERIC_RANK_SUFFIX_TEXT})?(?=\\s*(?:이슈|하위\\s*이슈|서브\\s*이슈|세부\\s*이슈|영상|동영상|비디오|유튜브|youtube|항목|거|것|보여|열어|자세|설명|$))`,
 );
 export const KOREAN_ORDINAL_REGEX = new RegExp(
   `(${KOREAN_NUMBER_TEXT_PATTERN})${ORDINAL_SUFFIX_TEXT}`,
@@ -59,6 +59,8 @@ export const ANY_FUZZY_KOREAN_ORDINAL_REGEX = new RegExp(
   `[가-힣]{1,4}\\s*${ORDINAL_SUFFIX_TEXT}`,
   "g",
 );
+export const SECOND_ISSUE_VOICE_ORDINAL_REGEX =
+  /이번\s*(?=이슈|문제|항목|거|것|보여|열어|자세|설명|요약|알려)/;
 
 const KOREAN_ORDINAL_FUZZY_CANDIDATES = Array.from(
   new Map([
@@ -134,6 +136,10 @@ export function parseFuzzyKoreanOrdinalNumber(value: string | undefined) {
 
 export function extractOrdinal(input: string) {
   const normalizedInput = normalizeOrdinalTypos(input);
+  if (SECOND_ISSUE_VOICE_ORDINAL_REGEX.test(normalizedInput)) {
+    return 2;
+  }
+
   const numericMatch = normalizedInput.match(NUMERIC_ORDINAL_REGEX);
   if (numericMatch) {
     return Number(numericMatch[1]);

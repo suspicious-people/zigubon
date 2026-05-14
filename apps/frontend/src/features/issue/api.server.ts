@@ -4,6 +4,8 @@ import {
   CountryIssueFeedApiResponse,
   CountryIssueFeedQuery,
   IssueDetail,
+  PipelineRunTimelineApiResponse,
+  PipelineRunTimelineQuery,
 } from "@/features/issue/types";
 
 export function getIssueDetailFromServer(issueId: string) {
@@ -20,6 +22,20 @@ export function getCountryIssueFeedFromServer(
       query: {
         pipelineRunId: query?.pipelineRunId,
         asOf: query?.asOf,
+      },
+    },
+  );
+}
+
+export function getPipelineRunTimelineFromServer(
+  query?: PipelineRunTimelineQuery,
+) {
+  return requestBff<PipelineRunTimelineApiResponse>(
+    "/pipeline-runs/timeline",
+    {
+      query: {
+        from: query?.from,
+        to: query?.to,
       },
     },
   );

@@ -1,7 +1,9 @@
-import { ArrowLeft, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { ArrowLeft, ExternalLink, Loader2, PlayCircle, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/action/button";
 import { fetchPersonalizedIssueSummary } from "@/features/issue/api.client";
+import { fetchIssueRelatedVideos } from "@/features/main/components/chatbot/ai/chatbot.qa.api";
+import type { ChatRelatedVideo } from "@/features/main/components/chatbot/core/chatbot.types";
 import type {
   CountryIssueFeedStatus,
   IssueData,
@@ -10,6 +12,7 @@ import type {
 } from "@/features/main/components/globe/lib/globe.types";
 import ArticleCard from "@/features/article/components/ArticleCard";
 import { useAuthStore } from "@/store/auth-store";
+import { useUiStore } from "@/store/ui-store";
 import { surfaceWidth } from "@/lib/surface-size";
 
 type RelatedCountryInfo = {
@@ -52,6 +55,14 @@ type PersonalizedSummaryStatus =
 type PersonalizedSummaryState = {
   status: PersonalizedSummaryStatus;
   content: string | null;
+};
+
+type RelatedVideoStatus = "idle" | "loading" | "ready" | "empty" | "error";
+
+type RelatedVideoState = {
+  status: RelatedVideoStatus;
+  videos: ChatRelatedVideo[];
+  errorMessage: string | null;
 };
 
 const BACKGROUND_STAGE_PATTERN =
@@ -331,6 +342,36 @@ function formatArticleDate(value: string | null | undefined) {
   }).format(date);
 }
 
+function decodeHtmlEntities(value: string) {
+  return value
+    .replace(/&#(\d+);/g, (_, code: string) => {
+      const codePoint = Number(code);
+      return Number.isFinite(codePoint) ? String.fromCodePoint(codePoint) : _;
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_, code: string) => {
+      const codePoint = Number.parseInt(code, 16);
+      return Number.isFinite(codePoint) ? String.fromCodePoint(codePoint) : _;
+    })
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&nbsp;/g, " ");
+}
+
+function buildYoutubeEmbedSrc(embedUrl: string) {
+  try {
+    const url = new URL(embedUrl);
+    url.searchParams.set("playsinline", "1");
+    url.searchParams.set("rel", "0");
+    return url.toString();
+  } catch {
+    const separator = embedUrl.includes("?") ? "&" : "?";
+    return `${embedUrl}${separator}playsinline=1&rel=0`;
+  }
+}
+
 export default function CountryIssueRightPanel({
   countryName,
   countryCode,
@@ -348,6 +389,7 @@ export default function CountryIssueRightPanel({
   onSubIssueSelect: _onSubIssueSelect,
 }: CountryIssueRightPanelProps) {
   const isLoggedIn = useAuthStore((state) => state.isLoggedIn);
+  const selectedDateTimeIso = useUiStore((state) => state.selectedDateTimeIso);
 
   const selectedIssue = useMemo(() => {
     if (!selectedIssueId) return null;
@@ -485,6 +527,15 @@ export default function CountryIssueRightPanel({
     : "이슈 분석 모드";
 
   const [isArticleListOpen, setIsArticleListOpen] = useState(false);
+  const [isRelatedVideoListOpen, setIsRelatedVideoListOpen] = useState(false);
+  const [selectedVideoId, setSelectedVideoId] = useState<string | null>(null);
+  const relatedVideoScrollRef = useRef<HTMLDivElement | null>(null);
+  const [relatedVideoState, setRelatedVideoState] =
+    useState<RelatedVideoState>({
+      status: "idle",
+      videos: [],
+      errorMessage: null,
+    });
   const panelSectionClassName =
     "rounded-[1.15rem] bg-white/[0.04] p-4 shadow-[0_16px_40px_rgba(2,6,23,0.12)]";
   const sectionLabelClassName =
@@ -499,7 +550,84 @@ export default function CountryIssueRightPanel({
 
   useEffect(() => {
     setIsArticleListOpen(false);
+    setIsRelatedVideoListOpen(false);
+    setSelectedVideoId(null);
+    setRelatedVideoState({
+      status: "idle",
+      videos: [],
+      errorMessage: null,
+    });
   }, [selectedIssueId, selectedSubIssueId]);
+
+  const selectedVideo = useMemo(
+    () =>
+      relatedVideoState.videos.find((video) => video.videoId === selectedVideoId) ??
+      relatedVideoState.videos[0] ??
+      null,
+    [relatedVideoState.videos, selectedVideoId],
+  );
+
+  const handleRelatedVideoOpen = async () => {
+    if (!selectedIssue) return;
+
+    setIsArticleListOpen(false);
+    setIsRelatedVideoListOpen(true);
+
+    if (relatedVideoState.status === "ready" && relatedVideoState.videos.length) {
+      return;
+    }
+
+    setRelatedVideoState({
+      status: "loading",
+      videos: [],
+      errorMessage: null,
+    });
+    setSelectedVideoId(null);
+
+    const targetTitle = selectedSubIssue?.title ?? selectedIssue.title;
+
+    try {
+      const response = await fetchIssueRelatedVideos({
+        countryCode,
+        issueId: selectedIssue.id,
+        issueTitle: selectedIssue.title,
+        subIssueId: selectedSubIssue?.id ?? null,
+        subIssueTitle: selectedSubIssue?.title ?? null,
+        question: `${targetTitle} 관련 영상 보여줘`,
+        asOf: selectedDateTimeIso,
+      });
+
+      if (!response.success || !response.data) {
+        setRelatedVideoState({
+          status: "error",
+          videos: [],
+          errorMessage:
+            response.error?.message ?? "관련 영상을 불러오지 못했습니다.",
+        });
+        return;
+      }
+
+      const videos = response.data.relatedVideos.slice(0, 10);
+      setRelatedVideoState({
+        status: videos.length > 0 ? "ready" : "empty",
+        videos,
+        errorMessage: null,
+      });
+      setSelectedVideoId(videos[0]?.videoId ?? null);
+      window.requestAnimationFrame(() => {
+        relatedVideoScrollRef.current?.scrollTo({ top: 0 });
+      });
+    } catch (error) {
+      setRelatedVideoState({
+        status: "error",
+        videos: [],
+        errorMessage:
+          error instanceof Error
+            ? error.message
+            : "관련 영상을 불러오지 못했습니다.",
+      });
+    }
+  };
 
   return (
     <aside
@@ -548,7 +676,7 @@ export default function CountryIssueRightPanel({
       </p>
 
       {isArticleListOpen ? (
-        <div className="min-h-0 flex-1 overflow-hidden">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <div className="mb-3 flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className={sectionLabelClassName}>기사 목록</p>
@@ -569,7 +697,7 @@ export default function CountryIssueRightPanel({
               분석으로
             </Button>
           </div>
-          <div className="min-h-0 flex-1 themed-scrollbar max-h-[calc(100dvh-13rem)] overflow-y-auto pr-1">
+          <div className="themed-scrollbar min-h-0 flex-1 overflow-y-auto pb-8 pr-1">
             {selectedSummaryArticles.length > 0 ? (
               <div className="grid gap-3">
                 {selectedSummaryArticles.map((article) => (
@@ -602,6 +730,148 @@ export default function CountryIssueRightPanel({
             )}
           </div>
         </div>
+      ) : isRelatedVideoListOpen ? (
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div className="mb-3 flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className={sectionLabelClassName}>관련 영상</p>
+              <h4 className="mt-1 truncate text-base font-semibold text-foreground">
+                {selectedSubIssue
+                  ? selectedSubIssue.title
+                  : selectedIssue?.title}
+              </h4>
+            </div>
+            <Button
+              type="button"
+              onClick={() => setIsRelatedVideoListOpen(false)}
+              variant="ghost"
+              size="sm"
+              className="shrink-0 border border-indigo-200/25 bg-card/45 text-muted-foreground shadow-none hover:bg-card/70 hover:text-foreground"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              분석으로
+            </Button>
+          </div>
+          <div
+            ref={relatedVideoScrollRef}
+            className="themed-scrollbar min-h-0 flex-1 overflow-y-auto pb-10 pr-1"
+          >
+            {relatedVideoState.status === "loading" ? (
+              <div className="flex min-h-60 items-center justify-center rounded-[1.15rem] border border-dashed border-indigo-200/30">
+                <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  관련 영상을 찾고 있습니다.
+                </div>
+              </div>
+            ) : relatedVideoState.status === "error" ? (
+              <div className="rounded-[1.15rem] border border-dashed border-rose-300/35 px-4 py-8 text-center">
+                <p className="text-sm font-medium text-foreground">
+                  관련 영상을 불러오지 못했습니다.
+                </p>
+                <p className="text-muted-foreground mt-1 text-xs">
+                  {relatedVideoState.errorMessage}
+                </p>
+              </div>
+            ) : relatedVideoState.status === "empty" ? (
+              <div className="rounded-[1.15rem] border border-dashed border-indigo-200/30 px-4 py-8 text-center">
+                <p className="text-sm font-medium text-foreground">
+                  표시할 관련 영상이 없습니다.
+                </p>
+                <p className="text-muted-foreground mt-1 text-xs">
+                  이 이슈와 직접 연결되는 영상을 아직 찾지 못했습니다.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {selectedVideo && (
+                  <section className="overflow-hidden rounded-[1.15rem] border border-indigo-200/20 bg-slate-950/70">
+                    <div className="aspect-video w-full bg-black">
+                      <iframe
+                        className="h-full w-full"
+                        src={buildYoutubeEmbedSrc(selectedVideo.embedUrl)}
+                        title={decodeHtmlEntities(selectedVideo.title)}
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                        allowFullScreen
+                      />
+                    </div>
+                    <div className="p-3">
+                      <p className="line-clamp-2 text-sm font-semibold text-white">
+                        {decodeHtmlEntities(selectedVideo.title)}
+                      </p>
+                      <div className="mt-2 flex items-center justify-between gap-2">
+                        <p className="min-w-0 truncate text-xs text-white/58">
+                          {decodeHtmlEntities(selectedVideo.channelTitle)}
+                        </p>
+                        <a
+                          href={selectedVideo.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-white/10 bg-white/[0.06] px-2 py-1 text-xs font-semibold text-white/78 transition hover:bg-white/10 hover:text-white"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          YouTube
+                        </a>
+                      </div>
+                    </div>
+                  </section>
+                )}
+                <div className="grid gap-2">
+                  {relatedVideoState.videos.map((video, index) => {
+                    const title = decodeHtmlEntities(video.title);
+                    const channelTitle = decodeHtmlEntities(video.channelTitle);
+                    const isSelected = video.videoId === selectedVideo?.videoId;
+
+                    return (
+                      <button
+                        key={video.videoId}
+                        type="button"
+                        onClick={() => {
+                          setSelectedVideoId(video.videoId);
+                          window.requestAnimationFrame(() => {
+                            relatedVideoScrollRef.current?.scrollTo({
+                              top: 0,
+                              behavior: "smooth",
+                            });
+                          });
+                        }}
+                        className={`flex gap-3 rounded-[1rem] border p-2 text-left transition ${
+                          isSelected
+                            ? "border-cyan-100/35 bg-cyan-200/12"
+                            : "border-indigo-200/15 bg-white/[0.035] hover:border-indigo-200/30 hover:bg-white/[0.06]"
+                        }`}
+                      >
+                        <span className="relative aspect-video w-24 shrink-0 overflow-hidden rounded-md bg-slate-950">
+                          {video.thumbnailUrl ? (
+                            <span
+                              className="absolute inset-0 bg-cover bg-center"
+                              style={{
+                                backgroundImage: `url(${video.thumbnailUrl})`,
+                              }}
+                            />
+                          ) : null}
+                          <span className="absolute left-1.5 top-1.5 rounded-full bg-black/70 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                            {index + 1}
+                          </span>
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="line-clamp-2 text-xs font-semibold leading-5 text-foreground">
+                            {title}
+                          </span>
+                          <span className="mt-1 block truncate text-[11px] text-muted-foreground">
+                            {channelTitle}
+                          </span>
+                          <span className="mt-1 block text-[11px] font-semibold text-cyan-100/70">
+                            관련도 {Math.round(video.relevanceScore * 100)}%
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
       ) : !selectedIssue ? (
         <div className="text-muted-foreground rounded-[1.15rem] border border-dashed border-indigo-200/30 px-4 py-4 text-sm leading-relaxed">
           <p className="font-semibold text-foreground">
@@ -624,7 +894,16 @@ export default function CountryIssueRightPanel({
             <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
               {issueSummary}
             </p>
-            <div className="mt-3 flex justify-end">
+            <div className="mt-3 flex justify-end gap-2">
+              <Button
+                onClick={handleRelatedVideoOpen}
+                variant="outline"
+                size="sm"
+                className="border-border/80 bg-background/20 text-foreground shadow-none hover:bg-background/35 hover:text-foreground"
+              >
+                <PlayCircle className="h-4 w-4" />
+                관련영상 보기
+              </Button>
               <Button
                 onClick={() => setIsArticleListOpen(true)}
                 variant="outline"

@@ -114,6 +114,26 @@ public class CountryIssueFeedRepository {
     return findPipelineRun(sql, Map.of("asOf", asOf));
   }
 
+  public List<PipelineRunRow> findCompletedPipelineRunsBetween(
+    OffsetDateTime from,
+    OffsetDateTime to
+  ) {
+    String sql = """
+      SELECT id, run_at
+      FROM pipeline_runs
+      WHERE run_at >= CAST(:from AS TIMESTAMPTZ)
+        AND run_at <= CAST(:to AS TIMESTAMPTZ)
+        AND status = 'COMPLETED'
+      ORDER BY run_at ASC
+      """;
+
+    return jdbcTemplate.query(
+      sql,
+      Map.of("from", from, "to", to),
+      (rs, rowNum) -> toPipelineRunRow(rs)
+    );
+  }
+
   public Optional<PipelineRunRow> findLatestDisplayablePipelineRunForCountry(
     long countryId
   ) {
@@ -490,13 +510,14 @@ public class CountryIssueFeedRepository {
       .query(
         sql,
         parameters,
-        (rs, rowNum) -> new PipelineRunRow(
-          rs.getLong("id"),
-          getOffsetDateTime(rs, "run_at")
-        )
+        (rs, rowNum) -> toPipelineRunRow(rs)
       )
       .stream()
       .findFirst();
+  }
+
+  private PipelineRunRow toPipelineRunRow(ResultSet rs) throws SQLException {
+    return new PipelineRunRow(rs.getLong("id"), getOffsetDateTime(rs, "run_at"));
   }
 
   public Optional<IssueSummaryTargetRow> findIssueSummaryTarget(UUID issueId) {

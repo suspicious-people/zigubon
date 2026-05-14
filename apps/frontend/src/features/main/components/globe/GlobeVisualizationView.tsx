@@ -75,6 +75,8 @@ import type {
   RelatedCountryInfo,
   RenderPolygonFeature,
 } from "@/features/main/components/globe/lib/globeVisualization.shared";
+import { getPipelineRunTimeline } from "@/features/issue/service";
+import type { PipelineRun } from "@/features/issue/types";
 import { useUiStore } from "@/store/ui-store";
 
 const Globe = dynamic(() => import("react-globe.gl"), { ssr: false });
@@ -257,6 +259,7 @@ export function GlobeVisualizationView({
     now.setMinutes(0, 0, 0);
     return now;
   });
+  const [pipelineRuns, setPipelineRuns] = useState<PipelineRun[]>([]);
   const setSelectedDateIso = useUiStore((state) => state.setSelectedDateIso);
   const setSelectedDateTimeIso = useUiStore(
     (state) => state.setSelectedDateTimeIso,
@@ -290,6 +293,32 @@ export function GlobeVisualizationView({
   const sunDirectionRef = useRef(new THREE.Vector3(1, 0, 0));
   const mapsApiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
   const solarTime = selectedDate;
+
+  useEffect(() => {
+    let cancelled = false;
+    const from = new Date();
+    from.setDate(from.getDate() - 30);
+    from.setHours(0, 0, 0, 0);
+    const to = new Date();
+    to.setHours(to.getHours() + 1, 0, 0, 0);
+
+    getPipelineRunTimeline({
+      from: formatLocalDateTimeIso(from),
+      to: formatLocalDateTimeIso(to),
+    })
+      .then((timeline) => {
+        if (cancelled) return;
+        setPipelineRuns(timeline.runs);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setPipelineRuns([]);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     setSelectedDateIso(formatLocalDateIso(selectedDate));
@@ -905,6 +934,7 @@ export function GlobeVisualizationView({
         visible={!isLanding}
         date={selectedDate}
         isSubdued={isIssuePanelOpen || zoomAltitude < 0.8}
+        availableRuns={pipelineRuns}
         onDateChange={setSelectedDate}
       />
       {canUseMapView && (
