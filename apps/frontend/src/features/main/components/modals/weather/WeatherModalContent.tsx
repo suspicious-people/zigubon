@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   CalendarDays,
   Cloud,
@@ -49,6 +49,7 @@ import {
 } from "@/components/ui/overlay/modal-styles";
 
 const SEARCH_DEBOUNCE_MS = 350;
+const HOURLY_FORECAST_ITEMS_PER_DAY = 24;
 const DETAIL_NUMBER_FORMAT = new Intl.NumberFormat("ko-KR", {
   maximumFractionDigits: 1,
 });
@@ -121,6 +122,15 @@ function filterHourlyForecastByDate(
   dateKey: string,
 ) {
   return hourlyForecast.filter((item) => item.time?.startsWith(dateKey));
+}
+
+function getHourlyForecastHour(time: string | null) {
+  if (!time || !time.includes("T")) {
+    return null;
+  }
+
+  const hourValue = Number(time.split("T")[1]?.slice(0, 2));
+  return Number.isFinite(hourValue) ? hourValue : null;
 }
 
 function formatSunTime(time: string | null, timezone: string | null) {
@@ -240,10 +250,22 @@ export default function WeatherModalContent({
   const [selectedDateKey, setSelectedDateKey] = useState(
     () => initialDateKey ?? formatLocalDateKey(new Date()),
   );
+  const [currentDate, setCurrentDate] = useState(() => new Date());
   const [aliasResolvingQuery, setAliasResolvingQuery] = useState(
     initialQuery.trim(),
   );
+  const currentHourlyForecastRef = useRef<HTMLDivElement | null>(null);
   const forecastDateKeys = useMemo(() => getForecastDateKeys(), []);
+
+  useEffect(() => {
+    const timerId = window.setInterval(() => {
+      setCurrentDate(new Date());
+    }, 60_000);
+
+    return () => {
+      window.clearInterval(timerId);
+    };
+  }, []);
 
   useEffect(() => {
     const trimmedInitialQuery = initialQuery.trim();
@@ -459,6 +481,7 @@ export default function WeatherModalContent({
   const isSelectedDateToday = selectedDailyForecast
     ? getDateOffsetFromToday(selectedDailyForecast.date) === 0
     : false;
+  const currentHour = currentDate.getHours();
   const hourlyForecast = useMemo(() => {
     if (!forecast || !selectedDailyForecast) {
       return [];
@@ -467,8 +490,25 @@ export default function WeatherModalContent({
     return filterHourlyForecastByDate(
       forecast.hourlyForecast ?? [],
       selectedDailyForecast.date,
-    ).slice(0, 6);
+    ).slice(0, HOURLY_FORECAST_ITEMS_PER_DAY);
   }, [forecast, selectedDailyForecast]);
+  const currentHourlyForecastIndex = isSelectedDateToday
+    ? hourlyForecast.findIndex(
+        (hourlyItem) => getHourlyForecastHour(hourlyItem.time) === currentHour,
+      )
+    : -1;
+
+  useEffect(() => {
+    if (currentHourlyForecastIndex < 0) {
+      return;
+    }
+
+    currentHourlyForecastRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "nearest",
+      inline: "start",
+    });
+  }, [currentHourlyForecastIndex, forecast?.location.latitude, forecast?.location.longitude]);
 
   const handleMoveDate = (direction: -1 | 1) => {
     if (selectedDateIndex < 0) {
@@ -740,30 +780,43 @@ export default function WeatherModalContent({
                   </p>
                 </div>
                 <div className="themed-scrollbar flex gap-2 overflow-x-auto pb-2">
-                  {hourlyForecast.map((hourlyItem, index) => (
-                    <div
-                      key={`${hourlyItem.time ?? "unknown"}:${index}`}
-                      className={cn(
-                        modalInteractivePanelClassName,
-                        "min-w-16 px-2 py-1.5 text-center",
-                      )}
-                    >
-                      <p className="text-[11px] font-semibold text-white/72">
-                        {formatHourlyTimeLabel(hourlyItem.time)}
-                      </p>
-                      <WeatherIconBadge
-                        status={hourlyItem.weather}
-                        className="mx-auto mt-1 size-[18px] text-sky-50"
-                      />
-                      <p className="mt-0.5 text-sm font-semibold text-white">
-                        {formatTemperature(hourlyItem.temperature, 0)}
-                      </p>
-                      <div className="mt-0.5 flex items-center justify-center gap-0.5 text-[11px] font-semibold text-sky-100/85">
-                        <Droplets className="size-3" />
-                        {hourlyItem.precipitationProbability.toFixed(0)}%
+                  {hourlyForecast.map((hourlyItem, index) => {
+                    const isCurrentHour = index === currentHourlyForecastIndex;
+
+                    return (
+                      <div
+                        ref={isCurrentHour ? currentHourlyForecastRef : null}
+                        key={`${hourlyItem.time ?? "unknown"}:${index}`}
+                        aria-current={isCurrentHour ? "time" : undefined}
+                        className={cn(
+                          modalInteractivePanelClassName,
+                          "min-w-16 px-2 py-1.5 text-center transition-colors",
+                          isCurrentHour &&
+                            "border-sky-300/85 bg-sky-300/15 shadow-[0_0_0_1px_rgba(125,211,252,0.35),0_0_22px_rgba(14,165,233,0.22)] hover:border-sky-300/85 hover:bg-sky-300/15",
+                        )}
+                      >
+                        <p
+                          className={cn(
+                            "text-[11px] font-semibold text-white/72",
+                            isCurrentHour && "text-sky-50",
+                          )}
+                        >
+                          {formatHourlyTimeLabel(hourlyItem.time)}
+                        </p>
+                        <WeatherIconBadge
+                          status={hourlyItem.weather}
+                          className="mx-auto mt-1 size-[18px] text-sky-50"
+                        />
+                        <p className="mt-0.5 text-sm font-semibold text-white">
+                          {formatTemperature(hourlyItem.temperature, 0)}
+                        </p>
+                        <div className="mt-0.5 flex items-center justify-center gap-0.5 text-[11px] font-semibold text-sky-100/85">
+                          <Droplets className="size-3" />
+                          {hourlyItem.precipitationProbability.toFixed(0)}%
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </section>
             ) : null}
