@@ -158,11 +158,13 @@ def upsert_issue_summary(
             prompt_version,
             model,
             source_article_ids_hash,
+            failure_reason,
+            failure_detail,
             status,
             created_at,
             updated_at
         )
-        VALUES (%s, %s, %s, %s, %s, %s, 'READY', NOW(), NOW())
+        VALUES (%s, %s, %s, %s, %s, %s, NULL, NULL, 'READY', NOW(), NOW())
         ON CONFLICT (issue_id) DO UPDATE
         SET
             summary_ko = EXCLUDED.summary_ko,
@@ -170,6 +172,8 @@ def upsert_issue_summary(
             prompt_version = EXCLUDED.prompt_version,
             model = EXCLUDED.model,
             source_article_ids_hash = EXCLUDED.source_article_ids_hash,
+            failure_reason = NULL,
+            failure_detail = NULL,
             status = EXCLUDED.status,
             updated_at = NOW()
         WHERE issue_summaries.status <> 'READY'
@@ -227,22 +231,32 @@ def replace_issue_summary_articles(issue_id: str, article_ids: list[str]) -> Non
             )
 
 
-def mark_issue_summary_failed(issue_id: str) -> None:
+def mark_issue_summary_failed(
+    issue_id: str,
+    failure_reason: str | None = None,
+    failure_detail: str | None = None,
+) -> None:
     sql = """
         INSERT INTO issue_summaries (
             issue_id,
             status,
+            failure_reason,
+            failure_detail,
             created_at,
             updated_at
         )
-        VALUES (%s, 'FAILED', NOW(), NOW())
+        VALUES (%s, 'FAILED', %s, %s, NOW(), NOW())
         ON CONFLICT (issue_id) DO UPDATE
-        SET status = 'FAILED', updated_at = NOW()
+        SET
+            status = 'FAILED',
+            failure_reason = EXCLUDED.failure_reason,
+            failure_detail = EXCLUDED.failure_detail,
+            updated_at = NOW()
     """
 
     with get_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute(sql, (issue_id,))
+            cur.execute(sql, (issue_id, failure_reason, failure_detail))
 
 
 def _find_issue_summary_articles_paginated(

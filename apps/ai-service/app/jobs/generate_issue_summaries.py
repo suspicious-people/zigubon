@@ -23,6 +23,14 @@ from app.summarization.summarizer import (
     summarize_news_issue,
 )
 
+REASON_SOURCE_NOT_FOUND = "ISSUE_SUMMARY_SOURCE_NOT_FOUND"
+REASON_RELEVANT_SOURCE_NOT_FOUND = "ISSUE_SUMMARY_RELEVANT_SOURCE_NOT_FOUND"
+REASON_AI_UNAVAILABLE = "AI-503"
+REASON_AI_TIMEOUT = "AI-504"
+REASON_AI_INVALID_RESPONSE = "AI-502"
+REASON_AI_ERROR = "AI-500"
+
+
 @dataclass(frozen=True)
 class IssueSummaryPipelineReport:
     total: int
@@ -52,7 +60,11 @@ def generate_pipeline_summaries(pipeline_run_id: int) -> IssueSummaryPipelineRep
             source_article_ids = [article["id"] for article in source_articles]
 
             if not source_articles:
-                mark_issue_summary_failed(issue_id)
+                mark_issue_summary_failed(
+                    issue_id,
+                    REASON_SOURCE_NOT_FOUND,
+                    "No source articles are available.",
+                )
                 failed += 1
                 continue
 
@@ -78,7 +90,11 @@ def generate_pipeline_summaries(pipeline_run_id: int) -> IssueSummaryPipelineRep
             )
 
             if not used_article_ids:
-                mark_issue_summary_failed(issue_id)
+                mark_issue_summary_failed(
+                    issue_id,
+                    REASON_RELEVANT_SOURCE_NOT_FOUND,
+                    "No relevant summary source articles were returned.",
+                )
                 failed += 1
                 continue
 
@@ -93,11 +109,22 @@ def generate_pipeline_summaries(pipeline_run_id: int) -> IssueSummaryPipelineRep
             replace_issue_summary_articles(issue_id, used_article_ids)
 
             generated += 1
-        except (NewsSummaryServiceError, ValidationError):
-            mark_issue_summary_failed(issue_id)
+        except NewsSummaryServiceError as exc:
+            mark_issue_summary_failed(
+                issue_id,
+                _failure_reason_from_summary_error(exc),
+                str(exc),
+            )
             failed += 1
-        except Exception:
-            mark_issue_summary_failed(issue_id)
+        except ValidationError as exc:
+            mark_issue_summary_failed(
+                issue_id,
+                REASON_AI_INVALID_RESPONSE,
+                str(exc),
+            )
+            failed += 1
+        except Exception as exc:
+            mark_issue_summary_failed(issue_id, REASON_AI_ERROR, exc.__class__.__name__)
             failed += 1
 
     return IssueSummaryPipelineReport(
@@ -106,6 +133,19 @@ def generate_pipeline_summaries(pipeline_run_id: int) -> IssueSummaryPipelineRep
         skipped=skipped,
         failed=failed,
     )
+
+
+def _failure_reason_from_summary_error(exc: NewsSummaryServiceError) -> str:
+    message = str(exc)
+    if "relevance validation rejected all source articles" in message:
+        return REASON_RELEVANT_SOURCE_NOT_FOUND
+    if "read timeout" in message.lower():
+        return REASON_AI_TIMEOUT
+    if "HTTP error: 503" in message:
+        return REASON_AI_UNAVAILABLE
+    if "HTTP error: 502" in message:
+        return REASON_AI_INVALID_RESPONSE
+    return REASON_AI_ERROR
 
 
 def _is_reusable_summary(issue_id: str, source_article_ids: list[str]) -> bool:

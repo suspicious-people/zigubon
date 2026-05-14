@@ -4,6 +4,7 @@ import type {
   CountryFeature,
   CountryIssueData,
   IssueData,
+  IssueSummaryGenerationState,
 } from "@/features/main/components/globe/lib/globe.types";
 import type { RelatedCountryInfo } from "@/features/main/components/globe/lib/globeVisualization.shared";
 
@@ -17,6 +18,7 @@ type GlobeIssuePanelSectionProps = {
   rightPanelWidthCss: string;
   issueSummary: string;
   backgroundKnowledge: string;
+  summaryGenerationState: IssueSummaryGenerationState;
   personalizedImpact: string;
   relatedCountries: RelatedCountryInfo[];
   getLocalizedCountryName: (country: CountryFeature) => string;
@@ -41,6 +43,7 @@ export function GlobeIssuePanelSection({
   rightPanelWidthCss,
   issueSummary,
   backgroundKnowledge,
+  summaryGenerationState,
   personalizedImpact,
   relatedCountries,
   getLocalizedCountryName,
@@ -83,6 +86,7 @@ export function GlobeIssuePanelSection({
         selectedSubIssueId={panelSelectedSubIssueId}
         issueSummary={issueSummary}
         backgroundKnowledge={backgroundKnowledge}
+        summaryGenerationState={summaryGenerationState}
         personalizedImpact={personalizedImpact}
         relatedCountries={relatedCountries}
         issueFeedStatus={selectedCountryIssue.issueFeedStatus}

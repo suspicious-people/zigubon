@@ -8,6 +8,7 @@ public record IssueFeedItemResponse(
   String title,
   String summary,
   String background,
+  IssueSummaryStatusResponse summaryStatus,
   BigDecimal hotScore,
   List<ArticleSummaryResponse> summaryArticles,
   List<SubIssueFeedItemResponse> subIssues

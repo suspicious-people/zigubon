@@ -26,6 +26,19 @@ public class CountryIssueFeedRepository {
   private static final String COLUMN_SUMMARY_KO = "summary_ko";
   private static final String COLUMN_BACKGROUND_KO = "background_ko";
   private static final String COLUMN_HOT_SCORE = "hot_score";
+  private static final String ARTICLE_TITLE_TRANSLATION_PENDING =
+    "제목 번역 준비 중입니다.";
+  private static final String DISPLAY_ARTICLE_TITLE_EXPRESSION =
+    "CASE " +
+    "WHEN (COALESCE(LOWER(articles.original_language), '') = 'ko' " +
+    "OR articles.original_title ~ '[가-힣]') " +
+    "THEN articles.original_title " +
+    "WHEN articles.title_translation_status = 'COMPLETED' " +
+    "AND NULLIF(BTRIM(articles.translated_title_ko), '') IS NOT NULL " +
+    "THEN articles.translated_title_ko " +
+    "ELSE '" +
+    ARTICLE_TITLE_TRANSLATION_PENDING +
+    "' END";
   private static final int DISPLAY_ROOT_TARGET_COUNT = 10;
   private static final int SUMMARY_SOURCE_ARTICLE_PAGE_SIZE = 20;
 
@@ -205,14 +218,34 @@ public class CountryIssueFeedRepository {
       SELECT
         issues.id,
         issues.title_ko,
-        issue_summaries.summary_ko,
-        issue_summaries.background_ko,
-        issues.hot_score
+        CASE
+          WHEN issue_summaries.status = 'READY'
+           AND issue_summaries.prompt_version = :promptVersion
+          THEN issue_summaries.summary_ko
+        END AS summary_ko,
+        CASE
+          WHEN issue_summaries.status = 'READY'
+           AND issue_summaries.prompt_version = :promptVersion
+          THEN issue_summaries.background_ko
+        END AS background_ko,
+        issues.hot_score,
+        COALESCE(issue_summaries.status, 'PENDING') AS summary_status,
+        issue_summaries.prompt_version,
+        issue_summaries.failure_reason,
+        issue_summaries.failure_detail,
+        (
+          SELECT COUNT(*)
+          FROM issue_articles
+          WHERE issue_articles.issue_id = issues.id
+        ) AS source_article_count,
+        (
+          SELECT COUNT(*)
+          FROM issue_summary_articles
+          WHERE issue_summary_articles.issue_id = issues.id
+        ) AS used_article_count
       FROM issues
       LEFT JOIN issue_summaries
         ON issue_summaries.issue_id = issues.id
-       AND issue_summaries.status = 'READY'
-       AND issue_summaries.prompt_version = :promptVersion
       WHERE issues.representative_country_id = :countryId
         AND issues.pipeline_run_id = :pipelineRunId
         AND issues.issue_type = 'ROOT'
@@ -239,7 +272,13 @@ public class CountryIssueFeedRepository {
         rs.getString(COLUMN_TITLE_KO),
         rs.getString(COLUMN_SUMMARY_KO),
         rs.getString(COLUMN_BACKGROUND_KO),
-        rs.getBigDecimal(COLUMN_HOT_SCORE)
+        rs.getBigDecimal(COLUMN_HOT_SCORE),
+        rs.getString("summary_status"),
+        rs.getString("prompt_version"),
+        rs.getString("failure_reason"),
+        rs.getString("failure_detail"),
+        rs.getInt("source_article_count"),
+        rs.getInt("used_article_count")
       )
     );
   }
@@ -257,14 +296,34 @@ public class CountryIssueFeedRepository {
         child_issues.id,
         child_issues.parent_id AS issue_id,
         child_issues.title_ko,
-        issue_summaries.summary_ko,
-        issue_summaries.background_ko,
-        child_issues.hot_score
+        CASE
+          WHEN issue_summaries.status = 'READY'
+           AND issue_summaries.prompt_version = :promptVersion
+          THEN issue_summaries.summary_ko
+        END AS summary_ko,
+        CASE
+          WHEN issue_summaries.status = 'READY'
+           AND issue_summaries.prompt_version = :promptVersion
+          THEN issue_summaries.background_ko
+        END AS background_ko,
+        child_issues.hot_score,
+        COALESCE(issue_summaries.status, 'PENDING') AS summary_status,
+        issue_summaries.prompt_version,
+        issue_summaries.failure_reason,
+        issue_summaries.failure_detail,
+        (
+          SELECT COUNT(*)
+          FROM issue_articles
+          WHERE issue_articles.issue_id = child_issues.id
+        ) AS source_article_count,
+        (
+          SELECT COUNT(*)
+          FROM issue_summary_articles
+          WHERE issue_summary_articles.issue_id = child_issues.id
+        ) AS used_article_count
       FROM issues child_issues
       LEFT JOIN issue_summaries
         ON issue_summaries.issue_id = child_issues.id
-       AND issue_summaries.status = 'READY'
-       AND issue_summaries.prompt_version = :promptVersion
       WHERE child_issues.parent_id IN (:issueIds)
         AND child_issues.issue_type = 'SUB'
       ORDER BY child_issues.parent_id, child_issues.hot_score DESC
@@ -280,7 +339,13 @@ public class CountryIssueFeedRepository {
         rs.getString(COLUMN_TITLE_KO),
         rs.getString(COLUMN_SUMMARY_KO),
         rs.getString(COLUMN_BACKGROUND_KO),
-        rs.getBigDecimal(COLUMN_HOT_SCORE)
+        rs.getBigDecimal(COLUMN_HOT_SCORE),
+        rs.getString("summary_status"),
+        rs.getString("prompt_version"),
+        rs.getString("failure_reason"),
+        rs.getString("failure_detail"),
+        rs.getInt("source_article_count"),
+        rs.getInt("used_article_count")
       )
     );
   }
@@ -336,10 +401,7 @@ public class CountryIssueFeedRepository {
       SELECT
         issue_summary_articles.issue_id,
         articles.id,
-        COALESCE(
-          NULLIF(BTRIM(articles.translated_title_ko), ''),
-          articles.original_title
-        ) AS title,
+        %s AS title,
         articles.url,
         news_sources.name AS source_name,
         articles.published_at
@@ -348,7 +410,7 @@ public class CountryIssueFeedRepository {
       JOIN news_sources ON news_sources.id = articles.source_id
       WHERE issue_summary_articles.issue_id IN (:issueIds)
       ORDER BY issue_summary_articles.issue_id, issue_summary_articles.source_rank
-      """;
+      """.formatted(DISPLAY_ARTICLE_TITLE_EXPRESSION);
 
     return jdbcTemplate.query(
       sql,
@@ -371,10 +433,7 @@ public class CountryIssueFeedRepository {
       SELECT
         issue_summary_articles.issue_id AS child_issue_id,
         articles.id,
-        COALESCE(
-          NULLIF(BTRIM(articles.translated_title_ko), ''),
-          articles.original_title
-        ) AS title,
+        %s AS title,
         articles.url,
         news_sources.name AS source_name,
         articles.published_at
@@ -384,7 +443,7 @@ public class CountryIssueFeedRepository {
       WHERE issue_summary_articles.issue_id IN (:subIssueIds)
       ORDER BY issue_summary_articles.issue_id,
         issue_summary_articles.source_rank
-      """;
+      """.formatted(DISPLAY_ARTICLE_TITLE_EXPRESSION);
 
     return jdbcTemplate.query(
       sql,
@@ -568,6 +627,7 @@ public class CountryIssueFeedRepository {
         background_ko,
         prompt_version,
         source_article_ids_hash,
+        failure_reason,
         updated_at
       FROM issue_summaries
       WHERE issue_id = :issueId
@@ -583,6 +643,7 @@ public class CountryIssueFeedRepository {
           hasText(rs.getString(COLUMN_BACKGROUND_KO)),
           rs.getString("prompt_version"),
           rs.getString("source_article_ids_hash"),
+          rs.getString("failure_reason"),
           getOffsetDateTime(rs, "updated_at")
         )
       )
@@ -640,6 +701,8 @@ public class CountryIssueFeedRepository {
         prompt_version,
         model,
         source_article_ids_hash,
+        failure_reason,
+        failure_detail,
         status,
         created_at,
         updated_at
@@ -651,6 +714,8 @@ public class CountryIssueFeedRepository {
         :promptVersion,
         :model,
         :sourceArticleIdsHash,
+        NULL,
+        NULL,
         'READY',
         NOW(),
         NOW()
@@ -662,6 +727,8 @@ public class CountryIssueFeedRepository {
         prompt_version = EXCLUDED.prompt_version,
         model = EXCLUDED.model,
         source_article_ids_hash = EXCLUDED.source_article_ids_hash,
+        failure_reason = NULL,
+        failure_detail = NULL,
         status = EXCLUDED.status,
         updated_at = NOW()
       WHERE issue_summaries.status <> 'READY'
@@ -724,27 +791,43 @@ public class CountryIssueFeedRepository {
     }
   }
 
-  public void markIssueSummaryFailed(UUID issueId) {
+  public void markIssueSummaryFailed(
+    UUID issueId,
+    String failureReason,
+    String failureDetail
+  ) {
     String sql = """
       INSERT INTO issue_summaries (
         issue_id,
         status,
+        failure_reason,
+        failure_detail,
         created_at,
         updated_at
       )
       VALUES (
         :issueId,
         'FAILED',
+        :failureReason,
+        :failureDetail,
         NOW(),
         NOW()
       )
       ON CONFLICT (issue_id) DO UPDATE
       SET
         status = 'FAILED',
+        failure_reason = :failureReason,
+        failure_detail = :failureDetail,
         updated_at = NOW()
       """;
 
-    jdbcTemplate.update(sql, Map.of(PARAM_ISSUE_ID, issueId));
+    jdbcTemplate.update(
+      sql,
+      new MapSqlParameterSource()
+        .addValue(PARAM_ISSUE_ID, issueId)
+        .addValue("failureReason", failureReason)
+        .addValue("failureDetail", failureDetail)
+    );
   }
 
   private List<IssueSummarySourceArticleRow> findSummarySourceArticles(
@@ -836,7 +919,13 @@ public class CountryIssueFeedRepository {
     String title,
     String summary,
     String background,
-    BigDecimal hotScore
+    BigDecimal hotScore,
+    String summaryStatus,
+    String promptVersion,
+    String failureReason,
+    String failureDetail,
+    int sourceArticleCount,
+    int usedArticleCount
   ) {}
 
   public record SubIssueRow(
@@ -845,7 +934,13 @@ public class CountryIssueFeedRepository {
     String title,
     String summary,
     String background,
-    BigDecimal hotScore
+    BigDecimal hotScore,
+    String summaryStatus,
+    String promptVersion,
+    String failureReason,
+    String failureDetail,
+    int sourceArticleCount,
+    int usedArticleCount
   ) {}
 
   public record ArticleRow(
@@ -872,6 +967,7 @@ public class CountryIssueFeedRepository {
     boolean hasBackground,
     String promptVersion,
     String sourceArticleIdsHash,
+    String failureReason,
     OffsetDateTime updatedAt
   ) {}
 

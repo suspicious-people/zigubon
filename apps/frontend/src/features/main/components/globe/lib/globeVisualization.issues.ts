@@ -19,6 +19,7 @@ const DEFAULT_SUB_ISSUE_TEMPLATES: Array<{
 }));
 const SUMMARY_TITLE_FRAGMENT_MAX_LENGTH = 80;
 const HANGUL_PATTERN = /[가-힣]/;
+const ARTICLE_TITLE_TRANSLATION_PENDING = "제목 번역 준비 중입니다.";
 
 type NormalizeCountryIssueOptions = {
   padSubIssues?: boolean;
@@ -91,7 +92,9 @@ function buildArticleTitleSummary(
     .map((article) => normalizeDisplayText(article.title))
     .filter(
       (articleTitle) =>
-        articleTitle !== "현재 이슈" && HANGUL_PATTERN.test(articleTitle),
+        articleTitle !== "현재 이슈" &&
+        articleTitle !== ARTICLE_TITLE_TRANSLATION_PENDING &&
+        HANGUL_PATTERN.test(articleTitle),
     );
 
   if (articleTitles.length >= 2) {
@@ -126,6 +129,7 @@ function mapSubIssueFeedItem(subIssue: SubIssueFeedItem): SubIssueData {
     title: subIssue.title,
     detail: summary,
     summary,
+    summaryStatus: subIssue.summaryStatus ?? null,
     hotScore: subIssue.hotScore,
     summaryArticles: subIssue.summaryArticles,
   };
@@ -135,8 +139,13 @@ function mapIssueFeedItem(issue: IssueFeedItem): IssueData {
   return {
     id: issue.id,
     title: issue.title,
-    summary: normalizeSummary(issue.summary, issue.title, issue.summaryArticles),
+    summary: normalizeSummary(
+      issue.summary,
+      issue.title,
+      issue.summaryArticles,
+    ),
     background: issue.background?.trim() || undefined,
+    summaryStatus: issue.summaryStatus ?? null,
     hotScore: issue.hotScore,
     summaryArticles: issue.summaryArticles,
     subIssues: issue.subIssues.map(mapSubIssueFeedItem),

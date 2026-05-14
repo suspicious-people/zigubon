@@ -665,6 +665,7 @@ export default function GlobeVisualization({
     panelBackgroundKnowledge,
     panelIssueSummary,
     panelPersonalizedImpact,
+    panelSummaryGenerationState,
     relatedCountries,
     relatedCountryCodes,
     selectedCountryIssue,
@@ -1230,15 +1231,15 @@ export default function GlobeVisualization({
     hoverSubtitle,
     hoverTitle,
   } = useGlobeHoverContent({
-      countryIssueByIso,
-      countryTopIssueByIso,
-      getLocalizedCountryName,
-      hideMainIssuesByZoom,
-      hideMainIssuesInSubIssueDetail,
-      hoverD,
-      isCountryInteractionDisabled,
-      selectedIssue,
-    });
+    countryIssueByIso,
+    countryTopIssueByIso,
+    getLocalizedCountryName,
+    hideMainIssuesByZoom,
+    hideMainIssuesInSubIssueDetail,
+    hoverD,
+    isCountryInteractionDisabled,
+    selectedIssue,
+  });
   const selectedCountryId = selectedCountry?.properties.ISO_A3 ?? null;
   const isIssuePanelDismissed =
     selectedCountryId !== null &&
@@ -1375,6 +1376,7 @@ export default function GlobeVisualization({
       rightPanelWidthCss={rightPanelWidthCss}
       panelIssueSummary={panelIssueSummary}
       panelBackgroundKnowledge={panelBackgroundKnowledge}
+      panelSummaryGenerationState={panelSummaryGenerationState}
       panelPersonalizedImpact={panelPersonalizedImpact}
       relatedCountries={relatedCountries}
       getLocalizedCountryName={getLocalizedCountryName}

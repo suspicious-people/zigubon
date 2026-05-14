@@ -64,7 +64,11 @@ public class IssueSummaryGenerationService {
     );
 
     if (sourceArticles.isEmpty()) {
-      countryIssueFeedRepository.markIssueSummaryFailed(issueId);
+      markIssueSummaryFailed(
+        issueId,
+        IssueFeedErrorCode.ISSUE_SUMMARY_SOURCE_NOT_FOUND.getCode(),
+        IssueFeedErrorCode.ISSUE_SUMMARY_SOURCE_NOT_FOUND.getMessage()
+      );
       throw new BusinessException(
         IssueFeedErrorCode.ISSUE_SUMMARY_SOURCE_NOT_FOUND
       );
@@ -126,7 +130,11 @@ public class IssueSummaryGenerationService {
         );
       }
 
-      countryIssueFeedRepository.markIssueSummaryFailed(issueId);
+      markIssueSummaryFailed(
+        issueId,
+        IssueFeedErrorCode.ISSUE_SUMMARY_SOURCE_NOT_FOUND.getCode(),
+        IssueFeedErrorCode.ISSUE_SUMMARY_SOURCE_NOT_FOUND.getMessage()
+      );
       return new IssueSummaryEnsureResult(
         issueId,
         STATUS_SKIPPED,
@@ -193,14 +201,18 @@ public class IssueSummaryGenerationService {
         userId
       );
     } catch (BusinessException exception) {
-      countryIssueFeedRepository.markIssueSummaryFailed(issue.id());
+      markIssueSummaryFailed(issue.id(), exception);
       throw exception;
     }
 
     List<UUID> sourceArticleIds = toArticleIds(sourceArticles);
     List<UUID> usedArticleIds = resolveUsedArticleIds(aiResponse, sourceArticles);
     if (usedArticleIds.isEmpty()) {
-      countryIssueFeedRepository.markIssueSummaryFailed(issue.id());
+      markIssueSummaryFailed(
+        issue.id(),
+        IssueFeedErrorCode.ISSUE_SUMMARY_RELEVANT_SOURCE_NOT_FOUND.getCode(),
+        IssueFeedErrorCode.ISSUE_SUMMARY_RELEVANT_SOURCE_NOT_FOUND.getMessage()
+      );
       throw new BusinessException(
         IssueFeedErrorCode.ISSUE_SUMMARY_RELEVANT_SOURCE_NOT_FOUND
       );
@@ -263,6 +275,29 @@ public class IssueSummaryGenerationService {
     }
 
     return List.copyOf(usedArticleIds);
+  }
+
+  private void markIssueSummaryFailed(
+    UUID issueId,
+    BusinessException exception
+  ) {
+    markIssueSummaryFailed(
+      issueId,
+      exception.getErrorCode().getCode(),
+      exception.getMessage()
+    );
+  }
+
+  private void markIssueSummaryFailed(
+    UUID issueId,
+    String failureReason,
+    String failureDetail
+  ) {
+    countryIssueFeedRepository.markIssueSummaryFailed(
+      issueId,
+      failureReason,
+      failureDetail
+    );
   }
 
   private boolean hasIssueArticlesChangedAfterSummary(

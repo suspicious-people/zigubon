@@ -69,6 +69,7 @@ export interface SubIssueData {
   detail: string;
   summary?: string;
   background?: string;
+  summaryStatus?: IssueSummaryStatusData | null;
   hotScore?: number;
   summaryArticles?: ArticleSummaryData[];
   relevanceRank?: number;
@@ -80,10 +81,36 @@ export interface IssueData {
   title: string;
   summary: string;
   background?: string;
+  summaryStatus?: IssueSummaryStatusData | null;
   hotScore?: number;
   summaryArticles?: ArticleSummaryData[];
   subIssues: SubIssueData[];
 }
+
+export interface IssueSummaryStatusData {
+  status: string;
+  failureReason?: string | null;
+  failureMessage?: string | null;
+  sourceArticleCount: number;
+  usedArticleCount: number;
+}
+
+export type IssueSummaryGenerationState =
+  | {
+      status: "idle";
+      code?: undefined;
+      message?: undefined;
+    }
+  | {
+      status: "loading";
+      code?: undefined;
+      message?: undefined;
+    }
+  | {
+      status: "failed";
+      code?: string;
+      message?: string;
+    };
 
 export type CountryIssueFeedStatusKind =
   | "ready"

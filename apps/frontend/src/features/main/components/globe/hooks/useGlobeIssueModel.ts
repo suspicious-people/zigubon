@@ -8,6 +8,7 @@ import type {
   CountryIssueData,
   CountryIssueFeedStatus,
   IssueData,
+  IssueSummaryGenerationState,
   LabelData,
   SubIssueData,
 } from "@/features/main/components/globe/lib/globe.types";
@@ -81,6 +82,33 @@ function hasReadyStoredSummary(issue: IssueData) {
   );
 }
 
+function shouldRequestIssueSummaryGeneration(issue: IssueData) {
+  if (hasReadyStoredSummary(issue)) {
+    return false;
+  }
+
+  const summaryStatus = issue.summaryStatus;
+  if (!summaryStatus) {
+    return true;
+  }
+
+  if (summaryStatus.status === "UNSUPPORTED") {
+    return false;
+  }
+
+  if (summaryStatus.sourceArticleCount <= 0) {
+    return false;
+  }
+
+  if (
+    summaryStatus.failureReason === "ISSUE_SUMMARY_RELEVANT_SOURCE_NOT_FOUND"
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
 function parseApiError(error: unknown): { code?: string; message?: string } {
   if (!(error instanceof Error)) {
     return {};
@@ -136,6 +164,10 @@ export function useGlobeIssueModel({
   const isMountedRef = useRef(true);
   const requestedCountryCodeSetRef = useRef(new Set<string>());
   const requestedSummaryIssueIdSetRef = useRef(new Set<string>());
+  const [
+    issueSummaryGenerationStateByIssueId,
+    setIssueSummaryGenerationStateByIssueId,
+  ] = useState<Record<string, IssueSummaryGenerationState>>({});
   const apiCountryIssueByIso = useIssueStore(
     (state) => state.countryIssueByIso,
   );
@@ -383,7 +415,7 @@ export function useGlobeIssueModel({
       !selectedIssue ||
       selectedSubIssue ||
       !isUuid(selectedIssue.id) ||
-      hasReadyStoredSummary(selectedIssue)
+      !shouldRequestIssueSummaryGeneration(selectedIssue)
     ) {
       return;
     }
@@ -394,13 +426,43 @@ export function useGlobeIssueModel({
     }
 
     requestedSummaryIssueIdSetRef.current.add(requestKey);
+    setIssueSummaryGenerationStateByIssueId((previousState) => ({
+      ...previousState,
+      [selectedIssue.id]: { status: "loading" },
+    }));
+
     fetchIssueSummaryGeneration(selectedIssue.id)
       .then((response) => {
-        if (!isMountedRef.current || !response.success) return;
+        if (!isMountedRef.current) return;
+        if (!response.success) {
+          setIssueSummaryGenerationStateByIssueId((previousState) => ({
+            ...previousState,
+            [selectedIssue.id]: {
+              status: "failed",
+              code: response.error?.code,
+              message: response.error?.message,
+            },
+          }));
+          return;
+        }
+
+        setIssueSummaryGenerationStateByIssueId((previousState) => ({
+          ...previousState,
+          [selectedIssue.id]: { status: "idle" },
+        }));
         requestCountryIssueFeed(selectedCountryIso, { force: true });
       })
-      .catch(() => {
-        // 화면에는 기존 fallback 요약을 유지하고, 다음 선택/재조회 때 다시 시도한다.
+      .catch((error) => {
+        if (!isMountedRef.current) return;
+        const apiError = parseApiError(error);
+        setIssueSummaryGenerationStateByIssueId((previousState) => ({
+          ...previousState,
+          [selectedIssue.id]: {
+            status: "failed",
+            code: apiError.code,
+            message: apiError.message,
+          },
+        }));
       })
       .finally(() => {
         requestedSummaryIssueIdSetRef.current.delete(requestKey);
@@ -477,6 +539,18 @@ export function useGlobeIssueModel({
     return selectedIssue.background ?? "";
   }, [selectedIssue, selectedSubIssue]);
 
+  const panelSummaryGenerationState =
+    useMemo<IssueSummaryGenerationState>(() => {
+      if (!selectedIssue || selectedSubIssue) {
+        return { status: "idle" };
+      }
+      return (
+        issueSummaryGenerationStateByIssueId[selectedIssue.id] ?? {
+          status: "idle",
+        }
+      );
+    }, [issueSummaryGenerationStateByIssueId, selectedIssue, selectedSubIssue]);
+
   const panelPersonalizedImpact = useMemo(() => {
     if (!selectedIssue) return "";
     if (selectedSubIssue) {
@@ -493,6 +567,7 @@ export function useGlobeIssueModel({
     labelCenterByIso,
     panelBackgroundKnowledge,
     panelIssueSummary,
+    panelSummaryGenerationState,
     panelPersonalizedImpact,
     relatedCountries,
     relatedCountryCodes,

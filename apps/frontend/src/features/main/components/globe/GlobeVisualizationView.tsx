@@ -67,6 +67,7 @@ import type {
   CountryIssueData,
   CountryOutlinePath,
   GlobePathPoint,
+  IssueSummaryGenerationState,
   IssueData,
   LabelData,
   PlaceSearchResult,
@@ -140,6 +141,7 @@ type GlobeVisualizationViewProps = {
   rightPanelWidthCss: string;
   panelIssueSummary: string;
   panelBackgroundKnowledge: string;
+  panelSummaryGenerationState: IssueSummaryGenerationState;
   panelPersonalizedImpact: string;
   relatedCountries: RelatedCountryInfo[];
   getLocalizedCountryName: (country: CountryFeature) => string;
@@ -212,6 +214,7 @@ export function GlobeVisualizationView({
   rightPanelWidthCss,
   panelIssueSummary,
   panelBackgroundKnowledge,
+  panelSummaryGenerationState,
   panelPersonalizedImpact,
   relatedCountries,
   getLocalizedCountryName,
@@ -1062,6 +1065,7 @@ export function GlobeVisualizationView({
         rightPanelWidthCss={rightPanelWidthCss}
         issueSummary={panelIssueSummary}
         backgroundKnowledge={panelBackgroundKnowledge}
+        summaryGenerationState={panelSummaryGenerationState}
         personalizedImpact={panelPersonalizedImpact}
         relatedCountries={relatedCountries}
         getLocalizedCountryName={getLocalizedCountryName}

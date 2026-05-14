@@ -1,10 +1,22 @@
 """articles 테이블 — 수집 기사 저장."""
 import logging
+import re
+
 from app.collection.models import Article
 from app.db.postgres import get_connection
 from psycopg2.extras import execute_values
 from app.summarization.translator import TitleTranslationItem, translate_titles_to_ko
 logger = logging.getLogger("ai_service")
+
+TITLE_TRANSLATION_PENDING = "PENDING"
+TITLE_TRANSLATION_COMPLETED = "COMPLETED"
+TITLE_TRANSLATION_FAILED = "FAILED"
+TITLE_TRANSLATION_SKIPPED = "SKIPPED"
+TITLE_TRANSLATION_FAILED_REASON = "TITLE_TRANSLATION_FAILED"
+TITLE_TRANSLATION_FAILED_DETAIL = (
+    "Title translation did not return a valid Korean title."
+)
+HANGUL_PATTERN = re.compile(r"[가-힣]")
 
 
 def bulk_insert_articles(
@@ -29,14 +41,24 @@ def bulk_insert_articles(
                     continue
 
                 translated_title_ko = translated_title_map.get(index)
+                (
+                    title_translation_status,
+                    title_translation_failure_reason,
+                    title_translation_failure_detail,
+                    title_translation_updated_at,
+                ) = _title_translation_metadata(article, translated_title_ko)
                 cur.execute(
                     """
                     INSERT INTO articles (
                         source_id, url, category,
                         original_language, original_title, translated_title_ko,
                         original_content,
-                        published_at, collected_at
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        published_at, collected_at,
+                        title_translation_status,
+                        title_translation_failure_reason,
+                        title_translation_failure_detail,
+                        title_translation_updated_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT (url) DO NOTHING
                     """,
                     (
@@ -49,6 +71,10 @@ def bulk_insert_articles(
                         article.content,
                         article.published_at,
                         article.collected_at,
+                        title_translation_status,
+                        title_translation_failure_reason,
+                        title_translation_failure_detail,
+                        title_translation_updated_at,
                     ),
                 )
                 saved += cur.rowcount
@@ -57,9 +83,16 @@ def bulk_insert_articles(
                         """
                         UPDATE articles
                         SET translated_title_ko = %s,
+                            title_translation_status = 'COMPLETED',
+                            title_translation_failure_reason = NULL,
+                            title_translation_failure_detail = NULL,
+                            title_translation_updated_at = NOW(),
                             updated_at = NOW()
                         WHERE url = %s
-                          AND NULLIF(BTRIM(translated_title_ko), '') IS NULL
+                          AND (
+                              COALESCE(title_translation_status, 'PENDING') <> 'COMPLETED'
+                              OR NULLIF(BTRIM(translated_title_ko), '') IS NULL
+                          )
                         """,
                         (translated_title_ko, article.url),
                     )
@@ -198,33 +231,81 @@ def save_extra_articles_to_db(cur, articles: list[Article], country_id: int, cat
     # 1. 기사 정보 추출 및 스키마 매핑
     # 여기서는 보강 기사를 구분하기 위해 카테고리를 'EXTRA'로 지정합니다.
     translated_title_map = _translate_article_titles(articles)
-    insert_data = [
-        (
-            article.url,
-            category,
-            article.lang,
-            article.title,
-            translated_title_map.get(index),
-            article.content,
-            article.published_at,
-            article.collected_at,
-            gnews_source_id
-        ) for index, article in enumerate(articles)
-    ]
+    insert_data = []
+    for index, article in enumerate(articles):
+        translated_title_ko = translated_title_map.get(index)
+        insert_data.append(
+            (
+                article.url,
+                category,
+                article.lang,
+                article.title,
+                translated_title_ko,
+                article.content,
+                article.published_at,
+                article.collected_at,
+                gnews_source_id,
+                *_title_translation_metadata(article, translated_title_ko),
+            )
+        )
 
     # 2. Bulk Upsert 수행 (스키마 컬럼명: original_title, original_content 반영)
     # RETURNING id를 통해 생성된 UUID 확보
     query = """
             INSERT INTO articles (url, category, original_language, \
                                   original_title, translated_title_ko, original_content, \
-                                  published_at, collected_at, source_id)
+                                  published_at, collected_at, source_id, \
+                                  title_translation_status, title_translation_failure_reason, \
+                                  title_translation_failure_detail, title_translation_updated_at)
             VALUES %s ON CONFLICT (url) DO \
             UPDATE \
                 SET collected_at = EXCLUDED.collected_at, \
-                    translated_title_ko = COALESCE(NULLIF(BTRIM(articles.translated_title_ko), ''), EXCLUDED.translated_title_ko), \
+                    translated_title_ko = CASE \
+                        WHEN EXCLUDED.translated_title_ko IS NOT NULL \
+                         AND ( \
+                            COALESCE(articles.title_translation_status, 'PENDING') <> 'COMPLETED' \
+                            OR NULLIF(BTRIM(articles.translated_title_ko), '') IS NULL \
+                         ) THEN EXCLUDED.translated_title_ko \
+                        ELSE articles.translated_title_ko \
+                    END, \
+                    title_translation_status = CASE \
+                        WHEN EXCLUDED.translated_title_ko IS NOT NULL \
+                         AND ( \
+                            COALESCE(articles.title_translation_status, 'PENDING') <> 'COMPLETED' \
+                            OR NULLIF(BTRIM(articles.translated_title_ko), '') IS NULL \
+                         ) THEN 'COMPLETED' \
+                        ELSE articles.title_translation_status \
+                    END, \
+                    title_translation_failure_reason = CASE \
+                        WHEN EXCLUDED.translated_title_ko IS NOT NULL \
+                         AND ( \
+                            COALESCE(articles.title_translation_status, 'PENDING') <> 'COMPLETED' \
+                            OR NULLIF(BTRIM(articles.translated_title_ko), '') IS NULL \
+                         ) THEN NULL \
+                        ELSE articles.title_translation_failure_reason \
+                    END, \
+                    title_translation_failure_detail = CASE \
+                        WHEN EXCLUDED.translated_title_ko IS NOT NULL \
+                         AND ( \
+                            COALESCE(articles.title_translation_status, 'PENDING') <> 'COMPLETED' \
+                            OR NULLIF(BTRIM(articles.translated_title_ko), '') IS NULL \
+                         ) THEN NULL \
+                        ELSE articles.title_translation_failure_detail \
+                    END, \
+                    title_translation_updated_at = CASE \
+                        WHEN EXCLUDED.translated_title_ko IS NOT NULL \
+                         AND ( \
+                            COALESCE(articles.title_translation_status, 'PENDING') <> 'COMPLETED' \
+                            OR NULLIF(BTRIM(articles.translated_title_ko), '') IS NULL \
+                         ) THEN NOW() \
+                        ELSE articles.title_translation_updated_at \
+                    END, \
                     updated_at = CASE \
-                        WHEN NULLIF(BTRIM(articles.translated_title_ko), '') IS NULL \
-                         AND EXCLUDED.translated_title_ko IS NOT NULL THEN NOW() \
+                        WHEN EXCLUDED.translated_title_ko IS NOT NULL \
+                         AND ( \
+                            COALESCE(articles.title_translation_status, 'PENDING') <> 'COMPLETED' \
+                            OR NULLIF(BTRIM(articles.translated_title_ko), '') IS NULL \
+                         ) THEN NOW() \
                         ELSE articles.updated_at \
                     END \
                 RETURNING id; \
@@ -251,7 +332,10 @@ def find_articles_missing_translated_titles(limit: int = 500) -> list[dict[str, 
                original_title,
                original_language
         FROM articles
-        WHERE NULLIF(BTRIM(translated_title_ko), '') IS NULL
+        WHERE (
+            COALESCE(title_translation_status, 'PENDING') <> 'COMPLETED'
+            OR NULLIF(BTRIM(translated_title_ko), '') IS NULL
+        )
           AND NULLIF(BTRIM(original_title), '') IS NOT NULL
           AND COALESCE(LOWER(original_language), '') <> 'ko'
           AND original_title !~ '[가-힣]'
@@ -283,10 +367,17 @@ def update_article_translated_titles(translations: dict[str, str]) -> int:
     query = """
         UPDATE articles AS a
         SET translated_title_ko = v.translated_title_ko,
+            title_translation_status = 'COMPLETED',
+            title_translation_failure_reason = NULL,
+            title_translation_failure_detail = NULL,
+            title_translation_updated_at = NOW(),
             updated_at = NOW()
         FROM (VALUES %s) AS v(id, translated_title_ko)
         WHERE a.id = v.id::uuid
-          AND NULLIF(BTRIM(a.translated_title_ko), '') IS NULL
+          AND (
+              COALESCE(a.title_translation_status, 'PENDING') <> 'COMPLETED'
+              OR NULLIF(BTRIM(a.translated_title_ko), '') IS NULL
+          )
     """
     with get_connection() as conn:
         with conn.cursor() as cur:
@@ -313,3 +404,36 @@ def _translate_article_titles(articles: list[Article]) -> dict[int, str]:
             len(articles),
         )
     return translated_title_map
+
+
+def _title_translation_metadata(
+    article: Article,
+    translated_title_ko: str | None,
+) -> tuple[str, str | None, str | None, object | None]:
+    if not _needs_title_translation(article):
+        return (
+            TITLE_TRANSLATION_SKIPPED,
+            None,
+            None,
+            article.collected_at,
+        )
+    if translated_title_ko:
+        return (
+            TITLE_TRANSLATION_COMPLETED,
+            None,
+            None,
+            article.collected_at,
+        )
+    return (
+        TITLE_TRANSLATION_FAILED,
+        TITLE_TRANSLATION_FAILED_REASON,
+        TITLE_TRANSLATION_FAILED_DETAIL,
+        article.collected_at,
+    )
+
+
+def _needs_title_translation(article: Article) -> bool:
+    title = str(article.title or "").strip()
+    if not title or HANGUL_PATTERN.search(title):
+        return False
+    return str(article.lang or "").strip().lower() != "ko"

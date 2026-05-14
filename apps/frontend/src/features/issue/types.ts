@@ -18,11 +18,20 @@ export type PipelineRun = {
   runAt: string;
 };
 
+export type IssueSummaryStatus = {
+  status: "READY" | "FAILED" | "PENDING" | "UNSUPPORTED" | string;
+  failureReason?: string | null;
+  failureMessage?: string | null;
+  sourceArticleCount: number;
+  usedArticleCount: number;
+};
+
 export type SubIssueFeedItem = {
   id: string;
   title: string;
   summary: string | null;
   background: string | null;
+  summaryStatus?: IssueSummaryStatus | null;
   hotScore: number;
   summaryArticles: ArticleItem[];
 };
@@ -32,6 +41,7 @@ export type IssueFeedItem = {
   title: string;
   summary: string | null;
   background: string | null;
+  summaryStatus?: IssueSummaryStatus | null;
   hotScore: number;
   summaryArticles: ArticleItem[];
   subIssues: SubIssueFeedItem[];

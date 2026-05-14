@@ -87,6 +87,217 @@ def test_parse_title_translation_content_accepts_code_fence():
     }
 
 
+def test_parse_title_translation_content_rejects_source_script_leftovers():
+    content = json.dumps(
+        {
+            "translations": [
+                {
+                    "index": 1,
+                    "title_ko": "알아흘리 충격 소식: با مواجهة التعاون",
+                },
+                {
+                    "index": 2,
+                    "title_ko": "다기능 마우스, サンワサプライ 출시",
+                },
+                {
+                    "index": 3,
+                    "title_ko": "브리지스톤, 차세대 타이어 실증 실험 공개",
+                },
+            ]
+        },
+        ensure_ascii=False,
+    )
+
+    result = translator._parse_title_translation_content(
+        content,
+        [
+            TitleTranslationItem(1, "الأهلي يتلقى صدمة", "ar"),
+            TitleTranslationItem(2, "サンワサプライが発売", "ja"),
+            TitleTranslationItem(3, "ブリヂストン、次世代タイヤ実験公開", "ja"),
+        ],
+    )
+
+    assert result == {
+        3: "브리지스톤, 차세대 타이어 실증 실험 공개",
+    }
+
+
+def test_parse_title_translation_content_expands_common_hanja_abbreviations():
+    content = json.dumps(
+        {
+            "translations": [
+                {
+                    "index": 1,
+                    "title_ko": "美 대선 이후 中 반도체 정책 변화",
+                },
+                {
+                    "index": 2,
+                    "title_ko": "日 증시 강세와 北 미사일 변수",
+                },
+            ]
+        },
+        ensure_ascii=False,
+    )
+
+    result = translator._parse_title_translation_content(content)
+
+    assert result == {
+        1: "미국 대선 이후 중국 반도체 정책 변화",
+        2: "일본 증시 강세와 북한 미사일 변수",
+    }
+
+
+def test_parse_title_translation_content_rejects_dense_cjk_leftovers():
+    content = json.dumps(
+        {
+            "translations": [
+                {
+                    "index": 1,
+                    "title_ko": "스바루 電動自転車 시스템 확대",
+                },
+                {
+                    "index": 2,
+                    "title_ko": "한국 車 업계 수출 확대",
+                },
+            ]
+        },
+        ensure_ascii=False,
+    )
+
+    result = translator._parse_title_translation_content(content)
+
+    assert result == {
+        2: "한국 車 업계 수출 확대",
+    }
+
+
+def test_title_translation_batch_retries_with_more_compatible_payload(monkeypatch):
+    calls: list[dict[str, object]] = []
+
+    def fake_post_title_translation_payload(
+        payload: dict[str, object],
+    ) -> dict[str, object]:
+        calls.append(payload)
+        if len(calls) < 3:
+            raise RuntimeError("unsupported option")
+        return {
+            "choices": [
+                {
+                    "message": {
+                        "content": json.dumps(
+                            {
+                                "translations": [
+                                    {
+                                        "index": 1,
+                                        "title_ko": "국제 유가 상승",
+                                    }
+                                ]
+                            },
+                            ensure_ascii=False,
+                        )
+                    }
+                }
+            ]
+        }
+
+    monkeypatch.setattr(
+        translator,
+        "_post_title_translation_payload",
+        fake_post_title_translation_payload,
+    )
+
+    result = translator._request_title_translation_batch(
+        [TitleTranslationItem(1, "Oil prices rise", "en")]
+    )
+
+    assert result == {1: "국제 유가 상승"}
+    assert calls[0]["response_format"] == {
+        "type": "json_schema",
+        "json_schema": translator._title_translation_response_schema(),
+    }
+    assert "reasoning_effort" in calls[0]
+    assert calls[1]["response_format"] == {
+        "type": "json_schema",
+        "json_schema": translator._title_translation_response_schema(),
+    }
+    assert "reasoning_effort" not in calls[1]
+    assert calls[2]["response_format"] == {"type": "json_object"}
+    assert "reasoning_effort" not in calls[2]
+
+
+def test_translate_titles_to_ko_retries_invalid_batch_items(monkeypatch):
+    monkeypatch.setattr(
+        translator,
+        "settings",
+        replace(translator.settings, llm_provider="openai", gms_key="test-key"),
+    )
+    calls: list[list[int]] = []
+
+    def fake_post_title_translation_payload(
+        payload: dict[str, object],
+    ) -> dict[str, object]:
+        items = json.loads(payload["messages"][1]["content"])["items"]
+        indexes = [item["index"] for item in items]
+        calls.append(indexes)
+        if indexes == [1, 2]:
+            translations = [
+                {
+                    "index": 1,
+                    "title_ko": "혼다 전동 어시스트 자전거 시스템 확대",
+                },
+                {
+                    "index": 2,
+                    "title_ko": "알아흘리 충격 소식: با مواجهة التعاون",
+                },
+            ]
+        elif indexes == [1]:
+            translations = [
+                {
+                    "index": 1,
+                    "title_ko": "혼다 전동 어시스트 자전거 시스템 확대",
+                }
+            ]
+        else:
+            translations = [
+                {
+                    "index": 2,
+                    "title_ko": "알아흘리, 알타아원전 앞두고 충격 소식",
+                }
+            ]
+        return {
+            "choices": [
+                {
+                    "message": {
+                        "content": json.dumps(
+                            {"translations": translations},
+                            ensure_ascii=False,
+                        )
+                    }
+                }
+            ]
+        }
+
+    monkeypatch.setattr(
+        translator,
+        "_post_title_translation_payload",
+        fake_post_title_translation_payload,
+    )
+
+    result = translate_titles_to_ko(
+        [
+            TitleTranslationItem(1, "ホンダが開発した電動アシスト自転車", "ja"),
+            TitleTranslationItem(2, "الأهلي يتلقى صدمة قبل مواجهة التعاون", "ar"),
+        ]
+    )
+
+    assert result == {
+        1: "혼다 전동 어시스트 자전거 시스템 확대",
+        2: "알아흘리, 알타아원전 앞두고 충격 소식",
+    }
+    assert [1, 2] in calls
+    assert [2] in calls
+
+
 def test_backfill_article_title_translations_updates_existing_rows(monkeypatch):
     monkeypatch.setattr(
         title_backfill,

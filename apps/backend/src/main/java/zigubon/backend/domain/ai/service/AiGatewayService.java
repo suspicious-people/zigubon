@@ -39,6 +39,7 @@ import zigubon.backend.domain.ai.dto.response.AiWeatherSpeechSummaryResponse;
 import zigubon.backend.domain.ai.entity.TtsAudioCache;
 import zigubon.backend.domain.ai.exception.AiErrorCode;
 import zigubon.backend.domain.ai.repository.TtsAudioCacheRepository;
+import zigubon.backend.domain.issue.exception.IssueFeedErrorCode;
 import zigubon.backend.domain.weather.dto.response.WeatherTodayResponse;
 import zigubon.backend.global.ai.AiServiceUrlResolver;
 import zigubon.backend.global.exception.BusinessException;
@@ -199,9 +200,7 @@ public class AiGatewayService {
       );
       throw new BusinessException(
         AiErrorCode.AI_UPSTREAM_ERROR,
-        ERR_UPSTREAM_STATUS.formatted(
-            exception.getStatusCode().value()
-          )
+        ERR_UPSTREAM_STATUS.formatted(exception.getStatusCode().value())
       );
     } catch (ResourceAccessException exception) {
       boolean timeout = isTimeout(exception);
@@ -880,6 +879,7 @@ public class AiGatewayService {
 
       return response;
     } catch (RestClientResponseException exception) {
+      String responseBody = exception.getResponseBodyAsString();
       log.warn(
         LOG_UPSTREAM_ERROR,
         normalizedRequestId,
@@ -888,10 +888,15 @@ public class AiGatewayService {
         normalizedTraceId,
         exception.getStatusCode().value(),
         System.currentTimeMillis() - startedAt,
-        summarizeErrorMessage(exception.getResponseBodyAsString())
+        summarizeErrorMessage(responseBody)
       );
+      if (isSummaryRelevanceRejected(responseBody)) {
+        throw new BusinessException(
+          IssueFeedErrorCode.ISSUE_SUMMARY_RELEVANT_SOURCE_NOT_FOUND
+        );
+      }
       throw new BusinessException(
-        AiErrorCode.AI_UPSTREAM_ERROR,
+        resolveAiUpstreamErrorCode(exception),
         ERR_UPSTREAM_STATUS.formatted(
             exception.getStatusCode().value()
           )
@@ -925,6 +930,34 @@ public class AiGatewayService {
       );
       throw new BusinessException(AiErrorCode.AI_UPSTREAM_ERROR);
     }
+  }
+
+  private boolean isSummaryRelevanceRejected(String responseBody) {
+    return (
+      responseBody != null &&
+      responseBody.contains(
+        "LLM relevance validation rejected all source articles"
+      )
+    );
+  }
+
+  private AiErrorCode resolveAiUpstreamErrorCode(
+    RestClientResponseException exception
+  ) {
+    int status = exception.getStatusCode().value();
+    if (status == 400) {
+      return AiErrorCode.AI_BAD_REQUEST;
+    }
+    if (status == 502) {
+      return AiErrorCode.AI_UPSTREAM_INVALID_RESPONSE;
+    }
+    if (status == 503) {
+      return AiErrorCode.AI_UPSTREAM_UNAVAILABLE;
+    }
+    if (status == 504) {
+      return AiErrorCode.AI_UPSTREAM_TIMEOUT;
+    }
+    return AiErrorCode.AI_UPSTREAM_ERROR;
   }
 
   public AiPersonalizedIssueSummaryResponse generatePersonalizedIssueSummary(

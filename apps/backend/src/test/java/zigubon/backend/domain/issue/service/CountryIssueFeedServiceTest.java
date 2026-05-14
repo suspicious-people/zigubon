@@ -51,7 +51,13 @@ class CountryIssueFeedServiceTest {
             "미국 선거구 획정 논란",
             "요약",
             "배경",
-            BigDecimal.valueOf(90)
+            BigDecimal.valueOf(90),
+            "READY",
+            PROMPT_VERSION,
+            null,
+            null,
+            2,
+            0
           )
         )
       );
@@ -115,7 +121,13 @@ class CountryIssueFeedServiceTest {
             "한국 반도체 수출 흐름",
             "요약",
             "배경",
-            BigDecimal.valueOf(95)
+            BigDecimal.valueOf(95),
+            "READY",
+            PROMPT_VERSION,
+            null,
+            null,
+            2,
+            0
           )
         )
       );
@@ -137,6 +149,55 @@ class CountryIssueFeedServiceTest {
   }
 
   @Test
+  void issueFeedExposesSummaryFailureReasonAndCounts() {
+    UUID issueId = UUID.randomUUID();
+    OffsetDateTime runAt = OffsetDateTime.parse("2026-05-12T19:00:00+09:00");
+
+    when(repository.findCountryByIso3("USA"))
+      .thenReturn(Optional.of(new CountryRow(3L, "USA")));
+    when(repository.findLatestDisplayablePipelineRunForCountry(3L))
+      .thenReturn(Optional.of(new PipelineRunRow(31L, runAt)));
+    when(repository.findTopIssues(3L, 31L, PROMPT_VERSION))
+      .thenReturn(
+        List.of(
+          new IssueRow(
+            issueId,
+            "머스크 OpenAI 증인 신문",
+            null,
+            null,
+            BigDecimal.valueOf(91),
+            "FAILED",
+            "legacy",
+            "ISSUE_SUMMARY_SOURCE_NOT_FOUND",
+            "요약에 사용할 근거 기사가 없습니다.",
+            0,
+            0
+          )
+        )
+      );
+    when(repository.findSubIssues(List.of(issueId), PROMPT_VERSION))
+      .thenReturn(List.of());
+    when(repository.findIssueSummaryArticles(List.of(issueId))).thenReturn(List.of());
+    when(repository.findSubIssueSummaryArticles(List.of())).thenReturn(List.of());
+
+    CountryIssueFeedResponse response = service.getCountryIssueFeed(
+      "USA",
+      null,
+      null
+    );
+
+    assertThat(response.issues()).hasSize(1);
+    assertThat(response.issues().getFirst().summaryStatus().status())
+      .isEqualTo("FAILED");
+    assertThat(response.issues().getFirst().summaryStatus().failureReason())
+      .isEqualTo("ISSUE_SUMMARY_SOURCE_NOT_FOUND");
+    assertThat(response.issues().getFirst().summaryStatus().sourceArticleCount())
+      .isZero();
+    assertThat(response.issues().getFirst().summaryStatus().usedArticleCount())
+      .isZero();
+  }
+
+  @Test
   void summaryFallbackDoesNotExposeNonKoreanArticleTitles() {
     UUID issueId = UUID.randomUUID();
     UUID firstArticleId = UUID.randomUUID();
@@ -155,7 +216,13 @@ class CountryIssueFeedServiceTest {
             "인기 게임 '포피 플레이타임' 굿즈 신규 출시",
             null,
             null,
-            BigDecimal.valueOf(80)
+            BigDecimal.valueOf(80),
+            "PENDING",
+            null,
+            null,
+            null,
+            2,
+            0
           )
         )
       );
@@ -222,7 +289,13 @@ class CountryIssueFeedServiceTest {
             "사우디 에너지 시장 변화",
             null,
             null,
-            BigDecimal.valueOf(75)
+            BigDecimal.valueOf(75),
+            "PENDING",
+            null,
+            null,
+            null,
+            2,
+            0
           )
         )
       );
@@ -264,5 +337,74 @@ class CountryIssueFeedServiceTest {
     String summary = response.issues().getFirst().summary();
     assertThat(summary).contains("국제 유가 상승세");
     assertThat(summary).contains("원유 수요 확대 전망");
+  }
+
+  @Test
+  void summaryFallbackSkipsPendingArticleTitleTranslationPlaceholder() {
+    UUID issueId = UUID.randomUUID();
+    UUID pendingArticleId = UUID.randomUUID();
+    UUID translatedArticleId = UUID.randomUUID();
+    OffsetDateTime runAt = OffsetDateTime.parse("2026-05-12T18:00:00+09:00");
+
+    when(repository.findCountryByIso3("JPN"))
+      .thenReturn(Optional.of(new CountryRow(4L, "JPN")));
+    when(repository.findLatestDisplayablePipelineRunForCountry(4L))
+      .thenReturn(Optional.of(new PipelineRunRow(24L, runAt)));
+    when(repository.findTopIssues(4L, 24L, PROMPT_VERSION))
+      .thenReturn(
+        List.of(
+          new IssueRow(
+            issueId,
+            "스바루 크로스트렉 최신 사양",
+            null,
+            null,
+            BigDecimal.valueOf(75),
+            "PENDING",
+            null,
+            null,
+            null,
+            2,
+            0
+          )
+        )
+      );
+    when(repository.findSubIssues(List.of(issueId), PROMPT_VERSION))
+      .thenReturn(List.of());
+    when(repository.findIssueSummaryArticles(List.of(issueId)))
+      .thenReturn(
+        List.of(
+          new IssueArticleRow(
+            issueId,
+            new ArticleRow(
+              pendingArticleId,
+              "제목 번역 준비 중입니다.",
+              "https://example.com/pending",
+              "야후재팬",
+              runAt
+            )
+          ),
+          new IssueArticleRow(
+            issueId,
+            new ArticleRow(
+              translatedArticleId,
+              "혼다 전동 어시스트 자전거 시스템 확대",
+              "https://example.com/translated",
+              "야후재팬",
+              runAt
+            )
+          )
+        )
+      );
+    when(repository.findSubIssueSummaryArticles(List.of())).thenReturn(List.of());
+
+    CountryIssueFeedResponse response = service.getCountryIssueFeed(
+      "JPN",
+      null,
+      null
+    );
+
+    String summary = response.issues().getFirst().summary();
+    assertThat(summary).contains("혼다 전동 어시스트 자전거 시스템 확대");
+    assertThat(summary).doesNotContain("제목 번역 준비 중입니다.");
   }
 }

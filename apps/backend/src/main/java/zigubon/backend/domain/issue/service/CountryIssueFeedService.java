@@ -13,6 +13,7 @@ import zigubon.backend.domain.issue.dto.response.ArticleSummaryResponse;
 import zigubon.backend.domain.issue.dto.response.CountryCatalogResponse;
 import zigubon.backend.domain.issue.dto.response.CountryIssueFeedResponse;
 import zigubon.backend.domain.issue.dto.response.IssueFeedItemResponse;
+import zigubon.backend.domain.issue.dto.response.IssueSummaryStatusResponse;
 import zigubon.backend.domain.issue.dto.response.PipelineRunResponse;
 import zigubon.backend.domain.issue.dto.response.SubIssueFeedItemResponse;
 import zigubon.backend.domain.issue.exception.IssueFeedErrorCode;
@@ -34,6 +35,16 @@ public class CountryIssueFeedService {
   private static final String PENDING_SUMMARY_TEXT =
     "요약 정보가 아직 준비되지 않았습니다.";
   private static final int SUMMARY_TITLE_FRAGMENT_MAX_LENGTH = 80;
+  private static final String STATUS_READY = "READY";
+  private static final String STATUS_FAILED = "FAILED";
+  private static final String STATUS_PENDING = "PENDING";
+  private static final String STATUS_UNSUPPORTED = "UNSUPPORTED";
+  private static final String ARTICLE_TITLE_TRANSLATION_PENDING =
+    "제목 번역 준비 중입니다.";
+  private static final String REASON_SUMMARY_GENERATION_FAILED =
+    "ISSUE_SUMMARY_GENERATION_FAILED";
+  private static final String REASON_UNSUPPORTED_ISSUE_TYPE =
+    "ISSUE_SUMMARY_UNSUPPORTED_ISSUE_TYPE";
 
   private final CountryIssueFeedRepository countryIssueFeedRepository;
   private final String newsSummaryPromptVersion;
@@ -166,6 +177,7 @@ public class CountryIssueFeedService {
         subIssue.title(),
         resolveDisplaySummary(subIssue.title(), subIssue.summary(), summaryArticles),
         null,
+        toSubIssueSummaryStatus(subIssue),
         subIssue.hotScore(),
         summaryArticles
       );
@@ -181,6 +193,7 @@ public class CountryIssueFeedService {
           issue.title(),
           resolveDisplaySummary(issue.title(), issue.summary(), summaryArticles),
           issue.background(),
+          toRootIssueSummaryStatus(issue),
           issue.hotScore(),
           summaryArticles,
           subIssuesByIssueId
@@ -191,6 +204,128 @@ public class CountryIssueFeedService {
         );
       })
       .toList();
+  }
+
+  private IssueSummaryStatusResponse toRootIssueSummaryStatus(IssueRow issue) {
+    if (isCurrentReadySummary(issue)) {
+      return new IssueSummaryStatusResponse(
+        STATUS_READY,
+        null,
+        null,
+        issue.sourceArticleCount(),
+        issue.usedArticleCount()
+      );
+    }
+
+    if (STATUS_FAILED.equals(issue.summaryStatus())) {
+      String reason = resolveFailureReason(
+        issue.failureReason(),
+        issue.sourceArticleCount()
+      );
+      return new IssueSummaryStatusResponse(
+        STATUS_FAILED,
+        reason,
+        failureMessage(reason),
+        issue.sourceArticleCount(),
+        issue.usedArticleCount()
+      );
+    }
+
+    return new IssueSummaryStatusResponse(
+      STATUS_PENDING,
+      null,
+      null,
+      issue.sourceArticleCount(),
+      issue.usedArticleCount()
+    );
+  }
+
+  private IssueSummaryStatusResponse toSubIssueSummaryStatus(
+    SubIssueRow subIssue
+  ) {
+    if (isCurrentReadySummary(subIssue)) {
+      return new IssueSummaryStatusResponse(
+        STATUS_READY,
+        null,
+        null,
+        subIssue.sourceArticleCount(),
+        subIssue.usedArticleCount()
+      );
+    }
+
+    if (STATUS_FAILED.equals(subIssue.summaryStatus())) {
+      String reason = resolveFailureReason(
+        subIssue.failureReason(),
+        subIssue.sourceArticleCount()
+      );
+      return new IssueSummaryStatusResponse(
+        STATUS_FAILED,
+        reason,
+        failureMessage(reason),
+        subIssue.sourceArticleCount(),
+        subIssue.usedArticleCount()
+      );
+    }
+
+    return new IssueSummaryStatusResponse(
+      STATUS_UNSUPPORTED,
+      REASON_UNSUPPORTED_ISSUE_TYPE,
+      "서브이슈 요약 근거는 아직 별도 생성 대상이 아닙니다.",
+      subIssue.sourceArticleCount(),
+      subIssue.usedArticleCount()
+    );
+  }
+
+  private boolean isCurrentReadySummary(IssueRow issue) {
+    return (
+      STATUS_READY.equals(issue.summaryStatus()) &&
+      newsSummaryPromptVersion.equals(issue.promptVersion()) &&
+      hasDisplayableSummary(issue.summary()) &&
+      hasText(issue.background())
+    );
+  }
+
+  private boolean isCurrentReadySummary(SubIssueRow subIssue) {
+    return (
+      STATUS_READY.equals(subIssue.summaryStatus()) &&
+      newsSummaryPromptVersion.equals(subIssue.promptVersion()) &&
+      hasDisplayableSummary(subIssue.summary()) &&
+      hasText(subIssue.background())
+    );
+  }
+
+  private String resolveFailureReason(
+    String storedFailureReason,
+    int sourceArticleCount
+  ) {
+    if (hasText(storedFailureReason)) {
+      return storedFailureReason.trim();
+    }
+
+    if (sourceArticleCount <= 0) {
+      return IssueFeedErrorCode.ISSUE_SUMMARY_SOURCE_NOT_FOUND.getCode();
+    }
+
+    return REASON_SUMMARY_GENERATION_FAILED;
+  }
+
+  private String failureMessage(String reason) {
+    if (IssueFeedErrorCode.ISSUE_SUMMARY_SOURCE_NOT_FOUND.getCode().equals(reason)) {
+      return IssueFeedErrorCode.ISSUE_SUMMARY_SOURCE_NOT_FOUND.getMessage();
+    }
+    if (
+      IssueFeedErrorCode.ISSUE_SUMMARY_RELEVANT_SOURCE_NOT_FOUND.getCode()
+        .equals(reason)
+    ) {
+      return IssueFeedErrorCode.ISSUE_SUMMARY_RELEVANT_SOURCE_NOT_FOUND.getMessage();
+    }
+    if (REASON_UNSUPPORTED_ISSUE_TYPE.equals(reason)) {
+      return "서브이슈 요약 근거는 아직 별도 생성 대상이 아닙니다.";
+    }
+    if (reason != null && reason.startsWith("AI-")) {
+      return "AI 요약 서버 응답이 불안정합니다.";
+    }
+    return "요약 근거를 정리하지 못했습니다.";
   }
 
   private String resolveDisplaySummary(
@@ -227,7 +362,12 @@ public class CountryIssueFeedService {
     int koreanTitleIndex = 0;
     for (ArticleSummaryResponse article : summaryArticles) {
       String title = normalizeDisplayText(article.title());
-      if (!hasText(title) || "현재 이슈".equals(title) || !containsHangul(title)) {
+      if (
+        !hasText(title) ||
+        "현재 이슈".equals(title) ||
+        ARTICLE_TITLE_TRANSLATION_PENDING.equals(title) ||
+        !containsHangul(title)
+      ) {
         continue;
       }
       if (koreanTitleIndex == index) {

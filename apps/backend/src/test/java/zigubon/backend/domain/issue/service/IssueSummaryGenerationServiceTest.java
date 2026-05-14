@@ -389,7 +389,12 @@ class IssueSummaryGenerationServiceTest {
       .isInstanceOf(BusinessException.class)
       .hasMessageContaining("이슈와 관련된 요약 근거 기사");
 
-    verify(repository).markIssueSummaryFailed(issueId);
+    verify(repository)
+      .markIssueSummaryFailed(
+        eq(issueId),
+        eq("ISSUE_SUMMARY_RELEVANT_SOURCE_NOT_FOUND"),
+        any()
+      );
     verify(repository, never())
       .upsertIssueSummary(any(), any(), any(), any(), any(), any());
     verify(repository, never()).replaceIssueSummaryArticles(any(), any());
@@ -447,6 +452,7 @@ class IssueSummaryGenerationServiceTest {
       true,
       promptVersion,
       sourceArticleIdsHash,
+      null,
       OffsetDateTime.parse("2026-05-07T12:00:00+09:00")
     );
   }
