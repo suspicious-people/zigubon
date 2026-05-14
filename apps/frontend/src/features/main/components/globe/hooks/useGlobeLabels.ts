@@ -90,7 +90,67 @@ const doCountryTopIssueCalloutsOverlap = (
 ) => {
   const latGap = Math.abs(a.lat - b.lat);
   const lngGap = Math.abs(normalizeGlobeLng(a.lng - b.lng));
-  return latGap < 7.5 && lngGap < 24;
+  return latGap < 5.6 && lngGap < 20;
+};
+
+const resolveCountryTopIssueCalloutCollisions = (
+  callouts: Array<CountryTopIssueCalloutPosition & { iso: string }>,
+) => {
+  const resolved = callouts.map((callout) => ({ ...callout }));
+
+  for (let pass = 0; pass < 8; pass += 1) {
+    let moved = false;
+
+    for (let i = 0; i < resolved.length; i += 1) {
+      for (let j = i + 1; j < resolved.length; j += 1) {
+        const current = resolved[i];
+        const next = resolved[j];
+        const lngGap = Math.abs(normalizeGlobeLng(current.lng - next.lng));
+        if (lngGap >= 20) continue;
+
+        const latGap = Math.abs(current.lat - next.lat);
+        const minimumGap =
+          current.horizontalDirection === next.horizontalDirection ? 5.6 : 4.4;
+        if (latGap >= minimumGap) continue;
+
+        const push = (minimumGap - latGap) / 2 + 0.18;
+        const currentGoesUp =
+          current.lat > next.lat ||
+          (current.lat === next.lat && current.iso.localeCompare(next.iso) < 0);
+        const currentDirection = currentGoesUp ? 1 : -1;
+        const nextDirection = -currentDirection;
+        const nextCurrentLat = clampGlobeLat(
+          current.lat + push * currentDirection,
+        );
+        const nextLat = clampGlobeLat(next.lat + push * nextDirection);
+
+        if (nextCurrentLat !== current.lat || nextLat !== next.lat) {
+          current.lat = nextCurrentLat;
+          next.lat = nextLat;
+          moved = true;
+        }
+      }
+    }
+
+    if (!moved) break;
+  }
+
+  return resolved.map((callout) => {
+    const lngOffset = normalizeGlobeLng(callout.lng - callout.anchorLng);
+    return {
+      ...callout,
+      connectorPoints: [
+        [callout.anchorLat, callout.anchorLng, 0.004],
+        [
+          clampGlobeLat(
+            callout.anchorLat + (callout.lat - callout.anchorLat) * 0.34,
+          ),
+          normalizeGlobeLng(callout.anchorLng + lngOffset * 0.48),
+          COUNTRY_TOP_ISSUE_CONNECTOR_MID_ALTITUDE,
+        ],
+      ] as LabelData["connectorPoints"],
+    };
+  });
 };
 
 const getCountryTopIssueCalloutPosition = (
@@ -129,6 +189,87 @@ const getCountryTopIssueCalloutPosition = (
       ],
     ] as LabelData["connectorPoints"],
   };
+};
+
+type TopIssueAnchorPosition = {
+  lat: number;
+  lng: number;
+};
+
+const getTopIssueCloudAnchor = (
+  center: { lat: number; lng: number },
+  index: number,
+  totalCount: number,
+): TopIssueAnchorPosition => {
+  if (totalCount <= 1) {
+    return {
+      lat: clampGlobeLat(center.lat + 1.3),
+      lng: normalizeGlobeLng(center.lng + 3.5),
+    };
+  }
+
+  const seedAngle = ((index * 137.508 + totalCount * 11.3) * Math.PI) / 180;
+  const ring = index % 3;
+  const radius = 2.85 + ring * 0.42 + (index % 2) * 0.22;
+  const verticalSquash = 0.72;
+  const wobbleLat = Math.sin(seedAngle * 1.7) * 0.32;
+  const wobbleLng = Math.cos(seedAngle * 1.35) * 0.36;
+
+  return {
+    lat: clampGlobeLat(
+      center.lat + Math.sin(seedAngle) * radius * verticalSquash + wobbleLat,
+    ),
+    lng: normalizeGlobeLng(
+      center.lng + Math.cos(seedAngle) * radius + wobbleLng,
+    ),
+  };
+};
+
+const resolveTopIssueAnchorCollisions = (
+  anchors: Array<TopIssueAnchorPosition & { index: number }>,
+) => {
+  const resolved = anchors.map((anchor) => ({ ...anchor }));
+
+  for (let pass = 0; pass < 9; pass += 1) {
+    let moved = false;
+
+    for (let i = 0; i < resolved.length; i += 1) {
+      for (let j = i + 1; j < resolved.length; j += 1) {
+        const current = resolved[i];
+        const next = resolved[j];
+        const latGap = Math.abs(current.lat - next.lat);
+        const lngDelta = normalizeGlobeLng(current.lng - next.lng);
+        const lngGap = Math.abs(lngDelta);
+        if (latGap >= 1.9 || lngGap >= 6.2) continue;
+
+        const latPush = (1.9 - latGap) * 0.24 + 0.04;
+        const lngPush = (6.2 - lngGap) * 0.1 + 0.04;
+        const currentLatDirection =
+          current.lat > next.lat ||
+          (current.lat === next.lat && current.index < next.index)
+            ? 1
+            : -1;
+        const currentLngDirection =
+          lngDelta >= 0 || (lngDelta === 0 && current.index < next.index)
+            ? 1
+            : -1;
+
+        current.lat = clampGlobeLat(
+          current.lat + latPush * currentLatDirection,
+        );
+        next.lat = clampGlobeLat(next.lat - latPush * currentLatDirection);
+        current.lng = normalizeGlobeLng(
+          current.lng + lngPush * currentLngDirection,
+        );
+        next.lng = normalizeGlobeLng(next.lng - lngPush * currentLngDirection);
+        moved = true;
+      }
+    }
+
+    if (!moved) break;
+  }
+
+  return resolved;
 };
 
 export function useGlobeLabels({
@@ -174,17 +315,15 @@ export function useGlobeLabels({
     const center =
       labelCenterByIso.get(iso) ?? getPolygonCenter(selectedCountry);
     const topIssues = selectedCountryIssue.issues.slice(0, 10);
-    const innerRingCount = Math.ceil(topIssues.length / 2);
+    const anchors = resolveTopIssueAnchorCollisions(
+      topIssues.map((_, index) => ({
+        ...getTopIssueCloudAnchor(center, index, topIssues.length),
+        index,
+      })),
+    );
 
     return topIssues.map((issue, index) => {
-      const isOuterRing = index >= innerRingCount;
-      const ringIndex = isOuterRing ? index - innerRingCount : index;
-      const ringCount = isOuterRing
-        ? Math.max(topIssues.length - innerRingCount, 1)
-        : Math.max(innerRingCount, 1);
-      const angleOffset = isOuterRing ? Math.PI / Math.max(ringCount, 2) : 0;
-      const angle = (Math.PI * 2 * ringIndex) / ringCount + angleOffset;
-      const radius = isOuterRing ? 3.5 : 2.35;
+      const anchor = anchors[index];
 
       return {
         issue,
@@ -193,8 +332,8 @@ export function useGlobeLabels({
           topIssues.length <= 1
             ? 1
             : 1 - index / Math.max(topIssues.length - 1, 1),
-        lat: center.lat + Math.sin(angle) * radius,
-        lng: center.lng + Math.cos(angle) * radius,
+        lat: anchor.lat,
+        lng: anchor.lng,
       };
     });
   }, [labelCenterByIso, selectedCountry, selectedCountryIssue]);
@@ -205,7 +344,7 @@ export function useGlobeLabels({
     if (!selectedCountry) return [];
 
     const iso = selectedCountry.properties.ISO_A3;
-    return topIssueAnchors.map(({ issue, lat, lng, rankWeight }) => ({
+    return topIssueAnchors.map(({ issue, index, lat, lng, rankWeight }) => ({
       id: `${iso}-${issue.id}`,
       lat,
       lng,
@@ -214,6 +353,7 @@ export function useGlobeLabels({
       kind: "issue" as const,
       issueId: issue.id,
       rankWeight,
+      displayRank: index + 1,
     }));
   }, [
     isCountryIssueVisible,
@@ -557,6 +697,26 @@ export function useGlobeLabels({
             (focusCountry &&
               labelCenterByIso.get(focusCountry.properties.ISO_A3)) ??
             (focusCountry ? getPolygonCenter(focusCountry) : null);
+
+          const isReturningToTopIssues =
+            selectedIssueId === label.issueId &&
+            (isSubIssueZoomLevel ||
+              selectedSubIssueId !== null ||
+              subIssueViewMode === "drilldown");
+          if (isReturningToTopIssues && countryCenter) {
+            setZoomAnchorIssueId(null);
+            setSelectedCountry(focusCountry);
+            setSelectedIssueId(null);
+            setSelectedSubIssueId(null);
+            focusOnCoordinates(
+              countryCenter.lat,
+              getUiBiasedLng(countryCenter.lng, COUNTRY_TOP10_FOCUS_ALTITUDE),
+              COUNTRY_TOP10_FOCUS_ALTITUDE,
+              760,
+            );
+            return;
+          }
+
           const issueOrder = Math.max(
             topIssues.findIndex((issue) => issue.id === label.issueId),
             0,
@@ -590,15 +750,18 @@ export function useGlobeLabels({
       countries,
       focusOnCoordinates,
       getUiBiasedLng,
+      isSubIssueZoomLevel,
       issueLabels,
       labelCenterByIso,
       onIssueDrillDownStart,
       selectedIssueId,
+      selectedSubIssueId,
       selectedCountryIssue,
       setSelectedCountry,
       setSelectedIssueId,
       setSelectedSubIssueId,
       setZoomAnchorIssueId,
+      subIssueViewMode,
       subIssueDrillDownAltitude,
     ],
   );
@@ -666,16 +829,38 @@ export function useGlobeLabels({
       }
     }
 
+    const resolvedCalloutsByIso = new Map(
+      resolveCountryTopIssueCalloutCollisions(
+        labelCalloutItems.map(({ label }) => {
+          const callout = getCountryTopIssueCalloutPosition(
+            label.lat,
+            label.lng,
+            label.iso,
+            viewCenter,
+            directionByIso.get(label.iso),
+            distanceMultiplierByIso.get(label.iso) ?? 1,
+          );
+
+          return {
+            ...callout,
+            iso: label.iso,
+          };
+        }),
+      ).map((callout) => [callout.iso, callout] as const),
+    );
+
     return labelCalloutItems.map(
       ({ countryIssue, countryName, label, topIssue }) => {
-        const callout = getCountryTopIssueCalloutPosition(
-          label.lat,
-          label.lng,
-          label.iso,
-          viewCenter,
-          directionByIso.get(label.iso),
-          distanceMultiplierByIso.get(label.iso) ?? 1,
-        );
+        const callout =
+          resolvedCalloutsByIso.get(label.iso) ??
+          getCountryTopIssueCalloutPosition(
+            label.lat,
+            label.lng,
+            label.iso,
+            viewCenter,
+            directionByIso.get(label.iso),
+            distanceMultiplierByIso.get(label.iso) ?? 1,
+          );
         const focusCountry =
           countries.find(
             (country) => country.properties.ISO_A3 === label.iso,
@@ -764,10 +949,24 @@ export function useGlobeLabels({
     () =>
       baseDisplayLabels.map((label) => {
         if (!label.onClick) return label;
+        if (label.kind === "countryTopIssue") {
+          return {
+            ...label,
+            onHoverStart: () => setLabelButtonHoverState(true),
+            onHoverEnd: () => setLabelButtonHoverState(false),
+          };
+        }
+        if (label.kind === "issue" || label.kind === "subIssue") {
+          return label;
+        }
         return {
           ...label,
           onHoverStart: () => {
-            if (label.kind === "issue" && label.issueId) {
+            if (
+              isSubIssueZoomLevel &&
+              label.kind === "issue" &&
+              label.issueId
+            ) {
               setZoomAnchorIssueId(label.issueId);
             }
             setLabelButtonHoverState(true);

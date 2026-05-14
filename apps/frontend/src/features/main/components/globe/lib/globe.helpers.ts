@@ -98,21 +98,19 @@ export const getPolygonCenter = (
 
 const stripTopRankPrefix = (value: string) =>
   value
-    .replace(
-      /^\s*(?:top\s*1|top1|no\.?\s*1|#\s*1|1위)\s*[:：.\-–—|]?\s*/i,
-      "",
-    )
+    .replace(/^\s*(?:top\s*1|top1|no\.?\s*1|#\s*1|1위)\s*[:：.\-–—|]?\s*/i, "")
     .trim();
 
 export const createCountryLabelElement = (label: LabelData) => {
   const el = document.createElement("div") as GlobeInteractiveLabelElement;
   const isCountryTopIssue = label.kind === "countryTopIssue";
+  const isIssue = label.kind === "issue";
   const isSubIssue = label.kind === "subIssue";
   const isInteractive = Boolean(label.onClick);
   const isActive = Boolean(label.isActive);
   const isHovered = Boolean(label.isHovered);
   const rankWeight = Math.max(0, Math.min(1, label.rankWeight ?? 0.5));
-  const maxVisualScale = isSubIssue ? 2.55 : 1.72;
+  const maxVisualScale = isSubIssue ? 2.28 : 1.72;
   const visualScale = Math.min(
     maxVisualScale,
     Math.max(0.86, label.visualScale ?? 1),
@@ -124,47 +122,38 @@ export const createCountryLabelElement = (label: LabelData) => {
   el.style.willChange = "transform, box-shadow, border-color, background-color";
   el.style.transition =
     "box-shadow 180ms ease, border-color 180ms ease, background-color 180ms ease, color 180ms ease, opacity 180ms ease";
-  el.style.backdropFilter = "blur(7px)";
+  el.style.backdropFilter = isCountryTopIssue
+    ? "blur(7px)"
+    : "blur(9px) saturate(1.18)";
   (
     el.style as CSSStyleDeclaration & { WebkitBackdropFilter?: string }
-  ).WebkitBackdropFilter = "blur(7px)";
+  ).WebkitBackdropFilter = isCountryTopIssue
+    ? "blur(7px)"
+    : "blur(9px) saturate(1.18)";
 
   const applyVisualState = (hovered: boolean) => {
     const emphasis = hovered || isHovered;
     const activeOrHovered = isActive || emphasis;
 
     if (isCountryTopIssue) {
-      el.style.background = activeOrHovered
-        ? "linear-gradient(90deg, rgba(18, 32, 42, 0.74) 0%, rgba(31, 45, 52, 0.54) 46%, rgba(10, 20, 32, 0.18) 100%)"
-        : "linear-gradient(90deg, rgba(19, 34, 43, 0.62) 0%, rgba(35, 48, 51, 0.38) 48%, rgba(9, 18, 29, 0.08) 100%)";
+      el.style.background =
+        "linear-gradient(90deg, rgba(19, 34, 43, 0.62) 0%, rgba(35, 48, 51, 0.38) 48%, rgba(9, 18, 29, 0.08) 100%)";
       el.style.border = "none";
-      el.style.boxShadow = activeOrHovered
-        ? "0 16px 34px rgba(0, 0, 0, 0.42), 0 0 16px rgba(92, 220, 255, 0.2)"
-        : "0 12px 26px rgba(0, 0, 0, 0.28), 0 0 12px rgba(92, 220, 255, 0.08)";
+      el.style.boxShadow =
+        "0 12px 26px rgba(0, 0, 0, 0.28), 0 0 12px rgba(92, 220, 255, 0.08)";
     } else if (isSubIssue) {
-      const fillAlpha = activeOrHovered ? 0.92 : 0.56 + rankWeight * 0.18;
-      const borderAlpha = activeOrHovered ? 0.98 : 0.34 + rankWeight * 0.36;
-      el.style.background = activeOrHovered
-        ? "linear-gradient(180deg, rgba(24,78,98,0.9) 0%, rgba(9,36,58,0.92) 100%)"
-        : `linear-gradient(180deg, rgba(10, 58, 76, ${fillAlpha}) 0%, rgba(8, 28, 48, ${fillAlpha + 0.08}) 100%)`;
-      el.style.border = activeOrHovered
-        ? "1px solid rgba(67, 231, 255, 0.95)"
-        : `1px solid rgba(105, 220, 245, ${borderAlpha})`;
-      el.style.boxShadow = activeOrHovered
-        ? "0 10px 24px rgba(3, 75, 99, 0.52), 0 0 16px rgba(52, 211, 235, 0.52)"
-        : `0 4px 12px rgba(0,0,0,0.34), 0 0 ${scalePx(7 + rankWeight * 5)} rgba(52, 211, 235, ${0.12 + rankWeight * 0.16})`;
+      const fillAlpha = 0.18 + rankWeight * 0.08;
+      const borderAlpha = 0.32 + rankWeight * 0.24;
+      el.style.background = `rgba(16, 42, 56, ${fillAlpha + 0.12})`;
+      el.style.border = `1px solid rgba(126, 234, 248, ${borderAlpha})`;
+      el.style.boxShadow =
+        "inset 1.5px 0 0 rgba(126,246,255,0.42), 0 4px 10px rgba(0,0,0,0.16)";
     } else {
-      const fillAlpha = activeOrHovered ? 0.94 : 0.58 + rankWeight * 0.26;
-      const borderAlpha = activeOrHovered ? 0.98 : 0.38 + rankWeight * 0.42;
-      el.style.background = activeOrHovered
-        ? "linear-gradient(180deg, rgba(115,91,42,0.92) 0%, rgba(45,38,31,0.95) 100%)"
-        : `linear-gradient(180deg, rgba(74, 58, 31, ${fillAlpha}) 0%, rgba(20, 32, 48, ${fillAlpha + 0.04}) 100%)`;
-      el.style.border = activeOrHovered
-        ? "1px solid rgba(255, 232, 169, 0.98)"
-        : `1px solid rgba(255, 208, 112, ${borderAlpha})`;
-      el.style.boxShadow = activeOrHovered
-        ? "0 10px 24px rgba(81, 61, 25, 0.58), 0 0 17px rgba(255, 210, 115, 0.5)"
-        : `0 4px 12px rgba(0,0,0,0.34), 0 0 ${scalePx(6 + rankWeight * 7)} rgba(255, 199, 92, ${0.12 + rankWeight * 0.18})`;
+      const fillAlpha = 0.18 + rankWeight * 0.09;
+      const borderAlpha = 0.22 + rankWeight * 0.24;
+      el.style.background = `rgba(72, 82, 82, ${fillAlpha + 0.1})`;
+      el.style.border = `1px solid rgba(244, 255, 242, ${borderAlpha})`;
+      el.style.boxShadow = "0 4px 10px rgba(0,0,0,0.16)";
     }
 
     const stateTransform = activeOrHovered
@@ -173,7 +162,8 @@ export const createCountryLabelElement = (label: LabelData) => {
         ? "translateY(-1px) scale(1.03)"
         : "translateY(0) scale(1)";
 
-    el.style.transform = stateTransform;
+    el.style.transform =
+      isCountryTopIssue || isIssue ? "translateY(0) scale(1)" : stateTransform;
     el.style.opacity = activeOrHovered
       ? "1"
       : (0.82 + rankWeight * 0.16).toFixed(2);
@@ -233,26 +223,91 @@ export const createCountryLabelElement = (label: LabelData) => {
     el.style.padding = `${scalePx(4)} ${scalePx(8)} ${scalePx(3)}`;
     el.style.borderRadius = scalePx(3);
     el.style.whiteSpace = "normal";
+  } else if (isSubIssue) {
+    const marker = document.createElement("span");
+    const title = document.createElement("span");
+
+    marker.style.width = scalePx(4.5);
+    marker.style.height = scalePx(4.5);
+    marker.style.flex = "0 0 auto";
+    marker.style.borderRadius = "9999px";
+    marker.style.background = "rgba(149, 247, 255, 0.94)";
+    marker.style.boxShadow = `0 0 ${scalePx(7)} rgba(72, 229, 255, 0.42)`;
+
+    title.textContent = label.issueTitle;
+    title.style.minWidth = "0";
+    title.style.maxWidth = scalePx(132);
+    title.style.overflow = "hidden";
+    title.style.textOverflow = "ellipsis";
+
+    el.append(marker, title);
+    el.style.display = "inline-flex";
+    el.style.alignItems = "center";
+    el.style.gap = scalePx(6);
+    el.style.maxWidth = scalePx(156);
+    el.style.overflow = "hidden";
+    el.style.fontSize = scalePx(9.8);
+    el.style.fontWeight = "750";
+    el.style.letterSpacing = "0";
+    el.style.padding = `${scalePx(3.5)} ${scalePx(9)} ${scalePx(3.5)} ${scalePx(8)}`;
+    el.style.borderRadius = scalePx(8);
+  } else if (isIssue) {
+    const rank = document.createElement("span");
+    const title = document.createElement("span");
+
+    rank.textContent =
+      typeof label.displayRank === "number" ? String(label.displayRank) : "";
+    rank.style.display = label.displayRank ? "inline-flex" : "none";
+    rank.style.alignItems = "center";
+    rank.style.justifyContent = "center";
+    rank.style.width = scalePx(15);
+    rank.style.height = scalePx(15);
+    rank.style.flex = "0 0 auto";
+    rank.style.borderRadius = "9999px";
+    rank.style.border = "1px solid rgba(244, 255, 242, 0.42)";
+    rank.style.background = "rgba(255, 255, 255, 0.08)";
+    rank.style.fontSize = scalePx(8);
+    rank.style.fontWeight = "800";
+    rank.style.lineHeight = "1";
+    rank.style.color = "rgba(248, 252, 245, 0.94)";
+
+    title.textContent = label.issueTitle;
+    title.style.minWidth = "0";
+    title.style.maxWidth = scalePx(150);
+    title.style.overflow = "hidden";
+    title.style.textOverflow = "ellipsis";
+
+    el.append(rank, title);
+    el.style.display = "inline-flex";
+    el.style.alignItems = "center";
+    el.style.gap = scalePx(7);
+    el.style.maxWidth = scalePx(178);
+    el.style.overflow = "hidden";
+    el.style.fontSize = scalePx(11.5);
+    el.style.fontWeight = "800";
+    el.style.letterSpacing = "0";
+    el.style.padding = `${scalePx(5)} ${scalePx(13)} ${scalePx(5)} ${scalePx(8)}`;
   } else {
     el.textContent = label.issueTitle;
-    el.style.maxWidth = scalePx(isSubIssue ? 118 : 144);
+    el.style.maxWidth = scalePx(166);
     el.style.overflow = "hidden";
     el.style.textOverflow = "ellipsis";
-    el.style.fontSize = scalePx(isSubIssue ? 10 : 11);
-    el.style.fontWeight = "700";
+    el.style.fontSize = scalePx(11.5);
+    el.style.fontWeight = "800";
     el.style.letterSpacing = "0";
-    el.style.padding = isSubIssue
-      ? `${scalePx(3)} ${scalePx(9)}`
-      : `${scalePx(3)} ${scalePx(10)}`;
+    el.style.padding = `${scalePx(5)} ${scalePx(13)}`;
   }
+
   el.style.color = isSubIssue
-    ? "rgba(220, 252, 255, 0.96)"
+    ? "rgba(232, 250, 255, 0.97)"
     : isCountryTopIssue
       ? "rgba(224, 247, 255, 0.95)"
-      : "rgba(255, 240, 200, 0.97)";
+      : "rgba(248, 252, 245, 0.97)";
   el.style.pointerEvents = isInteractive ? "auto" : "none";
   el.style.cursor = isInteractive ? "pointer" : "default";
-  el.style.textShadow = "0 2px 6px rgba(0, 0, 0, 0.85)";
+  el.style.textShadow = isCountryTopIssue
+    ? "0 2px 6px rgba(0, 0, 0, 0.85)"
+    : "none";
   el.dataset.globeInteractiveLabel = isInteractive ? "1" : "0";
   el.dataset.globeLabelId = label.id;
   if (label.kind) {
@@ -263,6 +318,7 @@ export const createCountryLabelElement = (label: LabelData) => {
   }
   el.__globeLabelId = label.id;
   el.__setGlobeHovered = (hovered: boolean) => {
+    if (isCountryTopIssue || isIssue || isSubIssue) return;
     applyVisualState(hovered);
   };
   el.__emitGlobeHoverStart = () => {
@@ -270,6 +326,9 @@ export const createCountryLabelElement = (label: LabelData) => {
   };
   el.__emitGlobeHoverEnd = () => {
     label.onHoverEnd?.();
+  };
+  el.__emitGlobeClick = () => {
+    label.onClick?.();
   };
   applyVisualState(false);
 

@@ -403,10 +403,10 @@ export function useGlobePolygons({
   const getCountryOutlinePathColor = useCallback((path: object) => {
     const outlinePath = path as CountryOutlinePath;
     if (outlinePath.kind === "countryTopIssueCallout") {
-      return "rgba(90, 222, 255, 0.82)";
+      return "rgba(168, 194, 190, 0.48)";
     }
     if (outlinePath.kind === "subIssueLink") {
-      return "rgba(155, 245, 255, 0.98)";
+      return "rgba(126, 188, 196, 0.58)";
     }
     return outlinePath.kind === "hovered"
       ? "rgba(224, 255, 255, 0.98)"
@@ -416,7 +416,7 @@ export function useGlobePolygons({
   const getCountryOutlinePathStroke = useCallback((path: object) => {
     const outlinePath = path as CountryOutlinePath;
     if (outlinePath.kind === "countryTopIssueCallout") return 0.78;
-    if (outlinePath.kind === "subIssueLink") return 2.2;
+    if (outlinePath.kind === "subIssueLink") return 1.35;
     return outlinePath.kind === "hovered" ? 0.24 : 0.18;
   }, []);
 

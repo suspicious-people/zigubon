@@ -107,6 +107,41 @@ export function useGlobeInteractiveLabelHover({
     const markPointerOutside = () => {
       pointerState.isInside = false;
     };
+    const resolveInteractiveLabelAtPoint = (
+      x: number,
+      y: number,
+    ): GlobeInteractiveLabelElement | null => {
+      const hitElements = document.elementsFromPoint(x, y);
+
+      for (const hitElement of hitElements) {
+        if (!(hitElement instanceof HTMLElement)) continue;
+        if (!stage.contains(hitElement)) continue;
+
+        const interactiveLabel = hitElement.closest(
+          '[data-globe-interactive-label="1"]',
+        );
+        if (
+          interactiveLabel instanceof HTMLDivElement &&
+          stage.contains(interactiveLabel)
+        ) {
+          return interactiveLabel as GlobeInteractiveLabelElement;
+        }
+      }
+
+      return null;
+    };
+    const handleInteractiveLabelPointerDown = (event: PointerEvent) => {
+      const targetLabel = resolveInteractiveLabelAtPoint(
+        event.clientX,
+        event.clientY,
+      );
+      if (!targetLabel) return;
+      if (targetLabel.dataset.globeLabelKind !== "countryTopIssue") return;
+
+      event.stopPropagation();
+      event.preventDefault();
+      targetLabel.__emitGlobeClick?.();
+    };
     const resolveInteractiveLabelFromPointer =
       (): GlobeInteractiveLabelElement | null => {
         if (!pointerState.hasPosition) return null;
@@ -122,27 +157,7 @@ export function useGlobeInteractiveLabelHover({
           return null;
         }
 
-        const hitElements = document.elementsFromPoint(
-          pointerState.x,
-          pointerState.y,
-        );
-
-        for (const hitElement of hitElements) {
-          if (!(hitElement instanceof HTMLElement)) continue;
-          if (!stage.contains(hitElement)) continue;
-
-          const interactiveLabel = hitElement.closest(
-            '[data-globe-interactive-label="1"]',
-          );
-          if (
-            interactiveLabel instanceof HTMLDivElement &&
-            stage.contains(interactiveLabel)
-          ) {
-            return interactiveLabel as GlobeInteractiveLabelElement;
-          }
-        }
-
-        return null;
+        return resolveInteractiveLabelAtPoint(pointerState.x, pointerState.y);
       };
     const tick = () => {
       const nextElement = resolveInteractiveLabelFromPointer();
@@ -162,6 +177,9 @@ export function useGlobeInteractiveLabelHover({
     stage.addEventListener("pointercancel", markPointerOutside, {
       passive: true,
     });
+    stage.addEventListener("pointerdown", handleInteractiveLabelPointerDown, {
+      capture: true,
+    });
     rafId = window.requestAnimationFrame(tick);
 
     return () => {
@@ -169,6 +187,11 @@ export function useGlobeInteractiveLabelHover({
       stage.removeEventListener("pointermove", updatePointerState);
       stage.removeEventListener("pointerleave", markPointerOutside);
       stage.removeEventListener("pointercancel", markPointerOutside);
+      stage.removeEventListener(
+        "pointerdown",
+        handleInteractiveLabelPointerDown,
+        { capture: true },
+      );
       window.cancelAnimationFrame(rafId);
       stage.style.removeProperty("cursor");
       clearInteractiveLabelHover();

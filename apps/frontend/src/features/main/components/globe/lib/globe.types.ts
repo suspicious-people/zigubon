@@ -31,6 +31,7 @@ export interface LabelData {
   altitude?: number;
   visualScale?: number;
   rankWeight?: number;
+  displayRank?: number;
   connectorPoints?: GlobePathPoint[];
   isActive?: boolean;
   isHovered?: boolean;
@@ -61,6 +62,7 @@ export type GlobeInteractiveLabelElement = HTMLDivElement & {
   __setGlobeHovered?: (hovered: boolean) => void;
   __emitGlobeHoverStart?: () => void;
   __emitGlobeHoverEnd?: () => void;
+  __emitGlobeClick?: () => void;
 };
 
 export interface SubIssueData {

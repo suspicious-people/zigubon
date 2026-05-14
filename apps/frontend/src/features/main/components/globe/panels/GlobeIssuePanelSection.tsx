@@ -61,21 +61,23 @@ export function GlobeIssuePanelSection({
 
   return (
     <>
-      <GlobeMiddleIssueList
-        rightPanelWidthCss={rightPanelWidthCss}
-        selectedCountryIssue={selectedCountryIssue}
-        issueFeedStatus={selectedCountryIssue.issueFeedStatus}
-        selectedIssueId={panelSelectedIssueId}
-        selectedSubIssueId={panelSelectedSubIssueId}
-        onIssueSelect={onIssueSelect}
-        onIssueDrillDown={onIssueDrillDown}
-        onSubIssueSelect={onSubIssueSelect}
-        onBackFromDetail={onBackFromDetail}
-        onReturnToTop10={onReturnToTop10}
-        isDetailMode={isDetailMode}
-        isSubIssueZoomLevel={isSubIssueZoomLevel}
-        subIssueViewMode={subIssueViewMode}
-      />
+      {panelSelectedSubIssueId ? (
+        <GlobeMiddleIssueList
+          rightPanelWidthCss={rightPanelWidthCss}
+          selectedCountryIssue={selectedCountryIssue}
+          issueFeedStatus={selectedCountryIssue.issueFeedStatus}
+          selectedIssueId={panelSelectedIssueId}
+          selectedSubIssueId={panelSelectedSubIssueId}
+          onIssueSelect={onIssueSelect}
+          onIssueDrillDown={onIssueDrillDown}
+          onSubIssueSelect={onSubIssueSelect}
+          onBackFromDetail={onBackFromDetail}
+          onReturnToTop10={onReturnToTop10}
+          isDetailMode={isDetailMode}
+          isSubIssueZoomLevel={isSubIssueZoomLevel}
+          subIssueViewMode={subIssueViewMode}
+        />
+      ) : null}
 
       <CountryIssueRightPanel
         countryName={getLocalizedCountryName(selectedCountry)}

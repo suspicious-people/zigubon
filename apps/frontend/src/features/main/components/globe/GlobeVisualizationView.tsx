@@ -27,7 +27,6 @@ import {
   GlobeDateNavigator,
   GlobeHoverInfoCard,
   GlobeIssuePanelSection,
-  GlobeZoomBadge,
 } from "@/features/main/components/globe/panels";
 import {
   EARTH_SURFACE_SHININESS,
@@ -1100,13 +1099,6 @@ export function GlobeVisualizationView({
         onCountryHover={onCountryHover}
         onCountryLeave={onCountryLeave}
         onCountryFocus={onCountryFocus}
-      />
-
-      <GlobeZoomBadge
-        visible={!isLanding}
-        zoomAltitude={zoomAltitude}
-        isMapView={isMapView}
-        mapZoom={mapZoom}
       />
 
       <GlobeBottomGuide visible={!isLanding} />
