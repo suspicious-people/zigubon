@@ -586,17 +586,24 @@ export function ChatbotMessageList({
             >
               {message.status === "typing" ? (
                 <div
-                  className="flex h-6 items-center gap-1.5"
+                  className="flex min-h-6 flex-col gap-2"
                   role="status"
                   aria-label="챗봇 응답 작성 중"
                 >
-                  {[0, 1, 2].map((dot) => (
-                    <span
-                      key={dot}
-                      className="h-2 w-2 animate-pulse rounded-full bg-white/70"
-                      style={{ animationDelay: `${dot * 140}ms` }}
-                    />
-                  ))}
+                  {message.text.trim() ? (
+                    <p className="whitespace-pre-wrap break-keep text-sm leading-6 text-white/82">
+                      {message.text}
+                    </p>
+                  ) : null}
+                  <div className="flex h-6 items-center gap-1.5">
+                    {[0, 1, 2].map((dot) => (
+                      <span
+                        key={dot}
+                        className="h-2 w-2 animate-pulse rounded-full bg-white/70"
+                        style={{ animationDelay: `${dot * 140}ms` }}
+                      />
+                    ))}
+                  </div>
                 </div>
               ) : (
                 <>

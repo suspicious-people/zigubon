@@ -145,6 +145,7 @@ type GlobeVisualizationViewProps = {
   panelSummaryGenerationState: IssueSummaryGenerationState;
   panelPersonalizedImpact: string;
   relatedCountries: RelatedCountryInfo[];
+  relatedCountryGenerationState: IssueSummaryGenerationState;
   getLocalizedCountryName: (country: CountryFeature) => string;
   onCloseRightPanel: () => void;
   onIssueSelect: (issueId: string) => void;
@@ -218,6 +219,7 @@ export function GlobeVisualizationView({
   panelSummaryGenerationState,
   panelPersonalizedImpact,
   relatedCountries,
+  relatedCountryGenerationState,
   getLocalizedCountryName,
   onCloseRightPanel,
   onIssueSelect,
@@ -1097,6 +1099,7 @@ export function GlobeVisualizationView({
         summaryGenerationState={panelSummaryGenerationState}
         personalizedImpact={panelPersonalizedImpact}
         relatedCountries={relatedCountries}
+        relatedCountryGenerationState={relatedCountryGenerationState}
         getLocalizedCountryName={getLocalizedCountryName}
         onClose={onCloseRightPanel}
         onIssueSelect={onIssueSelect}

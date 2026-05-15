@@ -66,6 +66,7 @@ app:
     allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:}
   ai:
     timeout-millis: ${APP_AI_TIMEOUT_MILLIS:30000}
+    long-timeout-millis: ${APP_AI_LONG_TIMEOUT_MILLIS:60000}
     tts:
       cache-enabled: ${APP_AI_TTS_CACHE_ENABLED:true}
       cache-version: ${TTS_CACHE_VERSION:${APP_AI_TTS_CACHE_VERSION:v2}}

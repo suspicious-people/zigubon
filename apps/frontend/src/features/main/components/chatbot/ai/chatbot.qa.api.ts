@@ -15,6 +15,8 @@ type ChatbotIssueQaRequest = {
   issueTitle?: string | null;
   subIssueId?: string | null;
   subIssueTitle?: string | null;
+  targetCountryCode?: string | null;
+  targetCountryName?: string | null;
   question: string;
   pipelineRunId?: number | null;
   asOf?: string | null;

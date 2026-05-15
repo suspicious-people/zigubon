@@ -230,6 +230,67 @@ class IssueSummaryGenerationServiceTest {
   }
 
   @Test
+  void ensureIssueSummaryRegeneratesReadyFallbackSummary() {
+    UUID issueId = UUID.randomUUID();
+    IssueSummarySourceArticleRow article = article(UUID.randomUUID(), "배우 인터뷰");
+    IssueSummaryStateRow fallbackState = new IssueSummaryStateRow(
+      "READY",
+      true,
+      true,
+      PROMPT_VERSION,
+      sourceArticleIdsHash(List.of(article.id())),
+      "EXTRACTIVE_FALLBACK",
+      null,
+      OffsetDateTime.parse("2026-05-07T12:00:00+09:00")
+    );
+
+    when(repository.findIssueSummaryTarget(issueId))
+      .thenReturn(Optional.of(target(issueId)));
+    when(
+      repository.findCurrentIssueSummarySourceArticles(
+        issueId,
+        SOURCE_ARTICLE_LIMIT
+      )
+    )
+      .thenReturn(List.of(article));
+    when(repository.findIssueSummaryState(issueId))
+      .thenReturn(Optional.of(fallbackState));
+    when(repository.findIssueKeywords(issueId)).thenReturn(List.of("배우"));
+    when(
+      aiGatewayService.summarizeNewsIssue(
+        any(AiNewsSummaryRequest.class),
+        eq("request-fallback"),
+        eq("trace-fallback"),
+        isNull()
+      )
+    )
+      .thenReturn(
+        new AiNewsSummaryResponse(
+          issueId.toString(),
+          "ROOT",
+          "배우의 이미지 변신과 작품 활동을 다룬 이슈입니다.",
+          "작품 홍보와 대중 반응이 함께 다뤄지고 있습니다.",
+          PROMPT_VERSION,
+          "test-model",
+          List.of(article.id().toString()),
+          List.of()
+        )
+      );
+
+    IssueSummaryGenerationService.IssueSummaryEnsureResult result =
+      service.ensureIssueSummary(issueId, "request-fallback", "trace-fallback", null);
+
+    assertThat(result.status()).isEqualTo("GENERATED");
+    verify(aiGatewayService)
+      .summarizeNewsIssue(
+        any(AiNewsSummaryRequest.class),
+        eq("request-fallback"),
+        eq("trace-fallback"),
+        isNull()
+      );
+  }
+
+  @Test
   void ensureIssueSummaryRegeneratesWithClusterArticlesWhenNewIssueArticleExists() {
     UUID issueId = UUID.randomUUID();
     UUID oldArticleId = UUID.randomUUID();
@@ -362,7 +423,6 @@ class IssueSummaryGenerationServiceTest {
           "새 배경",
           PROMPT_VERSION,
           "test-model",
-          "EXTRACTIVE_FALLBACK",
           List.of(
             externalArticleId.toString(),
             firstArticle.id().toString(),
@@ -382,7 +442,7 @@ class IssueSummaryGenerationServiceTest {
 
     assertThat(response.sourceArticleCount()).isEqualTo(2);
     assertThat(response.usedArticleCount()).isEqualTo(1);
-    assertThat(response.fallbackType()).isEqualTo("EXTRACTIVE_FALLBACK");
+    assertThat(response.fallbackType()).isEqualTo("NORMAL");
     verify(repository)
       .upsertIssueSummary(
         eq(issueId),
@@ -391,12 +451,74 @@ class IssueSummaryGenerationServiceTest {
         eq(PROMPT_VERSION),
         eq("test-model"),
         eq(sourceArticleIdsHash(List.of(firstArticle.id(), secondArticle.id()))),
-        eq("EXTRACTIVE_FALLBACK")
+        eq("NORMAL")
       );
     verify(repository).replaceIssueSummaryArticles(
       issueId,
       List.of(firstArticle.id())
     );
+  }
+
+  @Test
+  void generateIssueSummaryDoesNotCacheAiFallbackResponse() {
+    UUID issueId = UUID.randomUUID();
+    IssueSummarySourceArticleRow article = article(
+      UUID.randomUUID(),
+      "반도체 수출 증가"
+    );
+
+    when(repository.findIssueSummaryTarget(issueId))
+      .thenReturn(Optional.of(target(issueId)));
+    when(
+      repository.findCurrentIssueSummarySourceArticles(
+        issueId,
+        SOURCE_ARTICLE_LIMIT
+      )
+    )
+      .thenReturn(List.of(article));
+    when(repository.findIssueKeywords(issueId)).thenReturn(List.of("반도체"));
+    when(
+      aiGatewayService.summarizeNewsIssue(
+        any(AiNewsSummaryRequest.class),
+        eq("request-ai-fallback"),
+        eq("trace-ai-fallback"),
+        isNull()
+      )
+    )
+      .thenReturn(
+        new AiNewsSummaryResponse(
+          issueId.toString(),
+          "ROOT",
+          "대체 요약",
+          "대체 배경",
+          PROMPT_VERSION,
+          "test-model",
+          "EXTRACTIVE_FALLBACK",
+          List.of(article.id().toString()),
+          List.of("llm_fallback")
+        )
+      );
+
+    assertThatThrownBy(() ->
+        service.generateIssueSummary(
+          issueId,
+          "request-ai-fallback",
+          "trace-ai-fallback",
+          null
+        )
+      )
+      .isInstanceOf(BusinessException.class)
+      .hasMessageContaining("대체 응답");
+
+    verify(repository)
+      .markIssueSummaryFailed(
+        eq(issueId),
+        eq("ISSUE_SUMMARY_AI_FALLBACK_NOT_CACHEABLE"),
+        any()
+      );
+    verify(repository, never())
+      .upsertIssueSummary(any(), any(), any(), any(), any(), any(), any());
+    verify(repository, never()).replaceIssueSummaryArticles(any(), any());
   }
 
   @Test

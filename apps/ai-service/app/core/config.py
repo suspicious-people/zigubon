@@ -102,6 +102,43 @@ class Settings:
         "OPENAI_EXPLANATION_MODEL",
         os.getenv("OPENAI_MODEL", "gpt-5-mini"),
     )
+    openai_country_impact_selection_model: str = os.getenv(
+        "OPENAI_COUNTRY_IMPACT_SELECTION_MODEL",
+        os.getenv("OPENAI_INTENT_MODEL", "gpt-5-nano"),
+    )
+    openai_country_impact_selection_max_completion_tokens: int = int(
+        os.getenv("OPENAI_COUNTRY_IMPACT_SELECTION_MAX_COMPLETION_TOKENS", "600")
+    )
+    openai_country_impact_selection_reasoning_effort: str = os.getenv(
+        "OPENAI_COUNTRY_IMPACT_SELECTION_REASONING_EFFORT",
+        "minimal",
+    )
+    openai_country_impact_selection_timeout_seconds: float = float(
+        os.getenv(
+            "OPENAI_COUNTRY_IMPACT_SELECTION_TIMEOUT_SECONDS",
+            os.getenv("OPENAI_NEWS_SUMMARY_TIMEOUT_SECONDS", "20"),
+        )
+    )
+    openai_country_impact_model: str = os.getenv(
+        "OPENAI_COUNTRY_IMPACT_MODEL",
+        os.getenv("OPENAI_INTENT_MODEL", "gpt-5-nano"),
+    )
+    openai_country_impact_max_completion_tokens: int = int(
+        os.getenv("OPENAI_COUNTRY_IMPACT_MAX_COMPLETION_TOKENS", "360")
+    )
+    openai_country_impact_reasoning_effort: str = os.getenv(
+        "OPENAI_COUNTRY_IMPACT_REASONING_EFFORT",
+        "minimal",
+    )
+    openai_country_impact_timeout_seconds: float = float(
+        os.getenv(
+            "OPENAI_COUNTRY_IMPACT_TIMEOUT_SECONDS",
+            os.getenv("OPENAI_NEWS_SUMMARY_TIMEOUT_SECONDS", "20"),
+        )
+    )
+    openai_country_impact_parallelism: int = int(
+        os.getenv("OPENAI_COUNTRY_IMPACT_PARALLELISM", "6")
+    )
     openai_weather_speech_model: str = os.getenv(
         "OPENAI_WEATHER_SPEECH_MODEL",
         os.getenv("OPENAI_EXPLANATION_MODEL", os.getenv("OPENAI_MODEL", "gpt-5-mini")),
@@ -274,6 +311,31 @@ class Settings:
     openai_general_qa_reasoning_effort: str = os.getenv(
         "OPENAI_GENERAL_QA_REASONING_EFFORT",
         "low",
+    )
+    brave_search_api_key: str = os.getenv("BRAVE_SEARCH_API_KEY", "")
+    brave_search_url: str = os.getenv(
+        "BRAVE_SEARCH_URL",
+        "https://api.search.brave.com/res/v1/web/search",
+    )
+    brave_search_timeout_seconds: float = float(
+        os.getenv("BRAVE_SEARCH_TIMEOUT_SECONDS", "8")
+    )
+    issue_country_perspective_max_results: int = int(
+        os.getenv("ISSUE_COUNTRY_PERSPECTIVE_MAX_RESULTS", "6")
+    )
+    openai_issue_country_perspective_model: str = os.getenv(
+        "OPENAI_ISSUE_COUNTRY_PERSPECTIVE_MODEL",
+        os.getenv("OPENAI_INTENT_MODEL", os.getenv("OPENAI_MODEL", "gpt-5-nano")),
+    )
+    openai_issue_country_perspective_max_completion_tokens: int = int(
+        os.getenv("OPENAI_ISSUE_COUNTRY_PERSPECTIVE_MAX_COMPLETION_TOKENS", "700")
+    )
+    openai_issue_country_perspective_reasoning_effort: str = os.getenv(
+        "OPENAI_ISSUE_COUNTRY_PERSPECTIVE_REASONING_EFFORT",
+        "minimal",
+    )
+    openai_issue_country_perspective_timeout_seconds: float = float(
+        os.getenv("OPENAI_ISSUE_COUNTRY_PERSPECTIVE_TIMEOUT_SECONDS", "20")
     )
     youtube_api_key: str = os.getenv("YOUTUBE_API_KEY", os.getenv("GOOGLE_API_KEY", ""))
     youtube_search_url: str = os.getenv(

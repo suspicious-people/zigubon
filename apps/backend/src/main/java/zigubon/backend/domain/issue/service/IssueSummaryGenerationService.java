@@ -225,6 +225,16 @@ public class IssueSummaryGenerationService {
     }
 
     String fallbackType = normalizeFallbackType(aiResponse.fallback_type());
+    if (!FALLBACK_TYPE_NORMAL.equals(fallbackType)) {
+      markIssueSummaryFailed(
+        issue.id(),
+        IssueFeedErrorCode.ISSUE_SUMMARY_AI_FALLBACK_NOT_CACHEABLE.getCode(),
+        IssueFeedErrorCode.ISSUE_SUMMARY_AI_FALLBACK_NOT_CACHEABLE.getMessage()
+      );
+      throw new BusinessException(
+        IssueFeedErrorCode.ISSUE_SUMMARY_AI_FALLBACK_NOT_CACHEABLE
+      );
+    }
 
     countryIssueFeedRepository.upsertIssueSummary(
       issue.id(),
@@ -362,6 +372,9 @@ public class IssueSummaryGenerationService {
     if (!newsSummaryPromptVersion.equals(summaryState.promptVersion())) {
       return false;
     }
+    if (!FALLBACK_TYPE_NORMAL.equals(summaryState.fallbackType())) {
+      return false;
+    }
 
     if (
       summaryState.sourceArticleIdsHash() != null &&
@@ -389,6 +402,7 @@ public class IssueSummaryGenerationService {
     return (
       summaryState != null &&
       "READY".equals(summaryState.status()) &&
+      FALLBACK_TYPE_NORMAL.equals(summaryState.fallbackType()) &&
       summaryState.hasSummary() &&
       ("SUB".equals(issue.issueType()) || summaryState.hasBackground())
     );

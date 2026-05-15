@@ -1,19 +1,31 @@
 package zigubon.backend.domain.issue.service;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import zigubon.backend.domain.ai.dto.request.AiIssueCountryImpactRequest;
+import zigubon.backend.domain.ai.dto.request.AiIssueCountryImpactRequest.ArticlePayload;
+import zigubon.backend.domain.ai.dto.request.AiIssueCountryImpactRequest.CountryPayload;
+import zigubon.backend.domain.ai.dto.request.AiIssueCountryImpactSelectionRequest;
+import zigubon.backend.domain.ai.dto.response.AiIssueCountryImpactSelectionResponse;
+import zigubon.backend.domain.ai.exception.AiErrorCode;
+import zigubon.backend.domain.ai.service.AiGatewayService;
 import zigubon.backend.domain.issue.dto.response.AiContentStatusResponse;
 import zigubon.backend.domain.issue.dto.response.ArticleSummaryResponse;
 import zigubon.backend.domain.issue.dto.response.CountryCatalogResponse;
 import zigubon.backend.domain.issue.dto.response.CountryIssueFeedResponse;
+import zigubon.backend.domain.issue.dto.response.IssueCountryResponse;
 import zigubon.backend.domain.issue.dto.response.IssueFeedItemResponse;
 import zigubon.backend.domain.issue.dto.response.IssueSummaryStatusResponse;
 import zigubon.backend.domain.issue.dto.response.PipelineRunResponse;
@@ -25,13 +37,19 @@ import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.Articl
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.ActiveCountryRow;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.CountryRow;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueArticleRow;
+import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueCountryArticleRow;
+import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueCountryRow;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueRow;
+import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueSummaryDetailRow;
+import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueSummaryTargetRow;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.PipelineRunRow;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.SubIssueArticleRow;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.SubIssueRow;
+import zigubon.backend.domain.issue.service.IssueCountryRelationService.AiIssueCountrySelection;
 import zigubon.backend.global.exception.BusinessException;
 
 @Service
+@Slf4j
 @Transactional(readOnly = true)
 public class CountryIssueFeedService {
 
@@ -60,21 +78,102 @@ public class CountryIssueFeedService {
     "ISSUE_SUMMARY_GENERATION_FAILED";
   private static final String REASON_UNSUPPORTED_ISSUE_TYPE =
     "ISSUE_SUMMARY_UNSUPPORTED_ISSUE_TYPE";
+  private static final int COUNTRY_IMPACT_ARTICLE_LIMIT = 8;
+  private static final List<ImpactCountryCandidate> IMPACT_COUNTRY_CANDIDATES =
+    List.of(
+      new ImpactCountryCandidate(
+        "KOR",
+        "대한민국",
+        "한국 금융시장, 반도체·배터리·자동차 제조, 원화와 수출 흐름"
+      ),
+      new ImpactCountryCandidate(
+        "USA",
+        "미국",
+        "AI·빅테크, 반도체 정책, 달러 유동성, 글로벌 투자심리"
+      ),
+      new ImpactCountryCandidate(
+        "CHN",
+        "중국",
+        "전자제품 생산, 메모리 수요, 공급망 재편, 기술 자립 압박"
+      ),
+      new ImpactCountryCandidate(
+        "TWN",
+        "대만",
+        "TSMC와 파운드리, AI 서버 공급망, 한국 반도체와의 경쟁·보완"
+      ),
+      new ImpactCountryCandidate(
+        "JPN",
+        "일본",
+        "반도체 소재·부품·장비, 엔화와 아시아 기술주 투자심리"
+      ),
+      new ImpactCountryCandidate(
+        "NLD",
+        "네덜란드",
+        "ASML 등 반도체 장비와 EUV 투자 사이클"
+      ),
+      new ImpactCountryCandidate(
+        "VNM",
+        "베트남",
+        "삼성 등 한국 전자기업 생산기지, 수출과 고용"
+      ),
+      new ImpactCountryCandidate(
+        "IND",
+        "인도",
+        "스마트폰·전자 생산기지, 반도체·제조 투자 유치"
+      ),
+      new ImpactCountryCandidate(
+        "DEU",
+        "독일",
+        "자동차·산업용 반도체 수요와 유럽 제조업 공급망"
+      ),
+      new ImpactCountryCandidate(
+        "SAU",
+        "사우디아라비아",
+        "원유, OPEC, 에너지 가격, 중동 투자와 정책"
+      ),
+      new ImpactCountryCandidate(
+        "IRN",
+        "이란",
+        "호르무즈, 제재, 중동 에너지·안보 리스크가 명확할 때만 관련"
+      ),
+      new ImpactCountryCandidate(
+        "PRK",
+        "북한",
+        "한반도 안보, 미사일·핵, 대북 제재 이슈일 때만 관련"
+      ),
+      new ImpactCountryCandidate(
+        "RUS",
+        "러시아",
+        "에너지, 제재, 전쟁·안보, 원자재 공급망"
+      ),
+      new ImpactCountryCandidate(
+        "ISR",
+        "이스라엘",
+        "중동 안보, 기술·방산, 이스라엘 관련 분쟁일 때"
+      )
+    );
   private static final ZoneId RESPONSE_ZONE = ZoneId.of("Asia/Seoul");
   private static final int DEFAULT_TIMELINE_DAYS = 30;
 
   private final CountryIssueFeedRepository countryIssueFeedRepository;
+  private final IssueCountryRelationService issueCountryRelationService;
+  private final AiGatewayService aiGatewayService;
   private final String newsSummaryPromptVersion;
 
   public CountryIssueFeedService(
     CountryIssueFeedRepository countryIssueFeedRepository,
+    IssueCountryRelationService issueCountryRelationService,
+    AiGatewayService aiGatewayService,
     @Value("${app.issue-summary.prompt-version:news-summary-v9}")
     String newsSummaryPromptVersion
   ) {
     this.countryIssueFeedRepository = countryIssueFeedRepository;
+    this.issueCountryRelationService = issueCountryRelationService;
+    this.aiGatewayService = aiGatewayService;
     this.newsSummaryPromptVersion = newsSummaryPromptVersion;
   }
 
+  @Transactional
   public CountryIssueFeedResponse getCountryIssueFeed(
     String countryCode,
     Long pipelineRunId,
@@ -110,7 +209,7 @@ public class CountryIssueFeedService {
     return new CountryIssueFeedResponse(
       country.countryCode(),
       toPipelineRunResponse(pipelineRun),
-      buildIssueResponses(issues)
+      buildIssueResponses(issues, country.id())
     );
   }
 
@@ -164,7 +263,10 @@ public class CountryIssueFeedService {
       .orElse(null);
   }
 
-  private List<IssueFeedItemResponse> buildIssueResponses(List<IssueRow> issues) {
+  private List<IssueFeedItemResponse> buildIssueResponses(
+    List<IssueRow> issues,
+    long selectedCountryId
+  ) {
     List<UUID> issueIds = issues.stream().map(IssueRow::id).toList();
     List<SubIssueRow> subIssues = countryIssueFeedRepository.findSubIssues(
       issueIds,
@@ -175,6 +277,30 @@ public class CountryIssueFeedService {
     Map<UUID, List<SubIssueRow>> subIssuesByIssueId = subIssues
       .stream()
       .collect(Collectors.groupingBy(SubIssueRow::issueId));
+
+    Map<UUID, List<IssueCountryResponse>> issueCountriesByIssueId =
+      buildIssueCountryResponseMap(
+        countryIssueFeedRepository.findIssueCountries(
+          issueIds,
+          selectedCountryId
+        ),
+        countryIssueFeedRepository.findIssueCountryArticles(issueIds),
+        issues
+          .stream()
+          .collect(Collectors.toMap(IssueRow::id, IssueRow::title))
+      );
+
+    Map<UUID, List<IssueCountryResponse>> subIssueCountriesBySubIssueId =
+      buildIssueCountryResponseMap(
+        countryIssueFeedRepository.findIssueCountries(
+          subIssueIds,
+          selectedCountryId
+        ),
+        countryIssueFeedRepository.findIssueCountryArticles(subIssueIds),
+        subIssues
+          .stream()
+          .collect(Collectors.toMap(SubIssueRow::id, SubIssueRow::title))
+      );
 
     Map<UUID, List<ArticleSummaryResponse>> issueArticlesByIssueId =
       countryIssueFeedRepository
@@ -207,13 +333,14 @@ public class CountryIssueFeedService {
     Function<SubIssueRow, SubIssueFeedItemResponse> subIssueMapper = subIssue -> {
       List<ArticleSummaryResponse> summaryArticles =
         subIssueArticlesBySubIssueId.getOrDefault(subIssue.id(), List.of());
-      return new SubIssueFeedItemResponse(
+        return new SubIssueFeedItemResponse(
         subIssue.id().toString(),
         subIssue.title(),
-        resolveDisplaySummary(subIssue.title(), subIssue.summary(), summaryArticles),
+        resolveStoredSummary(subIssue.summary()),
         null,
         toSubIssueSummaryStatus(subIssue),
         subIssue.hotScore(),
+        subIssueCountriesBySubIssueId.getOrDefault(subIssue.id(), List.of()),
         summaryArticles
       );
     };
@@ -226,10 +353,11 @@ public class CountryIssueFeedService {
         return new IssueFeedItemResponse(
           issue.id().toString(),
           issue.title(),
-          resolveDisplaySummary(issue.title(), issue.summary(), summaryArticles),
+          resolveStoredSummary(issue.summary()),
           issue.background(),
           toRootIssueSummaryStatus(issue),
           issue.hotScore(),
+          issueCountriesByIssueId.getOrDefault(issue.id(), List.of()),
           summaryArticles,
           subIssuesByIssueId
             .getOrDefault(issue.id(), List.of())
@@ -239,6 +367,440 @@ public class CountryIssueFeedService {
         );
       })
       .toList();
+  }
+
+  @Transactional
+  public List<IssueCountryResponse> generateIssueRelatedCountries(
+    UUID issueId,
+    String selectedCountryCode,
+    String requestId,
+    String traceId,
+    String userId
+  ) {
+    long selectedCountryId = 0;
+    if (hasText(selectedCountryCode)) {
+      selectedCountryId = countryIssueFeedRepository
+        .findCountryByIso3(selectedCountryCode)
+        .map(CountryRow::id)
+        .orElse(0L);
+    }
+
+    UUID relationIssueId = issueId;
+    List<IssueCountryRow> countryRows = countryIssueFeedRepository.findIssueCountries(
+      List.of(relationIssueId),
+      selectedCountryId
+    );
+    if (countryRows.isEmpty()) {
+      int generatedSelectionCount = ensureAiSelectedIssueCountries(
+        issueId,
+        requestId,
+        traceId,
+        userId
+      );
+      if (generatedSelectionCount > 0) {
+        List<IssueCountryRow> savedRows = countryIssueFeedRepository
+          .findIssueCountries(List.of(relationIssueId), 0);
+        if (savedRows.isEmpty()) {
+          log.warn(
+            "[issue-country-impact] generated countries were not persisted issueId={} requestId={} traceId={} generatedCount={}",
+            issueId,
+            requestId,
+            traceId,
+            generatedSelectionCount
+          );
+          throw new BusinessException(AiErrorCode.AI_UPSTREAM_ERROR);
+        }
+      }
+      countryRows = countryIssueFeedRepository.findIssueCountries(
+        List.of(relationIssueId),
+        selectedCountryId
+      );
+    }
+    String issueTitle = countryIssueFeedRepository
+      .findIssueSummaryTarget(relationIssueId)
+      .map(target -> target.title())
+      .orElse("이 이슈");
+    List<IssueCountryArticleRow> articleRows =
+      countryIssueFeedRepository.findIssueCountryArticles(
+        List.of(relationIssueId)
+      );
+
+    return buildIssueCountryResponseMap(
+      countryIssueFeedRepository.findIssueCountries(
+        List.of(relationIssueId),
+        selectedCountryId
+      ),
+      articleRows,
+      Map.of(relationIssueId, issueTitle)
+    )
+      .getOrDefault(relationIssueId, List.of());
+  }
+
+  private int ensureAiSelectedIssueCountries(
+    UUID issueId,
+    String requestId,
+    String traceId,
+    String userId
+  ) {
+    IssueSummaryTargetRow target = countryIssueFeedRepository
+      .findIssueSummaryTarget(issueId)
+      .orElse(null);
+    if (target == null) {
+      issueCountryRelationService.replaceIssueCountriesFromAi(issueId, List.of());
+      return 0;
+    }
+
+    List<IssueArticleRow> articleRows =
+      countryIssueFeedRepository.findIssueSummaryArticles(List.of(issueId));
+    IssueSummaryDetailRow detail = countryIssueFeedRepository
+      .findIssueSummaryDetail(issueId)
+      .orElse(null);
+
+    try {
+      AiIssueCountryImpactSelectionResponse response = aiGatewayService
+        .selectIssueCountryImpacts(
+          buildCountryImpactSelectionRequest(target, detail, articleRows),
+          requestId,
+          traceId,
+          userId
+        );
+      List<AiIssueCountrySelection> selections = toAiIssueCountrySelections(
+        response,
+        articleRows
+      );
+      log.info(
+        "[issue-country-impact] ai_selection_received issueId={} requestId={} traceId={} responseCountries={} persistableCountries={}",
+        issueId,
+        requestId,
+        traceId,
+        response == null || response.countries() == null
+          ? 0
+          : response.countries().size(),
+        selections.size()
+      );
+      issueCountryRelationService.replaceIssueCountriesFromAi(
+        issueId,
+        selections
+      );
+      return selections.size();
+    } catch (BusinessException exception) {
+      throw exception;
+    } catch (RuntimeException ignored) {
+      log.warn(
+        "[issue-country-impact] ai_selection_failed issueId={} requestId={} traceId={} error={}",
+        issueId,
+        requestId,
+        traceId,
+        ignored.getMessage(),
+        ignored
+      );
+      throw new BusinessException(AiErrorCode.AI_UPSTREAM_ERROR);
+    }
+  }
+
+  private AiIssueCountryImpactSelectionRequest buildCountryImpactSelectionRequest(
+    IssueSummaryTargetRow target,
+    IssueSummaryDetailRow detail,
+    List<IssueArticleRow> articleRows
+  ) {
+    return new AiIssueCountryImpactSelectionRequest(
+      target.title(),
+      detail == null ? "" : nullToEmpty(detail.summary()),
+      detail == null ? "" : nullToEmpty(detail.background()),
+      hasText(target.countryCode())
+        ? new AiIssueCountryImpactSelectionRequest.CountryPayload(
+          target.countryCode(),
+          target.countryName(),
+          "이 이슈가 현재 표시되는 대표 국가"
+        )
+        : null,
+      articleRows
+        .stream()
+        .limit(COUNTRY_IMPACT_ARTICLE_LIMIT)
+        .map(row -> {
+          ArticleRow article = row.article();
+          return new AiIssueCountryImpactSelectionRequest.ArticlePayload(
+            article.id().toString(),
+            articleTitleForAi(article),
+            article.sourceName(),
+            article.publishedAt() == null ? null : article.publishedAt().toString()
+          );
+        })
+        .toList(),
+      IMPACT_COUNTRY_CANDIDATES
+        .stream()
+        .map(candidate ->
+          new AiIssueCountryImpactSelectionRequest.CountryPayload(
+            candidate.code(),
+            candidate.name(),
+            candidate.hint()
+          )
+        )
+        .toList()
+    );
+  }
+
+  private List<AiIssueCountrySelection> toAiIssueCountrySelections(
+    AiIssueCountryImpactSelectionResponse response,
+    List<IssueArticleRow> articleRows
+  ) {
+    if (response == null || response.countries() == null) {
+      return List.of();
+    }
+
+    Map<String, ArticleRow> articleById = articleRows
+      .stream()
+      .map(IssueArticleRow::article)
+      .collect(Collectors.toMap(article -> article.id().toString(), article -> article));
+    List<AiIssueCountrySelection> selections = new ArrayList<>();
+    for (AiIssueCountryImpactSelectionResponse.CountryImpactPayload country :
+      response.countries()) {
+      if (!hasText(country.country_code()) || !hasText(country.description())) {
+        continue;
+      }
+
+      List<UUID> supportingArticleIds = country.supporting_article_ids() == null
+        ? List.of()
+        : country
+          .supporting_article_ids()
+          .stream()
+          .map(articleById::get)
+          .filter(Objects::nonNull)
+          .map(ArticleRow::id)
+          .distinct()
+          .toList();
+      int sourceCount = (int) supportingArticleIds
+        .stream()
+        .map(articleId ->
+          articleRows
+            .stream()
+            .map(IssueArticleRow::article)
+            .filter(article -> article.id().equals(articleId))
+            .findFirst()
+            .map(ArticleRow::sourceName)
+            .orElse(null)
+        )
+        .filter(this::hasText)
+        .distinct()
+        .count();
+
+      selections.add(
+        new AiIssueCountrySelection(
+          country.country_code(),
+          country.role(),
+          country.score() == null
+            ? BigDecimal.valueOf(50)
+            : BigDecimal.valueOf(country.score()),
+          supportingArticleIds.size(),
+          sourceCount,
+          country.evidence_type(),
+          normalizeAiCountryImpactReason(country.description()),
+          supportingArticleIds
+        )
+      );
+    }
+    return selections;
+  }
+
+  private String articleTitleForAi(ArticleRow article) {
+    if (hasText(article.translatedTitleKo())) {
+      return article.translatedTitleKo().trim();
+    }
+    return normalizeDisplayText(article.originalTitle());
+  }
+
+  private void ensureAiIssueCountryReasons(
+    UUID issueId,
+    String issueTitle,
+    List<IssueCountryRow> countryRows,
+    List<IssueCountryArticleRow> articleRows,
+    String requestId,
+    String traceId,
+    String userId
+  ) {
+    Map<String, List<ArticleSummaryResponse>> articlesByCountry = articleRows
+      .stream()
+      .collect(
+        Collectors.groupingBy(
+          IssueCountryArticleRow::countryCode,
+          Collectors.mapping(
+            row -> toArticleSummaryResponse(row.article()),
+            Collectors.toList()
+          )
+        )
+      );
+
+    for (IssueCountryRow row : countryRows) {
+      if (!shouldGenerateCountryReason(row.reason())) {
+        continue;
+      }
+
+      String reason = generateCountryImpactReason(
+        issueTitle,
+        row,
+        articlesByCountry.getOrDefault(row.countryCode(), List.of()),
+        requestId,
+        traceId,
+        userId
+      );
+      if (!hasText(reason)) {
+        continue;
+      }
+
+      countryIssueFeedRepository.updateIssueCountryReason(
+        issueId,
+        row.countryCode(),
+        reason
+      );
+    }
+  }
+
+  private boolean shouldGenerateCountryReason(String reason) {
+    if (!hasText(reason)) {
+      return true;
+    }
+    return (
+      reason.contains("저장된 기사에서") ||
+      reason.contains("정책, 시장, 공급망, 외교 관계") ||
+      reason.contains("근거 기사") ||
+      reason.contains("연결 강도를 계산")
+    );
+  }
+
+  private String generateCountryImpactReason(
+    String issueTitle,
+    IssueCountryRow row,
+    List<ArticleSummaryResponse> articles,
+    String requestId,
+    String traceId,
+    String userId
+  ) {
+    try {
+      String description = aiGatewayService
+        .generateIssueCountryImpact(
+          buildCountryImpactRequest(issueTitle, row, articles),
+          requestId,
+          traceId,
+          userId
+        )
+        .description();
+      return normalizeAiCountryImpactReason(description);
+    } catch (RuntimeException ignored) {
+      return "";
+    }
+  }
+
+  private AiIssueCountryImpactRequest buildCountryImpactRequest(
+    String issueTitle,
+    IssueCountryRow row,
+    List<ArticleSummaryResponse> articles
+  ) {
+    return new AiIssueCountryImpactRequest(
+      issueTitle,
+      new CountryPayload(row.countryCode(), row.countryName()),
+      row.role(),
+      row.evidenceType(),
+      articles
+        .stream()
+        .limit(5)
+        .map(article ->
+          new ArticlePayload(
+            article.id(),
+            article.title(),
+            article.sourceName(),
+            article.publishedAt() == null
+              ? null
+              : article.publishedAt().toString()
+          )
+        )
+        .toList()
+    );
+  }
+
+  private String normalizeAiCountryImpactReason(String value) {
+    if (!hasText(value)) {
+      return "";
+    }
+
+    String normalized = value
+      .replaceAll("(?m)^#+\\s*", "")
+      .replaceAll("\\s+", " ")
+      .trim();
+    if (
+      (normalized.startsWith("\"") && normalized.endsWith("\"")) ||
+      (normalized.startsWith("'") && normalized.endsWith("'"))
+    ) {
+      normalized = normalized.substring(1, normalized.length() - 1).trim();
+    }
+    if (normalized.length() <= 650) {
+      return normalized;
+    }
+    return normalized.substring(0, 650).strip() + "...";
+  }
+
+  private Map<UUID, List<IssueCountryResponse>> buildIssueCountryResponseMap(
+    List<IssueCountryRow> countryRows,
+    List<IssueCountryArticleRow> articleRows,
+    Map<UUID, String> issueTitleById
+  ) {
+    Map<String, List<ArticleSummaryResponse>> articlesByIssueCountry =
+      articleRows
+        .stream()
+        .collect(
+          Collectors.groupingBy(
+            row -> issueCountryKey(row.issueId(), row.countryCode()),
+            Collectors.mapping(
+              row -> toArticleSummaryResponse(row.article()),
+              Collectors.toList()
+            )
+          )
+        );
+
+    return countryRows
+      .stream()
+      .collect(
+        Collectors.groupingBy(
+          IssueCountryRow::issueId,
+          Collectors.mapping(
+            row ->
+              toIssueCountryResponse(
+                row,
+                issueTitleById.getOrDefault(row.issueId(), "이 이슈"),
+                articlesByIssueCountry
+                  .getOrDefault(
+                    issueCountryKey(row.issueId(), row.countryCode()),
+                    List.of()
+                  )
+                  .stream()
+                  .limit(3)
+                  .toList()
+              ),
+            Collectors.toList()
+          )
+        )
+      );
+  }
+
+  private String issueCountryKey(UUID issueId, String countryCode) {
+    return issueId + ":" + countryCode;
+  }
+
+  private IssueCountryResponse toIssueCountryResponse(
+    IssueCountryRow row,
+    String issueTitle,
+    List<ArticleSummaryResponse> articles
+  ) {
+    return new IssueCountryResponse(
+      row.countryCode(),
+      row.countryName(),
+      row.role(),
+      row.score(),
+      row.evidenceArticleCount(),
+      row.sourceCount(),
+      row.evidenceType(),
+      hasText(row.reason()) ? row.reason() : null,
+      articles
+    );
   }
 
   private IssueSummaryStatusResponse toRootIssueSummaryStatus(IssueRow issue) {
@@ -498,52 +1060,9 @@ public class CountryIssueFeedService {
     return "요약 근거를 정리하지 못했습니다.";
   }
 
-  private String resolveDisplaySummary(
-    String issueTitle,
-    String storedSummary,
-    List<ArticleSummaryResponse> summaryArticles
-  ) {
+  private String resolveStoredSummary(String storedSummary) {
     if (hasDisplayableSummary(storedSummary)) {
       return storedSummary.trim();
-    }
-
-    String normalizedTitle = normalizeDisplayText(issueTitle);
-    String firstArticleTitle = firstArticleTitle(summaryArticles, 0);
-    String secondArticleTitle = firstArticleTitle(summaryArticles, 1);
-
-    if (hasText(firstArticleTitle) && hasText(secondArticleTitle)) {
-      return "\"%s\" 이슈는 \"%s\" 흐름을 중심으로 다뤄지고 있어요. 함께 살펴볼 부분은 \"%s\" 쟁점이며, 현재 상황을 이해하려면 두 흐름을 같이 보는 것이 좋아요."
-        .formatted(normalizedTitle, firstArticleTitle, secondArticleTitle);
-    }
-
-    if (hasText(firstArticleTitle)) {
-      return "\"%s\" 이슈는 \"%s\" 흐름을 중심으로 다뤄지고 있어요. 현재는 이 사안의 구체적인 전개와 영향을 차분히 살펴볼 필요가 있어요."
-        .formatted(normalizedTitle, firstArticleTitle);
-    }
-
-    return "\"%s\" 이슈는 현재 주요하게 다뤄지는 사안이에요. 현재는 이 사안의 구체적인 전개와 영향을 차분히 살펴볼 필요가 있어요."
-      .formatted(normalizedTitle);
-  }
-
-  private String firstArticleTitle(
-    List<ArticleSummaryResponse> summaryArticles,
-    int index
-  ) {
-    int koreanTitleIndex = 0;
-    for (ArticleSummaryResponse article : summaryArticles) {
-      String title = normalizeDisplayText(article.title());
-      if (
-        !hasText(title) ||
-        "현재 이슈".equals(title) ||
-        ARTICLE_TITLE_TRANSLATION_PENDING.equals(title) ||
-        !containsHangul(title)
-      ) {
-        continue;
-      }
-      if (koreanTitleIndex == index) {
-        return title;
-      }
-      koreanTitleIndex++;
     }
     return "";
   }
@@ -563,6 +1082,10 @@ public class CountryIssueFeedService {
 
   private boolean hasText(String value) {
     return value != null && !value.isBlank();
+  }
+
+  private String nullToEmpty(String value) {
+    return value == null ? "" : value.trim();
   }
 
   private boolean isKoreanOriginal(String language, String title) {
@@ -664,5 +1187,11 @@ public class CountryIssueFeedService {
   private record ArticleTitleDisplay(
     String title,
     AiContentStatusResponse status
+  ) {}
+
+  private record ImpactCountryCandidate(
+    String code,
+    String name,
+    String hint
   ) {}
 }

@@ -21,6 +21,7 @@ type GlobeIssuePanelSectionProps = {
   summaryGenerationState: IssueSummaryGenerationState;
   personalizedImpact: string;
   relatedCountries: RelatedCountryInfo[];
+  relatedCountryGenerationState: IssueSummaryGenerationState;
   getLocalizedCountryName: (country: CountryFeature) => string;
   onClose: () => void;
   onIssueSelect: (issueId: string) => void;
@@ -46,6 +47,7 @@ export function GlobeIssuePanelSection({
   summaryGenerationState,
   personalizedImpact,
   relatedCountries,
+  relatedCountryGenerationState,
   getLocalizedCountryName,
   onClose,
   onIssueSelect,
@@ -91,6 +93,7 @@ export function GlobeIssuePanelSection({
         summaryGenerationState={summaryGenerationState}
         personalizedImpact={personalizedImpact}
         relatedCountries={relatedCountries}
+        relatedCountryGenerationState={relatedCountryGenerationState}
         issueFeedStatus={selectedCountryIssue.issueFeedStatus}
         onClose={onClose}
         onSubIssueSelect={onSubIssueSelect}

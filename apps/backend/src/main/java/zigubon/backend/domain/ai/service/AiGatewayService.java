@@ -25,6 +25,9 @@ import zigubon.backend.domain.ai.dto.request.AiChatIntentRequest;
 import zigubon.backend.domain.ai.dto.request.AiChatSpeechRequest;
 import zigubon.backend.domain.ai.dto.request.AiGeneralQaRequest;
 import zigubon.backend.domain.ai.dto.request.AiIssueRelatedVideosRequest;
+import zigubon.backend.domain.ai.dto.request.AiIssueCountryImpactRequest;
+import zigubon.backend.domain.ai.dto.request.AiIssueCountryImpactSelectionRequest;
+import zigubon.backend.domain.ai.dto.request.AiIssueCountryPerspectiveRequest;
 import zigubon.backend.domain.ai.dto.request.AiNewsSummaryRequest;
 import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest;
 import zigubon.backend.domain.ai.dto.request.AiTextEmbeddingRequest;
@@ -34,6 +37,9 @@ import zigubon.backend.domain.ai.dto.response.AiArticleTitleTranslationRequestRe
 import zigubon.backend.domain.ai.dto.response.AiChatIntentResponse;
 import zigubon.backend.domain.ai.dto.response.AiGeneralQaResponse;
 import zigubon.backend.domain.ai.dto.response.AiIssueRelatedVideosResponse;
+import zigubon.backend.domain.ai.dto.response.AiIssueCountryImpactResponse;
+import zigubon.backend.domain.ai.dto.response.AiIssueCountryImpactSelectionResponse;
+import zigubon.backend.domain.ai.dto.response.AiIssueCountryPerspectiveResponse;
 import zigubon.backend.domain.ai.dto.response.AiNewsSummaryResponse;
 import zigubon.backend.domain.ai.dto.response.AiPersonalizedIssueSummaryResponse;
 import zigubon.backend.domain.ai.dto.response.AiTextEmbeddingResponse;
@@ -61,6 +67,12 @@ public class AiGatewayService {
   private static final String REQUEST_TYPE_GENERAL_QA = "GENERAL_QA";
   private static final String REQUEST_TYPE_ISSUE_RELATED_VIDEOS =
     "ISSUE_RELATED_VIDEOS";
+  private static final String REQUEST_TYPE_ISSUE_COUNTRY_IMPACT =
+    "ISSUE_COUNTRY_IMPACT";
+  private static final String REQUEST_TYPE_ISSUE_COUNTRY_IMPACT_SELECTION =
+    "ISSUE_COUNTRY_IMPACT_SELECTION";
+  private static final String REQUEST_TYPE_ISSUE_COUNTRY_PERSPECTIVE =
+    "ISSUE_COUNTRY_PERSPECTIVE";
   private static final String REQUEST_TYPE_PERSONALIZED_ISSUE_SUMMARY =
     "PERSONALIZED_ISSUE_SUMMARY";
   private static final String REQUEST_TYPE_ARTICLE_TITLE_TRANSLATION =
@@ -72,6 +84,7 @@ public class AiGatewayService {
   private static final String TTS_CACHE_VOICE_SCOPE = "ai-service";
   private static final String TTS_CACHE_RESPONSE_FORMAT_SCOPE = "ai-service";
   private static final String DEFAULT_USER_ID = "anonymous";
+  private static final int DEFAULT_LONG_TIMEOUT_MILLIS = 60000;
 
   private static final String HEADER_REQUEST_ID = "x-request-id";
   private static final String HEADER_TRACE_ID = "x-chatbot-trace-id";
@@ -86,6 +99,7 @@ public class AiGatewayService {
   private static final String LOG_REST_CLIENT_ERROR = "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result=rest_client_error elapsedMs={} error={}";
 
   private final RestClient restClient;
+  private final RestClient longTimeoutRestClient;
   private final ObjectMapper objectMapper;
   private final AiServiceUrlResolver aiServiceUrlResolver;
   private final TtsAudioCacheRepository ttsAudioCacheRepository;
@@ -102,7 +116,8 @@ public class AiGatewayService {
     TtsAudioCacheRepository ttsAudioCacheRepository,
     ObjectProvider<R2StorageService> r2StorageServiceProvider,
     TtsVoicePreferenceService ttsVoicePreferenceService,
-    @Value("${app.ai.timeout-millis:10000}") int timeoutMillis,
+    @Value("${app.ai.timeout-millis:30000}") int timeoutMillis,
+    @Value("${app.ai.long-timeout-millis:60000}") int longTimeoutMillis,
     @Value("${app.ai.tts.cache-enabled:true}") boolean ttsCacheEnabled,
     @Value("${app.ai.tts.cache-version:v2}") String ttsCacheVersion,
     @Value("${app.ai.tts.default-instructions:}") String ttsDefaultInstructions
@@ -110,8 +125,17 @@ public class AiGatewayService {
     SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
     requestFactory.setConnectTimeout(Duration.ofMillis(timeoutMillis));
     requestFactory.setReadTimeout(Duration.ofMillis(timeoutMillis));
+    int effectiveLongTimeoutMillis = Math.max(
+      longTimeoutMillis,
+      DEFAULT_LONG_TIMEOUT_MILLIS
+    );
+    SimpleClientHttpRequestFactory longRequestFactory = new SimpleClientHttpRequestFactory();
+    longRequestFactory.setConnectTimeout(Duration.ofMillis(timeoutMillis));
+    longRequestFactory.setReadTimeout(Duration.ofMillis(effectiveLongTimeoutMillis));
 
     this.restClient = restClientBuilder.requestFactory(requestFactory).build();
+    this.longTimeoutRestClient =
+      restClientBuilder.requestFactory(longRequestFactory).build();
     this.objectMapper = objectMapper;
     this.aiServiceUrlResolver = aiServiceUrlResolver;
     this.ttsAudioCacheRepository = ttsAudioCacheRepository;
@@ -818,6 +842,350 @@ public class AiGatewayService {
         exception.getMessage()
       );
       return AiIssueRelatedVideosResponse.empty();
+    }
+  }
+
+  public AiIssueCountryPerspectiveResponse answerIssueCountryPerspective(
+    AiIssueCountryPerspectiveRequest payload,
+    String requestId,
+    String traceId,
+    String userId
+  ) {
+    String fallbackMessage = "해당 국가 관점의 외부 검색 근거를 지금 확인하지 못했습니다.";
+    if (
+      payload == null ||
+      payload.issueTitle() == null ||
+      payload.issueTitle().isBlank() ||
+      payload.targetCountry() == null ||
+      payload.targetCountry().code() == null ||
+      payload.targetCountry().code().isBlank()
+    ) {
+      return AiIssueCountryPerspectiveResponse.empty(fallbackMessage);
+    }
+
+    String normalizedRequestId = normalizeOrDefault(
+      requestId,
+      "ai-" + UUID.randomUUID()
+    );
+    String normalizedTraceId = normalizeOrDefault(traceId, normalizedRequestId);
+    String normalizedUserId = normalizeOrDefault(userId, DEFAULT_USER_ID);
+    long startedAt = System.currentTimeMillis();
+
+    log.info(
+      "[ai-gateway] request_received requestId={} userId={} requestType={} traceId={} issueId={} targetCountry={} titleLength={}",
+      normalizedRequestId,
+      normalizedUserId,
+      REQUEST_TYPE_ISSUE_COUNTRY_PERSPECTIVE,
+      normalizedTraceId,
+      payload.issueId(),
+      payload.targetCountry().code(),
+      payload.issueTitle().length()
+    );
+
+    try {
+      AiIssueCountryPerspectiveResponse response = longTimeoutRestClient
+        .post()
+        .uri(aiServiceUrlResolver.buildUrl("/chat/issue-country-perspective"))
+        .contentType(MediaType.APPLICATION_JSON)
+        .accept(MediaType.APPLICATION_JSON)
+        .header(HEADER_REQUEST_ID, normalizedRequestId)
+        .header(HEADER_TRACE_ID, normalizedTraceId)
+        .header(HEADER_USER_ID, normalizedUserId)
+        .header(HEADER_AI_REQUEST_TYPE, REQUEST_TYPE_ISSUE_COUNTRY_PERSPECTIVE)
+        .body(payload)
+        .retrieve()
+        .body(AiIssueCountryPerspectiveResponse.class);
+
+      if (
+        response == null ||
+        response.answerText() == null ||
+        response.answerText().isBlank()
+      ) {
+        return AiIssueCountryPerspectiveResponse.empty(fallbackMessage);
+      }
+
+      log.info(
+        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result=success elapsedMs={} sources={} answerLength={}",
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_ISSUE_COUNTRY_PERSPECTIVE,
+        normalizedTraceId,
+        System.currentTimeMillis() - startedAt,
+        response.sources().size(),
+        response.answerText().length()
+      );
+
+      return response;
+    } catch (RestClientResponseException exception) {
+      log.warn(
+        LOG_UPSTREAM_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_ISSUE_COUNTRY_PERSPECTIVE,
+        normalizedTraceId,
+        exception.getStatusCode().value(),
+        System.currentTimeMillis() - startedAt,
+        summarizeErrorMessage(exception.getResponseBodyAsString())
+      );
+      return AiIssueCountryPerspectiveResponse.empty(fallbackMessage);
+    } catch (ResourceAccessException exception) {
+      boolean timeout = isTimeout(exception);
+      log.warn(
+        LOG_CONNECTION_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_ISSUE_COUNTRY_PERSPECTIVE,
+        normalizedTraceId,
+        timeout ? RESULT_TIMEOUT : RESULT_CONNECTION_ERROR,
+        System.currentTimeMillis() - startedAt,
+        exception.getMessage()
+      );
+      return AiIssueCountryPerspectiveResponse.empty(fallbackMessage);
+    } catch (RestClientException exception) {
+      log.warn(
+        LOG_REST_CLIENT_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_ISSUE_COUNTRY_PERSPECTIVE,
+        normalizedTraceId,
+        System.currentTimeMillis() - startedAt,
+        exception.getMessage()
+      );
+      return AiIssueCountryPerspectiveResponse.empty(fallbackMessage);
+    }
+  }
+
+  public AiIssueCountryImpactResponse generateIssueCountryImpact(
+    AiIssueCountryImpactRequest payload,
+    String requestId,
+    String traceId,
+    String userId
+  ) {
+    if (
+      payload == null ||
+      payload.issue_title() == null ||
+      payload.issue_title().isBlank() ||
+      payload.country() == null ||
+      payload.country().code() == null ||
+      payload.country().code().isBlank()
+    ) {
+      throw new BusinessException(
+        AiErrorCode.AI_BAD_REQUEST,
+        "issue_title and country are required."
+      );
+    }
+
+    String normalizedRequestId = normalizeOrDefault(
+      requestId,
+      "ai-" + UUID.randomUUID()
+    );
+    String normalizedTraceId = normalizeOrDefault(traceId, normalizedRequestId);
+    String normalizedUserId = normalizeOrDefault(userId, DEFAULT_USER_ID);
+    long startedAt = System.currentTimeMillis();
+
+    log.info(
+      "[ai-gateway] request_received requestId={} userId={} requestType={} traceId={} countryCode={} issueTitleLength={}",
+      normalizedRequestId,
+      normalizedUserId,
+      REQUEST_TYPE_ISSUE_COUNTRY_IMPACT,
+      normalizedTraceId,
+      payload.country().code(),
+      payload.issue_title().length()
+    );
+
+    try {
+      AiIssueCountryImpactResponse response = restClient
+        .post()
+        .uri(aiServiceUrlResolver.buildUrl("/issues/country-impact"))
+        .contentType(MediaType.APPLICATION_JSON)
+        .accept(MediaType.APPLICATION_JSON)
+        .header(HEADER_REQUEST_ID, normalizedRequestId)
+        .header(HEADER_TRACE_ID, normalizedTraceId)
+        .header(HEADER_USER_ID, normalizedUserId)
+        .header(HEADER_AI_REQUEST_TYPE, REQUEST_TYPE_ISSUE_COUNTRY_IMPACT)
+        .body(payload)
+        .retrieve()
+        .body(AiIssueCountryImpactResponse.class);
+
+      if (
+        response == null ||
+        response.description() == null ||
+        response.description().isBlank()
+      ) {
+        throw new BusinessException(AiErrorCode.AI_UPSTREAM_INVALID_RESPONSE);
+      }
+
+      log.info(
+        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result=success countryCode={} elapsedMs={} descriptionLength={}",
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_ISSUE_COUNTRY_IMPACT,
+        normalizedTraceId,
+        payload.country().code(),
+        System.currentTimeMillis() - startedAt,
+        response.description().length()
+      );
+
+      return response;
+    } catch (RestClientResponseException exception) {
+      log.warn(
+        LOG_UPSTREAM_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_ISSUE_COUNTRY_IMPACT,
+        normalizedTraceId,
+        exception.getStatusCode().value(),
+        System.currentTimeMillis() - startedAt,
+        summarizeErrorMessage(exception.getResponseBodyAsString())
+      );
+      throw new BusinessException(
+        AiErrorCode.AI_UPSTREAM_ERROR,
+        ERR_UPSTREAM_STATUS.formatted(exception.getStatusCode().value())
+      );
+    } catch (ResourceAccessException exception) {
+      boolean timeout = isTimeout(exception);
+      log.warn(
+        LOG_CONNECTION_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_ISSUE_COUNTRY_IMPACT,
+        normalizedTraceId,
+        timeout ? RESULT_TIMEOUT : RESULT_CONNECTION_ERROR,
+        System.currentTimeMillis() - startedAt,
+        exception.getMessage()
+      );
+      throw new BusinessException(
+        timeout
+          ? AiErrorCode.AI_UPSTREAM_TIMEOUT
+          : AiErrorCode.AI_UPSTREAM_UNAVAILABLE
+      );
+    } catch (RestClientException exception) {
+      log.warn(
+        LOG_REST_CLIENT_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_ISSUE_COUNTRY_IMPACT,
+        normalizedTraceId,
+        System.currentTimeMillis() - startedAt,
+        exception.getMessage()
+      );
+      throw new BusinessException(AiErrorCode.AI_UPSTREAM_ERROR);
+    }
+  }
+
+  public AiIssueCountryImpactSelectionResponse selectIssueCountryImpacts(
+    AiIssueCountryImpactSelectionRequest payload,
+    String requestId,
+    String traceId,
+    String userId
+  ) {
+    if (
+      payload == null ||
+      payload.issue_title() == null ||
+      payload.issue_title().isBlank() ||
+      payload.candidate_countries() == null ||
+      payload.candidate_countries().isEmpty()
+    ) {
+      throw new BusinessException(
+        AiErrorCode.AI_BAD_REQUEST,
+        "issue_title and candidate_countries are required."
+      );
+    }
+
+    String normalizedRequestId = normalizeOrDefault(
+      requestId,
+      "ai-" + UUID.randomUUID()
+    );
+    String normalizedTraceId = normalizeOrDefault(traceId, normalizedRequestId);
+    String normalizedUserId = normalizeOrDefault(userId, DEFAULT_USER_ID);
+    long startedAt = System.currentTimeMillis();
+
+    log.info(
+      "[ai-gateway] request_received requestId={} userId={} requestType={} traceId={} issueTitleLength={} articleCount={} candidateCount={}",
+      normalizedRequestId,
+      normalizedUserId,
+      REQUEST_TYPE_ISSUE_COUNTRY_IMPACT_SELECTION,
+      normalizedTraceId,
+      payload.issue_title().length(),
+      payload.articles() == null ? 0 : payload.articles().size(),
+      payload.candidate_countries().size()
+    );
+
+    try {
+      AiIssueCountryImpactSelectionResponse response = restClient
+        .post()
+        .uri(aiServiceUrlResolver.buildUrl("/issues/country-impact-selection"))
+        .contentType(MediaType.APPLICATION_JSON)
+        .accept(MediaType.APPLICATION_JSON)
+        .header(HEADER_REQUEST_ID, normalizedRequestId)
+        .header(HEADER_TRACE_ID, normalizedTraceId)
+        .header(HEADER_USER_ID, normalizedUserId)
+        .header(
+          HEADER_AI_REQUEST_TYPE,
+          REQUEST_TYPE_ISSUE_COUNTRY_IMPACT_SELECTION
+        )
+        .body(payload)
+        .retrieve()
+        .body(AiIssueCountryImpactSelectionResponse.class);
+
+      if (response == null || response.countries() == null) {
+        throw new BusinessException(AiErrorCode.AI_UPSTREAM_INVALID_RESPONSE);
+      }
+
+      log.info(
+        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result=success elapsedMs={} countryCount={}",
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_ISSUE_COUNTRY_IMPACT_SELECTION,
+        normalizedTraceId,
+        System.currentTimeMillis() - startedAt,
+        response.countries().size()
+      );
+
+      return response;
+    } catch (RestClientResponseException exception) {
+      log.warn(
+        LOG_UPSTREAM_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_ISSUE_COUNTRY_IMPACT_SELECTION,
+        normalizedTraceId,
+        exception.getStatusCode().value(),
+        System.currentTimeMillis() - startedAt,
+        summarizeErrorMessage(exception.getResponseBodyAsString())
+      );
+      throw new BusinessException(
+        AiErrorCode.AI_UPSTREAM_ERROR,
+        ERR_UPSTREAM_STATUS.formatted(exception.getStatusCode().value())
+      );
+    } catch (ResourceAccessException exception) {
+      boolean timeout = isTimeout(exception);
+      log.warn(
+        LOG_CONNECTION_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_ISSUE_COUNTRY_IMPACT_SELECTION,
+        normalizedTraceId,
+        timeout ? RESULT_TIMEOUT : RESULT_CONNECTION_ERROR,
+        System.currentTimeMillis() - startedAt,
+        exception.getMessage()
+      );
+      throw new BusinessException(
+        timeout
+          ? AiErrorCode.AI_UPSTREAM_TIMEOUT
+          : AiErrorCode.AI_UPSTREAM_UNAVAILABLE
+      );
+    } catch (RestClientException exception) {
+      log.warn(
+        LOG_REST_CLIENT_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_ISSUE_COUNTRY_IMPACT_SELECTION,
+        normalizedTraceId,
+        System.currentTimeMillis() - startedAt,
+        exception.getMessage()
+      );
+      throw new BusinessException(AiErrorCode.AI_UPSTREAM_ERROR);
     }
   }
 

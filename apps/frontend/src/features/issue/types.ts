@@ -43,6 +43,24 @@ export type IssueSummaryStatus = {
 
 export type { AiContentStatus };
 
+export type IssueCountryEvidenceType =
+  | "EXPLICIT"
+  | "INFERRED"
+  | "MIXED"
+  | string;
+
+export type RelatedCountryItem = {
+  countryCode: string;
+  countryName: string;
+  role: "PRIMARY" | "AFFECTED" | "MENTIONED" | string;
+  score: number;
+  evidenceArticleCount: number;
+  sourceCount: number;
+  evidenceType: IssueCountryEvidenceType;
+  description: string | null;
+  articles?: ArticleItem[];
+};
+
 export type SubIssueFeedItem = {
   id: string;
   title: string;
@@ -50,6 +68,7 @@ export type SubIssueFeedItem = {
   background: string | null;
   summaryStatus?: IssueSummaryStatus | null;
   hotScore: number;
+  relatedCountries?: RelatedCountryItem[];
   summaryArticles: ArticleItem[];
 };
 
@@ -60,6 +79,7 @@ export type IssueFeedItem = {
   background: string | null;
   summaryStatus?: IssueSummaryStatus | null;
   hotScore: number;
+  relatedCountries?: RelatedCountryItem[];
   summaryArticles: ArticleItem[];
   subIssues: SubIssueFeedItem[];
 };
@@ -91,6 +111,41 @@ export type IssueSummaryGeneration = {
   warnings: string[];
 };
 
+export type IssueDetailSummary = {
+  issueId: string;
+  issueType: string;
+  summary: string | null;
+  background: string | null;
+  status: string;
+  promptVersion: string | null;
+  model: string | null;
+  fallbackType?: IssueSummaryFallbackType | null;
+  sourceArticleCount: number;
+  usedArticleCount: number;
+};
+
+export type IssueDetailSection = {
+  section: string;
+  status: string;
+  reason?: string | null;
+};
+
+export type IssueDetailEnsure = {
+  issueId: string;
+  summary: IssueDetailSummary | null;
+  relatedCountries: RelatedCountryItem[];
+  personalizedSummary: PersonalizedIssueSummary | null;
+  sections: IssueDetailSection[];
+};
+
+export type IssueDetailEnsureRequest = {
+  countryCode?: string | null;
+  sections?: Array<
+    "SUMMARY" | "BACKGROUND" | "RELATED_COUNTRIES" | "PERSONALIZED" | string
+  >;
+  force?: boolean;
+};
+
 export type CountryIssueFeedApiResponse = ApiResponse<CountryIssueFeed>;
 export type PipelineRunTimeline = {
   runs: PipelineRun[];
@@ -108,3 +163,6 @@ export type IssueSummaryGenerationApiResponse =
   ApiResponse<IssueSummaryGeneration>;
 export type PersonalizedIssueSummaryApiResponse =
   ApiResponse<PersonalizedIssueSummary>;
+export type IssueRelatedCountriesApiResponse =
+  ApiResponse<RelatedCountryItem[]>;
+export type IssueDetailEnsureApiResponse = ApiResponse<IssueDetailEnsure>;

@@ -73,6 +73,7 @@ export interface SubIssueData {
   background?: string;
   summaryStatus?: IssueSummaryStatusData | null;
   hotScore?: number;
+  relatedCountries?: RelatedCountryData[];
   summaryArticles?: ArticleSummaryData[];
   relevanceRank?: number;
   relevanceScore?: number;
@@ -85,8 +86,21 @@ export interface IssueData {
   background?: string;
   summaryStatus?: IssueSummaryStatusData | null;
   hotScore?: number;
+  relatedCountries?: RelatedCountryData[];
   summaryArticles?: ArticleSummaryData[];
   subIssues: SubIssueData[];
+}
+
+export interface RelatedCountryData {
+  countryCode: string;
+  countryName: string;
+  role: string;
+  score: number;
+  evidenceArticleCount: number;
+  sourceCount: number;
+  evidenceType: string;
+  description?: string | null;
+  articles?: ArticleSummaryData[];
 }
 
 export type IssueSummaryFallbackTypeData =

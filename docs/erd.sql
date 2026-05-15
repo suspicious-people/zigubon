@@ -49,6 +49,21 @@ CREATE TABLE countries ( -- 국가 마스터 테이블
     is_active BOOLEAN NOT NULL DEFAULT TRUE -- 서비스에서 표시/사용 여부
 );
 
+CREATE TABLE country_aliases ( -- 국가명/수도/약칭 등 국가 판별용 별칭 테이블
+    id BIGSERIAL PRIMARY KEY, -- 국가 별칭 PK
+    country_id BIGINT NOT NULL REFERENCES countries(id) ON DELETE CASCADE, -- 별칭이 가리키는 국가
+    alias VARCHAR(150) NOT NULL, -- 원본 별칭 문자열
+    normalized_alias VARCHAR(150) NOT NULL, -- 검색/비교용 정규화 별칭
+    language_code VARCHAR(10) NOT NULL DEFAULT 'und', -- 별칭 언어 코드, 알 수 없으면 und
+    alias_type VARCHAR(30) NOT NULL DEFAULT 'COMMON'
+        CHECK (alias_type IN ('OFFICIAL', 'COMMON', 'ABBREVIATION', 'DEMONYM', 'CAPITAL', 'ALTERNATIVE')), -- 별칭 유형
+    weight NUMERIC(5, 4) NOT NULL DEFAULT 1.0
+        CHECK (weight >= 0 AND weight <= 1), -- 국가 매칭 신뢰도/가중치
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 별칭 생성 시각
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 별칭 마지막 수정 시각
+    UNIQUE (country_id, normalized_alias, language_code, alias_type) -- 국가별 동일 정규화 별칭 중복 방지
+);
+
 CREATE TABLE user_profiles ( -- 사용자 1:1 프로필 테이블
     user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, -- 사용자 PK이자 FK, 사용자 삭제 시 프로필도 삭제
     age_group VARCHAR(20) CHECK (age_group IN ('TEENS', '20S', '30S', '40S', '50S', '60S_PLUS')), -- 사용자 연령대, 현재 온보딩에서는 미사용
@@ -105,6 +120,17 @@ CREATE TABLE user_interest_topics ( -- 사용자의 일반 관심 토픽 매핑 
     topic_id BIGINT NOT NULL REFERENCES topics(id) ON DELETE CASCADE, -- 관심 토픽
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 등록 시각
     PRIMARY KEY (user_id, topic_id) -- 사용자별 동일 관심 토픽 중복 등록 방지
+);
+
+CREATE TABLE user_onboarding_embeddings ( -- 사용자 온보딩 답변 기반 개인화 임베딩 캐시 테이블
+    user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, -- 사용자 PK이자 FK
+    embedding VECTOR(384) NOT NULL, -- 온보딩 프로필 텍스트 임베딩
+    embedding_text TEXT NOT NULL, -- 임베딩 생성에 사용한 정규화 텍스트
+    embedding_hash CHAR(64) NOT NULL, -- 임베딩 입력 변경 감지용 해시
+    embedding_version VARCHAR(50) NOT NULL, -- 임베딩 생성 로직/프롬프트 버전
+    embedding_model VARCHAR(100) NOT NULL, -- 임베딩 모델명
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 임베딩 생성 시각
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW() -- 임베딩 마지막 갱신 시각
 );
 
 /* =========================================================
@@ -166,6 +192,10 @@ CREATE TABLE issue_summaries ( -- 이슈 요약 생성 결과와 생성 상태�
     background_ko TEXT, -- 이슈 배경/맥락 설명
     status VARCHAR(20) NOT NULL DEFAULT 'PENDING'
         CHECK (status IN ('PENDING', 'READY', 'FAILED')), -- 요약 생성 상태
+    failure_reason VARCHAR(80), -- 요약 생성 실패 분류 코드
+    failure_detail TEXT, -- 요약 생성 실패 상세 메시지
+    fallback_type VARCHAR(40) NOT NULL DEFAULT 'NORMAL'
+        CHECK (fallback_type IN ('NORMAL', 'EXTRACTIVE_FALLBACK', 'EMPTY_FALLBACK')), -- 요약 생성 fallback 유형
     prompt_version VARCHAR(50) NOT NULL DEFAULT 'legacy', -- 요약 생성에 사용한 프롬프트 버전, 기존 이관 데이터 기본값
     model VARCHAR(100), -- 요약 생성에 사용한 AI 모델명
     source_article_ids_hash VARCHAR(64), -- 요약 근거 기사 ID 목록의 변경 감지용 해시
@@ -183,12 +213,18 @@ CREATE TABLE articles ( -- 수집된 기사 원문과 처리 상태를 저장하
     original_title TEXT NOT NULL, -- 원문 제목
     original_content TEXT, -- 원문 본문, 정책/용량상 필요 시 excerpt만 저장 가능
     translated_title_ko TEXT, -- 한국어 번역 제목
+    title_translation_status VARCHAR(20) NOT NULL DEFAULT 'PENDING', -- 기사 제목 번역 처리 상태
+    title_translation_failure_reason VARCHAR(80), -- 기사 제목 번역 실패 분류 코드
+    title_translation_failure_detail TEXT, -- 기사 제목 번역 실패 상세 메시지
+    title_translation_updated_at TIMESTAMPTZ, -- 기사 제목 번역 상태 마지막 갱신 시각
     thumbnail_url TEXT, -- 기사 대표 이미지 URL
     published_at TIMESTAMPTZ, -- 기사 발행 시각
     collected_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 우리 시스템이 기사를 수집한 시각
     embedding VECTOR(384), -- 기사 임베딩 벡터, 사용하는 임베딩 모델 차원에 맞춰 조정 필요
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 기사 레코드 생성 시각
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 기사 레코드 마지막 수정 시각
+    CONSTRAINT chk_articles_title_translation_status
+        CHECK (title_translation_status IN ('PENDING', 'PROCESSING', 'COMPLETED', 'FAILED', 'SKIPPED')), -- 기사 제목 번역 상태값 제한
     UNIQUE (url), -- 동일 URL 기사 중복 저장 방지
     UNIQUE (source_id, external_id) -- 같은 출처의 동일 외부 기사 ID 중복 저장 방지
 );
@@ -207,7 +243,7 @@ CREATE TABLE article_countries ( -- 기사와 관련 국가를 연결하는 매�
     role VARCHAR(20) NOT NULL DEFAULT 'MENTIONED'
         CHECK (role IN ('PRIMARY', 'AFFECTED', 'MENTIONED')), -- 국가 역할: 핵심/영향/단순 언급
     score NUMERIC(10, 4) NOT NULL DEFAULT 0, -- 기사와 해당 국가의 관련도 점수
-    PRIMARY KEY (article_id, country_id, role) -- 기사-국가-역할 조합 중복 방지
+    PRIMARY KEY (article_id, country_id) -- 기사-국가 조합 중복 방지
 );
 
 CREATE TABLE article_topics ( -- 기사와 토픽을 연결하는 매핑 테이블
@@ -222,6 +258,22 @@ CREATE TABLE issue_topics ( -- 이슈와 토픽을 연결하는 매핑 테이블
     topic_id BIGINT NOT NULL REFERENCES topics(id) ON DELETE CASCADE, -- 연결 토픽
     score NUMERIC(10, 4) NOT NULL DEFAULT 0, -- 이슈와 토픽의 관련도 점수
     PRIMARY KEY (issue_id, topic_id) -- 이슈-토픽 중복 연결 방지
+);
+
+CREATE TABLE issue_countries ( -- 이슈와 관련 국가를 연결하는 매핑 테이블
+    issue_id UUID NOT NULL REFERENCES issues(id) ON DELETE CASCADE, -- 연결 이슈
+    country_id BIGINT NOT NULL REFERENCES countries(id) ON DELETE CASCADE, -- 이슈와 관련된 국가
+    role VARCHAR(20) NOT NULL DEFAULT 'MENTIONED'
+        CHECK (role IN ('PRIMARY', 'AFFECTED', 'MENTIONED')), -- 국가 역할: 핵심/영향/단순 언급
+    score NUMERIC(10, 4) NOT NULL DEFAULT 0, -- 이슈와 해당 국가의 관련도 점수
+    evidence_article_count INT NOT NULL DEFAULT 0, -- 국가 관련성 판단에 사용된 기사 수
+    source_count INT NOT NULL DEFAULT 0, -- 국가 관련성 판단에 사용된 출처 수
+    evidence_type VARCHAR(20) NOT NULL DEFAULT 'EXPLICIT'
+        CHECK (evidence_type IN ('EXPLICIT', 'INFERRED', 'MIXED')), -- 국가 관련성 근거 유형
+    reason TEXT, -- 국가 관련성 판단 근거 설명
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 매핑 생성 시각
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 매핑 마지막 갱신 시각
+    PRIMARY KEY (issue_id, country_id) -- 이슈-국가 중복 연결 방지
 );
 
 CREATE TABLE issue_summary_articles ( -- 이슈 요약 생성에 사용된 기사 연결 테이블
@@ -264,6 +316,27 @@ CREATE TABLE weather_location_aliases ( -- 날씨 조회용 지역명 별칭 캐
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW() -- 캐시 마지막 갱신 시각
 );
 
+CREATE TABLE tts_voice_options ( -- 사용 가능한 TTS 음성 옵션 마스터 테이블
+    id BIGSERIAL PRIMARY KEY, -- TTS 음성 옵션 PK
+    provider VARCHAR(30) NOT NULL, -- 음성 제공자, 예: ELEVENLABS
+    voice_key VARCHAR(40) NOT NULL, -- 서비스 내부 음성 식별자
+    provider_voice_id VARCHAR(120) NOT NULL, -- 제공자 측 음성 식별자
+    display_name_ko VARCHAR(100) NOT NULL, -- 사용자에게 표시할 한글 음성명
+    description_ko VARCHAR(255), -- 음성 설명
+    sort_order INT NOT NULL DEFAULT 0, -- 화면 노출 순서
+    is_default BOOLEAN NOT NULL DEFAULT FALSE, -- 기본 음성 여부
+    is_active BOOLEAN NOT NULL DEFAULT TRUE, -- 현재 선택 가능 여부
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 음성 옵션 생성 시각
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW() -- 음성 옵션 마지막 수정 시각
+);
+
+CREATE TABLE user_tts_voice_preferences ( -- 사용자별 TTS 선호 음성 설정 테이블
+    user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, -- 사용자 PK이자 FK
+    voice_option_id BIGINT NOT NULL REFERENCES tts_voice_options(id) ON DELETE RESTRICT, -- 선택한 음성 옵션
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 선호 설정 생성 시각
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW() -- 선호 설정 마지막 수정 시각
+);
+
 CREATE TABLE tts_audio_caches ( -- TTS 생성 결과 오디오 파일 캐시 테이블
     id BIGSERIAL PRIMARY KEY, -- TTS 캐시 PK
     cache_key CHAR(64) NOT NULL, -- 입력/모델/옵션 기반 해시 키, SHA-256 등 64자 키 가정
@@ -292,6 +365,12 @@ CREATE INDEX idx_user_job_categories_job_category_id
 CREATE UNIQUE INDEX ux_job_categories_code
     ON job_categories (code)
     WHERE code IS NOT NULL; -- 직업/산업군 코드 중복 방지, NULL 기존 데이터 허용
+
+CREATE INDEX idx_country_aliases_normalized_alias
+    ON country_aliases (normalized_alias); -- 정규화 국가 별칭 기반 국가 매칭 최적화
+
+CREATE INDEX idx_country_aliases_country_id
+    ON country_aliases (country_id); -- 국가별 별칭 목록 조회 최적화
 
 CREATE INDEX idx_user_interest_topics_user_id
     ON user_interest_topics (user_id); -- 사용자 기준 관심 토픽 조회 최적화
@@ -342,6 +421,10 @@ CREATE INDEX idx_issue_articles_article_id
 CREATE INDEX idx_articles_published_at
     ON articles (published_at DESC); -- 최신 기사 정렬/조회 최적화
 
+CREATE INDEX idx_articles_title_translation_status
+    ON articles (title_translation_status)
+    WHERE title_translation_status IN ('PENDING', 'PROCESSING', 'FAILED'); -- 제목 번역 대기/처리/실패 기사 조회 최적화
+
 CREATE INDEX idx_article_countries_country_id
     ON article_countries (country_id, article_id); -- 국가 기준 기사 조회 최적화
 
@@ -350,6 +433,12 @@ CREATE INDEX idx_article_topics_topic_id
 
 CREATE INDEX idx_issue_topics_topic_id
     ON issue_topics (topic_id, issue_id); -- 토픽 기준 이슈 조회 최적화
+
+CREATE INDEX idx_issue_countries_issue_id_score
+    ON issue_countries (issue_id, score DESC); -- 이슈별 관련 국가 점수순 조회 최적화
+
+CREATE INDEX idx_issue_countries_country_id
+    ON issue_countries (country_id, issue_id); -- 국가 기준 관련 이슈 조회 최적화
 
 CREATE INDEX idx_issue_summary_articles_article_id
     ON issue_summary_articles (article_id); -- 기사 기준 이슈 요약 근거 조회 최적화
@@ -362,6 +451,22 @@ CREATE UNIQUE INDEX ux_weather_location_alias_unique
 
 CREATE INDEX ix_weather_location_alias_prefix
     ON weather_location_aliases (normalized_alias); -- 정규화 지역명 검색 최적화
+
+CREATE UNIQUE INDEX ux_tts_voice_options_voice_key
+    ON tts_voice_options (voice_key); -- 서비스 내부 음성 키 중복 방지
+
+CREATE UNIQUE INDEX ux_tts_voice_options_provider_voice_id
+    ON tts_voice_options (provider, provider_voice_id); -- 제공자별 음성 ID 중복 방지
+
+CREATE UNIQUE INDEX ux_tts_voice_options_single_default
+    ON tts_voice_options (is_default)
+    WHERE is_default = TRUE; -- 기본 TTS 음성은 하나만 허용
+
+CREATE INDEX ix_tts_voice_options_active_sort
+    ON tts_voice_options (is_active, sort_order, id); -- 활성 음성 옵션 정렬 조회 최적화
+
+CREATE INDEX ix_user_tts_voice_preferences_voice_option_id
+    ON user_tts_voice_preferences (voice_option_id); -- 음성 옵션 기준 사용자 선호 설정 조회 최적화
 
 CREATE UNIQUE INDEX ux_tts_audio_caches_cache_key
     ON tts_audio_caches (cache_key); -- 동일 TTS 입력/옵션 캐시 중복 생성 방지

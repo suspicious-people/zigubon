@@ -80,6 +80,12 @@ const CHATBOT_SESSION_MAX_AGE_MS = 30 * 60 * 1000;
 const CHATBOT_SESSION_MESSAGE_LIMIT = 50;
 const MINIMIZED_CHATBOT_SIZE = 64;
 const CHATBOT_PANEL_WIDTH = 384;
+const COUNTRY_PERSPECTIVE_TYPING_TEXT =
+  "국가별 반응을 외부 기사로 검색하고 분석 중입니다. 20초 이상 걸릴 수 있어요.";
+const COUNTRY_PERSPECTIVE_INPUT_REGEX =
+  /(반응|관점|시각|입장|대응|어떻게\s*(?:봐|보는|보나|생각)|에서는|에선)/;
+const COUNTRY_PERSPECTIVE_COUNTRY_REGEX =
+  /(미국|일본|중국|대만|한국|대한민국|사우디|사우디아라비아|북한|러시아|이란|이스라엘|네덜란드|독일|프랑스|영국|인도|베트남|usa|jpn|chn|twn|kor|sau|prk|rus|irn|isr|nld|deu|fra|gbr|ind|vnm)/i;
 
 type ChatLlmContext = {
   previousIntent: IntentType | null;
@@ -829,10 +835,21 @@ export function MainChatbotPanel() {
       speechText: reply.speechText,
     });
 
-  const createTypingMessage = () =>
-    createMessage("bot", "", undefined, {
+  const createTypingMessage = (text = "") =>
+    createMessage("bot", text, undefined, {
       status: "typing",
     });
+
+  const buildTypingMessageText = (inputText: string) => {
+    if (
+      COUNTRY_PERSPECTIVE_INPUT_REGEX.test(inputText) &&
+      COUNTRY_PERSPECTIVE_COUNTRY_REGEX.test(inputText)
+    ) {
+      return COUNTRY_PERSPECTIVE_TYPING_TEXT;
+    }
+
+    return "";
+  };
 
   const appendChatTurn = async (
     userMessage: ChatMessage,
@@ -925,7 +942,9 @@ export function MainChatbotPanel() {
       source,
     });
     const shouldShowPendingTurn = source === "TEXT";
-    const typingMessage = shouldShowPendingTurn ? createTypingMessage() : null;
+    const typingMessage = shouldShowPendingTurn
+      ? createTypingMessage(buildTypingMessageText(trimmedInput))
+      : null;
     pendingBotMessageIdRef.current = typingMessage?.id ?? null;
     if (typingMessage) {
       setMessages((current) => [...current, userMessage, typingMessage]);

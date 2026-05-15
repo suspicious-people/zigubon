@@ -118,7 +118,11 @@ describe("detectChatIntent", () => {
       "대한민국 2번 이슈 요약해줘",
       "대한민국 2번 이슈 배경 알려줘",
       "대한민국 2번 이슈 관련 영상 보여줘",
+      "미국 반응 보기",
     ]);
+    expect(reply.actions?.[3]).toMatchObject({
+      inputText: "대한민국 2번 이슈 미국에서는 어떻게 보는지 궁금해",
+    });
     expect(reply.text).not.toContain("서울 31도 한여름 더위 요약");
   });
 
@@ -496,6 +500,75 @@ describe("detectChatIntent", () => {
 
     expect(intent.country?.countryId).toBe("JPN");
     expect(intent.issue?.id).toBe("jpn-2");
+  });
+
+  it("지금 보고 있는 이슈 표현은 보고있는을 국가명으로 오해하지 않는다", () => {
+    const intent = detectChatIntent(
+      "지금 보고 있는 이슈",
+      createOptions({
+        activeCountryId: "JPN",
+        context: {
+          selectedCountry: {
+            countryId: "JPN",
+          },
+          selectedIssue: {
+            issueId: "jpn-1",
+          },
+        },
+      }),
+    );
+
+    expect(intent.type).toBe("ISSUE_QA");
+    if (intent.type !== "ISSUE_QA") {
+      return;
+    }
+
+    expect(intent.country?.countryId).toBe("JPN");
+    expect(intent.issue?.id).toBe("jpn-1");
+    expect(intent.requestedIssueName).toBeNull();
+  });
+
+  it("현재 이슈 문맥에서 특정 국가 반응 요청은 현재 이슈 QA로 유지하고 대상 국가를 분리한다", () => {
+    const intent = detectChatIntent(
+      "이 이슈를 미국에서는 어떻게 보는지 궁금해",
+      createOptions({
+        activeCountryId: "KOR",
+        context: {
+          selectedCountry: {
+            countryId: "KOR",
+          },
+          selectedIssue: {
+            issueId: "kor-2",
+          },
+        },
+      }),
+    );
+
+    expect(intent.type).toBe("ISSUE_QA");
+    if (intent.type !== "ISSUE_QA") {
+      return;
+    }
+
+    expect(intent.country?.countryId).toBe("KOR");
+    expect(intent.issue?.id).toBe("kor-2");
+    expect(intent.targetCountryCode).toBe("USA");
+    expect(intent.targetCountryName).toBe("미국");
+  });
+
+  it("국가와 이슈 번호가 함께 있는 국가 반응 요청도 대상 국가를 따로 분리한다", () => {
+    const intent = detectChatIntent(
+      "대한민국 2번 이슈 미국에서는 어떻게 보는지 궁금해",
+      createOptions(),
+    );
+
+    expect(intent.type).toBe("ISSUE_QA");
+    if (intent.type !== "ISSUE_QA") {
+      return;
+    }
+
+    expect(intent.country?.countryId).toBe("KOR");
+    expect(intent.issueNumber).toBe(2);
+    expect(intent.targetCountryCode).toBe("USA");
   });
 
   it("현재 국가만 있으면 이슈 요약 부탁은 목록 재조회가 아니라 이슈 선택 요청으로 분류한다", () => {

@@ -256,19 +256,54 @@ export function buildSubIssueOpenReply(
   };
 }
 
+const DEFAULT_PERSPECTIVE_COUNTRIES = [
+  { countryCode: "USA", countryName: "미국" },
+  { countryCode: "JPN", countryName: "일본" },
+  { countryCode: "CHN", countryName: "중국" },
+  { countryCode: "TWN", countryName: "대만" },
+];
+
+function resolvePerspectiveCountry(
+  country: CountryCatalogItem,
+  issue: IssueData,
+) {
+  const relatedCountry = issue.relatedCountries?.find(
+    (candidate) => candidate.countryCode !== country.countryId,
+  );
+  if (relatedCountry?.countryCode && relatedCountry.countryName) {
+    return {
+      countryCode: relatedCountry.countryCode,
+      countryName: relatedCountry.countryName,
+    };
+  }
+
+  return (
+    DEFAULT_PERSPECTIVE_COUNTRIES.find(
+      (candidate) => candidate.countryCode !== country.countryId,
+    ) ?? DEFAULT_PERSPECTIVE_COUNTRIES[0]
+  );
+}
+
 function buildIssueFollowUpActions(
   country: CountryCatalogItem,
+  issue: IssueData,
   issueNumber: number,
 ): ChatAction[] {
   const issuePrefix = `${country.countryName} ${issueNumber}번 이슈`;
   const summaryInput = `${issuePrefix} 요약해줘`;
   const backgroundInput = `${issuePrefix} 배경 알려줘`;
   const relatedVideoInput = `${issuePrefix} 관련 영상 보여줘`;
+  const perspectiveCountry = resolvePerspectiveCountry(country, issue);
+  const perspectiveInput = `${issuePrefix} ${perspectiveCountry.countryName}에서는 어떻게 보는지 궁금해`;
 
   return [
     createFollowUpIntentAction(summaryInput, summaryInput),
     createFollowUpIntentAction(backgroundInput, backgroundInput),
     createFollowUpIntentAction(relatedVideoInput, relatedVideoInput),
+    createFollowUpIntentAction(
+      `${perspectiveCountry.countryName} 반응 보기`,
+      perspectiveInput,
+    ),
   ];
 }
 
@@ -280,7 +315,7 @@ export function buildIssueOpenReply(
   return {
     text: `${country.countryName}의 ${issueNumber}번 이슈는 "${issue.title}"입니다.`,
     speechText: `${country.countryName}의 ${issueNumber}번 이슈는 ${issue.title}입니다. 요약이나 배경, 관련 영상을 이어서 물어봐 주세요.`,
-    actions: buildIssueFollowUpActions(country, issueNumber),
+    actions: buildIssueFollowUpActions(country, issue, issueNumber),
   };
 }
 

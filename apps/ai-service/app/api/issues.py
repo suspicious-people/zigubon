@@ -11,6 +11,15 @@ from app.personalization.personalized_summary_service import (
     PersonalizedSummaryServiceError,
     generate_personalized_summary,
 )
+from app.personalization.country_impact_service import (
+    IssueCountryImpactRequest,
+    IssueCountryImpactResponse,
+    IssueCountryImpactSelectionRequest,
+    IssueCountryImpactSelectionResponse,
+    IssueCountryImpactServiceError,
+    generate_issue_country_impact,
+    generate_issue_country_impact_selection,
+)
 
 router = APIRouter(prefix="/issues", tags=["issues"])
 logger = logging.getLogger("ai_service.issues")
@@ -94,6 +103,138 @@ def create_personalized_summary(
         (time.perf_counter() - started_at) * 1000,
         result.source,
         len(result.content),
+        ",".join(result.warnings) or "-",
+    )
+    return result
+
+
+@router.post(
+    "/country-impact-selection",
+    response_model=IssueCountryImpactSelectionResponse,
+)
+def create_country_impact_selection(
+    payload: IssueCountryImpactSelectionRequest,
+    request: Request,
+) -> IssueCountryImpactSelectionResponse:
+    trace_id = request.headers.get("x-chatbot-trace-id", "-")
+    request_id = request.headers.get("x-request-id", "-")
+    user_id = request.headers.get("x-user-id", "anonymous")
+    request_type = request.headers.get(
+        "x-ai-request-type",
+        "ISSUE_COUNTRY_IMPACT_SELECTION",
+    )
+    started_at = time.perf_counter()
+    logger.info(
+        "[issue-country-impact-selection][%s] endpoint_received request_id=%s user_id=%s request_type=%s issue_title_length=%s article_count=%s candidate_count=%s",
+        trace_id,
+        request_id,
+        user_id,
+        request_type,
+        len(payload.issue_title),
+        len(payload.articles),
+        len(payload.candidate_countries),
+    )
+
+    try:
+        result = generate_issue_country_impact_selection(payload, trace_id=trace_id)
+    except IssueCountryImpactServiceError as exc:
+        logger.warning(
+            "[issue-country-impact-selection][%s] endpoint_failed request_id=%s user_id=%s request_type=%s total_ms=%.1f detail=%s",
+            trace_id,
+            request_id,
+            user_id,
+            request_type,
+            (time.perf_counter() - started_at) * 1000,
+            str(exc),
+        )
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception(
+            "[issue-country-impact-selection][%s] endpoint_unexpected request_id=%s user_id=%s request_type=%s total_ms=%.1f",
+            trace_id,
+            request_id,
+            user_id,
+            request_type,
+            (time.perf_counter() - started_at) * 1000,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail=f"Unexpected country impact selection failure: {exc.__class__.__name__}",
+        ) from exc
+
+    logger.info(
+        "[issue-country-impact-selection][%s] endpoint_completed request_id=%s user_id=%s request_type=%s total_ms=%.1f source=%s country_count=%s warnings=%s",
+        trace_id,
+        request_id,
+        user_id,
+        request_type,
+        (time.perf_counter() - started_at) * 1000,
+        result.source,
+        len(result.countries),
+        ",".join(result.warnings) or "-",
+    )
+    return result
+
+
+@router.post("/country-impact", response_model=IssueCountryImpactResponse)
+def create_country_impact(
+    payload: IssueCountryImpactRequest,
+    request: Request,
+) -> IssueCountryImpactResponse:
+    trace_id = request.headers.get("x-chatbot-trace-id", "-")
+    request_id = request.headers.get("x-request-id", "-")
+    user_id = request.headers.get("x-user-id", "anonymous")
+    request_type = request.headers.get(
+        "x-ai-request-type",
+        "ISSUE_COUNTRY_IMPACT",
+    )
+    started_at = time.perf_counter()
+    logger.info(
+        "[issue-country-impact][%s] endpoint_received request_id=%s user_id=%s request_type=%s country=%s issue_title_length=%s",
+        trace_id,
+        request_id,
+        user_id,
+        request_type,
+        payload.country.code,
+        len(payload.issue_title),
+    )
+
+    try:
+        result = generate_issue_country_impact(payload, trace_id=trace_id)
+    except IssueCountryImpactServiceError as exc:
+        logger.warning(
+            "[issue-country-impact][%s] endpoint_failed request_id=%s user_id=%s request_type=%s total_ms=%.1f detail=%s",
+            trace_id,
+            request_id,
+            user_id,
+            request_type,
+            (time.perf_counter() - started_at) * 1000,
+            str(exc),
+        )
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception(
+            "[issue-country-impact][%s] endpoint_unexpected request_id=%s user_id=%s request_type=%s total_ms=%.1f",
+            trace_id,
+            request_id,
+            user_id,
+            request_type,
+            (time.perf_counter() - started_at) * 1000,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail=f"Unexpected country impact failure: {exc.__class__.__name__}",
+        ) from exc
+
+    logger.info(
+        "[issue-country-impact][%s] endpoint_completed request_id=%s user_id=%s request_type=%s total_ms=%.1f source=%s description_length=%s warnings=%s",
+        trace_id,
+        request_id,
+        user_id,
+        request_type,
+        (time.perf_counter() - started_at) * 1000,
+        result.source,
+        len(result.description),
         ",".join(result.warnings) or "-",
     )
     return result

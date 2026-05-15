@@ -656,6 +656,13 @@ export default function GlobeVisualization({
     ],
   );
 
+  const modelSelectedIssueId =
+    rightPanel.open && rightPanel.issueId ? rightPanel.issueId : selectedIssueId;
+  const modelSelectedSubIssueId =
+    rightPanel.open && rightPanel.subIssueId
+      ? rightPanel.subIssueId
+      : selectedSubIssueId;
+
   const {
     centerCountry,
     countryIssueByIso,
@@ -665,6 +672,7 @@ export default function GlobeVisualization({
     panelBackgroundKnowledge,
     panelIssueSummary,
     panelPersonalizedImpact,
+    panelRelatedCountryGenerationState,
     panelSummaryGenerationState,
     relatedCountries,
     relatedCountryCodes,
@@ -676,8 +684,8 @@ export default function GlobeVisualization({
     labelData,
     viewCenter,
     selectedCountry,
-    selectedIssueId,
-    selectedSubIssueId,
+    selectedIssueId: modelSelectedIssueId,
+    selectedSubIssueId: modelSelectedSubIssueId,
     getLocalizedCountryName,
   });
   useEffect(() => {
@@ -1390,6 +1398,7 @@ export default function GlobeVisualization({
       panelSummaryGenerationState={panelSummaryGenerationState}
       panelPersonalizedImpact={panelPersonalizedImpact}
       relatedCountries={relatedCountries}
+      relatedCountryGenerationState={panelRelatedCountryGenerationState}
       getLocalizedCountryName={getLocalizedCountryName}
       onCloseRightPanel={handleCloseRightPanel}
       onIssueSelect={handleIssueSelect}

@@ -19,7 +19,20 @@ import { surfaceWidth } from "@/lib/surface-size";
 type RelatedCountryInfo = {
   iso: string;
   name: string;
-  description: string;
+  description?: string | null;
+  role?: string;
+  score?: number;
+  evidenceArticleCount?: number;
+  sourceCount?: number;
+  evidenceType?: string;
+  articles?: {
+    id: string;
+    title: string;
+    url: string;
+    source?: string;
+    sourceName?: string;
+    publishedAt?: string | null;
+  }[];
 };
 
 type CountryIssueRightPanelProps = {
@@ -33,6 +46,7 @@ type CountryIssueRightPanelProps = {
   backgroundKnowledge: string;
   personalizedImpact: string;
   relatedCountries: RelatedCountryInfo[];
+  relatedCountryGenerationState?: IssueSummaryGenerationState;
   issueFeedStatus?: CountryIssueFeedStatus;
   summaryGenerationState?: IssueSummaryGenerationState;
   onClose: () => void;
@@ -72,6 +86,7 @@ const LEGACY_BACKGROUND_STAGE_PATTERN =
   /\s*\((기본 배경|발단|갈등\/문제 발생|상황 확대|최근 전개)\)\s*$/;
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SUMMARY_FALLBACK_TYPE_NORMAL = "NORMAL";
 
 function splitBackgroundKnowledgeBlocks(value: string): string[][] {
   const lines = value
@@ -179,151 +194,44 @@ function getApiError(error: unknown): { code?: string; message?: string } {
   }
 }
 
-function getBackgroundFallbackMessage(
-  summaryGenerationState: IssueSummaryGenerationState | undefined,
+function isFallbackSummaryStatus(
   summaryStatus: IssueSummaryStatusData | null | undefined,
 ) {
-  if (summaryGenerationState?.status === "loading") {
-    return "배경지식 생성을 요청했습니다. 잠시만 기다려 주세요.";
-  }
-
-  if (summaryGenerationState?.status === "failed") {
-    const code = summaryGenerationState.code ?? "";
-    const message = summaryGenerationState.message ?? "";
-
-    if (
-      code === "ISSUE_SUMMARY_SOURCE_NOT_FOUND" ||
-      code === "ISSUE_SUMMARY_RELEVANT_SOURCE_NOT_FOUND" ||
-      message.includes("근거 기사")
-    ) {
-      return "아직 배경지식을 쌓기엔 이슈 근거가 충분하지 않습니다.";
-    }
-
-    if (code.startsWith("AI-") || code.startsWith("HTTP-5")) {
-      return "AI 요약 서버 응답이 불안정해 배경지식 생성을 완료하지 못했습니다. 잠시 후 다시 확인해 주세요.";
-    }
-
-    return "배경지식 생성을 완료하지 못했습니다. 잠시 후 다시 확인해 주세요.";
-  }
-
-  const reason = summaryStatus?.failureReason ?? "";
-  if (summaryStatus?.status === "PROCESSING") {
-    return "배경지식 생성을 요청했습니다. 잠시만 기다려 주세요.";
-  }
-
-  if (
-    summaryStatus?.status === "FAILED" ||
-    summaryStatus?.status === "PENDING" ||
-    summaryStatus?.status === "SKIPPED"
-  ) {
-    if (
-      reason === "ISSUE_SUMMARY_SOURCE_NOT_FOUND" ||
-      summaryStatus.sourceArticleCount <= 0
-    ) {
-      return "아직 배경지식을 쌓기엔 이슈 근거가 충분하지 않습니다.";
-    }
-
-    if (reason === "ISSUE_SUMMARY_RELEVANT_SOURCE_NOT_FOUND") {
-      return "수집된 기사 중 이 이슈와 직접 연결되는 근거를 찾지 못해 배경지식을 만들지 못했습니다.";
-    }
-
-    if (reason.startsWith("AI-")) {
-      return "AI 요약 서버 응답이 불안정해 배경지식 생성을 완료하지 못했습니다. 잠시 후 다시 확인해 주세요.";
-    }
-
-    if (summaryStatus.status === "FAILED") {
-      return "배경지식 생성을 완료하지 못했습니다. 잠시 후 다시 확인해 주세요.";
-    }
-  }
-
-  return "배경지식을 준비 중입니다.";
-}
-
-function getArticleEmptyState(
-  summaryGenerationState: IssueSummaryGenerationState | undefined,
-  summaryStatus: IssueSummaryStatusData | null | undefined,
-  isSubIssue: boolean,
-) {
-  if (summaryGenerationState?.status === "loading") {
-    return {
-      title: "기사 근거를 정리하고 있습니다.",
-      message:
-        "요약 생성과 기사 관련성 검증이 완료되면 사용된 기사 목록이 표시됩니다.",
-    };
-  }
-
-  if (summaryGenerationState?.status === "failed") {
-    return getArticleEmptyStateFromReason(
-      summaryGenerationState.code ?? "",
-      summaryStatus,
-      isSubIssue,
-    );
-  }
-
-  return getArticleEmptyStateFromReason(
-    summaryStatus?.failureReason ?? "",
-    summaryStatus,
-    isSubIssue,
+  return Boolean(
+    summaryStatus?.fallbackType &&
+      summaryStatus.fallbackType !== SUMMARY_FALLBACK_TYPE_NORMAL,
   );
 }
 
-function getArticleEmptyStateFromReason(
-  reason: string,
+function isThinGeneratedSummary(value: string, issueTitle: string) {
+  const normalized = value.replace(/\s+/g, " ").trim();
+  const title = issueTitle.replace(/\s+/g, " ").trim();
+  if (!normalized || !title) {
+    return true;
+  }
+
+  return (
+    normalized === title ||
+    normalized.includes(`${title} 사안은 ${title}`) ||
+    normalized.includes(`${title}라는 내용`) ||
+    normalized.includes(`현재는 ${title}과 관련된 상황을 차분히 살펴볼 필요`)
+  );
+}
+
+function shouldShowSummarySpinner(
+  value: string,
+  issueTitle: string,
+  summaryGenerationState: IssueSummaryGenerationState | undefined,
   summaryStatus: IssueSummaryStatusData | null | undefined,
-  isSubIssue: boolean,
 ) {
-  if (
-    summaryStatus?.status === "UNSUPPORTED" ||
-    reason === "ISSUE_SUMMARY_UNSUPPORTED_ISSUE_TYPE"
-  ) {
-    return {
-      title: isSubIssue
-        ? "이 항목의 요약 상태를 확인할 수 없습니다."
-        : "요약 근거 생성을 지원하지 않습니다.",
-      message: "현재 이 항목은 자동 요약 생성 대상에 포함되지 않습니다.",
-    };
+  if (summaryGenerationState?.status === "loading") {
+    return true;
   }
-
-  if (
-    reason === "ISSUE_SUMMARY_SOURCE_NOT_FOUND" ||
-    (summaryStatus && summaryStatus.sourceArticleCount <= 0)
-  ) {
-    return {
-      title: "근거 기사 후보가 아직 부족합니다.",
-      message:
-        "이 이슈를 설명할 수 있는 기사 후보가 모이면 기사 목록이 표시됩니다.",
-    };
-  }
-
-  if (reason === "ISSUE_SUMMARY_RELEVANT_SOURCE_NOT_FOUND") {
-    return {
-      title: "직접 연결되는 근거를 찾지 못했습니다.",
-      message:
-        "수집된 기사 중 이 이슈와 직접 연결되는 기사만 요약 근거로 사용됩니다.",
-    };
-  }
-
-  if (reason.startsWith("AI-") || reason.startsWith("HTTP-5")) {
-    return {
-      title: "AI 요약 서버 응답이 불안정합니다.",
-      message: "잠시 후 다시 확인하면 기사 근거 정리가 완료될 수 있습니다.",
-    };
-  }
-
-  if (summaryStatus?.status === "FAILED") {
-    return {
-      title: "기사 근거를 정리하지 못했습니다.",
-      message:
-        summaryStatus.failureMessage ??
-        "요약 생성과 기사 관련성 검증을 다시 시도해야 합니다.",
-    };
-  }
-
-  return {
-    title: "검증된 요약 근거 기사가 없습니다.",
-    message:
-      "요약 생성과 기사 관련성 검증이 완료되면 사용된 기사 목록이 표시됩니다.",
-  };
+  return (
+    summaryGenerationState?.status === "failed" ||
+    isFallbackSummaryStatus(summaryStatus) ||
+    isThinGeneratedSummary(value, issueTitle)
+  );
 }
 
 function formatArticleDate(value: string | null | undefined) {
@@ -395,8 +303,9 @@ export default function CountryIssueRightPanel({
   selectedSubIssueId,
   issueSummary,
   backgroundKnowledge,
-  personalizedImpact,
+  personalizedImpact: _personalizedImpact,
   relatedCountries,
+  relatedCountryGenerationState,
   issueFeedStatus,
   summaryGenerationState,
   onClose,
@@ -429,20 +338,21 @@ export default function CountryIssueRightPanel({
   const selectedSummaryStatus = selectedSubIssue
     ? selectedSubIssue.summaryStatus
     : selectedIssue?.summaryStatus;
-  const articleEmptyState = useMemo(
-    () =>
-      getArticleEmptyState(
-        summaryGenerationState,
-        selectedSummaryStatus,
-        Boolean(selectedSubIssue),
-      ),
-    [selectedSubIssue, selectedSummaryStatus, summaryGenerationState],
+  const selectedIssueTitle = selectedSubIssue
+    ? selectedSubIssue.title
+    : (selectedIssue?.title ?? "");
+  const shouldDisplaySummarySpinner = shouldShowSummarySpinner(
+    issueSummary,
+    selectedIssueTitle,
+    summaryGenerationState,
+    selectedSummaryStatus,
   );
-
   const backgroundKnowledgeBlocks = useMemo(
     () =>
-      selectedSubIssue ? [] : parseBackgroundKnowledge(backgroundKnowledge),
-    [backgroundKnowledge, selectedSubIssue],
+      selectedSubIssue || isFallbackSummaryStatus(selectedSummaryStatus)
+        ? []
+        : parseBackgroundKnowledge(backgroundKnowledge),
+    [backgroundKnowledge, selectedSubIssue, selectedSummaryStatus],
   );
 
   const personalizedSummaryIssueId =
@@ -521,20 +431,8 @@ export default function CountryIssueRightPanel({
       return personalizedSummaryState.content;
     }
 
-    if (personalizedSummaryState.status === "loading") {
-      return "맞춤 요약을 불러오는 중입니다.";
-    }
-
-    if (personalizedSummaryState.status === "login-required") {
-      return "로그인 후 맞춤 요약을 확인할 수 있습니다.";
-    }
-
-    if (personalizedSummaryState.status === "onboarding-required") {
-      return "온보딩을 완료하면 관심사와 프로필에 맞춘 요약을 제공할 수 있습니다.";
-    }
-
-    return personalizedImpact;
-  }, [personalizedImpact, personalizedSummaryState]);
+    return "";
+  }, [personalizedSummaryState]);
 
   const issueModeSectionTitle = selectedSubIssue
     ? "서브이슈 분석 모드"
@@ -734,12 +632,10 @@ export default function CountryIssueRightPanel({
               </div>
             ) : (
               <div className="rounded-[1.15rem] border border-dashed border-indigo-200/30 px-4 py-8 text-center">
-                <p className="text-sm font-medium text-foreground">
-                  {articleEmptyState.title}
-                </p>
-                <p className="text-muted-foreground mt-1 text-xs">
-                  {articleEmptyState.message}
-                </p>
+                <div className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>요약에 사용된 기사를 정리하고 있습니다.</span>
+                </div>
               </div>
             )}
           </div>
@@ -905,9 +801,16 @@ export default function CountryIssueRightPanel({
             <h4 className="mt-1.5 text-base font-semibold text-foreground">
               {selectedSubIssue ? selectedSubIssue.title : selectedIssue.title}
             </h4>
-            <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
-              {issueSummary}
-            </p>
+            {shouldDisplaySummarySpinner ? (
+              <div className="text-muted-foreground mt-3 flex items-center gap-2 rounded-xl border border-indigo-200/15 bg-background/20 px-3 py-3 text-sm">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>이슈 요약을 정리하고 있습니다.</span>
+              </div>
+            ) : (
+              <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
+                {issueSummary}
+              </p>
+            )}
             <div className="mt-3 flex justify-end gap-2">
               <Button
                 onClick={handleRelatedVideoOpen}
@@ -939,11 +842,20 @@ export default function CountryIssueRightPanel({
                 : "2. 이슈와 연관 국가 뽑기"}
             </p>
             {relatedCountries.length === 0 ? (
-              <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
-                {selectedSubIssue
-                  ? "국가 간 연관관계 데이터를 준비 중입니다."
-                  : "연관 국가 데이터를 준비 중입니다."}
-              </p>
+              relatedCountryGenerationState?.status === "loading" ? (
+                <div className="mt-3 flex items-center gap-2 rounded-xl border border-indigo-200/15 bg-background/20 px-3 py-3 text-sm text-muted-foreground">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>
+                    {selectedSubIssue
+                      ? "서브이슈의 국가별 영향을 분석하고 있습니다."
+                      : "이슈의 국가별 영향을 분석하고 있습니다."}
+                  </span>
+                </div>
+              ) : (
+                <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
+                  이 이슈에서 별도로 표시할 연관 국가가 없어요.
+                </p>
+              )
             ) : (
               <div className="mt-2 space-y-2">
                 {relatedCountries.map((country) => (
@@ -951,15 +863,46 @@ export default function CountryIssueRightPanel({
                     key={country.iso}
                     className="rounded-xl bg-white/[0.02] px-3 py-2.5 backdrop-blur-xl"
                   >
-                    <p className="text-sm font-semibold text-foreground">
-                      {country.name} ({country.iso})
-                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-semibold text-foreground">
+                        {country.name} ({country.iso})
+                      </p>
+                    </div>
+                  {country.description?.trim() ? (
                     <p className="text-muted-foreground mt-1 text-xs leading-relaxed">
                       {country.description}
                     </p>
-                  </div>
-                ))}
-              </div>
+                  ) : (
+                    <div className="text-muted-foreground mt-2 flex items-center gap-2 text-xs">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <span>국가별 영향을 정리하고 있습니다.</span>
+                    </div>
+                  )}
+                  {country.articles && country.articles.length > 0 ? (
+                    <div className="mt-2 space-y-1.5">
+                      {country.articles.slice(0, 2).map((article) => (
+                        <a
+                          key={article.id}
+                          href={article.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="block rounded-lg border border-indigo-200/15 bg-background/20 px-2.5 py-2 text-xs transition hover:border-indigo-200/30 hover:bg-background/35"
+                        >
+                          <span className="line-clamp-1 font-medium text-foreground">
+                            {article.title}
+                          </span>
+                          <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                            {article.sourceName ??
+                              article.source ??
+                              "출처 미상"}
+                          </span>
+                        </a>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ))}
+            </div>
             )}
           </div>
 
@@ -967,12 +910,10 @@ export default function CountryIssueRightPanel({
             <div className={panelSectionClassName}>
               <p className={sectionLabelClassName}>3. 배경지식</p>
               {backgroundKnowledgeBlocks.length === 0 ? (
-                <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
-                  {getBackgroundFallbackMessage(
-                    summaryGenerationState,
-                    selectedSummaryStatus,
-                  )}
-                </p>
+                <div className="text-muted-foreground mt-3 flex items-center gap-2 rounded-xl border border-indigo-200/15 bg-background/20 px-3 py-3 text-sm">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>배경지식을 정리하고 있습니다.</span>
+                </div>
               ) : (
                 <div className="mt-3 space-y-3">
                   {backgroundKnowledgeBlocks.map((block, index) => (
@@ -1008,9 +949,17 @@ export default function CountryIssueRightPanel({
             <p className={sectionLabelClassName}>
               {selectedSubIssue ? "3. 개인화" : "4. 개인화"}
             </p>
-            <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
-              {displayedPersonalizedImpact}
-            </p>
+            {personalizedSummaryState.status === "ready" &&
+            displayedPersonalizedImpact ? (
+              <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
+                {displayedPersonalizedImpact}
+              </p>
+            ) : (
+              <div className="text-muted-foreground mt-3 flex items-center gap-2 text-sm">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>맞춤 요약을 정리하고 있습니다.</span>
+              </div>
+            )}
           </div>
         </div>
       )}

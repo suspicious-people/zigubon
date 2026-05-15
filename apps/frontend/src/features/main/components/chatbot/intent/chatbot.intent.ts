@@ -45,6 +45,7 @@ import {
 import { resolveWeatherDateRequest } from "@/features/weather/date-utils";
 import {
   GENERAL_QA_TRIGGER_REGEX,
+  ISSUE_CONTEXT_REFERENCE_REGEX,
   LIVE_OR_FINANCE_QA_REGEX,
   PERSONAL_ISSUE_REGEX,
   SCREEN_CONTEXT_REGEX,
@@ -84,6 +85,62 @@ function isContextualIssueVideoRequest(input: string) {
     /(이슈|문제|항목|사안|내용)/.test(input) &&
     /(관련|대한|영상|동영상|비디오|유튜브|youtube)/i.test(input)
   );
+}
+
+const ISSUE_PERSPECTIVE_REQUEST_REGEX =
+  /(반응|관점|시각|입장|대응|어떻게\s*(봐|보는|생각)|에서는|에선)/;
+
+const TARGET_PERSPECTIVE_COUNTRIES = [
+  { countryCode: "KOR", countryName: "대한민국", aliases: ["대한민국", "한국", "KOR"] },
+  { countryCode: "USA", countryName: "미국", aliases: ["미국", "USA", "US", "미국에서", "미국에서는"] },
+  { countryCode: "JPN", countryName: "일본", aliases: ["일본", "JPN", "일본에서", "일본에서는"] },
+  { countryCode: "SAU", countryName: "사우디아라비아", aliases: ["사우디", "사우디아라비아", "SAU"] },
+  { countryCode: "CHN", countryName: "중국", aliases: ["중국", "CHN", "중국에서", "중국에서는"] },
+  { countryCode: "TWN", countryName: "대만", aliases: ["대만", "TWN", "대만에서", "대만에서는"] },
+  { countryCode: "PRK", countryName: "북한", aliases: ["북한", "PRK", "DPRK"] },
+  { countryCode: "RUS", countryName: "러시아", aliases: ["러시아", "RUS"] },
+  { countryCode: "IRN", countryName: "이란", aliases: ["이란", "IRN"] },
+  { countryCode: "ISR", countryName: "이스라엘", aliases: ["이스라엘", "ISR"] },
+  { countryCode: "NLD", countryName: "네덜란드", aliases: ["네덜란드", "NLD"] },
+  { countryCode: "DEU", countryName: "독일", aliases: ["독일", "DEU"] },
+  { countryCode: "FRA", countryName: "프랑스", aliases: ["프랑스", "FRA"] },
+  { countryCode: "GBR", countryName: "영국", aliases: ["영국", "GBR", "UK"] },
+  { countryCode: "IND", countryName: "인도", aliases: ["인도", "IND"] },
+  { countryCode: "VNM", countryName: "베트남", aliases: ["베트남", "VNM"] },
+];
+
+function isIssuePerspectiveRequest(input: string) {
+  return ISSUE_PERSPECTIVE_REQUEST_REGEX.test(input);
+}
+
+function resolveTargetPerspectiveCountry(input: string) {
+  const compactInput = input.replace(/\s+/g, "").toLowerCase();
+  let bestMatch: (typeof TARGET_PERSPECTIVE_COUNTRIES)[number] | null = null;
+  let bestIndex = -1;
+  let bestHasPerspectiveMarker = false;
+
+  for (const country of TARGET_PERSPECTIVE_COUNTRIES) {
+    for (const alias of country.aliases) {
+      const normalizedAlias = alias.replace(/\s+/g, "").toLowerCase();
+      const index = compactInput.indexOf(normalizedAlias);
+      if (index < 0) {
+        continue;
+      }
+      const afterAlias = compactInput.slice(index + normalizedAlias.length);
+      const hasPerspectiveMarker = /^(에서는|에선|에서|은|는)/.test(afterAlias);
+      if (
+        !bestMatch ||
+        (hasPerspectiveMarker && !bestHasPerspectiveMarker) ||
+        (hasPerspectiveMarker === bestHasPerspectiveMarker && index > bestIndex)
+      ) {
+        bestMatch = country;
+        bestIndex = index;
+        bestHasPerspectiveMarker = hasPerspectiveMarker;
+      }
+    }
+  }
+
+  return bestMatch;
 }
 
 function isGenericIssueVideoLookupRequest(input: string) {
@@ -183,6 +240,49 @@ export function detectChatIntent(
     options,
     contextualCountry,
   );
+  const stateCountry = getCountryFromContext(
+    options.context?.selectedCountry?.countryId ?? options.activeCountryId,
+    options.countryCatalogById,
+  );
+  const stateIssue = getSelectedIssueFromContext(options, stateCountry);
+  const targetPerspectiveCountry = resolveTargetPerspectiveCountry(trimmedInput);
+
+  if (
+    targetPerspectiveCountry &&
+    stateCountry &&
+    stateIssue.issue &&
+    isIssuePerspectiveRequest(trimmedInput)
+  ) {
+    return {
+      type: "ISSUE_QA",
+      rawInput: trimmedInput,
+      country: stateCountry,
+      issue: stateIssue.issue,
+      issueNumber: stateIssue.issueNumber,
+      referenceType: "none",
+      requestedIssueName: null,
+      subIssue: getSelectedSubIssueFromContext(options, stateIssue.issue),
+      targetCountryCode: targetPerspectiveCountry.countryCode,
+      targetCountryName: targetPerspectiveCountry.countryName,
+    };
+  }
+
+  if (
+    contextualCountry &&
+    contextualIssue.issue &&
+    ISSUE_CONTEXT_REFERENCE_REGEX.test(trimmedInput)
+  ) {
+    return {
+      type: "ISSUE_QA",
+      rawInput: trimmedInput,
+      country: contextualCountry,
+      issue: contextualIssue.issue,
+      issueNumber: contextualIssue.issueNumber,
+      referenceType: "none",
+      requestedIssueName: null,
+      subIssue: getSelectedSubIssueFromContext(options, contextualIssue.issue),
+    };
+  }
 
   if (
     contextualCountry &&
@@ -338,6 +438,36 @@ export function detectChatIntent(
       unsupportedCountryNames,
       dateText: issueDateText,
     };
+  }
+
+  if (
+    hasMultipleResolvedCountries &&
+    targetPerspectiveCountry &&
+    isIssuePerspectiveRequest(trimmedInput)
+  ) {
+    const sourceCountry =
+      resolvedCountries.find(
+        (country) => country.countryId !== targetPerspectiveCountry.countryCode,
+      ) ?? resolvedCountries[0] ?? null;
+    const explicitReference = getExplicitIssueReference(trimmedInput);
+    const matchedIssue = sourceCountry
+      ? resolveIssueFromInput(trimmedInput, sourceCountry.issues)
+      : null;
+
+    if (sourceCountry && explicitReference.referenceType !== "none") {
+      return {
+        type: "ISSUE_QA",
+        rawInput: trimmedInput,
+        country: sourceCountry,
+        issue: matchedIssue?.issue ?? null,
+        issueNumber: explicitReference.issueNumber,
+        referenceType: explicitReference.referenceType,
+        requestedIssueName: explicitReference.requestedIssueName,
+        subIssue: getSelectedSubIssueFromContext(options, matchedIssue?.issue ?? null),
+        targetCountryCode: targetPerspectiveCountry.countryCode,
+        targetCountryName: targetPerspectiveCountry.countryName,
+      };
+    }
   }
 
   if (hasMultipleResolvedCountries) {

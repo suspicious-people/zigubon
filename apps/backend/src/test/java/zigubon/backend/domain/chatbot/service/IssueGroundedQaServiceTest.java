@@ -9,13 +9,17 @@ import static org.mockito.Mockito.when;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
+import zigubon.backend.domain.ai.dto.response.AiIssueCountryPerspectiveResponse;
 import zigubon.backend.domain.ai.dto.response.AiIssueRelatedVideosResponse;
 import zigubon.backend.domain.ai.service.AiGatewayService;
 import zigubon.backend.domain.chatbot.dto.request.ChatbotIssueQaRequest;
 import zigubon.backend.domain.chatbot.dto.response.ChatbotIssueQaResponse;
 import zigubon.backend.domain.chatbot.dto.response.ChatbotIssueRelatedVideosResponse;
+import zigubon.backend.domain.chatbot.repository.IssueCountryPerspectiveCacheRepository;
 import zigubon.backend.domain.issue.dto.response.ArticleSummaryResponse;
 import zigubon.backend.domain.issue.dto.response.CountryIssueFeedResponse;
 import zigubon.backend.domain.issue.dto.response.IssueFeedItemResponse;
@@ -29,14 +33,20 @@ class IssueGroundedQaServiceTest {
     CountryIssueFeedService.class
   );
   private final AiGatewayService aiGatewayService = Mockito.mock(AiGatewayService.class);
+  private final IssueCountryPerspectiveCacheRepository issueCountryPerspectiveCacheRepository =
+    Mockito.mock(IssueCountryPerspectiveCacheRepository.class);
   private final IssueGroundedQaService service = new IssueGroundedQaService(
     countryIssueFeedService,
-    aiGatewayService
+    aiGatewayService,
+    issueCountryPerspectiveCacheRepository
   );
 
   IssueGroundedQaServiceTest() {
     when(aiGatewayService.findIssueRelatedVideos(any(), any(), any(), any())).thenReturn(
       AiIssueRelatedVideosResponse.empty()
+    );
+    when(issueCountryPerspectiveCacheRepository.find(any(), any())).thenReturn(
+      Optional.empty()
     );
   }
 
@@ -56,6 +66,7 @@ class IssueGroundedQaServiceTest {
       "미국 재정 적자와 장기채 발행 확대가 수급 부담을 키우고 있습니다.",
       readySummaryStatus(),
       BigDecimal.TEN,
+      List.of(),
       List.of(source),
       List.of()
     );
@@ -100,6 +111,7 @@ class IssueGroundedQaServiceTest {
       "유가와 수출 변수가 시장 흐름에 영향을 주고 있습니다.",
       readySummaryStatus(),
       BigDecimal.TEN,
+      List.of(),
       List.of(source),
       List.of()
     );
@@ -164,6 +176,7 @@ class IssueGroundedQaServiceTest {
       "AI 서버 투자와 메모리 수요 확대가 한국 수출 지표를 끌어올리고 있습니다.",
       readySummaryStatus(),
       BigDecimal.TEN,
+      List.of(),
       List.of(source),
       List.of()
     );
@@ -214,6 +227,7 @@ class IssueGroundedQaServiceTest {
       "국채 금리 변동은 글로벌 자금 조달 비용과 위험 선호에 영향을 줍니다.",
       readySummaryStatus(),
       BigDecimal.ONE,
+      List.of(),
       List.of(subIssueSource)
     );
     IssueFeedItemResponse issue = new IssueFeedItemResponse(
@@ -223,6 +237,7 @@ class IssueGroundedQaServiceTest {
       "상위 이슈 배경",
       readySummaryStatus(),
       BigDecimal.TEN,
+      List.of(),
       List.of(issueSource),
       List.of(subIssue)
     );
@@ -246,6 +261,213 @@ class IssueGroundedQaServiceTest {
     assertThat(response.subIssueId()).isEqualTo("real-sub-issue-id");
     assertThat(response.answer()).contains("영향");
     assertThat(response.sources()).containsExactly(subIssueSource);
+  }
+
+  @Test
+  void routesCountryPerspectiveQuestionToAiGateway() {
+    UUID issueId = UUID.fromString("856ebf18-c6e9-4ce8-82cd-e1475505b64b");
+    ArticleSummaryResponse source = new ArticleSummaryResponse(
+      "article-1",
+      "삼성전자 투자 심리 변화",
+      "https://example.com/samsung",
+      "Example News",
+      OffsetDateTime.parse("2026-05-01T00:00:00Z")
+    );
+    IssueFeedItemResponse issue = new IssueFeedItemResponse(
+      issueId.toString(),
+      "개인 빚투 늘어 삼성전자 투자",
+      "개인투자자의 삼성전자 매수가 늘고 있습니다.",
+      "삼성전자는 글로벌 반도체 공급망과 연결돼 있습니다.",
+      readySummaryStatus(),
+      BigDecimal.TEN,
+      List.of(),
+      List.of(source),
+      List.of()
+    );
+    when(countryIssueFeedService.getCountryIssueFeed("KOR", null, null)).thenReturn(
+      new CountryIssueFeedResponse("KOR", null, List.of(issue))
+    );
+    when(
+      aiGatewayService.answerIssueCountryPerspective(any(), any(), any(), any())
+    ).thenReturn(
+      new AiIssueCountryPerspectiveResponse(
+        "미국에서는 AI 반도체 공급망과 삼성의 투자 여력을 함께 봅니다.",
+        "미국에서는 AI 반도체 공급망과 삼성의 투자 여력을 함께 봅니다.",
+        List.of(
+          new AiIssueCountryPerspectiveResponse.Source(
+            "US chip supply chain",
+            "https://example.com/us-chip",
+            "Example",
+            null,
+            "US chip supply chain context"
+          )
+        ),
+        "brave-search-country-perspective-v2",
+        "삼성전자 미국 반응"
+      )
+    );
+
+    ChatbotIssueQaResponse response = service.answerIssueQuestion(
+      new ChatbotIssueQaRequest(
+        "KOR",
+        "screen-issue-id",
+        issue.title(),
+        null,
+        null,
+        "USA",
+        "미국",
+        "이 이슈를 미국에서는 어떻게 보는지 궁금해",
+        null,
+        null
+      )
+    );
+
+    assertThat(response.answer()).contains("AI 반도체 공급망");
+    assertThat(response.sources()).hasSize(1);
+    assertThat(response.sources().get(0).url()).isEqualTo("https://example.com/us-chip");
+    assertThat(response.source()).isEqualTo("brave-search-country-perspective-v2");
+    verify(aiGatewayService).answerIssueCountryPerspective(any(), any(), any(), any());
+    verify(issueCountryPerspectiveCacheRepository).upsert(
+      any(),
+      any(),
+      any(),
+      any()
+    );
+  }
+
+  @Test
+  void returnsCachedCountryPerspectiveWithoutCallingAiGateway() {
+    UUID issueId = UUID.fromString("11111111-1111-1111-1111-111111111111");
+    ArticleSummaryResponse source = new ArticleSummaryResponse(
+      "article-1",
+      "삼성전자 투자 심리 변화",
+      "https://example.com/samsung",
+      "Example News",
+      OffsetDateTime.parse("2026-05-01T00:00:00Z")
+    );
+    IssueFeedItemResponse issue = new IssueFeedItemResponse(
+      issueId.toString(),
+      "개인 빚투 늘어 삼성전자 투자",
+      "개인투자자의 삼성전자 매수가 늘고 있습니다.",
+      "삼성전자는 글로벌 반도체 공급망과 연결돼 있습니다.",
+      readySummaryStatus(),
+      BigDecimal.TEN,
+      List.of(),
+      List.of(source),
+      List.of()
+    );
+    when(countryIssueFeedService.getCountryIssueFeed("KOR", null, null)).thenReturn(
+      new CountryIssueFeedResponse("KOR", null, List.of(issue))
+    );
+    when(issueCountryPerspectiveCacheRepository.find(issueId, "USA")).thenReturn(
+      Optional.of(
+        new IssueCountryPerspectiveCacheRepository.CachedPerspective(
+          issueId,
+          "USA",
+          "미국",
+          "캐시된 미국 반응입니다.",
+          "캐시된 미국 반응입니다.",
+          List.of(
+            new AiIssueCountryPerspectiveResponse.Source(
+              "Cached source",
+              "https://example.com/cached",
+              "Example",
+              null,
+              "Cached snippet"
+            )
+          ),
+          "brave-search-country-perspective-v2",
+          "cached query"
+        )
+      )
+    );
+
+    ChatbotIssueQaResponse response = service.answerIssueQuestion(
+      new ChatbotIssueQaRequest(
+        "KOR",
+        "screen-issue-id",
+        issue.title(),
+        null,
+        null,
+        "USA",
+        "미국",
+        "이 이슈를 미국에서는 어떻게 보는지 궁금해",
+        null,
+        null
+      )
+    );
+
+    assertThat(response.answer()).isEqualTo("캐시된 미국 반응입니다.");
+    assertThat(response.sources()).hasSize(1);
+    assertThat(response.source()).isEqualTo("brave-search-country-perspective-v2");
+    verify(aiGatewayService, never()).answerIssueCountryPerspective(
+      any(),
+      any(),
+      any(),
+      any()
+    );
+  }
+
+  @Test
+  void ignoresOldCountryPerspectiveCacheVersion() {
+    UUID issueId = UUID.fromString("22222222-2222-2222-2222-222222222222");
+    IssueFeedItemResponse issue = new IssueFeedItemResponse(
+      issueId.toString(),
+      "알힐랄 신임 단장, 감독 유지 이유 공개",
+      "알힐랄 단장이 감독 유지 이유를 설명했습니다.",
+      "사우디 프로축구 구단 운영 이슈입니다.",
+      readySummaryStatus(),
+      BigDecimal.TEN,
+      List.of(),
+      List.of(),
+      List.of()
+    );
+    when(countryIssueFeedService.getCountryIssueFeed("SAU", null, null)).thenReturn(
+      new CountryIssueFeedResponse("SAU", null, List.of(issue))
+    );
+    when(issueCountryPerspectiveCacheRepository.find(issueId, "USA")).thenReturn(
+      Optional.of(
+        new IssueCountryPerspectiveCacheRepository.CachedPerspective(
+          issueId,
+          "USA",
+          "미국",
+          "오래된 캐시 답변입니다.",
+          "오래된 캐시 답변입니다.",
+          List.of(),
+          "brave-search-country-perspective-v1",
+          "old query"
+        )
+      )
+    );
+    when(
+      aiGatewayService.answerIssueCountryPerspective(any(), any(), any(), any())
+    ).thenReturn(
+      new AiIssueCountryPerspectiveResponse(
+        "새로 생성한 답변입니다.",
+        "새로 생성한 답변입니다.",
+        List.of(),
+        "brave-search-country-perspective-v2",
+        "new query"
+      )
+    );
+
+    ChatbotIssueQaResponse response = service.answerIssueQuestion(
+      new ChatbotIssueQaRequest(
+        "SAU",
+        "screen-issue-id",
+        issue.title(),
+        null,
+        null,
+        "USA",
+        "미국",
+        "미국 반응 보기",
+        null,
+        null
+      )
+    );
+
+    assertThat(response.answer()).isEqualTo("새로 생성한 답변입니다.");
+    verify(aiGatewayService).answerIssueCountryPerspective(any(), any(), any(), any());
   }
 
   private IssueSummaryStatusResponse readySummaryStatus() {

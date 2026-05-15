@@ -17,8 +17,8 @@ public class DatabaseInitConfig {
   private static final Logger log = LoggerFactory.getLogger(DatabaseInitConfig.class);
   private static final String SCHEMA = "public";
   private static final String DEVELOPMENT_NEWS_SEED =
-    "db/seed/seed-news-runs120-121.sql";
-  private static final String DEVELOPMENT_NEWS_SEED_RUN_IDS = "120, 121";
+    "db/seed/seed-news-run166.sql";
+  private static final long DEVELOPMENT_NEWS_SEED_RUN_ID = 166L;
   private static final String DEVELOPMENT_NEWS_SEED_COMMENT_PREFIX =
     "-- development-seed-comment:";
 
@@ -86,16 +86,17 @@ public class DatabaseInitConfig {
       """
       SELECT COUNT(*)
       FROM pipeline_runs
-      WHERE id IN (120, 121)
+      WHERE id = ?
       """,
-      Long.class
+      Long.class,
+      DEVELOPMENT_NEWS_SEED_RUN_ID
     );
 
     log.info(
-      "Development news seed check: articles={}, seededRuns={}, seedRunIds={}",
+      "Development news seed check: articles={}, seededRuns={}, seedRunId={}",
       articleCount,
       seededRunCount,
-      DEVELOPMENT_NEWS_SEED_RUN_IDS
+      DEVELOPMENT_NEWS_SEED_RUN_ID
     );
 
     return articleCount == 0 && seededRunCount == 0;

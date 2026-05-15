@@ -3,6 +3,9 @@ import { requestBackend, requestBff } from "@/lib/api-client";
 import {
   CountryIssueFeedApiResponse,
   CountryIssueFeedQuery,
+  IssueDetailEnsureApiResponse,
+  IssueDetailEnsureRequest,
+  IssueRelatedCountriesApiResponse,
   IssueSummaryGenerationApiResponse,
   IssueDetail,
   PersonalizedIssueSummaryApiResponse,
@@ -57,6 +60,34 @@ export function fetchIssueSummaryGeneration(issueId: string) {
     `/issues/${issueId}/summary/generate`,
     {
       method: "POST",
+    },
+  );
+}
+
+export function fetchIssueDetailEnsure(
+  issueId: string,
+  body?: IssueDetailEnsureRequest,
+) {
+  return requestBff<IssueDetailEnsureApiResponse>(
+    `/issues/${issueId}/detail/ensure`,
+    {
+      method: "POST",
+      body: JSON.stringify(body ?? {}),
+    },
+  );
+}
+
+export function fetchIssueRelatedCountries(
+  issueId: string,
+  countryCode?: string | null,
+) {
+  return requestBff<IssueRelatedCountriesApiResponse>(
+    `/issues/${issueId}/related-countries/generate`,
+    {
+      method: "POST",
+      query: {
+        countryCode,
+      },
     },
   );
 }

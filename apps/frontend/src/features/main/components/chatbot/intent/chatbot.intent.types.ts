@@ -180,6 +180,8 @@ export type IssueQaIntent = BaseIntent & {
   referenceType: IssueReferenceType;
   requestedIssueName: string | null;
   subIssue: SubIssueData | null;
+  targetCountryCode?: string | null;
+  targetCountryName?: string | null;
 };
 
 export type WeatherQaIntent = BaseIntent & {

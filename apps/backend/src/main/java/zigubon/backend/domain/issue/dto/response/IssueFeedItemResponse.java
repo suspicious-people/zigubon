@@ -10,6 +10,7 @@ public record IssueFeedItemResponse(
   String background,
   IssueSummaryStatusResponse summaryStatus,
   BigDecimal hotScore,
+  List<IssueCountryResponse> relatedCountries,
   List<ArticleSummaryResponse> summaryArticles,
   List<SubIssueFeedItemResponse> subIssues
 ) {}

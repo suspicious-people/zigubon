@@ -530,6 +530,131 @@ public class CountryIssueFeedRepository {
     );
   }
 
+  public List<IssueCountryRow> findIssueCountries(
+    Collection<UUID> issueIds,
+    long excludedCountryId
+  ) {
+    if (issueIds.isEmpty()) {
+      return List.of();
+    }
+
+    String sql = """
+      SELECT
+        issue_countries.issue_id,
+        countries.iso3 AS country_code,
+        countries.name_ko AS country_name,
+        issue_countries.role,
+        issue_countries.score,
+        issue_countries.evidence_article_count,
+        issue_countries.source_count,
+        issue_countries.evidence_type,
+        issue_countries.reason
+      FROM issue_countries
+      JOIN countries ON countries.id = issue_countries.country_id
+      WHERE issue_countries.issue_id IN (:issueIds)
+        AND issue_countries.country_id <> :excludedCountryId
+      ORDER BY
+        issue_countries.issue_id,
+        CASE issue_countries.role
+          WHEN 'PRIMARY' THEN 0
+          WHEN 'AFFECTED' THEN 1
+          ELSE 2
+        END,
+        issue_countries.score DESC
+      """;
+
+    return jdbcTemplate.query(
+      sql,
+      new MapSqlParameterSource("issueIds", issueIds)
+        .addValue("excludedCountryId", excludedCountryId),
+      (rs, rowNum) -> new IssueCountryRow(
+        rs.getObject("issue_id", UUID.class),
+        rs.getString("country_code"),
+        rs.getString("country_name"),
+        rs.getString("role"),
+        rs.getBigDecimal("score"),
+        rs.getInt("evidence_article_count"),
+        rs.getInt("source_count"),
+        rs.getString("evidence_type"),
+        rs.getString("reason")
+      )
+    );
+  }
+
+  public List<IssueCountryArticleRow> findIssueCountryArticles(
+    Collection<UUID> issueIds
+  ) {
+    if (issueIds.isEmpty()) {
+      return List.of();
+    }
+
+    String sql = """
+      SELECT
+        issue_countries.issue_id,
+        countries.iso3 AS country_code,
+        articles.id,
+        articles.original_title,
+        articles.translated_title_ko,
+        articles.original_language,
+        COALESCE(articles.title_translation_status, 'PENDING') AS title_translation_status,
+        articles.url,
+        news_sources.name AS source_name,
+        articles.published_at,
+        article_countries.score AS country_score,
+        issue_summary_articles.source_rank
+      FROM issue_countries
+      JOIN countries ON countries.id = issue_countries.country_id
+      JOIN issue_summary_articles
+        ON issue_summary_articles.issue_id = issue_countries.issue_id
+      JOIN article_countries
+        ON article_countries.article_id = issue_summary_articles.article_id
+       AND article_countries.country_id = issue_countries.country_id
+      JOIN articles ON articles.id = issue_summary_articles.article_id
+      JOIN news_sources ON news_sources.id = articles.source_id
+      WHERE issue_countries.issue_id IN (:issueIds)
+      ORDER BY
+        issue_countries.issue_id,
+        countries.iso3,
+        article_countries.score DESC,
+        issue_summary_articles.source_rank,
+        articles.published_at DESC NULLS LAST
+      """;
+
+    return jdbcTemplate.query(
+      sql,
+      new MapSqlParameterSource("issueIds", issueIds),
+      (rs, rowNum) -> new IssueCountryArticleRow(
+        rs.getObject("issue_id", UUID.class),
+        rs.getString("country_code"),
+        toArticleRow(rs)
+      )
+    );
+  }
+
+  public void updateIssueCountryReason(
+    UUID issueId,
+    String countryCode,
+    String reason
+  ) {
+    String sql = """
+      UPDATE issue_countries
+      SET reason = :reason,
+          updated_at = NOW()
+      FROM countries
+      WHERE countries.id = issue_countries.country_id
+        AND issue_countries.issue_id = :issueId
+        AND countries.iso3 = :countryCode
+      """;
+
+    jdbcTemplate.update(
+      sql,
+      new MapSqlParameterSource()
+        .addValue(PARAM_ISSUE_ID, issueId)
+        .addValue("countryCode", countryCode)
+        .addValue("reason", reason)
+    );
+  }
+
   private Optional<PipelineRunRow> findPipelineRun(
     String sql,
     Map<String, ?> parameters
@@ -596,6 +721,24 @@ public class CountryIssueFeedRepository {
       Map.of(PARAM_ISSUE_ID, issueId),
       (rs, rowNum) -> rs.getString("keyword")
     );
+  }
+
+  public Optional<UUID> findParentIssueId(UUID issueId) {
+    String sql = """
+      SELECT parent_id
+      FROM issues
+      WHERE id = :issueId
+        AND parent_id IS NOT NULL
+      """;
+
+    return jdbcTemplate
+      .query(
+        sql,
+        Map.of(PARAM_ISSUE_ID, issueId),
+        (rs, rowNum) -> rs.getObject("parent_id", UUID.class)
+      )
+      .stream()
+      .findFirst();
   }
 
   public List<IssueSummarySourceArticleRow> findIssueSummarySourceArticles(
@@ -720,6 +863,7 @@ public class CountryIssueFeedRepository {
         background_ko,
         prompt_version,
         source_article_ids_hash,
+        COALESCE(fallback_type, 'NORMAL') AS fallback_type,
         failure_reason,
         updated_at
       FROM issue_summaries
@@ -736,8 +880,60 @@ public class CountryIssueFeedRepository {
           hasText(rs.getString(COLUMN_BACKGROUND_KO)),
           rs.getString("prompt_version"),
           rs.getString("source_article_ids_hash"),
+          rs.getString("fallback_type"),
           rs.getString("failure_reason"),
           getOffsetDateTime(rs, "updated_at")
+        )
+      )
+      .stream()
+      .findFirst();
+  }
+
+  public Optional<IssueSummaryDetailRow> findIssueSummaryDetail(UUID issueId) {
+    String sql = """
+      SELECT
+        issues.id,
+        issues.issue_type,
+        issue_summaries.summary_ko,
+        issue_summaries.background_ko,
+        COALESCE(issue_summaries.status, 'PENDING') AS status,
+        issue_summaries.prompt_version,
+        issue_summaries.model,
+        COALESCE(issue_summaries.fallback_type, 'NORMAL') AS fallback_type,
+        issue_summaries.failure_reason,
+        issue_summaries.failure_detail,
+        (
+          SELECT COUNT(*)
+          FROM issue_articles
+          WHERE issue_articles.issue_id = issues.id
+        ) AS source_article_count,
+        (
+          SELECT COUNT(*)
+          FROM issue_summary_articles
+          WHERE issue_summary_articles.issue_id = issues.id
+        ) AS used_article_count
+      FROM issues
+      LEFT JOIN issue_summaries ON issue_summaries.issue_id = issues.id
+      WHERE issues.id = :issueId
+      """;
+
+    return jdbcTemplate
+      .query(
+        sql,
+        Map.of(PARAM_ISSUE_ID, issueId),
+        (rs, rowNum) -> new IssueSummaryDetailRow(
+          rs.getObject("id", UUID.class),
+          rs.getString("issue_type"),
+          rs.getString(COLUMN_SUMMARY_KO),
+          rs.getString(COLUMN_BACKGROUND_KO),
+          rs.getString("status"),
+          rs.getString("prompt_version"),
+          rs.getString("model"),
+          rs.getString("fallback_type"),
+          rs.getString("failure_reason"),
+          rs.getString("failure_detail"),
+          rs.getInt("source_article_count"),
+          rs.getInt("used_article_count")
         )
       )
       .stream()
@@ -1307,6 +1503,24 @@ public class CountryIssueFeedRepository {
 
   public record SubIssueArticleRow(UUID subIssueId, ArticleRow article) {}
 
+  public record IssueCountryRow(
+    UUID issueId,
+    String countryCode,
+    String countryName,
+    String role,
+    BigDecimal score,
+    int evidenceArticleCount,
+    int sourceCount,
+    String evidenceType,
+    String reason
+  ) {}
+
+  public record IssueCountryArticleRow(
+    UUID issueId,
+    String countryCode,
+    ArticleRow article
+  ) {}
+
   public record IssueSummaryCandidateRow(
     UUID id,
     String issueType,
@@ -1319,8 +1533,45 @@ public class CountryIssueFeedRepository {
     boolean hasBackground,
     String promptVersion,
     String sourceArticleIdsHash,
+    String fallbackType,
     String failureReason,
     OffsetDateTime updatedAt
+  ) {
+    public IssueSummaryStateRow(
+      String status,
+      boolean hasSummary,
+      boolean hasBackground,
+      String promptVersion,
+      String sourceArticleIdsHash,
+      String failureReason,
+      OffsetDateTime updatedAt
+    ) {
+      this(
+        status,
+        hasSummary,
+        hasBackground,
+        promptVersion,
+        sourceArticleIdsHash,
+        "NORMAL",
+        failureReason,
+        updatedAt
+      );
+    }
+  }
+
+  public record IssueSummaryDetailRow(
+    UUID id,
+    String issueType,
+    String summary,
+    String background,
+    String status,
+    String promptVersion,
+    String model,
+    String fallbackType,
+    String failureReason,
+    String failureDetail,
+    int sourceArticleCount,
+    int usedArticleCount
   ) {}
 
   public record IssueSummaryTargetRow(

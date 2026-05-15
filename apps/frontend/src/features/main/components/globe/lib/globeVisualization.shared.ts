@@ -1,4 +1,5 @@
 import type { CountryFeature } from "@/features/main/components/globe/lib/globe.types";
+import type { ArticleItem } from "@/features/article/types";
 
 export type RenderPolygonFeature = CountryFeature & {
   properties: CountryFeature["properties"] & {
@@ -12,7 +13,13 @@ export type RenderPolygonFeature = CountryFeature & {
 export type RelatedCountryInfo = {
   iso: string;
   name: string;
-  description: string;
+  description?: string | null;
+  role?: string;
+  score?: number;
+  evidenceArticleCount?: number;
+  sourceCount?: number;
+  evidenceType?: string;
+  articles?: ArticleItem[];
 };
 
 type IssueRelationRule = {

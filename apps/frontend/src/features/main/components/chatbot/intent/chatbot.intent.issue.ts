@@ -180,6 +180,14 @@ export function extractUnsupportedCountryNamesFromIssueRequest(
     return [];
   }
 
+  if (
+    /^(지금|현재|방금)?\s*(보고\s*있는|보고\s*있던|보는|선택한|선택\s*중인|열어\s*둔|열려\s*있는)\s*$/.test(
+      subject,
+    )
+  ) {
+    return [];
+  }
+
   const subjectWithoutOrdinal = stripOrdinalText(subject).trim();
   const hasKnownCountry = resolvedCountries.length > 0;
   const hasCountryPossessive = /(의|나라|국가|관련|대한|에\s*대한)\s*$/.test(

@@ -949,6 +949,15 @@ export function useGlobeLabels({
     () =>
       baseDisplayLabels.map((label): LabelData => {
         if (!label.onClick) return label;
+        if (label.kind !== "countryTopIssue") {
+          return label;
+        }
+
+        return {
+          ...label,
+          onHoverStart: () => setLabelButtonHoverState(true),
+          onHoverEnd: () => setLabelButtonHoverState(false),
+        };
         if (label.kind === "countryTopIssue") {
           return {
             ...label,

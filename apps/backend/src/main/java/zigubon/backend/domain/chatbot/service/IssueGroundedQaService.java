@@ -1,15 +1,22 @@
 package zigubon.backend.domain.chatbot.service;
 
+import java.time.OffsetDateTime;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
 import org.springframework.stereotype.Service;
+import zigubon.backend.domain.ai.dto.request.AiIssueCountryPerspectiveRequest;
 import zigubon.backend.domain.ai.dto.request.AiIssueRelatedVideosRequest;
+import zigubon.backend.domain.ai.dto.response.AiIssueCountryPerspectiveResponse;
 import zigubon.backend.domain.ai.dto.response.AiIssueRelatedVideosResponse;
 import zigubon.backend.domain.ai.service.AiGatewayService;
 import zigubon.backend.domain.chatbot.dto.request.ChatbotIssueQaRequest;
 import zigubon.backend.domain.chatbot.dto.response.ChatbotIssueQaResponse;
 import zigubon.backend.domain.chatbot.dto.response.ChatbotIssueRelatedVideosResponse;
 import zigubon.backend.domain.chatbot.dto.response.ChatbotRelatedVideoResponse;
+import zigubon.backend.domain.chatbot.repository.IssueCountryPerspectiveCacheRepository;
 import zigubon.backend.domain.issue.dto.response.ArticleSummaryResponse;
 import zigubon.backend.domain.issue.dto.response.CountryIssueFeedResponse;
 import zigubon.backend.domain.issue.dto.response.IssueFeedItemResponse;
@@ -23,22 +30,71 @@ public class IssueGroundedQaService {
 
   private static final String RESPONSE_SOURCE = "issue-feed-grounded-v1";
   private static final String SUMMARY_NOT_READY_MESSAGE = "요약 정보가 아직 준비되지 않았습니다.";
+  private static final String COUNTRY_PERSPECTIVE_SOURCE =
+    "brave-search-country-perspective-v2";
+  private static final Map<String, TargetCountry> TARGET_COUNTRIES = Map.ofEntries(
+    Map.entry("KOR", new TargetCountry("KOR", "대한민국")),
+    Map.entry("USA", new TargetCountry("USA", "미국")),
+    Map.entry("JPN", new TargetCountry("JPN", "일본")),
+    Map.entry("SAU", new TargetCountry("SAU", "사우디아라비아")),
+    Map.entry("CHN", new TargetCountry("CHN", "중국")),
+    Map.entry("PRK", new TargetCountry("PRK", "북한")),
+    Map.entry("RUS", new TargetCountry("RUS", "러시아")),
+    Map.entry("IRN", new TargetCountry("IRN", "이란")),
+    Map.entry("ISR", new TargetCountry("ISR", "이스라엘")),
+    Map.entry("TWN", new TargetCountry("TWN", "대만")),
+    Map.entry("NLD", new TargetCountry("NLD", "네덜란드")),
+    Map.entry("DEU", new TargetCountry("DEU", "독일")),
+    Map.entry("FRA", new TargetCountry("FRA", "프랑스")),
+    Map.entry("GBR", new TargetCountry("GBR", "영국")),
+    Map.entry("IND", new TargetCountry("IND", "인도")),
+    Map.entry("VNM", new TargetCountry("VNM", "베트남"))
+  );
+  private static final Map<String, String> TARGET_COUNTRY_ALIASES = Map.ofEntries(
+    Map.entry("한국", "KOR"),
+    Map.entry("대한민국", "KOR"),
+    Map.entry("미국", "USA"),
+    Map.entry("일본", "JPN"),
+    Map.entry("사우디", "SAU"),
+    Map.entry("사우디아라비아", "SAU"),
+    Map.entry("중국", "CHN"),
+    Map.entry("북한", "PRK"),
+    Map.entry("러시아", "RUS"),
+    Map.entry("이란", "IRN"),
+    Map.entry("이스라엘", "ISR"),
+    Map.entry("대만", "TWN"),
+    Map.entry("네덜란드", "NLD"),
+    Map.entry("독일", "DEU"),
+    Map.entry("프랑스", "FRA"),
+    Map.entry("영국", "GBR"),
+    Map.entry("인도", "IND"),
+    Map.entry("베트남", "VNM")
+  );
 
   private final CountryIssueFeedService countryIssueFeedService;
   private final AiGatewayService aiGatewayService;
+  private final IssueCountryPerspectiveCacheRepository issueCountryPerspectiveCacheRepository;
 
   public IssueGroundedQaService(
     CountryIssueFeedService countryIssueFeedService,
-    AiGatewayService aiGatewayService
+    AiGatewayService aiGatewayService,
+    IssueCountryPerspectiveCacheRepository issueCountryPerspectiveCacheRepository
   ) {
     this.countryIssueFeedService = countryIssueFeedService;
     this.aiGatewayService = aiGatewayService;
+    this.issueCountryPerspectiveCacheRepository =
+      issueCountryPerspectiveCacheRepository;
   }
 
   public ChatbotIssueQaResponse answerIssueQuestion(ChatbotIssueQaRequest request) {
     IssueMatchContext context = resolveIssueMatchContext(request);
     MatchedIssue matched = context.matched();
     List<ArticleSummaryResponse> sources = resolveSources(matched);
+    TargetCountry targetCountry = resolveTargetCountry(request);
+
+    if (targetCountry != null && isCountryPerspectiveQuestion(request.question())) {
+      return buildCountryPerspectiveAnswer(context, request, matched, sources, targetCountry);
+    }
 
     return new ChatbotIssueQaResponse(
       context.countryCode(),
@@ -50,6 +106,113 @@ public class IssueGroundedQaService {
       sources,
       List.of(),
       RESPONSE_SOURCE
+    );
+  }
+
+  private ChatbotIssueQaResponse buildCountryPerspectiveAnswer(
+    IssueMatchContext context,
+    ChatbotIssueQaRequest request,
+    MatchedIssue matched,
+    List<ArticleSummaryResponse> sources,
+    TargetCountry targetCountry
+  ) {
+    String issueId = matched.subIssue() == null
+      ? matched.issue().id()
+      : matched.subIssue().id();
+    String issueTitle = matched.subIssue() == null
+      ? matched.issue().title()
+      : matched.subIssue().title();
+    String issueSummary = matched.subIssue() == null
+      ? matched.issue().summary()
+      : matched.subIssue().summary();
+    String issueBackground = matched.subIssue() == null
+      ? matched.issue().background()
+      : matched.subIssue().background();
+    UUID cacheIssueId = parseUuidOrNull(issueId);
+
+    if (cacheIssueId != null) {
+      var cached = issueCountryPerspectiveCacheRepository.find(
+        cacheIssueId,
+        targetCountry.code()
+      );
+      if (
+        cached.isPresent() && COUNTRY_PERSPECTIVE_SOURCE.equals(cached.get().source())
+      ) {
+        return buildCountryPerspectiveChatbotResponse(
+          context,
+          matched,
+          cached.get().answerText(),
+          cached.get().sources(),
+          cached.get().source()
+        );
+      }
+    }
+
+    AiIssueCountryPerspectiveResponse response = aiGatewayService.answerIssueCountryPerspective(
+      new AiIssueCountryPerspectiveRequest(
+        context.countryCode(),
+        issueId,
+        issueTitle,
+        issueSummary,
+        issueBackground,
+        new AiIssueCountryPerspectiveRequest.Country(
+          targetCountry.code(),
+          targetCountry.name()
+        ),
+        request.question(),
+        sources
+          .stream()
+          .limit(5)
+          .map(source ->
+            new AiIssueCountryPerspectiveRequest.Source(
+              source.title(),
+              source.url(),
+              source.sourceName(),
+              source.publishedAt()
+            )
+          )
+          .toList()
+      ),
+      null,
+      null,
+      null
+    );
+
+    if (cacheIssueId != null && isCacheableCountryPerspectiveResponse(response)) {
+      issueCountryPerspectiveCacheRepository.upsert(
+        cacheIssueId,
+        targetCountry.code(),
+        targetCountry.name(),
+        response
+      );
+    }
+
+    return buildCountryPerspectiveChatbotResponse(
+      context,
+      matched,
+      response.answerText(),
+      response.sources(),
+      response.source()
+    );
+  }
+
+  private ChatbotIssueQaResponse buildCountryPerspectiveChatbotResponse(
+    IssueMatchContext context,
+    MatchedIssue matched,
+    String answer,
+    List<AiIssueCountryPerspectiveResponse.Source> responseSources,
+    String source
+  ) {
+    return new ChatbotIssueQaResponse(
+      context.countryCode(),
+      matched.issue().id(),
+      matched.issue().title(),
+      matched.subIssue() == null ? null : matched.subIssue().id(),
+      matched.subIssue() == null ? null : matched.subIssue().title(),
+      answer,
+      mapPerspectiveSources(responseSources),
+      List.of(),
+      source
     );
   }
 
@@ -508,6 +671,125 @@ public class IssueGroundedQaService {
     return sources == null ? List.of() : sources;
   }
 
+  private TargetCountry resolveTargetCountry(ChatbotIssueQaRequest request) {
+    String code = normalizeCountryCode(request.targetCountryCode());
+    if (code != null && TARGET_COUNTRIES.containsKey(code)) {
+      TargetCountry configured = TARGET_COUNTRIES.get(code);
+      String name = defaultText(request.targetCountryName(), configured.name());
+      return new TargetCountry(configured.code(), name);
+    }
+
+    String name = request.targetCountryName();
+    if (name != null) {
+      TargetCountry fromName = resolveTargetCountryFromText(name);
+      if (fromName != null) {
+        return fromName;
+      }
+    }
+
+    return resolveTargetCountryFromText(request.question());
+  }
+
+  private TargetCountry resolveTargetCountryFromText(String value) {
+    if (value == null || value.isBlank()) {
+      return null;
+    }
+
+    String compact = value.replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
+    for (Map.Entry<String, String> entry : TARGET_COUNTRY_ALIASES.entrySet()) {
+      if (compact.contains(entry.getKey().toLowerCase(Locale.ROOT))) {
+        return TARGET_COUNTRIES.get(entry.getValue());
+      }
+    }
+
+    for (Map.Entry<String, TargetCountry> entry : TARGET_COUNTRIES.entrySet()) {
+      if (compact.contains(entry.getKey().toLowerCase(Locale.ROOT))) {
+        return entry.getValue();
+      }
+    }
+
+    return null;
+  }
+
+  private String normalizeCountryCode(String value) {
+    if (value == null || value.isBlank()) {
+      return null;
+    }
+    return value.trim().toUpperCase(Locale.ROOT);
+  }
+
+  private boolean isCountryPerspectiveQuestion(String question) {
+    String normalizedQuestion = normalizeForMatch(question);
+    return (
+      normalizedQuestion.contains("반응") ||
+      normalizedQuestion.contains("관점") ||
+      normalizedQuestion.contains("시각") ||
+      normalizedQuestion.contains("입장") ||
+      normalizedQuestion.contains("대응") ||
+      normalizedQuestion.contains("어떻게 보") ||
+      normalizedQuestion.contains("어떻게 생각") ||
+      normalizedQuestion.contains("에서는")
+    );
+  }
+
+  private List<ArticleSummaryResponse> mapPerspectiveSources(
+    List<AiIssueCountryPerspectiveResponse.Source> sources
+  ) {
+    if (sources == null) {
+      return List.of();
+    }
+
+    return sources
+      .stream()
+      .limit(5)
+      .map(source ->
+        new ArticleSummaryResponse(
+          source.url(),
+          source.title(),
+          source.url(),
+          source.sourceName(),
+          parseOffsetDateTime(source.publishedAt())
+        )
+      )
+      .toList();
+  }
+
+  private OffsetDateTime parseOffsetDateTime(String value) {
+    if (value == null || value.isBlank()) {
+      return null;
+    }
+
+    try {
+      return OffsetDateTime.parse(value);
+    } catch (RuntimeException ignored) {
+      return null;
+    }
+  }
+
+  private UUID parseUuidOrNull(String value) {
+    if (value == null || value.isBlank()) {
+      return null;
+    }
+
+    try {
+      return UUID.fromString(value);
+    } catch (IllegalArgumentException ignored) {
+      return null;
+    }
+  }
+
+  private boolean isCacheableCountryPerspectiveResponse(
+    AiIssueCountryPerspectiveResponse response
+  ) {
+    return (
+      response != null &&
+      response.answerText() != null &&
+      !response.answerText().isBlank() &&
+      response.sources() != null &&
+      !response.sources().isEmpty()
+    );
+  }
+
   private record MatchedIssue(
     IssueFeedItemResponse issue,
     SubIssueFeedItemResponse subIssue,
@@ -515,4 +797,6 @@ public class IssueGroundedQaService {
   ) {}
 
   private record IssueMatchContext(String countryCode, MatchedIssue matched) {}
+
+  private record TargetCountry(String code, String name) {}
 }

@@ -10,15 +10,15 @@ import type {
   IssueData,
   IssueSummaryGenerationState,
   LabelData,
+  RelatedCountryData,
   SubIssueData,
 } from "@/features/main/components/globe/lib/globe.types";
 import { mapCountryIssueFeedToCountryIssueData } from "@/features/main/components/globe/lib/globeVisualization.issues";
 import {
-  getIssueRelationContext,
-  getRelatedCountryCandidates,
   type RelatedCountryInfo,
 } from "@/features/main/components/globe/lib/globeVisualization.shared";
-import { fetchIssueSummaryGeneration } from "@/features/issue/api.client";
+import { fetchIssueDetailEnsure } from "@/features/issue/api.client";
+import type { RelatedCountryItem } from "@/features/issue/types";
 import { getCountryIssueFeed } from "@/features/issue/service";
 import { useIssueStore } from "@/store/issue-store";
 import { useUiStore } from "@/store/ui-store";
@@ -41,6 +41,7 @@ type CountryIssueRequestOptions = {
 const COUNTRY_ISSUE_CACHE_TTL_MS = 10 * 60 * 1000;
 const ANALYZING_PLACEHOLDER_TITLE = "이슈 분석 중";
 const PENDING_SUMMARY_TEXT = "요약 정보가 아직 준비되지 않았습니다.";
+const SUMMARY_FALLBACK_TYPE_NORMAL = "NORMAL";
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -91,6 +92,8 @@ function hasReadyStoredSummary(
   if (target.summaryStatus) {
     return (
       target.summaryStatus.status === "READY" &&
+      (!target.summaryStatus.fallbackType ||
+        target.summaryStatus.fallbackType === SUMMARY_FALLBACK_TYPE_NORMAL) &&
       (!requiresBackground || Boolean(target.background?.trim()))
     );
   }
@@ -180,6 +183,38 @@ function resolveSelectedIssue(
   );
 }
 
+function mapApiRelatedCountry(
+  country: RelatedCountryData,
+): RelatedCountryInfo {
+  return {
+    iso: country.countryCode,
+    name: country.countryName,
+    description: country.description?.trim() || null,
+    role: country.role,
+    score: country.score,
+    evidenceArticleCount: country.evidenceArticleCount,
+    sourceCount: country.sourceCount,
+    evidenceType: country.evidenceType,
+    articles: country.articles ?? [],
+  };
+}
+
+function mapRelatedCountryItem(
+  country: RelatedCountryItem,
+): RelatedCountryData {
+  return {
+    countryCode: country.countryCode,
+    countryName: country.countryName,
+    role: country.role,
+    score: country.score,
+    evidenceArticleCount: country.evidenceArticleCount,
+    sourceCount: country.sourceCount,
+    evidenceType: country.evidenceType,
+    description: country.description,
+    articles: country.articles ?? [],
+  };
+}
+
 export function useGlobeIssueModel({
   countries,
   labelData,
@@ -196,10 +231,16 @@ export function useGlobeIssueModel({
     useState(false);
   const isMountedRef = useRef(true);
   const requestedCountryCodeSetRef = useRef(new Set<string>());
-  const requestedSummaryIssueIdSetRef = useRef(new Set<string>());
+  const requestedDetailIssueIdSetRef = useRef(new Set<string>());
+  const completedRelatedCountriesKeySetRef = useRef(new Set<string>());
+  const completedSummaryEnsureKeySetRef = useRef(new Set<string>());
   const [
     issueSummaryGenerationStateByIssueId,
     setIssueSummaryGenerationStateByIssueId,
+  ] = useState<Record<string, IssueSummaryGenerationState>>({});
+  const [
+    relatedCountryGenerationStateByIssueId,
+    setRelatedCountryGenerationStateByIssueId,
   ] = useState<Record<string, IssueSummaryGenerationState>>({});
   const apiCountryIssueByIso = useIssueStore(
     (state) => state.countryIssueByIso,
@@ -454,64 +495,133 @@ export function useGlobeIssueModel({
   }, [selectedIssue, selectedSubIssueId]);
 
   useEffect(() => {
-    const summaryTarget = selectedSubIssue ?? selectedIssue;
+    const detailTarget = selectedSubIssue ?? selectedIssue;
     const requiresBackground = !selectedSubIssue;
+    const requestKey =
+      selectedCountryIso && detailTarget
+        ? `${selectedCountryIso}:${detailTarget.id}:${selectedDateTimeIso ?? "latest"}`
+        : "";
+    const needsSummary = detailTarget
+      ? shouldRequestIssueSummaryGeneration(detailTarget, requiresBackground) &&
+        !completedSummaryEnsureKeySetRef.current.has(requestKey)
+      : false;
+    const needsRelatedCountries = Boolean(
+      detailTarget &&
+        !completedRelatedCountriesKeySetRef.current.has(requestKey),
+    );
 
     if (
       !selectedCountryIso ||
-      !summaryTarget ||
-      !isUuid(summaryTarget.id) ||
-      !shouldRequestIssueSummaryGeneration(summaryTarget, requiresBackground)
+      !detailTarget ||
+      !isUuid(detailTarget.id) ||
+      (!needsSummary && !needsRelatedCountries)
     ) {
       return;
     }
 
-    const requestKey = `${selectedCountryIso}:${summaryTarget.id}:${selectedDateTimeIso ?? "latest"}`;
-    if (requestedSummaryIssueIdSetRef.current.has(requestKey)) {
+    if (requestedDetailIssueIdSetRef.current.has(requestKey)) {
       return;
     }
 
-    requestedSummaryIssueIdSetRef.current.add(requestKey);
-    setIssueSummaryGenerationStateByIssueId((previousState) => ({
-      ...previousState,
-      [summaryTarget.id]: { status: "loading" },
-    }));
+    requestedDetailIssueIdSetRef.current.add(requestKey);
+    if (needsSummary) {
+      setIssueSummaryGenerationStateByIssueId((previousState) => ({
+        ...previousState,
+        [detailTarget.id]: { status: "loading" },
+      }));
+    }
+    if (needsRelatedCountries) {
+      setRelatedCountryGenerationStateByIssueId((previousState) => ({
+        ...previousState,
+        [detailTarget.id]: { status: "loading" },
+      }));
+    }
 
-    fetchIssueSummaryGeneration(summaryTarget.id)
+    fetchIssueDetailEnsure(detailTarget.id, {
+      countryCode: selectedCountryIso,
+      sections: [
+        "SUMMARY",
+        "BACKGROUND",
+        "RELATED_COUNTRIES",
+      ],
+    })
       .then((response) => {
         if (!isMountedRef.current) return;
-        if (!response.success) {
-          setIssueSummaryGenerationStateByIssueId((previousState) => ({
-            ...previousState,
-            [summaryTarget.id]: {
-              status: "failed",
-              code: response.error?.code,
-              message: response.error?.message,
-            },
-          }));
+
+        if (!response.success || !response.data) {
+          const failedState = {
+            status: "failed" as const,
+            code: response.error?.code,
+            message: response.error?.message,
+          };
+          if (needsSummary) {
+            setIssueSummaryGenerationStateByIssueId((previousState) => ({
+              ...previousState,
+              [detailTarget.id]: failedState,
+            }));
+          }
+          if (needsRelatedCountries) {
+            setRelatedCountryGenerationStateByIssueId((previousState) => ({
+              ...previousState,
+              [detailTarget.id]: failedState,
+            }));
+          }
           return;
         }
 
-        setIssueSummaryGenerationStateByIssueId((previousState) => ({
-          ...previousState,
-          [summaryTarget.id]: { status: "idle" },
-        }));
+        const relatedCountries = response.data.relatedCountries.map(
+          mapRelatedCountryItem,
+        );
+        if (needsSummary) {
+          completedSummaryEnsureKeySetRef.current.add(requestKey);
+        }
+        completedRelatedCountriesKeySetRef.current.add(requestKey);
+        useIssueStore.getState().setIssueDetailData(
+          selectedCountryIso,
+          detailTarget.id,
+          {
+            summary: response.data.summary,
+            relatedCountries,
+          },
+        );
+
+        if (needsSummary) {
+          setIssueSummaryGenerationStateByIssueId((previousState) => ({
+            ...previousState,
+            [detailTarget.id]: { status: "idle" },
+          }));
+        }
+        if (needsRelatedCountries) {
+          setRelatedCountryGenerationStateByIssueId((previousState) => ({
+            ...previousState,
+            [detailTarget.id]: { status: "idle" },
+          }));
+        }
         requestCountryIssueFeed(selectedCountryIso, { force: true });
       })
       .catch((error) => {
         if (!isMountedRef.current) return;
         const apiError = parseApiError(error);
-        setIssueSummaryGenerationStateByIssueId((previousState) => ({
-          ...previousState,
-          [summaryTarget.id]: {
-            status: "failed",
-            code: apiError.code,
-            message: apiError.message,
-          },
-        }));
+        const failedState = {
+          status: "failed" as const,
+          code: apiError.code,
+          message: apiError.message,
+        };
+        if (needsSummary) {
+          setIssueSummaryGenerationStateByIssueId((previousState) => ({
+            ...previousState,
+            [detailTarget.id]: failedState,
+          }));
+        }
+        if (needsRelatedCountries) {
+          setRelatedCountryGenerationStateByIssueId((previousState) => ({
+            ...previousState,
+            [detailTarget.id]: failedState,
+          }));
+        }
       })
       .finally(() => {
-        requestedSummaryIssueIdSetRef.current.delete(requestKey);
+        requestedDetailIssueIdSetRef.current.delete(requestKey);
       });
   }, [
     requestCountryIssueFeed,
@@ -524,37 +634,43 @@ export function useGlobeIssueModel({
   const relatedCountries = useMemo<RelatedCountryInfo[]>(() => {
     if (!selectedCountry || !selectedIssue || !selectedIssueId) return [];
 
+    const relationTarget = selectedSubIssue ?? selectedIssue;
+    const requestKey =
+      selectedCountryIso && relationTarget
+        ? `${selectedCountryIso}:${relationTarget.id}:${selectedDateTimeIso ?? "latest"}`
+        : "";
+    if (
+      isUuid(relationTarget.id) &&
+      !completedRelatedCountriesKeySetRef.current.has(requestKey)
+    ) {
+      return [];
+    }
+
     const selectedCountryCode = selectedCountry.properties.ISO_A3;
-    const selectedCountryName = getLocalizedCountryName(selectedCountry);
-    const relationSubject = selectedSubIssue
-      ? `${selectedIssue.title} ${selectedSubIssue.title}`
-      : selectedIssue.title;
+    const apiRelatedCountries = selectedSubIssue
+      ? (selectedSubIssue.relatedCountries ?? [])
+      : (selectedIssue.relatedCountries ?? []);
     const availableCountryCodes = new Set(
       countries.map((country) => country.properties.ISO_A3),
     );
 
-    return getRelatedCountryCandidates(relationSubject)
-      .filter(
-        (iso) => iso !== selectedCountryCode && availableCountryCodes.has(iso),
-      )
-      .slice(0, 4)
-      .map((iso) => {
-        const name = countryNameByIso.get(iso) ?? iso;
-        const context = getIssueRelationContext(relationSubject);
-        const subjectTitle = selectedSubIssue
-          ? selectedSubIssue.title
-          : selectedIssue.title;
-        return {
-          iso,
-          name,
-          description: `${name}은(는) ${selectedCountryName}의 "${subjectTitle}" 흐름과 연결되는 ${context} 관점에서 함께 관찰해야 하는 국가입니다.`,
-        };
-      });
+    if (apiRelatedCountries.length > 0) {
+      return apiRelatedCountries
+        .filter(
+          (country) =>
+            country.countryCode !== selectedCountryCode &&
+            availableCountryCodes.has(country.countryCode),
+        )
+        .slice(0, 4)
+        .map(mapApiRelatedCountry);
+    }
+
+    return [];
   }, [
     countries,
-    countryNameByIso,
-    getLocalizedCountryName,
     selectedCountry,
+    selectedCountryIso,
+    selectedDateTimeIso,
     selectedIssue,
     selectedIssueId,
     selectedSubIssue,
@@ -567,11 +683,20 @@ export function useGlobeIssueModel({
 
   const panelIssueSummary = useMemo(() => {
     if (!selectedIssue) return "";
+    const summaryStatus = selectedSubIssue
+      ? selectedSubIssue.summaryStatus
+      : selectedIssue.summaryStatus;
+    if (
+      summaryStatus?.fallbackType &&
+      summaryStatus.fallbackType !== SUMMARY_FALLBACK_TYPE_NORMAL
+    ) {
+      return "";
+    }
     if (selectedSubIssue) {
       return (
         selectedSubIssue.summary ||
         selectedSubIssue.detail ||
-        `"${selectedIssue.title}" 이슈에서 "${selectedSubIssue.title}"의 핵심 흐름을 확인하고 있습니다.`
+        ""
       );
     }
     return selectedIssue.summary;
@@ -580,6 +705,12 @@ export function useGlobeIssueModel({
   const panelBackgroundKnowledge = useMemo(() => {
     if (!selectedIssue) return "";
     if (selectedSubIssue) {
+      return "";
+    }
+    if (
+      selectedIssue.summaryStatus?.fallbackType &&
+      selectedIssue.summaryStatus.fallbackType !== SUMMARY_FALLBACK_TYPE_NORMAL
+    ) {
       return "";
     }
     return selectedIssue.background ?? "";
@@ -598,13 +729,44 @@ export function useGlobeIssueModel({
       );
     }, [issueSummaryGenerationStateByIssueId, selectedIssue, selectedSubIssue]);
 
+  const panelRelatedCountryGenerationState =
+    useMemo<IssueSummaryGenerationState>(() => {
+      const relationTarget = selectedSubIssue ?? selectedIssue;
+      if (!relationTarget) {
+        return { status: "idle" };
+      }
+      const relationTargetId = relationTarget.id;
+      const storedState =
+        relatedCountryGenerationStateByIssueId[relationTargetId];
+      if (storedState) {
+        return storedState;
+      }
+      const requestKey =
+        selectedCountryIso && relationTarget
+          ? `${selectedCountryIso}:${relationTarget.id}:${selectedDateTimeIso ?? "latest"}`
+          : "";
+      if (
+        isUuid(relationTargetId) &&
+        !completedRelatedCountriesKeySetRef.current.has(requestKey)
+      ) {
+        return { status: "loading" };
+      }
+      return (
+        relatedCountryGenerationStateByIssueId[relationTargetId] ?? {
+          status: "idle",
+        }
+      );
+    }, [
+      relatedCountryGenerationStateByIssueId,
+      selectedCountryIso,
+      selectedDateTimeIso,
+      selectedIssue,
+      selectedSubIssue,
+    ]);
+
   const panelPersonalizedImpact = useMemo(() => {
-    if (!selectedIssue) return "";
-    if (selectedSubIssue) {
-      return `개인 관심사에서는 "${selectedSubIssue.title}"이 소비 물가, 일자리 안정성, 투자 변동성에 직접 영향을 줄 수 있습니다. 본인의 관심 산업·자산·직무와 연결된 영향을 우선순위로 점검하는 것이 좋습니다.`;
-    }
-    return `"${selectedIssue.title}"은 개인에게 생활비, 커리어 기회, 자산 가격 변동으로 체감될 수 있습니다. 사용자의 관심사(산업/투자/소비 패턴)에 맞춰 영향 경로를 분리해 보면 의사결정이 쉬워집니다.`;
-  }, [selectedIssue, selectedSubIssue]);
+    return "";
+  }, []);
 
   return {
     centerCountry,
@@ -616,6 +778,7 @@ export function useGlobeIssueModel({
     panelIssueSummary,
     panelSummaryGenerationState,
     panelPersonalizedImpact,
+    panelRelatedCountryGenerationState,
     relatedCountries,
     relatedCountryCodes,
     requestCountryIssueFeed,

@@ -14,11 +14,13 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import zigubon.backend.domain.ai.service.AiGatewayService;
 import zigubon.backend.domain.issue.dto.response.CountryIssueFeedResponse;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.ArticleRow;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.CountryRow;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueArticleRow;
+import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueCountryRow;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueRow;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.PipelineRunRow;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.SubIssueRow;
@@ -30,8 +32,14 @@ class CountryIssueFeedServiceTest {
   private final CountryIssueFeedRepository repository = mock(
     CountryIssueFeedRepository.class
   );
+  private final IssueCountryRelationService issueCountryRelationService = mock(
+    IssueCountryRelationService.class
+  );
+  private final AiGatewayService aiGatewayService = mock(AiGatewayService.class);
   private final CountryIssueFeedService service = new CountryIssueFeedService(
     repository,
+    issueCountryRelationService,
+    aiGatewayService,
     PROMPT_VERSION
   );
 
@@ -66,6 +74,22 @@ class CountryIssueFeedServiceTest {
       .thenReturn(List.of());
     when(repository.findIssueSummaryArticles(List.of(issueId))).thenReturn(List.of());
     when(repository.findSubIssueSummaryArticles(List.of())).thenReturn(List.of());
+    when(repository.findIssueCountries(List.of(issueId), 3L))
+      .thenReturn(
+        List.of(
+          new IssueCountryRow(
+            issueId,
+            "CHN",
+            "중국",
+            "PRIMARY",
+            BigDecimal.valueOf(91.2),
+            5,
+            3,
+            "MIXED",
+            "기사에서 중국이 직접 언급되며, 반도체 수출 규제 주제상 핵심 대상 국가로 판단됩니다."
+          )
+        )
+      );
 
     CountryIssueFeedResponse response = service.getCountryIssueFeed(
       "USA",
@@ -79,6 +103,9 @@ class CountryIssueFeedServiceTest {
     assertThat(response.issues())
       .extracting(issue -> issue.title())
       .containsExactly("미국 선거구 획정 논란");
+    assertThat(response.issues().getFirst().relatedCountries())
+      .extracting(country -> country.countryCode())
+      .containsExactly("CHN");
     verify(repository, never()).findLatestPipelineRun();
   }
 
@@ -445,7 +472,7 @@ class CountryIssueFeedServiceTest {
   }
 
   @Test
-  void summaryFallbackDoesNotExposeNonKoreanArticleTitles() {
+  void pendingSummaryDoesNotExposeGeneratedFallbackText() {
     UUID issueId = UUID.randomUUID();
     UUID firstArticleId = UUID.randomUUID();
     UUID secondArticleId = UUID.randomUUID();
@@ -509,16 +536,13 @@ class CountryIssueFeedServiceTest {
     );
 
     String summary = response.issues().getFirst().summary();
-    assertThat(summary)
-      .isEqualTo(
-        "\"인기 게임 '포피 플레이타임' 굿즈 신규 출시\" 이슈는 현재 주요하게 다뤄지는 사안이에요. 현재는 이 사안의 구체적인 전개와 영향을 차분히 살펴볼 필요가 있어요."
-      );
+    assertThat(summary).isEmpty();
     assertThat(summary).doesNotContain("『Poppy Playtime』");
     assertThat(summary).doesNotContain("ニトリ");
   }
 
   @Test
-  void summaryFallbackUsesTranslatedTitlesForForeignCountryArticles() {
+  void pendingSummaryDoesNotExposeArticleTitleFallback() {
     UUID issueId = UUID.randomUUID();
     UUID firstArticleId = UUID.randomUUID();
     UUID secondArticleId = UUID.randomUUID();
@@ -582,12 +606,13 @@ class CountryIssueFeedServiceTest {
     );
 
     String summary = response.issues().getFirst().summary();
-    assertThat(summary).contains("국제 유가 상승세");
-    assertThat(summary).contains("원유 수요 확대 전망");
+    assertThat(summary).isEmpty();
+    assertThat(summary).doesNotContain("국제 유가 상승세");
+    assertThat(summary).doesNotContain("원유 수요 확대 전망");
   }
 
   @Test
-  void summaryFallbackSkipsPendingArticleTitleTranslationPlaceholder() {
+  void pendingSummaryDoesNotExposePendingArticleTitleTranslationPlaceholder() {
     UUID issueId = UUID.randomUUID();
     UUID pendingArticleId = UUID.randomUUID();
     UUID translatedArticleId = UUID.randomUUID();
@@ -651,7 +676,8 @@ class CountryIssueFeedServiceTest {
     );
 
     String summary = response.issues().getFirst().summary();
-    assertThat(summary).contains("혼다 전동 어시스트 자전거 시스템 확대");
+    assertThat(summary).isEmpty();
+    assertThat(summary).doesNotContain("혼다 전동 어시스트 자전거 시스템 확대");
     assertThat(summary).doesNotContain("제목 번역 준비 중입니다.");
   }
 

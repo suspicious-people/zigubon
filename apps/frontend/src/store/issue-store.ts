@@ -1,6 +1,10 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
-import type { CountryIssueData } from "@/features/main/components/globe/lib/globe.types";
+import type {
+  CountryIssueData,
+  RelatedCountryData,
+} from "@/features/main/components/globe/lib/globe.types";
+import type { IssueDetailSummary } from "@/features/issue/types";
 
 export type CountryIssueRequestStatus =
   | "idle"
@@ -23,6 +27,19 @@ export type IssueState = {
     status?: CountryIssueRequestStatus,
     queryKey?: string,
   ) => void;
+  setIssueRelatedCountries: (
+    countryCode: string,
+    issueId: string,
+    relatedCountries: RelatedCountryData[],
+  ) => void;
+  setIssueDetailData: (
+    countryCode: string,
+    issueId: string,
+    detail: {
+      summary?: IssueDetailSummary | null;
+      relatedCountries?: RelatedCountryData[];
+    },
+  ) => void;
   clearIssueCache: () => void;
 };
 
@@ -43,6 +60,13 @@ export const initialIssueState = {
 
 function normalizeCountryCode(countryCode: string) {
   return countryCode.trim().toUpperCase();
+}
+
+function isNormalReadySummary(summary: IssueDetailSummary | null | undefined) {
+  return (
+    summary?.status === "READY" &&
+    (!summary.fallbackType || summary.fallbackType === "NORMAL")
+  );
 }
 
 export const useIssueStore = create<IssueState>()(
@@ -103,6 +127,129 @@ export const useIssueStore = create<IssueState>()(
           },
         }));
       },
+      setIssueRelatedCountries: (
+        countryCode,
+        issueId,
+        relatedCountries,
+      ) => {
+        const normalizedCountryCode = normalizeCountryCode(countryCode);
+        if (!normalizedCountryCode || !issueId) return;
+
+        set((state) => {
+          const countryIssueData =
+            state.countryIssueByIso[normalizedCountryCode];
+          if (!countryIssueData) return state;
+
+          return {
+            countryIssueByIso: {
+              ...state.countryIssueByIso,
+              [normalizedCountryCode]: {
+                ...countryIssueData,
+                issues: countryIssueData.issues.map((issue) => {
+                  if (issue.id === issueId) {
+                    return {
+                      ...issue,
+                      relatedCountries,
+                    };
+                  }
+
+                  return {
+                    ...issue,
+                    subIssues: issue.subIssues.map((subIssue) =>
+                      subIssue.id === issueId
+                        ? {
+                            ...subIssue,
+                            relatedCountries,
+                          }
+                        : subIssue,
+                    ),
+                  };
+                }),
+              },
+            },
+          };
+        });
+      },
+      setIssueDetailData: (countryCode, issueId, detail) => {
+        const normalizedCountryCode = normalizeCountryCode(countryCode);
+        if (!normalizedCountryCode || !issueId) return;
+
+        set((state) => {
+          const countryIssueData =
+            state.countryIssueByIso[normalizedCountryCode];
+          if (!countryIssueData) return state;
+
+          const applyDetailToIssue = <
+            T extends {
+              id: string;
+              summary?: string | null;
+              detail?: string | null;
+              background?: string;
+              summaryStatus?: CountryIssueData["issues"][number]["summaryStatus"];
+              relatedCountries?: RelatedCountryData[];
+            },
+          >(
+            issue: T,
+          ): T => {
+            if (issue.id !== issueId) {
+              return issue;
+            }
+
+            const summary = detail.summary;
+            const canDisplaySummary = isNormalReadySummary(summary);
+            const nextSummary = canDisplaySummary
+              ? summary?.summary?.trim() || ""
+              : "";
+            const nextBackground = canDisplaySummary
+              ? summary?.background?.trim() || ""
+              : "";
+
+            return {
+              ...issue,
+              ...(summary ? { summary: nextSummary } : {}),
+              ...("detail" in issue && nextSummary
+                ? { detail: nextSummary }
+                : "detail" in issue && summary
+                  ? { detail: nextSummary }
+                  : {}),
+              ...(summary ? { background: nextBackground } : {}),
+              ...(summary
+                ? {
+                    summaryStatus: {
+                      status: summary.status,
+                      fallbackType: summary.fallbackType ?? null,
+                      sourceArticleCount: summary.sourceArticleCount,
+                      usedArticleCount: summary.usedArticleCount,
+                    },
+                  }
+                : {}),
+              ...(detail.relatedCountries
+                ? { relatedCountries: detail.relatedCountries }
+                : {}),
+            };
+          };
+
+          return {
+            countryIssueByIso: {
+              ...state.countryIssueByIso,
+              [normalizedCountryCode]: {
+                ...countryIssueData,
+                issues: countryIssueData.issues.map((issue) => {
+                  const nextIssue = applyDetailToIssue(issue);
+                  if (nextIssue.id === issueId) {
+                    return nextIssue;
+                  }
+
+                  return {
+                    ...nextIssue,
+                    subIssues: nextIssue.subIssues.map(applyDetailToIssue),
+                  };
+                }),
+              },
+            },
+          };
+        });
+      },
       clearIssueCache: () =>
         set({
           countryIssueByIso: {},
@@ -113,7 +260,7 @@ export const useIssueStore = create<IssueState>()(
     }),
     {
       name: "earthprj-issue-store",
-      version: 3,
+      version: 4,
       storage: createJSONStorage(() => localStorage),
       migrate: (persistedState) => {
         const state = (persistedState ?? {}) as Partial<IssueState>;
