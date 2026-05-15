@@ -11,6 +11,7 @@ import type {
   CountryIssueData,
   IssueData,
 } from "@/features/main/components/globe/lib/globe.types";
+import { sortSummaryReadyItemsForPanel } from "@/features/main/components/globe/lib/summaryPresentation";
 
 type GlobeMiddleIssueListProps = {
   rightPanelWidthCss: string;
@@ -71,11 +72,21 @@ export function GlobeMiddleIssueList({
     () => selectedCountryIssue.issues.slice(0, 10),
     [selectedCountryIssue],
   );
-  const activeIssueId = selectedIssueId ?? issues[0]?.id ?? null;
+  const displayIssues = useMemo(
+    () => sortSummaryReadyItemsForPanel(issues),
+    [issues],
+  );
+  const issueDisplayRankById = useMemo(
+    () => new Map(issues.map((issue, index) => [issue.id, index + 1])),
+    [issues],
+  );
+  const activeIssueId = selectedIssueId ?? displayIssues[0]?.id ?? null;
   const activeIssue = useMemo(
     () =>
-      issues.find((issue) => issue.id === activeIssueId) ?? issues[0] ?? null,
-    [activeIssueId, issues],
+      issues.find((issue) => issue.id === activeIssueId) ??
+      displayIssues[0] ??
+      null,
+    [activeIssueId, displayIssues, issues],
   );
   const shouldShowSubIssueList = Boolean(selectedSubIssueId && activeIssue);
 
@@ -172,101 +183,105 @@ export function GlobeMiddleIssueList({
   const renderFloatingSubIssueList = (
     issue: IssueData,
     showBackButton: boolean,
-  ) => (
-    <>
-      <button
-        type="button"
-        className="relative isolate z-10 mb-4 inline-flex h-8 w-10 items-center justify-center rounded-full border border-cyan-100/12 text-cyan-50/82 outline-none transition-all duration-200 before:absolute before:inset-0 before:-z-10 before:rounded-full before:bg-[linear-gradient(135deg,rgba(103,232,249,0.18),rgba(56,189,248,0.045)_46%,rgba(15,23,42,0.2))] before:shadow-[0_0_18px_rgba(34,211,238,0.12)] hover:border-cyan-100/28 hover:text-cyan-50 hover:before:bg-[linear-gradient(135deg,rgba(103,232,249,0.25),rgba(56,189,248,0.07)_46%,rgba(15,23,42,0.24))] focus-visible:ring-2 focus-visible:ring-cyan-200/40"
-        aria-label="뒤로가기"
-        title="뒤로가기"
-        onClick={() => {
-          if (showBackButton && isDetailMode) {
-            onBackFromDetail();
-            return;
-          }
-          onReturnToTop10();
-        }}
-      >
-        <ArrowLeft className="h-3.5 w-3.5" />
-      </button>
-      <div className="relative z-10 px-1">
-        <p className="min-w-0 text-balance text-lg font-semibold leading-7 text-cyan-50 drop-shadow-[0_0_14px_rgba(103,232,249,0.35)]">
-          {issue.title}
-        </p>
-      </div>
-      <div
-        ref={floatingListRef}
-        className="relative z-10 mt-6 max-h-[54vh] cursor-grab overflow-y-auto px-1 active:cursor-grabbing [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-        onPointerDown={handleFloatingListPointerDown}
-        onPointerMove={handleFloatingListPointerMove}
-        onPointerUp={handleFloatingListPointerEnd}
-        onPointerCancel={handleFloatingListPointerEnd}
-      >
-        <div className="flex flex-col gap-5 py-2 pr-3">
-          {issue.subIssues.map((subIssue, index) => {
-            const isActive = subIssue.id === selectedSubIssueId;
-            const middleIndex = (issue.subIssues.length - 1) / 2;
-            const normalizedArc =
-              middleIndex === 0 ? 0 : (index - middleIndex) / middleIndex;
-            const arcDepth = 1 - Math.min(1, Math.abs(normalizedArc));
-            const arcOffset = Math.round(arcDepth * 42);
-            const activeOffset = isActive ? 10 : 0;
-            const arcScale = isActive ? 1.035 : 0.96 + arcDepth * 0.04;
+  ) => {
+    const displaySubIssues = sortSummaryReadyItemsForPanel(issue.subIssues);
 
-            return (
-              <button
-                key={subIssue.id}
-                ref={(node) => {
-                  if (node) {
-                    subIssueButtonRefs.current.set(subIssue.id, node);
-                    return;
-                  }
-                  subIssueButtonRefs.current.delete(subIssue.id);
-                }}
-                type="button"
-                onClick={() => {
-                  if (shouldIgnoreFloatingClick()) return;
-                  requestCenterFloatingSubIssue(subIssue.id);
-                  onSubIssueSelect(subIssue.id);
-                }}
-                className={`group relative flex w-full items-center gap-4 px-1 py-1 text-left transition-all duration-200 ${
-                  isActive ? "z-10" : "hover:z-10"
-                }`}
-                style={{
-                  transform: `translateX(${arcOffset + activeOffset}px) scale(${arcScale})`,
-                  transformOrigin: "left center",
-                }}
-              >
-                <span
-                  className={`h-px w-12 shrink-0 bg-gradient-to-r from-transparent transition-opacity ${
-                    isActive
-                      ? "via-cyan-100/90 to-cyan-100/10 opacity-100"
-                      : "via-cyan-100/35 to-cyan-100/5 opacity-70 group-hover:opacity-100"
-                  }`}
-                />
-                <span
-                  className={`min-w-0 flex-1 truncate text-base leading-6 transition-all ${
-                    isActive
-                      ? "font-semibold text-cyan-50 drop-shadow-[0_0_16px_rgba(103,232,249,0.48)]"
-                      : "text-cyan-50/76 drop-shadow-[0_0_10px_rgba(103,232,249,0.16)] group-hover:text-cyan-50 group-hover:drop-shadow-[0_0_14px_rgba(103,232,249,0.34)]"
-                  }`}
-                >
-                  {subIssue.title}
-                </span>
-                <span
-                  className={`h-px w-5 shrink-0 bg-gradient-to-r from-cyan-100/5 to-transparent transition-opacity ${
-                    isActive
-                      ? "opacity-90"
-                      : "opacity-35 group-hover:opacity-70"
-                  }`}
-                />
-              </button>
-            );
-          })}
+    return (
+      <>
+        <button
+          type="button"
+          className="relative isolate z-10 mb-4 inline-flex h-8 w-10 items-center justify-center rounded-full border border-cyan-100/12 text-cyan-50/82 outline-none transition-all duration-200 before:absolute before:inset-0 before:-z-10 before:rounded-full before:bg-[linear-gradient(135deg,rgba(103,232,249,0.18),rgba(56,189,248,0.045)_46%,rgba(15,23,42,0.2))] before:shadow-[0_0_18px_rgba(34,211,238,0.12)] hover:border-cyan-100/28 hover:text-cyan-50 hover:before:bg-[linear-gradient(135deg,rgba(103,232,249,0.25),rgba(56,189,248,0.07)_46%,rgba(15,23,42,0.24))] focus-visible:ring-2 focus-visible:ring-cyan-200/40"
+          aria-label="뒤로가기"
+          title="뒤로가기"
+          onClick={() => {
+            if (showBackButton && isDetailMode) {
+              onBackFromDetail();
+              return;
+            }
+            onReturnToTop10();
+          }}
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+        </button>
+        <div className="relative z-10 px-1">
+          <p className="min-w-0 text-balance text-lg font-semibold leading-7 text-cyan-50 drop-shadow-[0_0_14px_rgba(103,232,249,0.35)]">
+            {issue.title}
+          </p>
         </div>
-      </div>
-    </>
-  );
+        <div
+          ref={floatingListRef}
+          className="relative z-10 mt-6 max-h-[54vh] cursor-grab overflow-y-auto px-1 active:cursor-grabbing [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          onPointerDown={handleFloatingListPointerDown}
+          onPointerMove={handleFloatingListPointerMove}
+          onPointerUp={handleFloatingListPointerEnd}
+          onPointerCancel={handleFloatingListPointerEnd}
+        >
+          <div className="flex flex-col gap-5 py-2 pr-3">
+            {displaySubIssues.map((subIssue, index) => {
+              const isActive = subIssue.id === selectedSubIssueId;
+              const middleIndex = (displaySubIssues.length - 1) / 2;
+              const normalizedArc =
+                middleIndex === 0 ? 0 : (index - middleIndex) / middleIndex;
+              const arcDepth = 1 - Math.min(1, Math.abs(normalizedArc));
+              const arcOffset = Math.round(arcDepth * 42);
+              const activeOffset = isActive ? 10 : 0;
+              const arcScale = isActive ? 1.035 : 0.96 + arcDepth * 0.04;
+
+              return (
+                <button
+                  key={subIssue.id}
+                  ref={(node) => {
+                    if (node) {
+                      subIssueButtonRefs.current.set(subIssue.id, node);
+                      return;
+                    }
+                    subIssueButtonRefs.current.delete(subIssue.id);
+                  }}
+                  type="button"
+                  onClick={() => {
+                    if (shouldIgnoreFloatingClick()) return;
+                    requestCenterFloatingSubIssue(subIssue.id);
+                    onSubIssueSelect(subIssue.id);
+                  }}
+                  className={`group relative flex w-full items-center gap-4 px-1 py-1 text-left transition-all duration-200 ${
+                    isActive ? "z-10" : "hover:z-10"
+                  }`}
+                  style={{
+                    transform: `translateX(${arcOffset + activeOffset}px) scale(${arcScale})`,
+                    transformOrigin: "left center",
+                  }}
+                >
+                  <span
+                    className={`h-px w-12 shrink-0 bg-gradient-to-r from-transparent transition-opacity ${
+                      isActive
+                        ? "via-cyan-100/90 to-cyan-100/10 opacity-100"
+                        : "via-cyan-100/35 to-cyan-100/5 opacity-70 group-hover:opacity-100"
+                    }`}
+                  />
+                  <span
+                    className={`min-w-0 flex-1 truncate text-base leading-6 transition-all ${
+                      isActive
+                        ? "font-semibold text-cyan-50 drop-shadow-[0_0_16px_rgba(103,232,249,0.48)]"
+                        : "text-cyan-50/76 drop-shadow-[0_0_10px_rgba(103,232,249,0.16)] group-hover:text-cyan-50 group-hover:drop-shadow-[0_0_14px_rgba(103,232,249,0.34)]"
+                    }`}
+                  >
+                    {subIssue.title}
+                  </span>
+                  <span
+                    className={`h-px w-5 shrink-0 bg-gradient-to-r from-cyan-100/5 to-transparent transition-opacity ${
+                      isActive
+                        ? "opacity-90"
+                        : "opacity-35 group-hover:opacity-70"
+                    }`}
+                  />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </>
+    );
+  };
 
   return (
     <div
@@ -305,8 +320,10 @@ export function GlobeMiddleIssueList({
                 </p>
               ) : null}
             </div>
-            {issues.map((issue, index) => {
+            {displayIssues.map((issue, index) => {
               const isActive = issue.id === activeIssueId;
+              const displayRank =
+                issueDisplayRankById.get(issue.id) ?? index + 1;
               return (
                 <button
                   key={issue.id}
@@ -326,7 +343,7 @@ export function GlobeMiddleIssueList({
                           : "border-white/30 bg-white/10 text-white/80 group-hover:border-white/45 group-hover:text-white"
                       }`}
                     >
-                      {index + 1}
+                      {displayRank}
                     </span>
                     <span
                       className={`text-sm leading-5 ${

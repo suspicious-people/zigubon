@@ -1,16 +1,32 @@
-import { ArrowLeft, ExternalLink, Loader2, PlayCircle, X } from "lucide-react";
+import {
+  ArrowLeft,
+  ExternalLink,
+  FileText,
+  Loader2,
+  Newspaper,
+  PlayCircle,
+  Tags,
+  X,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/action/button";
 import { requestArticleTitleTranslation } from "@/features/article/api.client";
 import { fetchPersonalizedIssueSummary } from "@/features/issue/api.client";
 import { fetchIssueRelatedVideos } from "@/features/main/components/chatbot/ai/chatbot.qa.api";
 import type { ChatRelatedVideo } from "@/features/main/components/chatbot/core/chatbot.types";
+import { parseBackgroundKnowledge } from "@/features/main/components/globe/lib/backgroundKnowledgePresentation";
 import type {
   CountryIssueFeedStatus,
   IssueData,
   IssueSummaryGenerationState,
   IssueSummaryStatusData,
 } from "@/features/main/components/globe/lib/globe.types";
+import {
+  buildSummaryKeywordBadges,
+  getSummaryPreview,
+  getSummaryTypeLabel,
+  isDisplayableSummaryText,
+} from "@/features/main/components/globe/lib/summaryPresentation";
 import ArticleCard from "@/features/article/components/ArticleCard";
 import { useAuthStore } from "@/store/auth-store";
 import { useUiStore } from "@/store/ui-store";
@@ -53,12 +69,6 @@ type CountryIssueRightPanelProps = {
   onSubIssueSelect?: (subIssueId: string) => void;
 };
 
-type BackgroundKnowledgeBlock = {
-  title: string | null;
-  stage: string | null;
-  body: string;
-};
-
 type PersonalizedSummaryStatus =
   | "idle"
   | "loading"
@@ -80,88 +90,10 @@ type RelatedVideoState = {
   errorMessage: string | null;
 };
 
-const BACKGROUND_STAGE_PATTERN =
-  /\s[-–—]\s*(기본 배경|발단|갈등\/문제 발생|상황 확대|최근 전개)$/;
-const LEGACY_BACKGROUND_STAGE_PATTERN =
-  /\s*\((기본 배경|발단|갈등\/문제 발생|상황 확대|최근 전개)\)\s*$/;
+type SummaryViewState = "display" | "loading" | "empty" | "failed";
+
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SUMMARY_FALLBACK_TYPE_NORMAL = "NORMAL";
-
-function splitBackgroundKnowledgeBlocks(value: string): string[][] {
-  const lines = value
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
-
-  if (lines.length === 0) return [];
-
-  const blocks: string[][] = [];
-  let currentBlock: string[] = [];
-
-  for (const line of lines) {
-    if (BACKGROUND_STAGE_PATTERN.test(line) && currentBlock.length > 0) {
-      blocks.push(currentBlock);
-      currentBlock = [line];
-      continue;
-    }
-
-    currentBlock.push(line);
-  }
-
-  if (currentBlock.length > 0) {
-    blocks.push(currentBlock);
-  }
-
-  if (blocks.length === 1 && !BACKGROUND_STAGE_PATTERN.test(blocks[0][0])) {
-    return lines.length > 2
-      ? Array.from({ length: Math.ceil(lines.length / 2) }, (_, index) =>
-          lines.slice(index * 2, index * 2 + 2),
-        )
-      : blocks;
-  }
-
-  return blocks;
-}
-
-function normalizeBackgroundKnowledgeBlock(
-  lines: string[],
-): BackgroundKnowledgeBlock | null {
-  if (lines.length === 0) return null;
-
-  const titleMatch = lines[0].match(BACKGROUND_STAGE_PATTERN);
-  const title = titleMatch
-    ? lines[0].replace(BACKGROUND_STAGE_PATTERN, "")
-    : lines[0];
-  const legacyBody = lines.slice(1).join(" ");
-  const legacyStageMatch = legacyBody.match(LEGACY_BACKGROUND_STAGE_PATTERN);
-  const body = legacyStageMatch
-    ? legacyBody.replace(LEGACY_BACKGROUND_STAGE_PATTERN, "").trim()
-    : legacyBody;
-
-  if (lines.length === 1) {
-    return {
-      title: titleMatch ? title : null,
-      stage: titleMatch?.[1] ?? null,
-      body: titleMatch ? "" : lines[0],
-    };
-  }
-
-  return {
-    title,
-    stage: titleMatch?.[1] ?? legacyStageMatch?.[1] ?? null,
-    body,
-  };
-}
-
-function parseBackgroundKnowledge(value: string): BackgroundKnowledgeBlock[] {
-  const normalized = value.trim();
-  if (!normalized) return [];
-
-  return splitBackgroundKnowledgeBlocks(normalized)
-    .map(normalizeBackgroundKnowledgeBlock)
-    .filter((block): block is BackgroundKnowledgeBlock => block !== null);
-}
 
 function isUuid(value: string | null | undefined) {
   return Boolean(value && UUID_PATTERN.test(value));
@@ -194,13 +126,10 @@ function getApiError(error: unknown): { code?: string; message?: string } {
   }
 }
 
-function isFallbackSummaryStatus(
+function isEmptyFallbackSummaryStatus(
   summaryStatus: IssueSummaryStatusData | null | undefined,
 ) {
-  return Boolean(
-    summaryStatus?.fallbackType &&
-      summaryStatus.fallbackType !== SUMMARY_FALLBACK_TYPE_NORMAL,
-  );
+  return summaryStatus?.fallbackType === "EMPTY_FALLBACK";
 }
 
 function isThinGeneratedSummary(value: string, issueTitle: string) {
@@ -218,20 +147,143 @@ function isThinGeneratedSummary(value: string, issueTitle: string) {
   );
 }
 
-function shouldShowSummarySpinner(
-  value: string,
-  issueTitle: string,
+function getSummaryViewState(
+  summaryGenerationState: IssueSummaryGenerationState | undefined,
+  summaryStatus: IssueSummaryStatusData | null | undefined,
+  hasDisplayableSummary: boolean,
+): SummaryViewState {
+  const status = summaryStatus?.status?.toUpperCase() ?? null;
+  const fallbackType = summaryStatus?.fallbackType?.toUpperCase() ?? null;
+
+  if (
+    status === "READY" &&
+    fallbackType !== "EMPTY_FALLBACK" &&
+    hasDisplayableSummary
+  ) {
+    return "display";
+  }
+
+  if (
+    summaryGenerationState?.status === "loading" ||
+    status === "PENDING" ||
+    status === "PROCESSING"
+  ) {
+    return "loading";
+  }
+
+  if (fallbackType === "EMPTY_FALLBACK" || status === "SKIPPED") {
+    return "empty";
+  }
+
+  if (hasDisplayableSummary) {
+    return "display";
+  }
+
+  if (summaryGenerationState?.status === "failed" || status === "FAILED") {
+    return "failed";
+  }
+
+  return "loading";
+}
+
+function getSummaryStateTitle(viewState: SummaryViewState) {
+  if (viewState === "loading") return "요약 준비 중";
+  if (viewState === "empty") return "요약 근거 부족";
+  if (viewState === "failed") return "요약 확인 필요";
+  return "핵심 요약";
+}
+
+function getSummaryStateMessage(
+  viewState: SummaryViewState,
   summaryGenerationState: IssueSummaryGenerationState | undefined,
   summaryStatus: IssueSummaryStatusData | null | undefined,
 ) {
-  if (summaryGenerationState?.status === "loading") {
-    return true;
+  if (viewState === "loading") {
+    return summaryStatus?.displayMessage ?? "요약을 준비하고 있습니다.";
   }
-  return (
-    summaryGenerationState?.status === "failed" ||
-    isFallbackSummaryStatus(summaryStatus) ||
-    isThinGeneratedSummary(value, issueTitle)
+
+  if (viewState === "empty") {
+    if ((summaryStatus?.sourceArticleCount ?? 0) <= 0) {
+      return "관련 기사 근거가 모이면 요약 카드가 표시됩니다.";
+    }
+
+    return "현재 항목은 표시할 수 있는 요약 근거가 부족합니다.";
+  }
+
+  if (viewState === "failed") {
+    return (
+      summaryStatus?.failureMessage ??
+      summaryGenerationState?.message ??
+      "표시 가능한 요약이 아직 저장되지 않았습니다."
+    );
+  }
+
+  return "";
+}
+
+function getSummaryBadgeClassName(
+  summaryStatus: IssueSummaryStatusData | null | undefined,
+) {
+  const status = summaryStatus?.status?.toUpperCase() ?? null;
+  const fallbackType = summaryStatus?.fallbackType?.toUpperCase() ?? null;
+  const baseClassName =
+    "rounded-full border px-2.5 py-1 text-[11px] font-semibold";
+
+  if (fallbackType === "EMPTY_FALLBACK") {
+    return `${baseClassName} border-amber-200/30 bg-amber-300/10 text-amber-100`;
+  }
+
+  if (status === "READY" && fallbackType === "EXTRACTIVE_FALLBACK") {
+    return `${baseClassName} border-sky-200/30 bg-sky-300/10 text-sky-100`;
+  }
+
+  if (status === "READY") {
+    return `${baseClassName} border-emerald-200/30 bg-emerald-300/10 text-emerald-100`;
+  }
+
+  if (status === "PENDING" || status === "PROCESSING") {
+    return `${baseClassName} border-cyan-200/30 bg-cyan-300/10 text-cyan-100`;
+  }
+
+  if (status === "FAILED") {
+    return `${baseClassName} border-rose-200/30 bg-rose-300/10 text-rose-100`;
+  }
+
+  return `${baseClassName} border-indigo-200/30 bg-indigo-300/10 text-indigo-100`;
+}
+
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function renderHighlightedText(value: string, keywords: string[]) {
+  const activeKeywords = keywords
+    .filter((keyword) => keyword.length >= 2)
+    .sort((left, right) => right.length - left.length);
+
+  if (activeKeywords.length === 0) return value;
+
+  const matcher = new RegExp(
+    `(${activeKeywords.map(escapeRegExp).join("|")})`,
+    "gi",
   );
+
+  return value.split(matcher).map((part, index) => {
+    const isHighlighted = activeKeywords.some(
+      (keyword) => keyword.toLowerCase() === part.toLowerCase(),
+    );
+
+    if (!isHighlighted) return part;
+
+    return (
+      <mark
+        key={`${part}:${index}`}
+        className="rounded bg-amber-300/15 px-0.5 font-semibold text-amber-100"
+      >
+        {part}
+      </mark>
+    );
+  });
 }
 
 function formatArticleDate(value: string | null | undefined) {
@@ -341,15 +393,39 @@ export default function CountryIssueRightPanel({
   const selectedIssueTitle = selectedSubIssue
     ? selectedSubIssue.title
     : (selectedIssue?.title ?? "");
-  const shouldDisplaySummarySpinner = shouldShowSummarySpinner(
-    issueSummary,
-    selectedIssueTitle,
+  const summaryPreview = useMemo(
+    () => getSummaryPreview(issueSummary),
+    [issueSummary],
+  );
+  const summarySentences = summaryPreview.previewSentences;
+  const hasDisplayableSummary =
+    isDisplayableSummaryText(issueSummary) &&
+    summarySentences.length > 0 &&
+    !isThinGeneratedSummary(issueSummary, selectedIssueTitle);
+  const summaryViewState = getSummaryViewState(
+    summaryGenerationState,
+    selectedSummaryStatus,
+    hasDisplayableSummary,
+  );
+  const summaryTypeLabel = getSummaryTypeLabel(selectedSummaryStatus);
+  const summaryStateMessage = getSummaryStateMessage(
+    summaryViewState,
     summaryGenerationState,
     selectedSummaryStatus,
   );
+  const summaryKeywordBadges = useMemo(() => {
+    if (!selectedIssue) return [];
+
+    return buildSummaryKeywordBadges({
+      issueTitle: selectedSubIssue?.title ?? selectedIssue.title,
+      parentIssueTitle: selectedSubIssue ? selectedIssue.title : null,
+      countryName,
+      countryCode,
+    });
+  }, [countryCode, countryName, selectedIssue, selectedSubIssue]);
   const backgroundKnowledgeBlocks = useMemo(
     () =>
-      selectedSubIssue || isFallbackSummaryStatus(selectedSummaryStatus)
+      selectedSubIssue || isEmptyFallbackSummaryStatus(selectedSummaryStatus)
         ? []
         : parseBackgroundKnowledge(backgroundKnowledge),
     [backgroundKnowledge, selectedSubIssue, selectedSummaryStatus],
@@ -440,14 +516,17 @@ export default function CountryIssueRightPanel({
 
   const [isArticleListOpen, setIsArticleListOpen] = useState(false);
   const [isRelatedVideoListOpen, setIsRelatedVideoListOpen] = useState(false);
+  const [isSummaryDetailOpen, setIsSummaryDetailOpen] = useState(false);
   const [selectedVideoId, setSelectedVideoId] = useState<string | null>(null);
+  const [isBackgroundDetailOpen, setIsBackgroundDetailOpen] = useState(false);
   const relatedVideoScrollRef = useRef<HTMLDivElement | null>(null);
-  const [relatedVideoState, setRelatedVideoState] =
-    useState<RelatedVideoState>({
+  const [relatedVideoState, setRelatedVideoState] = useState<RelatedVideoState>(
+    {
       status: "idle",
       videos: [],
       errorMessage: null,
-    });
+    },
+  );
   const panelSectionClassName =
     "rounded-[1.15rem] bg-white/[0.04] p-4 shadow-[0_16px_40px_rgba(2,6,23,0.12)]";
   const sectionLabelClassName =
@@ -459,10 +538,15 @@ export default function CountryIssueRightPanel({
   const flagIconUrl = normalizedCountryIso2
     ? `/api/flags/${normalizedCountryIso2}.png?size=icon`
     : null;
+  const canShowBackgroundDetail = backgroundKnowledgeBlocks.some((block) =>
+    Boolean(block.body.trim()),
+  );
 
   useEffect(() => {
     setIsArticleListOpen(false);
     setIsRelatedVideoListOpen(false);
+    setIsSummaryDetailOpen(false);
+    setIsBackgroundDetailOpen(false);
     setSelectedVideoId(null);
     setRelatedVideoState({
       status: "idle",
@@ -473,7 +557,9 @@ export default function CountryIssueRightPanel({
 
   const selectedVideo = useMemo(
     () =>
-      relatedVideoState.videos.find((video) => video.videoId === selectedVideoId) ??
+      relatedVideoState.videos.find(
+        (video) => video.videoId === selectedVideoId,
+      ) ??
       relatedVideoState.videos[0] ??
       null,
     [relatedVideoState.videos, selectedVideoId],
@@ -485,7 +571,10 @@ export default function CountryIssueRightPanel({
     setIsArticleListOpen(false);
     setIsRelatedVideoListOpen(true);
 
-    if (relatedVideoState.status === "ready" && relatedVideoState.videos.length) {
+    if (
+      relatedVideoState.status === "ready" &&
+      relatedVideoState.videos.length
+    ) {
       return;
     }
 
@@ -801,16 +890,122 @@ export default function CountryIssueRightPanel({
             <h4 className="mt-1.5 text-base font-semibold text-foreground">
               {selectedSubIssue ? selectedSubIssue.title : selectedIssue.title}
             </h4>
-            {shouldDisplaySummarySpinner ? (
-              <div className="text-muted-foreground mt-3 flex items-center gap-2 rounded-xl border border-indigo-200/15 bg-background/20 px-3 py-3 text-sm">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                <span>이슈 요약을 정리하고 있습니다.</span>
+            <div className="mt-3 space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={getSummaryBadgeClassName(selectedSummaryStatus)}
+                >
+                  {summaryTypeLabel}
+                </span>
+                {selectedSummaryStatus?.status ? (
+                  <span className="rounded-full border border-border/60 bg-background/20 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
+                    {selectedSummaryStatus.status}
+                  </span>
+                ) : null}
               </div>
-            ) : (
-              <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
-                {issueSummary}
-              </p>
-            )}
+
+              {summaryViewState === "display" ? (
+                <>
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-cyan-100/85">
+                      <Newspaper className="h-3.5 w-3.5" />
+                      핵심 요약
+                    </div>
+                    <div className="space-y-2">
+                      {summarySentences.map((sentence, index) => (
+                        <div
+                          key={`${sentence}:${index}`}
+                          className="flex gap-3 rounded-xl border border-indigo-200/15 bg-background/18 px-3 py-2.5"
+                        >
+                          <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-cyan-100/25 bg-cyan-300/10 text-[11px] font-semibold text-cyan-100">
+                            {index + 1}
+                          </span>
+                          <p className="text-sm leading-6 text-muted-foreground">
+                            {renderHighlightedText(
+                              sentence,
+                              summaryKeywordBadges,
+                            )}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                    {summaryPreview.hasMore ? (
+                      <div className="flex justify-end">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          aria-expanded={isSummaryDetailOpen}
+                          onClick={() =>
+                            setIsSummaryDetailOpen((isOpen) => !isOpen)
+                          }
+                          className="border-cyan-100/20 bg-cyan-300/10 text-xs font-semibold text-cyan-50 shadow-none hover:bg-cyan-300/20 hover:text-cyan-50"
+                        >
+                          <FileText className="h-3.5 w-3.5" />
+                          {isSummaryDetailOpen
+                            ? "간단히 보기"
+                            : "이슈 상세보기"}
+                        </Button>
+                      </div>
+                    ) : null}
+                    {isSummaryDetailOpen ? (
+                      <div className="rounded-xl border border-indigo-200/15 bg-background/16 px-3 py-3">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-indigo-100/85">
+                          <FileText className="h-3.5 w-3.5" />
+                          전체 요약
+                        </div>
+                        <div className="mt-2 space-y-2">
+                          {summaryPreview.fullSentences.map(
+                            (sentence, index) => (
+                              <p
+                                key={`full:${sentence}:${index}`}
+                                className="text-sm leading-6 text-muted-foreground"
+                              >
+                                {renderHighlightedText(
+                                  sentence,
+                                  summaryKeywordBadges,
+                                )}
+                              </p>
+                            ),
+                          )}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  {summaryKeywordBadges.length > 0 ? (
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-sky-100/80">
+                        <Tags className="h-3.5 w-3.5" />
+                        주요 키워드
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {summaryKeywordBadges.map((keyword) => (
+                          <span
+                            key={keyword}
+                            className="rounded-full border border-sky-200/25 bg-sky-300/10 px-2.5 py-1 text-[11px] font-semibold text-sky-100"
+                          >
+                            {keyword}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                </>
+              ) : (
+                <div className="rounded-xl border border-dashed border-indigo-200/25 bg-background/15 px-3 py-4">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                    {summaryViewState === "loading" ? (
+                      <Loader2 className="h-4 w-4 animate-spin text-cyan-100" />
+                    ) : null}
+                    {getSummaryStateTitle(summaryViewState)}
+                  </div>
+                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                    {summaryStateMessage}
+                  </p>
+                </div>
+              )}
+            </div>
             <div className="mt-3 flex justify-end gap-2">
               <Button
                 onClick={handleRelatedVideoOpen}
@@ -824,7 +1019,9 @@ export default function CountryIssueRightPanel({
               <Button
                 onClick={() => {
                   setIsArticleListOpen(true);
-                  requestPendingArticleTitleTranslations(selectedSummaryArticles);
+                  requestPendingArticleTitleTranslations(
+                    selectedSummaryArticles,
+                  );
                 }}
                 variant="outline"
                 size="sm"
@@ -868,47 +1065,66 @@ export default function CountryIssueRightPanel({
                         {country.name} ({country.iso})
                       </p>
                     </div>
-                  {country.description?.trim() ? (
-                    <p className="text-muted-foreground mt-1 text-xs leading-relaxed">
-                      {country.description}
-                    </p>
-                  ) : (
-                    <div className="text-muted-foreground mt-2 flex items-center gap-2 text-xs">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>국가별 영향을 정리하고 있습니다.</span>
-                    </div>
-                  )}
-                  {country.articles && country.articles.length > 0 ? (
-                    <div className="mt-2 space-y-1.5">
-                      {country.articles.slice(0, 2).map((article) => (
-                        <a
-                          key={article.id}
-                          href={article.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="block rounded-lg border border-indigo-200/15 bg-background/20 px-2.5 py-2 text-xs transition hover:border-indigo-200/30 hover:bg-background/35"
-                        >
-                          <span className="line-clamp-1 font-medium text-foreground">
-                            {article.title}
-                          </span>
-                          <span className="mt-0.5 block text-[11px] text-muted-foreground">
-                            {article.sourceName ??
-                              article.source ??
-                              "출처 미상"}
-                          </span>
-                        </a>
-                      ))}
-                    </div>
-                  ) : null}
-                </div>
-              ))}
-            </div>
+                    {country.description?.trim() ? (
+                      <p className="text-muted-foreground mt-1 text-xs leading-relaxed">
+                        {country.description}
+                      </p>
+                    ) : (
+                      <div className="text-muted-foreground mt-2 flex items-center gap-2 text-xs">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span>국가별 영향을 정리하고 있습니다.</span>
+                      </div>
+                    )}
+                    {country.articles && country.articles.length > 0 ? (
+                      <div className="mt-2 space-y-1.5">
+                        {country.articles.slice(0, 2).map((article) => (
+                          <a
+                            key={article.id}
+                            href={article.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="block rounded-lg border border-indigo-200/15 bg-background/20 px-2.5 py-2 text-xs transition hover:border-indigo-200/30 hover:bg-background/35"
+                          >
+                            <span className="line-clamp-1 font-medium text-foreground">
+                              {article.title}
+                            </span>
+                            <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                              {article.sourceName ??
+                                article.source ??
+                                "출처 미상"}
+                            </span>
+                          </a>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
             )}
           </div>
 
           {!selectedSubIssue && (
             <div className={panelSectionClassName}>
-              <p className={sectionLabelClassName}>3. 배경지식</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className={sectionLabelClassName}>3. 배경지식</p>
+                {canShowBackgroundDetail ? (
+                  <Button
+                    type="button"
+                    onClick={() =>
+                      setIsBackgroundDetailOpen((isOpen) => !isOpen)
+                    }
+                    aria-expanded={isBackgroundDetailOpen}
+                    variant="outline"
+                    size="sm"
+                    className="h-8 border-border/70 bg-background/20 px-2.5 text-xs text-foreground shadow-none hover:bg-background/35 hover:text-foreground"
+                  >
+                    <FileText className="h-3.5 w-3.5" />
+                    {isBackgroundDetailOpen
+                      ? "배경지식 접기"
+                      : "배경지식 자세히 보기"}
+                  </Button>
+                ) : null}
+              </div>
               {backgroundKnowledgeBlocks.length === 0 ? (
                 <div className="text-muted-foreground mt-3 flex items-center gap-2 rounded-xl border border-indigo-200/15 bg-background/20 px-3 py-3 text-sm">
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -919,22 +1135,25 @@ export default function CountryIssueRightPanel({
                   {backgroundKnowledgeBlocks.map((block, index) => (
                     <section
                       key={`${block.title ?? block.body}:${index}`}
-                      className="space-y-1"
+                      className="rounded-xl border border-indigo-200/15 bg-background/14 px-3 py-3 transition"
                     >
-                      {block.title ? (
-                        <div className="flex flex-wrap items-center gap-2">
-                          <p className="text-sm font-semibold text-foreground">
-                            {block.title}
-                          </p>
-                          {block.stage ? (
-                            <span className="rounded-full border border-border/70 bg-background/25 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                              {block.stage}
-                            </span>
-                          ) : null}
-                        </div>
-                      ) : null}
-                      {block.body ? (
-                        <p className="text-muted-foreground text-sm leading-relaxed">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-cyan-100/25 bg-cyan-300/10 text-[11px] font-semibold text-cyan-100">
+                          {index + 1}
+                        </span>
+                        <p className="min-w-0 flex-1 text-sm font-semibold text-foreground">
+                          {block.title ??
+                            block.stage ??
+                            `배경지식 ${index + 1}`}
+                        </p>
+                        {block.stage ? (
+                          <span className="rounded-full border border-border/70 bg-background/25 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                            {block.stage}
+                          </span>
+                        ) : null}
+                      </div>
+                      {isBackgroundDetailOpen && block.body ? (
+                        <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
                           {block.body}
                         </p>
                       ) : null}

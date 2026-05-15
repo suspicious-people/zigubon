@@ -33,7 +33,7 @@ import zigubon.backend.global.exception.BusinessException;
 class IssueSummaryGenerationServiceTest {
 
   private static final int SOURCE_ARTICLE_LIMIT = 100;
-  private static final String PROMPT_VERSION = "news-summary-v9";
+  private static final String PROMPT_VERSION = "news-summary-v10";
 
   private final CountryIssueFeedRepository repository = mock(
     CountryIssueFeedRepository.class
@@ -167,6 +167,43 @@ class IssueSummaryGenerationServiceTest {
   }
 
   @Test
+  void ensureIssueSummarySkipsWithoutAiCallWhenSourceArticlesAreEmpty() {
+    UUID issueId = UUID.randomUUID();
+
+    when(repository.findIssueSummaryTarget(issueId))
+      .thenReturn(Optional.of(target(issueId)));
+    when(
+      repository.findCurrentIssueSummarySourceArticles(
+        issueId,
+        SOURCE_ARTICLE_LIMIT
+      )
+    )
+      .thenReturn(List.of());
+    when(repository.findIssueSummaryState(issueId)).thenReturn(Optional.empty());
+
+    IssueSummaryGenerationService.IssueSummaryEnsureResult result =
+      service.ensureIssueSummary(
+        issueId,
+        "request-empty-source",
+        "trace-empty-source",
+        null
+      );
+
+    assertThat(result.status()).isEqualTo("SKIPPED");
+    assertThat(result.reason()).isEqualTo("SOURCE_ARTICLES_NOT_FOUND");
+    assertThat(result.sourceArticleCount()).isZero();
+    assertThat(result.usedArticleCount()).isNull();
+    verify(repository)
+      .markIssueSummaryFailed(
+        eq(issueId),
+        eq("ISSUE_SUMMARY_SOURCE_NOT_FOUND"),
+        any()
+      );
+    verify(aiGatewayService, never())
+      .summarizeNewsIssue(any(AiNewsSummaryRequest.class), any(), any(), any());
+  }
+
+  @Test
   void ensureIssueSummaryRegeneratesReadySummaryWhenPromptVersionChanged() {
     UUID issueId = UUID.randomUUID();
     IssueSummarySourceArticleRow article = article(UUID.randomUUID(), "기존 기사");
@@ -230,7 +267,7 @@ class IssueSummaryGenerationServiceTest {
   }
 
   @Test
-  void ensureIssueSummaryRegeneratesReadyFallbackSummary() {
+  void ensureIssueSummarySkipsReadyExtractiveFallbackSummaryWhenSourceHashMatches() {
     UUID issueId = UUID.randomUUID();
     IssueSummarySourceArticleRow article = article(UUID.randomUUID(), "배우 인터뷰");
     IssueSummaryStateRow fallbackState = new IssueSummaryStateRow(
@@ -255,37 +292,169 @@ class IssueSummaryGenerationServiceTest {
       .thenReturn(List.of(article));
     when(repository.findIssueSummaryState(issueId))
       .thenReturn(Optional.of(fallbackState));
-    when(repository.findIssueKeywords(issueId)).thenReturn(List.of("배우"));
     when(
-      aiGatewayService.summarizeNewsIssue(
-        any(AiNewsSummaryRequest.class),
-        eq("request-fallback"),
-        eq("trace-fallback"),
-        isNull()
-      )
+      repository.existsIssueArticleChangedAfter(issueId, fallbackState.updatedAt())
     )
-      .thenReturn(
-        new AiNewsSummaryResponse(
-          issueId.toString(),
-          "ROOT",
-          "배우의 이미지 변신과 작품 활동을 다룬 이슈입니다.",
-          "작품 홍보와 대중 반응이 함께 다뤄지고 있습니다.",
-          PROMPT_VERSION,
-          "test-model",
-          List.of(article.id().toString()),
-          List.of()
-        )
-      );
+      .thenReturn(false);
 
     IssueSummaryGenerationService.IssueSummaryEnsureResult result =
       service.ensureIssueSummary(issueId, "request-fallback", "trace-fallback", null);
+
+    assertThat(result.status()).isEqualTo("SKIPPED");
+    assertThat(result.reason()).isEqualTo("READY_SUMMARY_SOURCE_UNCHANGED");
+    assertThat(result.usedArticleCount()).isNull();
+    verify(repository, never())
+      .findIssueSummaryArticleIds(issueId, SOURCE_ARTICLE_LIMIT);
+    verify(repository, never()).findIssueKeywords(issueId);
+    verify(aiGatewayService, never())
+      .summarizeNewsIssue(any(AiNewsSummaryRequest.class), any(), any(), any());
+  }
+
+  @Test
+  void ensureIssueSummaryDoesNotReuseEmptyFallbackSummary() {
+    UUID issueId = UUID.randomUUID();
+    IssueSummarySourceArticleRow article = article(UUID.randomUUID(), "근거 부족 기사");
+    IssueSummaryStateRow emptyFallbackState = new IssueSummaryStateRow(
+      "READY",
+      true,
+      true,
+      PROMPT_VERSION,
+      sourceArticleIdsHash(List.of(article.id())),
+      "EMPTY_FALLBACK",
+      null,
+      OffsetDateTime.parse("2026-05-07T12:00:00+09:00")
+    );
+    stubSummaryRegeneration(
+      issueId,
+      article,
+      "request-empty-reuse",
+      "trace-empty-reuse"
+    );
+
+    when(repository.findIssueSummaryTarget(issueId))
+      .thenReturn(Optional.of(target(issueId)));
+    when(
+      repository.findCurrentIssueSummarySourceArticles(
+        issueId,
+        SOURCE_ARTICLE_LIMIT
+      )
+    )
+      .thenReturn(List.of(article));
+    when(repository.findIssueSummaryState(issueId))
+      .thenReturn(Optional.of(emptyFallbackState));
+
+    IssueSummaryGenerationService.IssueSummaryEnsureResult result =
+      service.ensureIssueSummary(
+        issueId,
+        "request-empty-reuse",
+        "trace-empty-reuse",
+        null
+      );
 
     assertThat(result.status()).isEqualTo("GENERATED");
     verify(aiGatewayService)
       .summarizeNewsIssue(
         any(AiNewsSummaryRequest.class),
-        eq("request-fallback"),
-        eq("trace-fallback"),
+        eq("request-empty-reuse"),
+        eq("trace-empty-reuse"),
+        isNull()
+      );
+  }
+
+  @Test
+  void ensureIssueSummaryDoesNotReuseFailedSummaryWithoutStoredText() {
+    UUID issueId = UUID.randomUUID();
+    IssueSummarySourceArticleRow article = article(UUID.randomUUID(), "실패 후 재시도 기사");
+    IssueSummaryStateRow failedState = new IssueSummaryStateRow(
+      "FAILED",
+      false,
+      false,
+      PROMPT_VERSION,
+      sourceArticleIdsHash(List.of(article.id())),
+      null,
+      null,
+      OffsetDateTime.parse("2026-05-07T12:00:00+09:00")
+    );
+    stubSummaryRegeneration(issueId, article, "request-failed", "trace-failed");
+
+    when(repository.findIssueSummaryTarget(issueId))
+      .thenReturn(Optional.of(target(issueId)));
+    when(
+      repository.findCurrentIssueSummarySourceArticles(
+        issueId,
+        SOURCE_ARTICLE_LIMIT
+      )
+    )
+      .thenReturn(List.of(article));
+    when(repository.findIssueSummaryState(issueId)).thenReturn(Optional.of(failedState));
+
+    IssueSummaryGenerationService.IssueSummaryEnsureResult result =
+      service.ensureIssueSummary(issueId, "request-failed", "trace-failed", null);
+
+    assertThat(result.status()).isEqualTo("GENERATED");
+    verify(aiGatewayService)
+      .summarizeNewsIssue(
+        any(AiNewsSummaryRequest.class),
+        eq("request-failed"),
+        eq("trace-failed"),
+        isNull()
+      );
+  }
+
+  @Test
+  void ensureIssueSummaryDoesNotReuseRootExtractiveFallbackWithoutBackground() {
+    UUID issueId = UUID.randomUUID();
+    IssueSummarySourceArticleRow article = article(UUID.randomUUID(), "배경 없는 기사");
+    IssueSummaryStateRow summaryOnlyFallbackState = new IssueSummaryStateRow(
+      "READY",
+      true,
+      false,
+      PROMPT_VERSION,
+      sourceArticleIdsHash(List.of(article.id())),
+      "EXTRACTIVE_FALLBACK",
+      null,
+      OffsetDateTime.parse("2026-05-07T12:00:00+09:00")
+    );
+    stubSummaryRegeneration(
+      issueId,
+      article,
+      "request-fallback-no-bg",
+      "trace-fallback-no-bg"
+    );
+
+    when(repository.findIssueSummaryTarget(issueId))
+      .thenReturn(Optional.of(target(issueId)));
+    when(
+      repository.findCurrentIssueSummarySourceArticles(
+        issueId,
+        SOURCE_ARTICLE_LIMIT
+      )
+    )
+      .thenReturn(List.of(article));
+    when(repository.findIssueSummaryState(issueId))
+      .thenReturn(Optional.of(summaryOnlyFallbackState));
+    when(
+      repository.existsIssueArticleChangedAfter(
+        issueId,
+        summaryOnlyFallbackState.updatedAt()
+      )
+    )
+      .thenReturn(false);
+
+    IssueSummaryGenerationService.IssueSummaryEnsureResult result =
+      service.ensureIssueSummary(
+        issueId,
+        "request-fallback-no-bg",
+        "trace-fallback-no-bg",
+        null
+      );
+
+    assertThat(result.status()).isEqualTo("GENERATED");
+    verify(aiGatewayService)
+      .summarizeNewsIssue(
+        any(AiNewsSummaryRequest.class),
+        eq("request-fallback-no-bg"),
+        eq("trace-fallback-no-bg"),
         isNull()
       );
   }
@@ -423,6 +592,7 @@ class IssueSummaryGenerationServiceTest {
           "새 배경",
           PROMPT_VERSION,
           "test-model",
+          "EXTRACTIVE_FALLBACK",
           List.of(
             externalArticleId.toString(),
             firstArticle.id().toString(),
@@ -442,7 +612,8 @@ class IssueSummaryGenerationServiceTest {
 
     assertThat(response.sourceArticleCount()).isEqualTo(2);
     assertThat(response.usedArticleCount()).isEqualTo(1);
-    assertThat(response.fallbackType()).isEqualTo("NORMAL");
+    assertThat(response.status()).isEqualTo("READY");
+    assertThat(response.fallbackType()).isEqualTo("EXTRACTIVE_FALLBACK");
     verify(repository)
       .upsertIssueSummary(
         eq(issueId),
@@ -451,7 +622,7 @@ class IssueSummaryGenerationServiceTest {
         eq(PROMPT_VERSION),
         eq("test-model"),
         eq(sourceArticleIdsHash(List.of(firstArticle.id(), secondArticle.id()))),
-        eq("NORMAL")
+        eq("EXTRACTIVE_FALLBACK")
       );
     verify(repository).replaceIssueSummaryArticles(
       issueId,
@@ -460,7 +631,7 @@ class IssueSummaryGenerationServiceTest {
   }
 
   @Test
-  void generateIssueSummaryDoesNotCacheAiFallbackResponse() {
+  void generateIssueSummaryDoesNotCacheEmptyFallbackResponse() {
     UUID issueId = UUID.randomUUID();
     IssueSummarySourceArticleRow article = article(
       UUID.randomUUID(),
@@ -480,8 +651,8 @@ class IssueSummaryGenerationServiceTest {
     when(
       aiGatewayService.summarizeNewsIssue(
         any(AiNewsSummaryRequest.class),
-        eq("request-ai-fallback"),
-        eq("trace-ai-fallback"),
+        eq("request-empty-fallback"),
+        eq("trace-empty-fallback"),
         isNull()
       )
     )
@@ -493,7 +664,7 @@ class IssueSummaryGenerationServiceTest {
           "대체 배경",
           PROMPT_VERSION,
           "test-model",
-          "EXTRACTIVE_FALLBACK",
+          "EMPTY_FALLBACK",
           List.of(article.id().toString()),
           List.of("llm_fallback")
         )
@@ -502,8 +673,8 @@ class IssueSummaryGenerationServiceTest {
     assertThatThrownBy(() ->
         service.generateIssueSummary(
           issueId,
-          "request-ai-fallback",
-          "trace-ai-fallback",
+          "request-empty-fallback",
+          "trace-empty-fallback",
           null
         )
       )
@@ -652,6 +823,35 @@ class IssueSummaryGenerationServiceTest {
 
   private IssueSummaryTargetRow target(UUID issueId) {
     return target(issueId, "ROOT");
+  }
+
+  private void stubSummaryRegeneration(
+    UUID issueId,
+    IssueSummarySourceArticleRow article,
+    String requestId,
+    String traceId
+  ) {
+    when(repository.findIssueKeywords(issueId)).thenReturn(List.of("반도체"));
+    when(
+      aiGatewayService.summarizeNewsIssue(
+        any(AiNewsSummaryRequest.class),
+        eq(requestId),
+        eq(traceId),
+        isNull()
+      )
+    )
+      .thenReturn(
+        new AiNewsSummaryResponse(
+          issueId.toString(),
+          "ROOT",
+          "재생성된 요약",
+          "재생성된 배경",
+          PROMPT_VERSION,
+          "test-model",
+          List.of(article.id().toString()),
+          List.of()
+        )
+      );
   }
 
   private IssueSummaryTargetRow target(UUID issueId, String issueType) {

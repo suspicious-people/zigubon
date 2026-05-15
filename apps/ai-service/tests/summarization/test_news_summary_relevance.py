@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import replace
 
 from app.summarization import summarizer
@@ -63,6 +64,10 @@ def test_summarize_news_issue_uses_only_relevance_approved_articles(monkeypatch)
     assert "irrelevant_articles_removed" in result.warnings
 
 
+def test_news_summary_prompt_version_is_bumped_for_compressed_summary_rules():
+    assert summarizer.NEWS_SUMMARY_PROMPT_VERSION == "news-summary-v10"
+
+
 def test_summarize_news_issue_logs_generation_metrics(monkeypatch):
     _enable_llm(monkeypatch)
 
@@ -109,6 +114,94 @@ def test_summarize_news_issue_logs_generation_metrics(monkeypatch):
     assert "used_article_count=1" in metrics_log
     assert "fallback_type=NORMAL" in metrics_log
     assert "llm_call_count=2" in metrics_log
+    assert "repair_call_count=0" in metrics_log
+
+
+def test_summary_prompt_includes_compressed_card_summary_rules():
+    system_prompt = summarizer._build_system_prompt("ROOT")
+    schema = summarizer._news_summary_response_schema()
+    summary_description = schema["schema"]["properties"]["summary_ko"][
+        "description"
+    ]
+
+    assert "summary_ko는 2~3문장으로 작성" in system_prompt
+    assert "첫 문장은 35~45자 안팎" in system_prompt
+    assert "핵심 사건이나 쟁점" in system_prompt
+    assert "45~70자 안팎" in system_prompt
+    assert "세부 배경 설명을 길게 넣지 마세요" in system_prompt
+    assert "카드에서 빠르게 읽을 수 있는 짧은 요약" in system_prompt
+    assert "기사 개수, 수집 상태, 요약 실패, 근거 부족" in system_prompt
+    assert "입력에 없는 사실, 수치, 원인, 전망, 인물 평가" in system_prompt
+    assert "첫 문장은 35~45자 안팎" in summary_description
+    assert "45~70자 안팎" in summary_description
+
+
+def test_repair_prompt_preserves_compressed_summary_rules():
+    messages = summarizer._build_repair_messages(
+        _request(),
+        raw_output="not-json",
+        summary_text="",
+        background_text="",
+        reason="json_parse_failed",
+    )
+    system_prompt = messages[0]["content"]
+    user_payload = json.loads(messages[1]["content"])
+
+    assert user_payload["prompt_version"] == "news-summary-v10"
+    assert "summary_ko는 2~3문장으로 정리" in system_prompt
+    assert "첫 문장은 35~45자 안팎" in system_prompt
+    assert "45~70자 안팎" in system_prompt
+    assert "배경, 원인, 흐름 설명은 background_ko" in system_prompt
+    assert "background_ko는 정확히 3개의 배경 블록" in system_prompt
+
+
+def test_normal_summary_uses_one_llm_call_when_relevance_llm_is_disabled(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        summarizer,
+        "settings",
+        replace(
+            summarizer.settings,
+            llm_provider="openai",
+            gms_key="test-key",
+            news_summary_relevance_llm_enabled=False,
+        ),
+    )
+    summary_calls = 0
+    logged_messages: list[str] = []
+
+    def fail_relevance_completion(*args, **kwargs):
+        raise AssertionError("LLM relevance should stay disabled")
+
+    def fake_summary_completion(
+        request_payload: NewsSummaryRequest,
+        prompt_articles: list[summarizer.NewsSummaryArticlePayload],
+        trace_id: str | None = None,
+    ) -> dict[str, object]:
+        nonlocal summary_calls
+        summary_calls += 1
+        return _summary_response()
+
+    monkeypatch.setattr(
+        summarizer,
+        "_request_article_relevance_completion",
+        fail_relevance_completion,
+    )
+    monkeypatch.setattr(summarizer, "_request_chat_completion", fake_summary_completion)
+    monkeypatch.setattr(
+        summarizer.logger,
+        "info",
+        lambda message, *args: logged_messages.append(message % args),
+    )
+
+    result = summarize_news_issue(_request(), trace_id="test-normal-call-count")
+
+    assert summary_calls == 1
+    assert result.fallback_type == "NORMAL"
+    metrics_log = "\n".join(logged_messages)
+    assert "fallback_type=NORMAL" in metrics_log
+    assert "llm_call_count=1" in metrics_log
     assert "repair_call_count=0" in metrics_log
 
 
@@ -414,6 +507,258 @@ def test_summarize_news_issue_uses_extractive_fallback_when_llm_is_unavailable(
     assert "extractive_fallback" in result.warnings
 
 
+def test_root_issue_with_single_candidate_uses_extractive_fallback_without_llm(
+    monkeypatch,
+):
+    _enable_llm(monkeypatch)
+
+    def fail_relevance_completion(*args, **kwargs):
+        raise AssertionError("ROOT issue with one candidate should not run LLM relevance")
+
+    def fail_summary_completion(*args, **kwargs):
+        raise AssertionError("ROOT issue with one candidate should not run LLM summary")
+
+    def fail_repair(*args, **kwargs):
+        raise AssertionError("ROOT issue with one candidate should not run repair")
+
+    monkeypatch.setattr(
+        summarizer,
+        "_request_article_relevance_completion",
+        fail_relevance_completion,
+    )
+    monkeypatch.setattr(summarizer, "_request_chat_completion", fail_summary_completion)
+    monkeypatch.setattr(summarizer, "_repair_generated_summary", fail_repair)
+
+    result = summarize_news_issue(
+        _request_with_articles(1),
+        trace_id="test-root-single-candidate",
+    )
+
+    assert result.fallback_type == "EXTRACTIVE_FALLBACK"
+    assert result.used_article_ids == ["article-1"]
+    assert "empty_fallback" not in result.warnings
+    _assert_three_stage_background(result.background_ko)
+    assert "summary_candidate_below_llm_minimum" in result.warnings
+    assert "extractive_fallback" in result.warnings
+
+
+def test_extractive_fallback_prefers_content_and_keeps_background_displayable(
+    monkeypatch,
+):
+    _enable_llm(monkeypatch)
+    llm_call_count = {
+        "relevance": 0,
+        "summary": 0,
+        "repair": 0,
+    }
+
+    def fail_relevance_completion(*args, **kwargs):
+        llm_call_count["relevance"] += 1
+        raise AssertionError("single ROOT fallback should not run LLM relevance")
+
+    def fail_summary_completion(*args, **kwargs):
+        llm_call_count["summary"] += 1
+        raise AssertionError("single ROOT fallback should not run LLM summary")
+
+    def fail_repair(*args, **kwargs):
+        llm_call_count["repair"] += 1
+        raise AssertionError("single ROOT fallback should not run repair")
+
+    monkeypatch.setattr(
+        summarizer,
+        "_request_article_relevance_completion",
+        fail_relevance_completion,
+    )
+    monkeypatch.setattr(summarizer, "_request_chat_completion", fail_summary_completion)
+    monkeypatch.setattr(summarizer, "_repair_generated_summary", fail_repair)
+
+    request_payload = _custom_request(
+        [
+            {
+                "id": "article-1",
+                "title": "반도체 수출 제목만 반복",
+                "content": (
+                    "AI 서버 수요가 늘면서 한국 반도체 수출이 증가했다. "
+                    "AI 서버 수요가 늘면서 한국 반도체 수출이 증가했다. "
+                    "기업 실적 전망도 함께 다뤄졌다."
+                ),
+                "language": "ko",
+                "category": "economy",
+            }
+        ]
+    )
+
+    result = summarize_news_issue(
+        request_payload,
+        trace_id="test-fallback-content-first",
+    )
+
+    generated_text = f"{result.summary_ko}\n{result.background_ko}"
+    assert result.fallback_type == "EXTRACTIVE_FALLBACK"
+    assert "AI 서버 수요" in result.summary_ko
+    assert "기업 실적 전망" in result.summary_ko
+    assert result.summary_ko.count("AI 서버 수요") == 1
+    assert "반도체 수출 제목만 반복" not in result.summary_ko
+    assert not result.summary_ko.startswith("이 이슈는")
+    assert "관련 기사에서는" not in result.summary_ko
+    assert "현재는" not in result.summary_ko
+    assert "주요 내용은" not in result.summary_ko
+    assert 2 <= len(summarizer._split_sentences(result.summary_ko)) <= 3
+    assert "요약할 수 없습니다" not in generated_text
+    assert "정보가 부족" not in generated_text
+    assert "다음과 같이" not in generated_text
+    assert "원인입니다" not in generated_text
+    assert "확정됐습니다" not in generated_text
+    assert "반드시 이어질 전망입니다" not in generated_text
+    assert "이어질 전망입니다" not in generated_text
+    assert llm_call_count == {
+        "relevance": 0,
+        "summary": 0,
+        "repair": 0,
+    }
+    _assert_three_stage_background(result.background_ko)
+
+
+def test_extractive_fallback_avoids_raw_foreign_title_when_korean_content_exists(
+    monkeypatch,
+):
+    _enable_llm(monkeypatch)
+
+    def fail_relevance_completion(*args, **kwargs):
+        raise AssertionError("single ROOT fallback should not run LLM relevance")
+
+    def fail_summary_completion(*args, **kwargs):
+        raise AssertionError("single ROOT fallback should not run LLM summary")
+
+    monkeypatch.setattr(
+        summarizer,
+        "_request_article_relevance_completion",
+        fail_relevance_completion,
+    )
+    monkeypatch.setattr(summarizer, "_request_chat_completion", fail_summary_completion)
+
+    request_payload = _custom_request(
+        [
+            {
+                "id": "article-1",
+                "title": "Chip export update",
+                "content": "AI 서버 수요가 늘면서 한국 반도체 수출이 증가했다.",
+                "language": "en",
+                "category": "economy",
+            }
+        ]
+    )
+
+    result = summarize_news_issue(
+        request_payload,
+        trace_id="test-fallback-foreign-title",
+    )
+
+    generated_text = f"{result.summary_ko}\n{result.background_ko}"
+    assert result.fallback_type == "EXTRACTIVE_FALLBACK"
+    assert "AI 서버 수요" in generated_text
+    assert "Chip export update" not in generated_text
+    assert not result.summary_ko.startswith("이 이슈는")
+    assert "관련 기사에서는" not in result.summary_ko
+
+
+def test_sub_issue_with_single_candidate_can_use_normal_llm_summary(monkeypatch):
+    _enable_llm(monkeypatch)
+    summary_called = False
+
+    def fake_relevance_completion(
+        request_payload: NewsSummaryRequest,
+        prompt_articles: list[summarizer.NewsSummaryArticlePayload],
+        trace_id: str | None = None,
+    ) -> dict[str, object]:
+        return _llm_response(
+            {
+                "article_relevance_results": [
+                    _decision(article.id, "include") for article in prompt_articles
+                ]
+            }
+        )
+
+    def fake_summary_completion(
+        request_payload: NewsSummaryRequest,
+        prompt_articles: list[summarizer.NewsSummaryArticlePayload],
+        trace_id: str | None = None,
+    ) -> dict[str, object]:
+        nonlocal summary_called
+        summary_called = True
+        return _summary_response()
+
+    monkeypatch.setattr(
+        summarizer,
+        "_request_article_relevance_completion",
+        fake_relevance_completion,
+    )
+    monkeypatch.setattr(summarizer, "_request_chat_completion", fake_summary_completion)
+
+    result = summarize_news_issue(
+        _request_with_articles(1, issue_type="SUB"),
+        trace_id="test-sub-single-candidate",
+    )
+
+    assert summary_called is True
+    assert result.fallback_type == "NORMAL"
+    assert result.used_article_ids == ["article-1"]
+
+
+def test_empty_fallback_only_when_no_source_candidates(monkeypatch):
+    _enable_llm(monkeypatch)
+    llm_call_count = {
+        "relevance": 0,
+        "summary": 0,
+        "repair": 0,
+    }
+    logged_messages: list[str] = []
+
+    def fail_relevance_completion(*args, **kwargs):
+        llm_call_count["relevance"] += 1
+        raise AssertionError("empty source candidates should not run LLM relevance")
+
+    def fail_summary_completion(*args, **kwargs):
+        llm_call_count["summary"] += 1
+        raise AssertionError("empty source candidates should not run LLM summary")
+
+    def fail_repair(*args, **kwargs):
+        llm_call_count["repair"] += 1
+        raise AssertionError("empty source candidates should not run repair")
+
+    monkeypatch.setattr(
+        summarizer,
+        "_request_article_relevance_completion",
+        fail_relevance_completion,
+    )
+    monkeypatch.setattr(summarizer, "_request_chat_completion", fail_summary_completion)
+    monkeypatch.setattr(summarizer, "_repair_generated_summary", fail_repair)
+    monkeypatch.setattr(
+        summarizer.logger,
+        "info",
+        lambda message, *args: logged_messages.append(message % args),
+    )
+
+    result = summarize_news_issue(
+        _request_with_articles(0),
+        trace_id="test-empty-candidates",
+    )
+
+    assert llm_call_count == {
+        "relevance": 0,
+        "summary": 0,
+        "repair": 0,
+    }
+    assert result.fallback_type == "EMPTY_FALLBACK"
+    assert result.used_article_ids == []
+    assert "empty_fallback" in result.warnings
+    assert "extractive_fallback" not in result.warnings
+    metrics_log = "\n".join(logged_messages)
+    assert "fallback_type=EMPTY_FALLBACK" in metrics_log
+    assert "llm_call_count=0" in metrics_log
+    assert "repair_call_count=0" in metrics_log
+
+
 def test_summarize_news_issue_limits_repair_to_one_attempt(monkeypatch):
     _enable_llm(monkeypatch)
     repair_calls = 0
@@ -475,6 +820,79 @@ def test_summarize_news_issue_limits_repair_to_one_attempt(monkeypatch):
     assert "repair_succeeded" in result.warnings
     assert "repair_skipped_limit_reached" in result.warnings
     assert "extractive_fallback" in result.warnings
+
+
+def test_repair_path_uses_at_most_two_llm_calls_when_relevance_llm_is_disabled(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        summarizer,
+        "settings",
+        replace(
+            summarizer.settings,
+            llm_provider="openai",
+            gms_key="test-key",
+            news_summary_relevance_llm_enabled=False,
+            openai_news_summary_repair_max_attempts=1,
+        ),
+    )
+    call_count = {
+        "summary": 0,
+        "repair": 0,
+    }
+    logged_messages: list[str] = []
+
+    def fail_relevance_completion(*args, **kwargs):
+        raise AssertionError("LLM relevance should stay disabled")
+
+    def fake_summary_completion(
+        request_payload: NewsSummaryRequest,
+        prompt_articles: list[summarizer.NewsSummaryArticlePayload],
+        trace_id: str | None = None,
+    ) -> dict[str, object]:
+        call_count["summary"] += 1
+        return _llm_response("not-json")
+
+    def fake_repair_completion(
+        request_payload: NewsSummaryRequest,
+        raw_output: str,
+        summary_text: str,
+        background_text: str,
+        reason: str,
+        trace_id: str | None = None,
+    ) -> dict[str, object]:
+        call_count["repair"] += 1
+        return _summary_response()
+
+    monkeypatch.setattr(
+        summarizer,
+        "_request_article_relevance_completion",
+        fail_relevance_completion,
+    )
+    monkeypatch.setattr(summarizer, "_request_chat_completion", fake_summary_completion)
+    monkeypatch.setattr(
+        summarizer,
+        "_request_repair_completion",
+        fake_repair_completion,
+    )
+    monkeypatch.setattr(
+        summarizer.logger,
+        "info",
+        lambda message, *args: logged_messages.append(message % args),
+    )
+
+    result = summarize_news_issue(_request(), trace_id="test-repair-call-count")
+
+    assert call_count == {
+        "summary": 1,
+        "repair": 1,
+    }
+    assert result.fallback_type == "NORMAL"
+    assert "repair_succeeded" in result.warnings
+    metrics_log = "\n".join(logged_messages)
+    assert "fallback_type=NORMAL" in metrics_log
+    assert "llm_call_count=2" in metrics_log
+    assert "repair_call_count=1" in metrics_log
 
 
 def test_article_relevance_prompt_filters_only_clearly_unrelated_articles():
@@ -1069,10 +1487,13 @@ def _request() -> NewsSummaryRequest:
     )
 
 
-def _request_with_articles(article_count: int) -> NewsSummaryRequest:
+def _request_with_articles(
+    article_count: int,
+    issue_type: summarizer.IssueType = "ROOT",
+) -> NewsSummaryRequest:
     return NewsSummaryRequest(
         issue_id="issue-1",
-        issue_type="ROOT",
+        issue_type=issue_type,
         title="반도체 수출",
         keywords=["반도체", "수출"],
         country_code="KOR",
@@ -1090,6 +1511,39 @@ def _request_with_articles(article_count: int) -> NewsSummaryRequest:
             for index in range(1, article_count + 1)
         ],
     )
+
+
+def _custom_request(
+    articles: list[dict[str, object]],
+    issue_type: summarizer.IssueType = "ROOT",
+) -> NewsSummaryRequest:
+    return NewsSummaryRequest(
+        issue_id="issue-1",
+        issue_type=issue_type,
+        title="반도체 수출",
+        keywords=["반도체", "수출"],
+        country_code="KOR",
+        country_name="대한민국",
+        article_count=len(articles),
+        hot_score=90.0,
+        articles=articles,
+    )
+
+
+def _assert_three_stage_background(background_ko: str) -> None:
+    blocks = background_ko.split("\n\n")
+    assert len(blocks) == 3
+
+    for block, expected_stage in zip(blocks, ["배경", "전개", "현재 상황"]):
+        lines = block.splitlines()
+        assert len(lines) == 2
+        header, body = lines
+        match = re.match(r"^(.+?) - (배경|전개|현재 상황)$", header)
+        assert match is not None
+        assert match.group(1).strip() not in {"배경", "전개", "현재 상황"}
+        assert match.group(2) == expected_stage
+        assert body.strip()
+        assert 1 <= len(summarizer._split_sentences(body)) <= 2
 
 
 def _request_with_vector_articles(article_count: int = 3) -> NewsSummaryRequest:

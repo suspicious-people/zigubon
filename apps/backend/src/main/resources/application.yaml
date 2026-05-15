@@ -71,7 +71,7 @@ app:
       cache-enabled: ${APP_AI_TTS_CACHE_ENABLED:true}
       cache-version: ${TTS_CACHE_VERSION:${APP_AI_TTS_CACHE_VERSION:v2}}
   issue-summary:
-    prompt-version: ${APP_ISSUE_SUMMARY_PROMPT_VERSION:news-summary-v9}
+    prompt-version: ${APP_ISSUE_SUMMARY_PROMPT_VERSION:news-summary-v10}
     vector-expansion:
       enabled: ${APP_ISSUE_SUMMARY_VECTOR_EXPANSION_ENABLED:false}
       include-sub-issues: ${APP_ISSUE_SUMMARY_VECTOR_EXPANSION_INCLUDE_SUB_ISSUES:false}

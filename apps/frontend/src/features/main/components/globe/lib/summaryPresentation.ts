@@ -1,0 +1,236 @@
+import type {
+  IssueSummaryFallbackTypeData,
+  IssueSummaryStatusData,
+} from "@/features/main/components/globe/lib/globe.types";
+
+type SummaryReadyItem = {
+  summaryStatus?: IssueSummaryStatusData | null;
+};
+
+type SummaryKeywordInput = {
+  issueTitle: string;
+  parentIssueTitle?: string | null;
+  countryName?: string | null;
+  countryCode?: string | null;
+};
+
+export type SummaryPreview = {
+  previewSentences: string[];
+  hiddenSentences: string[];
+  fullSentences: string[];
+  hasMore: boolean;
+};
+
+const PENDING_SUMMARY_TEXT = "요약 준비 중";
+const SUMMARY_PREVIEW_SINGLE_SENTENCE_MAX_CHARS = 90;
+const SUMMARY_PREVIEW_FIRST_SENTENCE_MAX_CHARS = 80;
+const SUMMARY_PREVIEW_LAST_SENTENCE_MAX_CHARS = 110;
+const KEYWORD_STOP_WORDS = new Set([
+  "이슈",
+  "관련",
+  "주요",
+  "현재",
+  "상황",
+  "흐름",
+  "기사",
+  "뉴스",
+  "보도",
+  "전개",
+  "문제",
+  "분석",
+  "영향",
+  "중심",
+  "the",
+  "and",
+  "for",
+  "with",
+  "from",
+]);
+
+function getNormalizedStatus(
+  status: IssueSummaryStatusData | null | undefined,
+) {
+  return status?.status?.toUpperCase() ?? null;
+}
+
+function getNormalizedFallbackType(
+  fallbackType: IssueSummaryFallbackTypeData | null | undefined,
+) {
+  return fallbackType?.toUpperCase() ?? null;
+}
+
+export function getSummaryDisplayPriority(
+  status: IssueSummaryStatusData | null | undefined,
+) {
+  const normalizedStatus = getNormalizedStatus(status);
+  const fallbackType = getNormalizedFallbackType(status?.fallbackType);
+
+  if (fallbackType === "EMPTY_FALLBACK") return 3;
+
+  if (normalizedStatus === "READY") {
+    return fallbackType === "EXTRACTIVE_FALLBACK" ? 1 : 0;
+  }
+
+  if (!status) return 1;
+
+  if (normalizedStatus === "PENDING" || normalizedStatus === "PROCESSING") {
+    return 2;
+  }
+
+  return 3;
+}
+
+export function sortSummaryReadyItemsForPanel<T extends SummaryReadyItem>(
+  items: readonly T[],
+) {
+  return items
+    .map((item, index) => ({
+      item,
+      index,
+      priority: getSummaryDisplayPriority(item.summaryStatus),
+    }))
+    .sort(
+      (left, right) =>
+        left.priority - right.priority || left.index - right.index,
+    )
+    .map(({ item }) => item);
+}
+
+export function getSummaryTypeLabel(
+  status: IssueSummaryStatusData | null | undefined,
+) {
+  const normalizedStatus = getNormalizedStatus(status);
+  const fallbackType = getNormalizedFallbackType(status?.fallbackType);
+
+  if (fallbackType === "EMPTY_FALLBACK") return "요약 근거 부족";
+  if (normalizedStatus === "READY" && fallbackType === "EXTRACTIVE_FALLBACK") {
+    return "기사 기반 간단 요약";
+  }
+  if (normalizedStatus === "READY") return "AI 요약";
+  if (normalizedStatus === "PENDING" || normalizedStatus === "PROCESSING") {
+    return "요약 준비 중";
+  }
+  if (normalizedStatus === "FAILED") return "요약 확인 필요";
+  if (normalizedStatus === "SKIPPED") return "요약 근거 부족";
+  return "요약 상태 확인";
+}
+
+export function isDisplayableSummaryText(value: string | null | undefined) {
+  const normalized = value?.trim() ?? "";
+  return normalized !== "" && normalized !== PENDING_SUMMARY_TEXT;
+}
+
+function splitRawSummarySentences(value: string) {
+  const normalized = value.replace(/\s+/g, " ").trim();
+  if (!normalized) return [];
+
+  return (normalized.match(/[^.!?。！？]+[.!?。！？]?/g) ?? [normalized])
+    .map((sentence) => sentence.trim())
+    .filter(Boolean);
+}
+
+export function splitSummarySentences(value: string, maxSentences = 3) {
+  const sentences = splitRawSummarySentences(value);
+
+  if (sentences.length <= maxSentences) return sentences;
+
+  return [
+    ...sentences.slice(0, maxSentences - 1),
+    sentences.slice(maxSentences - 1).join(" "),
+  ];
+}
+
+function trimPreviewSentence(value: string, maxChars: number) {
+  if (value.length <= maxChars) {
+    return { sentence: value, truncated: false };
+  }
+
+  const sentence = value
+    .slice(0, maxChars)
+    .trimEnd()
+    .replace(/[\s,.;:，。！？!?]+$/u, "");
+
+  return {
+    sentence: `${sentence}...`,
+    truncated: true,
+  };
+}
+
+export function getSummaryPreview(value: string): SummaryPreview {
+  const fullSentences = splitRawSummarySentences(value);
+  if (fullSentences.length === 0) {
+    return {
+      previewSentences: [],
+      hiddenSentences: [],
+      fullSentences: [],
+      hasMore: false,
+    };
+  }
+
+  const previewIndexes =
+    fullSentences.length <= 2
+      ? fullSentences.map((_, index) => index)
+      : [0, fullSentences.length - 1];
+  const previewIndexSet = new Set(previewIndexes);
+  let hasTruncatedPreview = false;
+
+  const previewSentences = previewIndexes.map((sentenceIndex) => {
+    const isSingleSentence = fullSentences.length === 1;
+    const maxChars = isSingleSentence
+      ? SUMMARY_PREVIEW_SINGLE_SENTENCE_MAX_CHARS
+      : sentenceIndex === 0
+        ? SUMMARY_PREVIEW_FIRST_SENTENCE_MAX_CHARS
+        : SUMMARY_PREVIEW_LAST_SENTENCE_MAX_CHARS;
+    const result = trimPreviewSentence(fullSentences[sentenceIndex], maxChars);
+
+    hasTruncatedPreview ||= result.truncated;
+    return result.sentence;
+  });
+  const hiddenSentences = fullSentences.filter(
+    (_, index) => !previewIndexSet.has(index),
+  );
+
+  return {
+    previewSentences,
+    hiddenSentences,
+    fullSentences,
+    hasMore: hiddenSentences.length > 0 || hasTruncatedPreview,
+  };
+}
+
+function extractKeywordCandidates(value: string | null | undefined) {
+  if (!value) return [];
+
+  return value
+    .replace(/[^\p{L}\p{N}\s/·._-]/gu, " ")
+    .split(/[\s/·,.:;()[\]{}"'“”‘’|+_-]+/u)
+    .map((token) => token.trim())
+    .filter((token) => {
+      const normalized = token.toLowerCase();
+      return (
+        token.length >= 2 &&
+        !KEYWORD_STOP_WORDS.has(normalized) &&
+        !/^\d+$/.test(token)
+      );
+    });
+}
+
+export function buildSummaryKeywordBadges(input: SummaryKeywordInput) {
+  const candidates = [
+    input.countryName,
+    input.countryCode?.toUpperCase(),
+    ...extractKeywordCandidates(input.issueTitle),
+    ...extractKeywordCandidates(input.parentIssueTitle),
+  ];
+  const seen = new Set<string>();
+
+  return candidates
+    .filter((candidate): candidate is string => Boolean(candidate?.trim()))
+    .filter((candidate) => {
+      const normalized = candidate.toLowerCase();
+      if (seen.has(normalized)) return false;
+      seen.add(normalized);
+      return true;
+    })
+    .slice(0, 5);
+}

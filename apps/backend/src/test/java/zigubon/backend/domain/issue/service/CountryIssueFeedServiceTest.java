@@ -230,7 +230,52 @@ class CountryIssueFeedServiceTest {
   }
 
   @Test
-  void issueFeedMapsRelevantSourceMissingFailureToSkippedStatus() {
+  void readyExtractiveFallbackSummaryStaysReadyBecauseItIsDisplayable() {
+    UUID issueId = UUID.randomUUID();
+    OffsetDateTime runAt = OffsetDateTime.parse("2026-05-12T18:30:00+09:00");
+
+    when(repository.findCountryByIso3("USA"))
+      .thenReturn(Optional.of(new CountryRow(3L, "USA")));
+    when(repository.findLatestDisplayablePipelineRunForCountry(3L))
+      .thenReturn(Optional.of(new PipelineRunRow(31L, runAt)));
+    when(repository.findTopIssues(3L, 31L, PROMPT_VERSION))
+      .thenReturn(
+        List.of(
+          new IssueRow(
+            issueId,
+            "반도체 수출 증가",
+            "반도체 수출 증가 흐름이 기사 기반으로 요약됐어요.",
+            "수출 증가가 배경으로 다뤄지고 있어요.",
+            BigDecimal.valueOf(88),
+            "READY",
+            PROMPT_VERSION,
+            "EXTRACTIVE_FALLBACK",
+            null,
+            null,
+            1,
+            1
+          )
+        )
+      );
+    when(repository.findSubIssues(List.of(issueId), PROMPT_VERSION))
+      .thenReturn(List.of());
+    when(repository.findIssueSummaryArticles(List.of(issueId))).thenReturn(List.of());
+    when(repository.findSubIssueSummaryArticles(List.of())).thenReturn(List.of());
+
+    CountryIssueFeedResponse response = service.getCountryIssueFeed(
+      "USA",
+      null,
+      null
+    );
+
+    assertThat(response.issues().getFirst().summaryStatus().status())
+      .isEqualTo("READY");
+    assertThat(response.issues().getFirst().summaryStatus().fallbackType())
+      .isEqualTo("EXTRACTIVE_FALLBACK");
+  }
+
+  @Test
+  void issueFeedDoesNotLabelStoredFailureAsExtractiveFallbackWithoutSummary() {
     UUID issueId = UUID.randomUUID();
     OffsetDateTime runAt = OffsetDateTime.parse("2026-05-12T19:10:00+09:00");
 
@@ -268,11 +313,13 @@ class CountryIssueFeedServiceTest {
     );
 
     assertThat(response.issues().getFirst().summaryStatus().status())
-      .isEqualTo("SKIPPED");
+      .isEqualTo("FAILED");
     assertThat(response.issues().getFirst().summaryStatus().fallbackType())
-      .isEqualTo("EMPTY_FALLBACK");
+      .isNull();
     assertThat(response.issues().getFirst().summaryStatus().failureReason())
       .isEqualTo("ISSUE_SUMMARY_RELEVANT_SOURCE_NOT_FOUND");
+    assertThat(response.issues().getFirst().summaryStatus().sourceArticleCount())
+      .isEqualTo(3);
   }
 
   @Test

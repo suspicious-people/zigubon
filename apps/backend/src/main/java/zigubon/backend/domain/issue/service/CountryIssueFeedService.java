@@ -164,7 +164,7 @@ public class CountryIssueFeedService {
     CountryIssueFeedRepository countryIssueFeedRepository,
     IssueCountryRelationService issueCountryRelationService,
     AiGatewayService aiGatewayService,
-    @Value("${app.issue-summary.prompt-version:news-summary-v9}")
+    @Value("${app.issue-summary.prompt-version:news-summary-v10}")
     String newsSummaryPromptVersion
   ) {
     this.countryIssueFeedRepository = countryIssueFeedRepository;
@@ -820,7 +820,7 @@ public class CountryIssueFeedService {
         issue.failureReason(),
         issue.sourceArticleCount()
       );
-      if (isEmptySummaryFailure(reason, issue.sourceArticleCount())) {
+      if (isEmptySummaryFailure(issue.sourceArticleCount())) {
         return issueSummaryStatus(
           AiContentStatusResponse.skipped(SUMMARY_FALLBACK_MESSAGE),
           FALLBACK_TYPE_EMPTY,
@@ -832,7 +832,7 @@ public class CountryIssueFeedService {
       }
       return issueSummaryStatus(
         AiContentStatusResponse.failed(SUMMARY_FALLBACK_MESSAGE),
-        fallbackTypeForFailure(reason, issue.sourceArticleCount()),
+        null,
         reason,
         failureMessage(reason),
         issue.sourceArticleCount(),
@@ -890,7 +890,7 @@ public class CountryIssueFeedService {
         subIssue.failureReason(),
         subIssue.sourceArticleCount()
       );
-      if (isEmptySummaryFailure(reason, subIssue.sourceArticleCount())) {
+      if (isEmptySummaryFailure(subIssue.sourceArticleCount())) {
         return issueSummaryStatus(
           AiContentStatusResponse.skipped(SUMMARY_FALLBACK_MESSAGE),
           FALLBACK_TYPE_EMPTY,
@@ -902,7 +902,7 @@ public class CountryIssueFeedService {
       }
       return issueSummaryStatus(
         AiContentStatusResponse.failed(SUMMARY_FALLBACK_MESSAGE),
-        fallbackTypeForFailure(reason, subIssue.sourceArticleCount()),
+        null,
         reason,
         failureMessage(reason),
         subIssue.sourceArticleCount(),
@@ -987,26 +987,8 @@ public class CountryIssueFeedService {
     return FALLBACK_TYPE_NORMAL;
   }
 
-  private boolean isEmptySummaryFailure(String reason, int sourceArticleCount) {
-    return (
-      sourceArticleCount <= 0 ||
-      IssueFeedErrorCode.ISSUE_SUMMARY_SOURCE_NOT_FOUND.getCode().equals(reason) ||
-      IssueFeedErrorCode.ISSUE_SUMMARY_RELEVANT_SOURCE_NOT_FOUND.getCode()
-        .equals(reason)
-    );
-  }
-
-  private String fallbackTypeForFailure(String reason, int sourceArticleCount) {
-    if (sourceArticleCount <= 0) {
-      return FALLBACK_TYPE_EMPTY;
-    }
-    if (
-      IssueFeedErrorCode.ISSUE_SUMMARY_RELEVANT_SOURCE_NOT_FOUND.getCode()
-        .equals(reason)
-    ) {
-      return FALLBACK_TYPE_EMPTY;
-    }
-    return FALLBACK_TYPE_EXTRACTIVE;
+  private boolean isEmptySummaryFailure(int sourceArticleCount) {
+    return sourceArticleCount <= 0;
   }
 
   private boolean isCurrentReadySummary(IssueRow issue) {

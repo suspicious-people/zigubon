@@ -21,10 +21,11 @@ IssueType = Literal["ROOT", "SUB"]
 RelevanceDecision = Literal["include", "exclude", "uncertain"]
 SummaryFallbackType = Literal["NORMAL", "EXTRACTIVE_FALLBACK", "EMPTY_FALLBACK"]
 
-NEWS_SUMMARY_PROMPT_VERSION = "news-summary-v9"
+NEWS_SUMMARY_PROMPT_VERSION = "news-summary-v10"
 MAX_RELEVANCE_CANDIDATE_ARTICLES = 100
 MAX_RELEVANCE_BATCH_ARTICLES = 12
-MIN_SUMMARY_ARTICLES_FOR_PROMPT = 3
+MIN_ROOT_SUMMARY_ARTICLES_FOR_PROMPT = 2
+MIN_SUB_SUMMARY_ARTICLES_FOR_PROMPT = 1
 MAX_SUMMARY_ARTICLES_FOR_PROMPT = 8
 MAX_ARTICLE_CONTENT_CHARS = 2200
 MAX_RELEVANCE_ARTICLE_CONTENT_CHARS = 900
@@ -140,6 +141,14 @@ class RelevantArticleCandidate:
     confidence: float
     connection_type: str
     reason: str
+
+
+@dataclass(frozen=True)
+class ExtractiveFallbackEvidence:
+    content_sentences: list[str]
+    content_clauses: list[str]
+    title_clauses: list[str]
+    keywords: list[str]
 
 
 @dataclass
@@ -269,8 +278,6 @@ class NewsSummaryRequest(BaseModel):
             raise ValueError("issue_id is required.")
         if not self.title:
             raise ValueError("title is required.")
-        if not self.articles:
-            raise ValueError("at least one article is required.")
         return self
 
 
@@ -322,6 +329,37 @@ def summarize_news_issue(
         llm_unavailable_warnings.append("llm_provider_stub")
     if not settings.gms_key.strip():
         llm_unavailable_warnings.append("gms_key_missing")
+
+    minimum_prompt_articles = _min_summary_articles_for_prompt(
+        request_payload.issue_type
+    )
+    if len(candidate_articles) < minimum_prompt_articles:
+        prompt_articles, relevance_warnings = _select_deterministic_prompt_articles(
+            request_payload,
+            candidate_articles,
+            trace_id=trace_id,
+            metrics=metrics,
+        )
+        metrics.selected_count = len(prompt_articles)
+        validated_request_payload = request_payload.model_copy(
+            update={"articles": prompt_articles}
+        )
+        return _with_summary_generation_metrics(
+            _build_extractive_fallback_summary(
+                validated_request_payload,
+                [article.id for article in prompt_articles],
+                warnings=[
+                    *relevance_warnings,
+                    "summary_candidate_below_llm_minimum",
+                    *llm_unavailable_warnings,
+                    "extractive_fallback",
+                ],
+            ),
+            validated_request_payload,
+            metrics,
+            started_at,
+            trace_id,
+        )
 
     if llm_unavailable_warnings:
         prompt_articles, relevance_warnings = _select_deterministic_prompt_articles(
@@ -789,6 +827,10 @@ def _build_repair_messages(
 새로운 사실, 원인, 수치, 전망, 평가를 추가하지 마세요.
 기사 개수, 수집 상태, 요약 실패, 근거 부족 같은 시스템 내부 사정은 절대 쓰지 마세요.
 summary_ko는 2~3문장으로 정리하세요.
+첫 문장은 35~45자 안팎으로 짧게 작성하고, 이슈의 핵심 사건이나 쟁점을 바로 설명하세요.
+둘째 문장과 셋째 문장은 현재 반응, 논란, 쟁점, 앞으로 살펴볼 부분을 짧게 설명하세요.
+각 문장은 가능하면 45~70자 안팎으로 작성하세요.
+summary_ko에는 세부 배경 설명을 길게 넣지 말고, 배경, 원인, 흐름 설명은 background_ko로 보내세요.
 background_ko는 정확히 3개의 배경 블록으로 작성하세요.
 사용할 단계명은 "{BACKGROUND_STAGE_NAMES[0]}", "{BACKGROUND_STAGE_NAMES[1]}", "{BACKGROUND_STAGE_NAMES[2]}"입니다.
 단계는 반드시 "{BACKGROUND_STAGE_NAMES[0]} → {BACKGROUND_STAGE_NAMES[1]} → {BACKGROUND_STAGE_NAMES[2]}" 순서로 작성하세요.
@@ -892,7 +934,12 @@ def _build_system_prompt(issue_type: IssueType) -> str:
 {issue_focus}
 
 출력은 JSON만 반환하세요.
-summary_ko는 2~3문장으로, 사용자가 이 이슈의 현재 상황과 왜 중요한지 바로 이해하게 쓰세요.
+summary_ko는 2~3문장으로 작성하세요.
+첫 문장은 35~45자 안팎으로 짧게 작성하고, 이슈의 핵심 사건이나 쟁점을 바로 설명하세요.
+둘째 문장과 셋째 문장은 현재 반응, 논란, 쟁점, 앞으로 살펴볼 부분을 짧게 설명하세요.
+각 문장은 가능하면 45~70자 안팎으로 작성하세요.
+summary_ko에는 세부 배경 설명을 길게 넣지 마세요. 배경, 원인, 흐름 설명은 background_ko로 보내세요.
+summary_ko는 사용자가 카드에서 빠르게 읽을 수 있는 짧은 요약이어야 합니다.
 summary_ko도 딱딱한 기사체로 쓰지 마세요. 모든 문장이 "~다", "~습니다"로 끝나는 문어체가 되지 않게 하고, "커졌어요", "이어지고 있어요", "지켜볼 부분이에요"처럼 친절한 설명 말투를 섞어 쓰세요.
 summary_ko는 너무 가볍게 말하지 말고, 뉴스 서비스에 어울리는 차분한 말투를 유지하세요.
 background_ko는 기사 내용을 다시 늘어놓는 요약이 아니라, 처음 보는 사람이 "왜 이런 일이 생겼고 지금 어디까지 왔는지" 이해하도록 돕는 배경지식입니다.
@@ -1015,7 +1062,7 @@ def _news_summary_response_schema() -> dict[str, object]:
             "properties": {
                 "summary_ko": {
                     "type": "string",
-                    "description": "이슈 현재 상황과 중요성을 쉬운 한국어 설명 말투로 정리한 요약. 2~3문장.",
+                    "description": "카드에서 빠르게 읽을 수 있도록 압축한 한국어 요약. 2~3문장, 첫 문장은 35~45자 안팎, 나머지 문장은 가능하면 45~70자 안팎.",
                 },
                 "background_ko": {
                     "type": "string",
@@ -1310,7 +1357,7 @@ def _backfill_minimum_prompt_candidates(
     issue_type: IssueType = "ROOT",
 ) -> list[RelevantArticleCandidate]:
     minimum_articles = min(
-        MIN_SUMMARY_ARTICLES_FOR_PROMPT,
+        _min_summary_articles_for_prompt(issue_type),
         _max_summary_articles_for_prompt(issue_type),
     )
     if len(relevant_candidates) >= minimum_articles:
@@ -1349,6 +1396,12 @@ def _max_relevance_candidate_articles() -> int:
     if _vector_expansion_enabled():
         return max_articles + _max_vector_expansion_articles()
     return max_articles
+
+
+def _min_summary_articles_for_prompt(issue_type: IssueType | None = None) -> int:
+    if issue_type == "SUB":
+        return MIN_SUB_SUMMARY_ARTICLES_FOR_PROMPT
+    return MIN_ROOT_SUMMARY_ARTICLES_FOR_PROMPT
 
 
 def _max_relevance_batch_articles() -> int:
@@ -2505,11 +2558,11 @@ def _build_extractive_fallback_summary(
     used_article_ids: list[str],
     warnings: list[str],
 ) -> NewsSummaryResponse:
-    evidence_sentences = _collect_evidence_sentences(request_payload)
-    summary = _build_extractive_summary_text(request_payload, evidence_sentences)
+    evidence = _collect_fallback_evidence(request_payload)
+    summary = _build_extractive_summary_text(request_payload, evidence)
     background = _build_extractive_background_text(
         request_payload,
-        evidence_sentences,
+        evidence,
     )
 
     deduped_warnings = list(dict.fromkeys(warnings))
@@ -2563,96 +2616,251 @@ def _build_empty_fallback_summary(
     )
 
 
-def _collect_evidence_sentences(
+def _collect_fallback_evidence(
     request_payload: NewsSummaryRequest,
-) -> list[str]:
-    collected: list[str] = []
-    seen: set[str] = set()
+) -> ExtractiveFallbackEvidence:
+    content_sentence_candidates: list[tuple[int, int, int, str]] = []
+    content_sentences: list[str] = []
+    content_clauses: list[str] = []
+    title_clauses: list[str] = []
+    seen_content: set[str] = set()
+    seen_content_clause: set[str] = set()
+    seen_title: set[str] = set()
+    issue_tokens = _article_similarity_tokens(
+        NewsSummaryArticlePayload(
+            id="issue",
+            title=request_payload.title,
+            content=" ".join(request_payload.keywords),
+        )
+    )
 
     candidate_articles = _select_relevance_candidate_articles(request_payload.articles)
-    for article in candidate_articles[
-        : _max_summary_articles_for_prompt(request_payload.issue_type)
-    ]:
-        candidates: list[str] = []
-        if article.title:
-            candidates.append(article.title)
+    for article_index, article in enumerate(
+        candidate_articles[
+            : _max_summary_articles_for_prompt(request_payload.issue_type)
+        ]
+    ):
+        title_clause = _clean_fallback_evidence_clause(article.title)
+        if title_clause:
+            _append_unique_clause(title_clauses, seen_title, title_clause, limit=3)
+
         if article.content:
-            candidates.extend(_split_sentences(article.content)[:3])
+            for sentence_index, sentence in enumerate(_split_sentences(article.content)):
+                content_sentence = _clean_fallback_evidence_sentence(sentence)
+                if not content_sentence:
+                    continue
+                content_sentence_candidates.append(
+                    (
+                        _snippet_overlap_score(content_sentence, issue_tokens),
+                        article_index,
+                        sentence_index,
+                        content_sentence,
+                    )
+                )
 
-        for candidate in candidates:
-            normalized = _cleanup_generated_text(candidate)
-            normalized = re.sub(r"https?://\S+", "", normalized).strip()
-            if not normalized or _contains_forbidden_system_phrase(normalized):
-                continue
-            if not _contains_hangul(normalized):
-                continue
-            key = normalized.lower()
-            if key in seen:
-                continue
-            seen.add(key)
-            collected.append(_limit_text(normalized, 180))
-            if len(collected) >= 8:
-                return collected
+    for _, _, _, sentence in sorted(
+        content_sentence_candidates,
+        key=lambda candidate: (-candidate[0], candidate[1], candidate[2]),
+    ):
+        _append_unique_clause(content_sentences, seen_content, sentence, limit=3)
 
-    return collected
+    for sentence in content_sentences:
+        content_clause = _clean_fallback_evidence_clause(sentence)
+        if content_clause:
+            _append_unique_clause(
+                content_clauses,
+                seen_content_clause,
+                content_clause,
+                limit=5,
+            )
+
+    return ExtractiveFallbackEvidence(
+        content_sentences=content_sentences,
+        content_clauses=content_clauses,
+        title_clauses=title_clauses,
+        keywords=_extract_fallback_keywords(request_payload, title_clauses),
+    )
 
 
 def _build_extractive_summary_text(
     request_payload: NewsSummaryRequest,
-    evidence_sentences: list[str],
+    evidence: ExtractiveFallbackEvidence,
 ) -> str:
     topic = _issue_topic(request_payload)
-    first = _evidence_clause(evidence_sentences, 0, topic)
-    second = _evidence_clause(evidence_sentences, 1, _keyword_clause(request_payload))
-    third = _evidence_clause(evidence_sentences, 2, second)
+    keyword_phrase = _fallback_keyword_phrase(request_payload, evidence)
 
-    sentences = [
-        f"{topic} 사안은 {first}라는 내용으로 다뤄지고 있어요.",
-        f"현재 쟁점은 {second} 부분으로 언급되고 있어요.",
-    ]
-    if third and third != second:
-        sentences.append(f"함께 살펴볼 부분은 {third} 흐름이에요.")
+    if evidence.content_sentences:
+        sentences = [
+            _soften_fallback_summary_sentence(sentence)
+            for sentence in evidence.content_sentences[:3]
+        ]
+        if len(sentences) == 1:
+            sentences.append(
+                f"{keyword_phrase} 흐름을 이해할 때 함께 참고할 핵심 내용으로 보입니다."
+            )
+    else:
+        representative = _fallback_evidence_clause(evidence, 0, topic)
+        sentences = [
+            f"{representative} 내용이 주요 보도 흐름으로 확인돼요.",
+            f"{keyword_phrase} 쟁점도 함께 언급되고 있어요.",
+        ]
 
-    return _remove_forbidden_sentences(" ".join(sentences)) or " ".join(sentences[:2])
+    return _remove_forbidden_sentences(" ".join(sentences)) or " ".join(
+        sentences[:2]
+    )
 
 
 def _build_extractive_background_text(
     request_payload: NewsSummaryRequest,
-    evidence_sentences: list[str],
+    evidence: ExtractiveFallbackEvidence,
 ) -> str:
     topic = _issue_topic(request_payload)
-    first = _evidence_clause(evidence_sentences, 0, topic)
-    second = _evidence_clause(evidence_sentences, 1, _keyword_clause(request_payload))
-    third = _evidence_clause(evidence_sentences, 2, second)
+    keyword_phrase = _fallback_keyword_phrase(request_payload, evidence)
+    primary = _fallback_evidence_clause(evidence, 0, topic)
+    secondary = _fallback_evidence_clause(evidence, 1, keyword_phrase)
+    third = _fallback_evidence_clause(evidence, 2, secondary)
 
     blocks = [
         BackgroundBlock(
             title=_fallback_background_title(request_payload, "배경"),
             stage="배경",
-            content=f"{first}라는 점이 이 사안을 이해하는 출발점으로 다뤄지고 있어요.",
+            content=f"관련 보도는 {keyword_phrase} 흐름을 배경으로 다루고 있어요.",
         ),
         BackgroundBlock(
             title=_fallback_background_title(request_payload, "전개"),
             stage="전개",
-            content=f"이후 흐름에서는 {second} 부분이 주요 쟁점으로 언급되고 있어요.",
+            content=f"보도에서는 {primary} 내용을 중심으로 이 이슈가 전개되고 있어요.",
         ),
         BackgroundBlock(
             title=_fallback_background_title(request_payload, "현재 상황"),
             stage="현재 상황",
-            content=f"현재는 {third} 부분을 중심으로 상황을 살펴볼 필요가 있어요.",
+            content=f"현재는 {third} 부분을 중심으로 살펴볼 수 있어요.",
         ),
     ]
     return _render_background_blocks(blocks)
 
 
-def _evidence_clause(
-    evidence_sentences: list[str],
+def _append_unique_clause(
+    target: list[str],
+    seen: set[str],
+    value: str,
+    limit: int,
+) -> None:
+    if len(target) >= limit:
+        return
+    key = _fallback_dedupe_key(value)
+    if not key or key in seen:
+        return
+    seen.add(key)
+    target.append(value)
+
+
+def _clean_fallback_evidence_clause(value: str | None) -> str:
+    normalized = _cleanup_generated_text(value or "")
+    normalized = re.sub(r"https?://\S+", "", normalized).strip()
+    normalized = re.sub(r"\s*관련\s*기사\s*\d+\s*$", "", normalized).strip()
+    if not normalized or _contains_forbidden_system_phrase(normalized):
+        return ""
+    if not _contains_hangul(normalized):
+        return ""
+    return _sentence_to_clause(normalized)
+
+
+def _clean_fallback_evidence_sentence(value: str | None) -> str:
+    normalized = _cleanup_generated_text(value or "")
+    normalized = re.sub(r"https?://\S+", "", normalized).strip()
+    normalized = re.sub(r"^\s*[-*#]+\s*", "", normalized).strip()
+    if not normalized or _contains_forbidden_system_phrase(normalized):
+        return ""
+    if not _contains_hangul(normalized):
+        return ""
+    if len(normalized) < 18:
+        return ""
+    return _ensure_sentence_punctuation(_limit_text(normalized, 150))
+
+
+def _fallback_evidence_clause(
+    evidence: ExtractiveFallbackEvidence,
     index: int,
     fallback: str,
 ) -> str:
-    if index < len(evidence_sentences):
-        return _sentence_to_clause(evidence_sentences[index])
+    source = evidence.content_clauses or evidence.title_clauses
+    if index < len(source):
+        return source[index]
     return _sentence_to_clause(fallback)
+
+
+def _extract_fallback_keywords(
+    request_payload: NewsSummaryRequest,
+    title_clauses: list[str],
+) -> list[str]:
+    blocked_tokens = _fallback_blocked_keyword_tokens(request_payload)
+    counts: dict[str, int] = {}
+    order: list[str] = []
+    for title in title_clauses[:3]:
+        for token in re.findall(r"[가-힣]{2,}", title):
+            if token in blocked_tokens:
+                continue
+            if token not in counts:
+                order.append(token)
+                counts[token] = 0
+            counts[token] += 1
+
+    title_keywords = sorted(
+        order,
+        key=lambda token: (-counts[token], order.index(token)),
+    )
+    request_keywords = [
+        _limit_title_fragment(keyword)
+        for keyword in request_payload.keywords
+        if keyword
+        and _contains_hangul(keyword)
+        and keyword not in blocked_tokens
+    ]
+    return list(dict.fromkeys([*title_keywords, *request_keywords]))[:3]
+
+
+def _fallback_blocked_keyword_tokens(
+    request_payload: NewsSummaryRequest,
+) -> set[str]:
+    country_tokens = _text_similarity_tokens(
+        " ".join(
+            [
+                request_payload.country_code or "",
+                request_payload.country_name or "",
+            ]
+        )
+    )
+    return {
+        "관련",
+        "기사",
+        "보도",
+        "이슈",
+        "사안",
+        "흐름",
+        "현재",
+        "주요",
+        "내용",
+        "상황",
+        "대표",
+        *country_tokens,
+    }
+
+
+def _fallback_keyword_phrase(
+    request_payload: NewsSummaryRequest,
+    evidence: ExtractiveFallbackEvidence,
+) -> str:
+    keywords = evidence.keywords
+    if len(keywords) >= 2:
+        return f"{keywords[0]}와 {keywords[1]}"
+    if keywords:
+        return keywords[0]
+    return _keyword_clause(request_payload)
+
+
+def _fallback_dedupe_key(value: str) -> str:
+    return re.sub(r"[\s,.;:!?。！？'\"“”‘’()\[\]-]+", "", value).lower()
 
 
 def _sentence_to_clause(value: str) -> str:
@@ -2666,6 +2874,52 @@ def _sentence_to_clause(value: str) -> str:
             clipped = clipped[:boundary]
         normalized = clipped.rstrip(" ,.;:") + "..."
     return normalized or "현재 상황"
+
+
+def _soften_fallback_summary_sentence(value: str) -> str:
+    clause = _sentence_to_clause(value)
+    replacements = (
+        (r"되었습니다$", "됐어요"),
+        (r"됐습니다$", "됐어요"),
+        (r"됐다고\s*합니다$", "됐다고 해요"),
+        (r"되었다$", "됐어요"),
+        (r"됐다$", "됐어요"),
+        (r"했습니다$", "했어요"),
+        (r"했다고\s*합니다$", "했다고 해요"),
+        (r"했다$", "했어요"),
+        (r"다뤄졌습니다$", "다뤄졌어요"),
+        (r"다뤄졌다$", "다뤄졌어요"),
+        (r"언급됐습니다$", "언급됐어요"),
+        (r"언급됐다$", "언급됐어요"),
+        (r"나타났습니다$", "나타났어요"),
+        (r"나타났다$", "나타났어요"),
+        (r"밝혔습니다$", "밝혔어요"),
+        (r"밝혔다$", "밝혔어요"),
+        (r"전했습니다$", "전했어요"),
+        (r"전했다$", "전했어요"),
+        (r"예상됩니다$", "예상된다는 내용도 담겼어요"),
+        (r"예상된다$", "예상된다는 내용도 담겼어요"),
+        (r"전망입니다$", "전망이라는 내용이 담겼어요"),
+        (r"전망이다$", "전망이라는 내용이 담겼어요"),
+        (r"있습니다$", "있어요"),
+        (r"있다$", "있어요"),
+        (r"입니다$", "이에요"),
+        (r"이다$", "이에요"),
+    )
+    for pattern, replacement in replacements:
+        updated = re.sub(pattern, replacement, clause)
+        if updated != clause:
+            return _ensure_sentence_punctuation(updated)
+    return _ensure_sentence_punctuation(clause)
+
+
+def _ensure_sentence_punctuation(value: str) -> str:
+    normalized = re.sub(r"\s+", " ", str(value or "")).strip()
+    if not normalized:
+        return ""
+    if re.search(r"[.!?。！？]$", normalized):
+        return normalized
+    return normalized + "."
 
 
 def _issue_topic(request_payload: NewsSummaryRequest) -> str:
@@ -2796,11 +3050,18 @@ def _limit_text(value: str, max_chars: int) -> str:
 
 def _limit_display_text(value: str, max_chars: int) -> str:
     normalized = str(value or "").replace("\r\n", "\n").replace("\r", "\n")
-    lines = [
-        re.sub(r"[ \t]+", " ", line).strip()
-        for line in normalized.split("\n")
-    ]
-    normalized = "\n".join(line for line in lines if line)
+    lines: list[str] = []
+    previous_blank = False
+    for raw_line in normalized.split("\n"):
+        line = re.sub(r"[ \t]+", " ", raw_line).strip()
+        if not line:
+            if lines and not previous_blank:
+                lines.append("")
+                previous_blank = True
+            continue
+        lines.append(line)
+        previous_blank = False
+    normalized = "\n".join(lines).strip()
     if len(normalized) <= max_chars:
         return normalized
 

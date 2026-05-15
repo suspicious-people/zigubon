@@ -27,13 +27,15 @@ public class IssueSummaryGenerationService {
 
   private static final int SUMMARY_SOURCE_ARTICLE_LIMIT = 100;
   private static final String DEFAULT_NEWS_SUMMARY_PROMPT_VERSION =
-    "news-summary-v9";
+    "news-summary-v10";
   private static final String STATUS_SKIPPED = "SKIPPED";
   private static final String FALLBACK_TYPE_NORMAL = "NORMAL";
+  private static final String FALLBACK_TYPE_EXTRACTIVE = "EXTRACTIVE_FALLBACK";
+  private static final String FALLBACK_TYPE_EMPTY = "EMPTY_FALLBACK";
   private static final Set<String> SUMMARY_FALLBACK_TYPES = Set.of(
     FALLBACK_TYPE_NORMAL,
-    "EXTRACTIVE_FALLBACK",
-    "EMPTY_FALLBACK"
+    FALLBACK_TYPE_EXTRACTIVE,
+    FALLBACK_TYPE_EMPTY
   );
 
   private final CountryIssueFeedRepository countryIssueFeedRepository;
@@ -43,7 +45,7 @@ public class IssueSummaryGenerationService {
   public IssueSummaryGenerationService(
     CountryIssueFeedRepository countryIssueFeedRepository,
     AiGatewayService aiGatewayService,
-    @Value("${app.issue-summary.prompt-version:news-summary-v9}")
+    @Value("${app.issue-summary.prompt-version:news-summary-v10}")
     String newsSummaryPromptVersion
   ) {
     this.countryIssueFeedRepository = countryIssueFeedRepository;
@@ -225,7 +227,7 @@ public class IssueSummaryGenerationService {
     }
 
     String fallbackType = normalizeFallbackType(aiResponse.fallback_type());
-    if (!FALLBACK_TYPE_NORMAL.equals(fallbackType)) {
+    if (FALLBACK_TYPE_EMPTY.equals(fallbackType)) {
       markIssueSummaryFailed(
         issue.id(),
         IssueFeedErrorCode.ISSUE_SUMMARY_AI_FALLBACK_NOT_CACHEABLE.getCode(),
@@ -372,7 +374,11 @@ public class IssueSummaryGenerationService {
     if (!newsSummaryPromptVersion.equals(summaryState.promptVersion())) {
       return false;
     }
-    if (!FALLBACK_TYPE_NORMAL.equals(summaryState.fallbackType())) {
+    String fallbackType = normalizeFallbackType(summaryState.fallbackType());
+    if (
+      !FALLBACK_TYPE_NORMAL.equals(fallbackType) &&
+      !FALLBACK_TYPE_EXTRACTIVE.equals(fallbackType)
+    ) {
       return false;
     }
 
@@ -399,10 +405,13 @@ public class IssueSummaryGenerationService {
     IssueSummaryTargetRow issue,
     IssueSummaryStateRow summaryState
   ) {
+    String fallbackType = summaryState == null
+      ? FALLBACK_TYPE_NORMAL
+      : normalizeFallbackType(summaryState.fallbackType());
     return (
       summaryState != null &&
       "READY".equals(summaryState.status()) &&
-      FALLBACK_TYPE_NORMAL.equals(summaryState.fallbackType()) &&
+      !FALLBACK_TYPE_EMPTY.equals(fallbackType) &&
       summaryState.hasSummary() &&
       ("SUB".equals(issue.issueType()) || summaryState.hasBackground())
     );
