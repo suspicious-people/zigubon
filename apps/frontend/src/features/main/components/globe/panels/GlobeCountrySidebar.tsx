@@ -1,4 +1,4 @@
-import { Search, MapPinned, Flag } from "lucide-react";
+import { ArrowRightLeft, Search, MapPinned, Flag } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/action/button";
 import { Input } from "@/components/ui/form/input";
@@ -51,25 +51,29 @@ export function GlobeCountrySidebar({
   onCountryFocus,
 }: GlobeCountrySidebarProps) {
   const [searchMode, setSearchMode] = useState<"country" | "place">("country");
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
   const listContainerRef = useRef<HTMLDivElement | null>(null);
+  const placeListContainerRef = useRef<HTMLDivElement | null>(null);
   const countryButtonRefs = useRef(new Map<string, HTMLButtonElement>());
+  const placeButtonRefs = useRef(new Map<string, HTMLButtonElement>());
   const isCountryMode = searchMode === "country";
   const activeQuery = isCountryMode ? countryQuery : placeQuery;
+  const ActiveSearchIcon = isCountryMode ? Flag : MapPinned;
+  const SwitchSearchIcon = isCountryMode ? MapPinned : Flag;
+  const activeSearchLabel = isCountryMode
+    ? "\uAD6D\uAC00\uAC80\uC0C9"
+    : "\uC7A5\uC18C\uAC80\uC0C9";
+  const switchSearchLabel = isCountryMode
+    ? "\uC7A5\uC18C\uAC80\uC0C9"
+    : "\uAD6D\uAC00\uAC80\uC0C9";
   const placeholder = isCountryMode
-    ? "국가명 또는 ISO 검색"
-    : "도시, 지명, 시설 검색";
-  const listFadeMask =
-    "linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.58) 8%, rgba(0,0,0,1) 18%, rgba(0,0,0,1) 82%, rgba(0,0,0,0.58) 92%, transparent 100%)";
-  const panelVerticalFadeMask =
-    "linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.6) 7%, black 14%, black 86%, rgba(0,0,0,0.6) 93%, transparent 100%)";
+    ? "\uAD6D\uAC00\uBA85 \uAC80\uC0C9"
+    : "\uB3C4\uC2DC, \uC7A5\uC18C\uBA85 \uAC80\uC0C9";
   const panelChannelMask =
     "radial-gradient(188px 276px at -96px 50%, transparent 0 88px, rgba(0,0,0,0.16) 104px, rgba(0,0,0,0.76) 124px, black 142px)";
-  const hasSearchValue =
-    countryQuery.trim().length > 0 || placeQuery.trim().length > 0;
-  const showSearchControls = isSearchOpen || hasSearchValue;
+  const panelVerticalFadeMask =
+    "linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.82) 4%, black 10%, black 86%, rgba(0,0,0,0.72) 93%, transparent 100%)";
 
-  const scrollCountryIntoCenter = (iso: string) => {
+  const scrollCountryIntoTop = (iso: string) => {
     const container = listContainerRef.current;
     const target = countryButtonRefs.current.get(iso);
     if (!container || !target) return;
@@ -77,9 +81,7 @@ export function GlobeCountrySidebar({
     const containerRect = container.getBoundingClientRect();
     const targetRect = target.getBoundingClientRect();
     const nextScrollTop =
-      container.scrollTop +
-      (targetRect.top - containerRect.top) -
-      (containerRect.height - targetRect.height) / 2;
+      container.scrollTop + (targetRect.top - containerRect.top);
 
     container.scrollTo({
       top: Math.max(0, nextScrollTop),
@@ -87,241 +89,252 @@ export function GlobeCountrySidebar({
     });
   };
 
+  const scrollPlaceIntoTop = (placeId: string) => {
+    const container = placeListContainerRef.current;
+    const target = placeButtonRefs.current.get(placeId);
+    if (!container || !target) return;
+
+    const containerRect = container.getBoundingClientRect();
+    const targetRect = target.getBoundingClientRect();
+    const nextScrollTop =
+      container.scrollTop + (targetRect.top - containerRect.top);
+
+    container.scrollTo({
+      top: Math.max(0, nextScrollTop),
+      behavior: "smooth",
+    });
+  };
+
+  const handleCountrySearchSubmit = () => {
+    if (!countryQuery.trim()) return;
+    const firstMatchedCountry = filteredCountries[0];
+    if (!firstMatchedCountry) return;
+    onCountryFocus(firstMatchedCountry);
+  };
+
+  const handleSearchModeSwitch = () => {
+    setSearchMode(isCountryMode ? "place" : "country");
+  };
+
   useEffect(() => {
     if (!selectedCountryIso) return;
     const frameId = window.requestAnimationFrame(() => {
-      scrollCountryIntoCenter(selectedCountryIso);
+      scrollCountryIntoTop(selectedCountryIso);
     });
 
     return () => window.cancelAnimationFrame(frameId);
-  }, [filteredCountries, selectedCountryIso, showSearchControls]);
+  }, [filteredCountries, selectedCountryIso]);
+
+  useEffect(() => {
+    if (!selectedPlaceId) return;
+    const frameId = window.requestAnimationFrame(() => {
+      scrollPlaceIntoTop(selectedPlaceId);
+    });
+
+    return () => window.cancelAnimationFrame(frameId);
+  }, [placeResults, selectedPlaceId]);
 
   if (!visible) return null;
 
   return (
     <div
-      className="pointer-events-auto absolute bottom-12 right-5 top-[46%] z-30 hidden w-[clamp(200px,14vw,236px)] overflow-hidden rounded-[2rem] border border-transparent bg-black/20 shadow-[0_18px_42px_rgba(2,8,20,0.18)] backdrop-blur-md lg:flex"
+      className="pointer-events-auto absolute bottom-10 right-2 top-[53%] z-30 hidden w-[clamp(189px,14vw,209px)] translate-y-[2vh] overflow-hidden rounded-[1.75rem] bg-black/12 shadow-[0_20px_44px_rgba(2,8,20,0.14)] backdrop-blur-xl lg:flex"
       style={{
         WebkitMaskImage: panelVerticalFadeMask,
         maskImage: panelVerticalFadeMask,
       }}
     >
       <aside className="relative flex h-full w-full flex-col overflow-hidden bg-transparent">
-        <div
-          className={`relative z-10 rounded-t-[2rem] border-x border-t border-white/10 px-4 pt-5 ${
-            showSearchControls ? "pb-1" : "pb-1"
-          }`}
-        >
-          <div className="mb-2 flex items-center gap-1.5">
-            <h2 className="text-sm font-semibold text-cyan-50">국가검색</h2>
+        <div className="relative z-10 rounded-t-[1.75rem] px-3 pt-3 pb-2">
+          <div className="mx-auto mb-3 flex w-[82%] items-center justify-between text-cyan-50">
+            <div className="flex min-w-0 items-center gap-1 text-cyan-200">
+              <ActiveSearchIcon className="h-4 w-4 shrink-0" />
+              <h2 className="truncate text-sm font-bold drop-shadow-[0_0_10px_rgba(207,250,254,0.18)]">
+                {activeSearchLabel}
+              </h2>
+            </div>
+            <ArrowRightLeft
+              className="h-4 w-4 shrink-0 text-cyan-50/34"
+              aria-hidden="true"
+            />
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              onClick={() => setIsSearchOpen((prev) => !prev)}
-              aria-label={showSearchControls ? "검색 닫기" : "검색 열기"}
-              title={showSearchControls ? "검색 닫기" : "검색 열기"}
-              className="h-8 w-8 rounded-full border border-white/10 bg-black/35 p-0 text-cyan-100/78 shadow-[0_10px_24px_rgba(2,8,20,0.2)] backdrop-blur-md hover:bg-white/10 hover:text-cyan-50"
+              onClick={handleSearchModeSwitch}
+              aria-label={`Switch to ${switchSearchLabel}`}
+              title={`Switch to ${switchSearchLabel}`}
+              className="h-9 w-9 rounded-full bg-transparent p-0 text-cyan-50/88 shadow-none hover:bg-white/8 hover:text-cyan-50"
             >
-              <Search className="h-3.5 w-3.5" />
+              <SwitchSearchIcon className="h-[18px] w-[18px]" />
             </Button>
           </div>
 
-          <div
-            className={`overflow-hidden rounded-[1rem] border border-white/10 bg-black/32 shadow-[0_14px_30px_rgba(2,8,20,0.22)] backdrop-blur-md transition-all duration-300 ease-out ${
-              showSearchControls
-                ? "max-h-56 w-full p-1.5 opacity-100"
-                : "max-h-0 w-full border-transparent bg-transparent p-0 opacity-0"
-            }`}
-          >
-            {showSearchControls && (
-              <div className="space-y-1">
-                <div className="flex items-center gap-1">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setSearchMode("country")}
-                    className={`h-6 flex-1 gap-1 rounded-md px-1.5 text-[10px] shadow-none ${
-                      isCountryMode
-                        ? "bg-cyan-400/14 text-cyan-100 hover:bg-cyan-400/18"
-                        : "text-cyan-50/45 hover:bg-white/[0.06] hover:text-cyan-50/80"
-                    }`}
-                  >
-                    <Flag className="h-3 w-3" />
-                    국가
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setSearchMode("place")}
-                    className={`h-6 flex-1 gap-1 rounded-md px-1.5 text-[10px] shadow-none ${
-                      !isCountryMode
-                        ? "bg-cyan-400/14 text-cyan-100 hover:bg-cyan-400/18"
-                        : "text-cyan-50/45 hover:bg-white/[0.06] hover:text-cyan-50/80"
-                    }`}
-                  >
-                    <MapPinned className="h-3 w-3" />
-                    장소
-                  </Button>
-                </div>
-
-                <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-black/15 px-1.5">
-                  <Search className="h-3 w-3 shrink-0 text-cyan-50/45" />
-                  <Input
-                    type="text"
-                    value={activeQuery}
-                    onChange={(e) => {
-                      if (isCountryMode) {
-                        onQueryChange(e.target.value);
-                        return;
-                      }
-                      onPlaceQueryChange(e.target.value);
-                    }}
-                    onKeyDown={(e) => {
-                      if (!isCountryMode && e.key === "Enter") onPlaceSearch();
-                    }}
-                    placeholder={placeholder}
-                    className="h-7 rounded-none border-0 bg-transparent px-0 py-0 text-[11px] text-cyan-50 shadow-none backdrop-blur-none placeholder:text-[10px] placeholder:text-cyan-100/28 focus-visible:ring-0"
-                  />
-                  {!isCountryMode && (
-                    <Button
-                      type="button"
-                      onClick={onPlaceSearch}
-                      disabled={isPlaceSearching || !placeQuery.trim()}
-                      variant="ghost"
-                      size="sm"
-                      className="h-6 rounded-none border-0 bg-transparent px-1 text-[10px] text-cyan-100 shadow-none backdrop-blur-none hover:bg-transparent hover:text-cyan-50"
-                    >
-                      이동
-                    </Button>
-                  )}
-                </div>
-
-                {!isCountryMode && placeSearchError && (
-                  <p className="text-[10px] leading-tight text-rose-200/85">
-                    {placeSearchError}
-                  </p>
-                )}
-
-                {!isCountryMode && placeResults.length > 0 && (
-                  <div
-                    className="max-h-24 space-y-1 overflow-y-auto pr-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-                    style={{ msOverflowStyle: "none" }}
-                  >
-                    {placeResults.map((place) => {
-                      const isSelected = selectedPlaceId === place.id;
-                      return (
-                        <Button
-                          key={place.id}
-                          type="button"
-                          onClick={() => onPlaceFocus(place)}
-                          variant={isSelected ? "secondary" : "ghost"}
-                          size="sm"
-                          className={`h-auto w-full flex-col items-start gap-0.5 rounded-md px-2 py-1.5 text-left transition-colors ${
-                            isSelected
-                              ? "justify-start border-cyan-300/15 bg-cyan-300/14 text-cyan-50 shadow-none hover:bg-cyan-300/18"
-                              : "justify-start border-transparent bg-white/[0.03] text-cyan-50/85 shadow-none hover:bg-white/[0.08]"
-                          }`}
-                          title={place.address}
-                        >
-                          <p className="truncate text-[11px] font-medium">
-                            {place.name}
-                          </p>
-                          <p className="truncate text-[10px] text-cyan-100/38">
-                            {place.address}
-                          </p>
-                        </Button>
-                      );
-                    })}
-                  </div>
-                )}
+          <div className="mx-auto w-full overflow-visible opacity-100">
+            <div className="space-y-1">
+              <div className="mx-auto flex w-full items-center gap-2 rounded-full border border-white/12 bg-black/20 px-3">
+                <Search
+                  className={`h-4 w-4 shrink-0 text-cyan-50/55 ${
+                    !isCountryMode && isPlaceSearching
+                      ? "animate-pulse text-cyan-100"
+                      : ""
+                  }`}
+                />
+                <Input
+                  type="text"
+                  value={activeQuery}
+                  onChange={(e) => {
+                    if (isCountryMode) {
+                      onQueryChange(e.target.value);
+                      return;
+                    }
+                    onPlaceQueryChange(e.target.value);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter") return;
+                    if (isCountryMode) {
+                      handleCountrySearchSubmit();
+                      return;
+                    }
+                    onPlaceSearch();
+                  }}
+                  placeholder={placeholder}
+                  className="h-10 rounded-none border-0 bg-transparent px-0 py-0 text-sm text-cyan-50 shadow-none backdrop-blur-none placeholder:text-cyan-100/32 focus-visible:ring-0"
+                />
               </div>
-            )}
+
+              {!isCountryMode && placeSearchError && (
+                <p className="text-[10px] leading-tight text-rose-200/85">
+                  {placeSearchError}
+                </p>
+              )}
+
+              {!isCountryMode && placeResults.length > 0 && (
+                <div
+                  ref={placeListContainerRef}
+                  className="mx-auto max-h-40 w-full space-y-1.5 overflow-y-auto pb-2 pt-1 pr-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                  style={{ msOverflowStyle: "none" }}
+                >
+                  {placeResults.map((place) => {
+                    const isSelected = selectedPlaceId === place.id;
+                    return (
+                      <Button
+                        key={place.id}
+                        ref={(node) => {
+                          if (node) {
+                            placeButtonRefs.current.set(place.id, node);
+                            return;
+                          }
+                          placeButtonRefs.current.delete(place.id);
+                        }}
+                        type="button"
+                        onClick={() => onPlaceFocus(place)}
+                        variant="ghost"
+                        size="sm"
+                        className={`mb-1 h-12 w-full rounded-[0.95rem] px-3 py-0 text-left transition-all duration-200 ${
+                          isSelected
+                            ? "justify-start bg-cyan-300/18 text-cyan-50 shadow-[0_0_22px_rgba(56,189,248,0.18)] hover:bg-cyan-300/20"
+                            : "justify-start text-cyan-50/58 hover:bg-white/[0.06] hover:text-cyan-50/88"
+                        }`}
+                        title={place.address}
+                      >
+                        <div className="flex w-full min-w-0 items-center justify-start">
+                          <div className="min-w-0 text-left">
+                            <p className="truncate text-base font-semibold leading-tight">
+                              {place.name}
+                            </p>
+                            <p className="truncate text-[10px] leading-tight text-cyan-100/38">
+                              {place.address}
+                            </p>
+                          </div>
+                        </div>
+                      </Button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
-        <div className="relative z-10 min-h-0 flex-1 overflow-hidden rounded-b-[2rem] border-b border-l border-r border-white/10 px-4 pb-3 pt-0">
-          <div
-            className="relative h-full w-full"
-            style={{
-              WebkitMaskImage: panelChannelMask,
-              maskImage: panelChannelMask,
-            }}
-          >
-            {filteredCountries.length === 0 ? (
-              <div className="px-4 py-6 text-xs text-cyan-100/45">
-                검색 결과가 없습니다.
-              </div>
-            ) : (
-              <div
-                ref={listContainerRef}
-                className={`h-full overflow-y-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
-                  showSearchControls ? "pt-0 pb-[34%]" : "pt-0 pb-[24%]"
-                }`}
-                style={{
-                  msOverflowStyle: "none",
-                  WebkitMaskImage: listFadeMask,
-                  maskImage: listFadeMask,
-                }}
-              >
-                {filteredCountries.map((country) => {
-                  const iso = country.properties.ISO_A3;
-                  const isSelected = selectedCountryIso === iso;
-                  const isHoveredCountry = hoveredCountryIso === iso;
+        {isCountryMode ? (
+          <div className="relative z-10 min-h-0 flex-1 overflow-hidden rounded-b-[1.75rem] px-3 pb-3 pt-0">
+            <div
+              className="relative h-full w-full"
+              style={{
+                WebkitMaskImage: panelChannelMask,
+                maskImage: panelChannelMask,
+              }}
+            >
+              {filteredCountries.length === 0 ? (
+                <div className="px-4 py-6 text-xs text-cyan-100/45">
+                  {"\uAC80\uC0C9 \uACB0\uACFC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4."}
+                </div>
+              ) : (
+                <div
+                  ref={listContainerRef}
+                  className={`mx-auto h-full w-full overflow-y-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${"pt-0 pb-[34%]"}`}
+                  style={{
+                    msOverflowStyle: "none",
+                  }}
+                >
+                  {filteredCountries.map((country) => {
+                    const iso = country.properties.ISO_A3;
+                    const isSelected = selectedCountryIso === iso;
+                    const isHoveredCountry = hoveredCountryIso === iso;
 
-                  return (
-                    <Button
-                      key={iso}
-                      ref={(node) => {
-                        if (node) {
-                          countryButtonRefs.current.set(iso, node);
-                          return;
-                        }
-                        countryButtonRefs.current.delete(iso);
-                      }}
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className={`mb-0.5 h-10 w-full rounded-[1rem] px-3 py-0 text-right transition-all duration-200 ${
-                        isSelected
-                          ? "justify-end bg-cyan-300/14 text-cyan-50 shadow-[0_0_18px_rgba(56,189,248,0.12)] hover:bg-cyan-300/16"
-                          : isHoveredCountry
-                            ? "justify-end bg-white/[0.08] text-cyan-50/92"
-                            : "justify-end text-cyan-50/46 hover:bg-white/[0.05] hover:text-cyan-50/78"
-                      }`}
-                      onMouseEnter={() => {
-                        if (isFocusTransitioning) return;
-                        onCountryHover(country);
-                      }}
-                      onMouseLeave={() => {
-                        if (isFocusTransitioning) return;
-                        onCountryLeave();
-                      }}
-                      onClick={() => onCountryFocus(country)}
-                    >
-                      <div className="flex w-full min-w-0 flex-row-reverse items-center justify-start gap-2">
-                        <span
-                          className={`h-1 w-1 rounded-full transition-all ${
-                            isSelected
-                              ? "bg-cyan-200 shadow-[0_0_10px_rgba(165,243,252,0.8)]"
-                              : isHoveredCountry
-                                ? "bg-cyan-200/70"
-                                : "bg-cyan-100/20"
-                          }`}
-                        />
-                        <p className="truncate text-right text-[12px] font-medium leading-tight tracking-[0.01em]">
-                          {getLocalizedCountryName(country)}
-                        </p>
-                      </div>
-                    </Button>
-                  );
-                })}
-              </div>
-            )}
+                    return (
+                      <Button
+                        key={iso}
+                        ref={(node) => {
+                          if (node) {
+                            countryButtonRefs.current.set(iso, node);
+                            return;
+                          }
+                          countryButtonRefs.current.delete(iso);
+                        }}
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className={`mb-1 h-12 w-full rounded-[0.95rem] px-3 py-0 text-right transition-all duration-200 ${
+                          isSelected
+                            ? "justify-end bg-cyan-300/18 text-cyan-50 shadow-[0_0_22px_rgba(56,189,248,0.18)] hover:bg-cyan-300/20"
+                            : isHoveredCountry
+                              ? "justify-end bg-white/[0.1] text-cyan-50"
+                              : "justify-end text-cyan-50/58 hover:bg-white/[0.06] hover:text-cyan-50/88"
+                        }`}
+                        onMouseEnter={() => {
+                          if (isFocusTransitioning) return;
+                          onCountryHover(country);
+                        }}
+                        onMouseLeave={() => {
+                          if (isFocusTransitioning) return;
+                          onCountryLeave();
+                        }}
+                        onClick={() => onCountryFocus(country)}
+                      >
+                        <div className="flex w-full min-w-0 flex-row-reverse items-center justify-start gap-2">
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full transition-all ${
+                              isSelected
+                                ? "bg-cyan-200 shadow-[0_0_10px_rgba(165,243,252,0.8)]"
+                                : isHoveredCountry
+                                  ? "bg-cyan-200/70"
+                                  : "bg-cyan-100/20"
+                            }`}
+                          />
+                          <p className="truncate text-right text-sm font-semibold leading-tight">
+                            {getLocalizedCountryName(country)}
+                          </p>
+                        </div>
+                      </Button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
-        </div>
+        ) : null}
       </aside>
     </div>
   );
