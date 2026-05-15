@@ -110,7 +110,6 @@ type GlobeVisualizationViewProps = {
   hoverLayer: "country" | "issue" | "subIssue";
   hoverTitle: string;
   hoverSubtitle: string;
-  hoverCountryTopIssue: string | null;
   globeStageRef: MutableRefObject<HTMLDivElement | null>;
   globeCanvasWidth: number;
   totalGlobeShiftPx: number;
@@ -185,7 +184,6 @@ export function GlobeVisualizationView({
   hoverLayer,
   hoverTitle,
   hoverSubtitle,
-  hoverCountryTopIssue,
   globeStageRef,
   globeCanvasWidth,
   totalGlobeShiftPx,
@@ -930,7 +928,6 @@ export function GlobeVisualizationView({
         countryIso2={hoverCountryIso2}
         title={hoverTitle}
         subtitle={hoverSubtitle}
-        topIssue={hoverLayer === "country" ? hoverCountryTopIssue : null}
       />
       <GlobeDateNavigator
         visible={!isLanding}

@@ -463,17 +463,6 @@ export function useGlobeIssueModel({
     return issueMap;
   }, [apiCountryIssueByIso]);
 
-  const countryTopIssueByIso = useMemo(() => {
-    const topIssueMap = new Map<string, string>();
-    for (const [iso, countryIssueData] of countryIssueByIso) {
-      topIssueMap.set(
-        iso,
-        countryIssueData.issues[0]?.title ?? "이슈 정보 없음",
-      );
-    }
-    return topIssueMap;
-  }, [countryIssueByIso]);
-
   const selectedCountryIssue = useMemo(() => {
     if (!selectedCountry) return null;
     const iso = selectedCountry.properties.ISO_A3;
@@ -772,7 +761,6 @@ export function useGlobeIssueModel({
     centerCountry,
     countryIssueByIso,
     countryNameByIso,
-    countryTopIssueByIso,
     labelCenterByIso,
     panelBackgroundKnowledge,
     panelIssueSummary,

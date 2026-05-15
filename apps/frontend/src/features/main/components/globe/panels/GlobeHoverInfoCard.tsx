@@ -4,7 +4,6 @@ type GlobeHoverInfoCardProps = {
   countryIso2?: string | null;
   title: string;
   subtitle: string;
-  topIssue: string | null;
 };
 
 export function GlobeHoverInfoCard({
@@ -13,16 +12,15 @@ export function GlobeHoverInfoCard({
   countryIso2,
   title,
   subtitle,
-  topIssue,
 }: GlobeHoverInfoCardProps) {
   if (!visible) return null;
 
   const kindStyle =
     kind === "subIssue"
-      ? "border-cyan-300/45 bg-[linear-gradient(180deg,rgba(9,41,57,0.88),rgba(7,23,40,0.9))]"
+      ? "bg-[linear-gradient(90deg,rgba(9,41,57,0.88)_0%,rgba(7,23,40,0.72)_68%,rgba(7,23,40,0)_100%)]"
       : kind === "issue"
-        ? "border-sky-200/45 bg-[linear-gradient(180deg,rgba(24,48,76,0.86),rgba(10,24,43,0.9))]"
-        : "border-indigo-200/30 bg-[linear-gradient(180deg,rgba(28,40,62,0.84),rgba(10,20,35,0.9))]";
+        ? "bg-[linear-gradient(90deg,rgba(24,48,76,0.86)_0%,rgba(10,24,43,0.7)_68%,rgba(10,24,43,0)_100%)]"
+        : "bg-transparent";
   const normalizedCountryIso2 =
     countryIso2 && /^[a-z]{2}$/i.test(countryIso2)
       ? countryIso2.toLowerCase()
@@ -34,28 +32,34 @@ export function GlobeHoverInfoCard({
 
   return (
     <div
-      className={`absolute top-24 lg:top-28 left-6 lg:left-10 z-20 min-h-[118px] w-[188px] overflow-hidden rounded-xl p-4 shadow-2xl border backdrop-blur-md transition-all duration-200 ${kindStyle}`}
+      className={`absolute right-5 top-8 z-40 aspect-[3/2] w-[clamp(188px,13vw,220px)] overflow-hidden rounded-[1.25rem] p-4 shadow-2xl backdrop-blur-md transition-all duration-200 ${kindStyle}`}
     >
       {flagImageUrl && (
         <img
           aria-hidden="true"
           alt=""
-          className="absolute inset-0 h-full w-full object-fill opacity-35"
+          className="absolute inset-0 h-full w-full -translate-x-2 object-contain opacity-34 [mask-image:linear-gradient(90deg,transparent_0%,rgba(0,0,0,0.45)_12%,black_26%,black_74%,rgba(0,0,0,0.45)_88%,transparent_100%)]"
           src={flagImageUrl}
         />
       )}
       {flagImageUrl && (
-        <div className="absolute inset-0 bg-slate-950/25" aria-hidden="true" />
+        <div
+          className="absolute inset-0 bg-[linear-gradient(90deg,rgba(2,6,23,0)_0%,rgba(2,6,23,0.14)_22%,rgba(2,6,23,0.22)_50%,rgba(2,6,23,0.14)_78%,rgba(2,6,23,0)_100%)]"
+          aria-hidden="true"
+        />
       )}
-      <div className="relative z-10 text-primary font-bold text-xl">
+      <div
+        className={
+          flagImageUrl
+            ? "absolute left-4 top-4 z-20 text-lg font-bold text-white [text-shadow:0_0_10px_rgba(255,255,255,0.42),0_1px_8px_rgba(0,0,0,0.65)]"
+            : "relative z-10 text-lg font-bold text-white [text-shadow:0_0_10px_rgba(255,255,255,0.42),0_1px_8px_rgba(0,0,0,0.65)]"
+        }
+      >
         {title}
       </div>
-      <div className="relative z-10 mt-1 text-sm text-cyan-50/75">
-        {subtitle}
-      </div>
-      {topIssue && (
-        <div className="relative z-10 mt-1 text-xs text-cyan-100/80">
-          대표 이슈: {topIssue}
+      {subtitle && (
+        <div className="relative z-10 mt-1 text-sm text-cyan-50/75">
+          {subtitle}
         </div>
       )}
     </div>

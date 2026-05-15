@@ -8,41 +8,18 @@ import type { RenderPolygonFeature } from "@/features/main/components/globe/lib/
 
 type UseGlobeHoverContentParams = {
   countryIssueByIso: Map<string, CountryIssueData>;
-  countryTopIssueByIso: Map<string, string>;
   getLocalizedCountryName: (country: CountryFeature) => string;
-  hideMainIssuesByZoom: boolean;
-  hideMainIssuesInSubIssueDetail: boolean;
   hoverD: RenderPolygonFeature | null;
-  isCountryInteractionDisabled: boolean;
   selectedIssue: IssueData | null;
 };
 
 export function useGlobeHoverContent({
   countryIssueByIso,
-  countryTopIssueByIso,
   getLocalizedCountryName,
-  hideMainIssuesByZoom,
-  hideMainIssuesInSubIssueDetail,
   hoverD,
-  isCountryInteractionDisabled,
   selectedIssue,
 }: UseGlobeHoverContentParams) {
   const hoverLayer = hoverD?.properties.__layer ?? "country";
-  const hoverCountryTopIssue = useMemo(() => {
-    if (isCountryInteractionDisabled) return null;
-    if (hideMainIssuesInSubIssueDetail) return null;
-    if (hideMainIssuesByZoom) return null;
-    if (!hoverD || (hoverD.properties.__layer ?? "country") !== "country") {
-      return null;
-    }
-    return countryTopIssueByIso.get(hoverD.properties.ISO_A3) ?? null;
-  }, [
-    countryTopIssueByIso,
-    hideMainIssuesByZoom,
-    hideMainIssuesInSubIssueDetail,
-    hoverD,
-    isCountryInteractionDisabled,
-  ]);
 
   const hoverIssueTitle = useMemo(() => {
     if (!hoverD) return null;
@@ -85,16 +62,13 @@ export function useGlobeHoverContent({
   ]);
 
   const hoverSubtitle =
-    hoverLayer === "country"
-      ? `ISO: ${hoverD?.properties.ISO_A3 ?? ""}`
-      : "클릭 시 상세/분할 전환";
+    hoverLayer === "country" ? "" : "클릭 시 상세/분할 전환";
 
   const hoverCountryIso2 =
     hoverLayer === "country" ? (hoverD?.properties.ISO_A2 ?? null) : null;
 
   return {
     hoverCountryIso2,
-    hoverCountryTopIssue,
     hoverLayer,
     hoverSubtitle,
     hoverTitle,
