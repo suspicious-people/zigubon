@@ -222,10 +222,10 @@ async def _fetch_urls(page, url: str, category: str, max_pages: int = 3) -> list
     return articles
 
 
-async def _fetch_category(browser, category: str, url: str, collected_at: datetime) -> list[Article]:
+async def _fetch_category(page_factory, category: str, url: str, collected_at: datetime) -> list[Article]:
     """단일 카테고리 수집 (병렬 실행용). 전용 페이지 2개 생성 후 반환 시 닫음."""
-    category_page = await browser.new_page()
-    article_page  = await browser.new_page()
+    category_page = await page_factory.new_page()
+    article_page  = await page_factory.new_page()
     results: list[Article] = []
 
     try:
@@ -257,14 +257,14 @@ async def _fetch_category(browser, category: str, url: str, collected_at: dateti
     return results
 
 
-async def fetch_japan_articles(browser) -> list[Article]:
+async def fetch_japan_articles(page_factory) -> list[Article]:
     """야후재팬 전 카테고리를 병렬 수집 후 Article 리스트 반환.
-    browser는 호출자(collector 또는 __main__)가 생성해서 전달한다.
+    page_factory는 호출자(collector 또는 __main__)가 생성한 Browser 또는 BrowserContext다.
     """
     collected_at = datetime.now(timezone.utc)
 
     category_results = await asyncio.gather(
-        *[_fetch_category(browser, cat, url, collected_at) for cat, url in YAHOO_CATEGORY_URLS],
+        *[_fetch_category(page_factory, cat, url, collected_at) for cat, url in YAHOO_CATEGORY_URLS],
         return_exceptions=True,
     )
 
