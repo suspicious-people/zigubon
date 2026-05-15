@@ -27,7 +27,7 @@ public class IssueSummaryGenerationService {
 
   private static final int SUMMARY_SOURCE_ARTICLE_LIMIT = 100;
   private static final String DEFAULT_NEWS_SUMMARY_PROMPT_VERSION =
-    "news-summary-v8";
+    "news-summary-v9";
   private static final String STATUS_SKIPPED = "SKIPPED";
   private static final String FALLBACK_TYPE_NORMAL = "NORMAL";
   private static final Set<String> SUMMARY_FALLBACK_TYPES = Set.of(
@@ -43,7 +43,7 @@ public class IssueSummaryGenerationService {
   public IssueSummaryGenerationService(
     CountryIssueFeedRepository countryIssueFeedRepository,
     AiGatewayService aiGatewayService,
-    @Value("${app.issue-summary.prompt-version:news-summary-v8}")
+    @Value("${app.issue-summary.prompt-version:news-summary-v9}")
     String newsSummaryPromptVersion
   ) {
     this.countryIssueFeedRepository = countryIssueFeedRepository;
@@ -436,7 +436,9 @@ public class IssueSummaryGenerationService {
       article.sourceName(),
       article.publishedAt(),
       article.language(),
-      article.category()
+      article.category(),
+      article.clusterScore(),
+      article.vectorSimilarity()
     );
   }
 

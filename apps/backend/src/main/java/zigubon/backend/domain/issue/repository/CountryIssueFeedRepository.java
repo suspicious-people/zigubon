@@ -7,10 +7,12 @@ import java.sql.Timestamp;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -30,9 +32,31 @@ public class CountryIssueFeedRepository {
   private static final int SUMMARY_SOURCE_ARTICLE_PAGE_SIZE = 20;
 
   private final NamedParameterJdbcTemplate jdbcTemplate;
+  private final boolean vectorExpansionEnabled;
+  private final boolean vectorExpansionIncludeSubIssues;
+  private final int vectorExpansionLimit;
+  private final int vectorExpansionLookbackDays;
+  private final int vectorExpansionHnswEfSearch;
 
-  public CountryIssueFeedRepository(NamedParameterJdbcTemplate jdbcTemplate) {
+  public CountryIssueFeedRepository(
+    NamedParameterJdbcTemplate jdbcTemplate,
+    @Value("${app.issue-summary.vector-expansion.enabled:false}")
+    boolean vectorExpansionEnabled,
+    @Value("${app.issue-summary.vector-expansion.include-sub-issues:false}")
+    boolean vectorExpansionIncludeSubIssues,
+    @Value("${app.issue-summary.vector-expansion.limit:50}")
+    int vectorExpansionLimit,
+    @Value("${app.issue-summary.vector-expansion.lookback-days:3}")
+    int vectorExpansionLookbackDays,
+    @Value("${app.issue-summary.vector-expansion.hnsw-ef-search:100}")
+    int vectorExpansionHnswEfSearch
+  ) {
     this.jdbcTemplate = jdbcTemplate;
+    this.vectorExpansionEnabled = vectorExpansionEnabled;
+    this.vectorExpansionIncludeSubIssues = vectorExpansionIncludeSubIssues;
+    this.vectorExpansionLimit = vectorExpansionLimit;
+    this.vectorExpansionLookbackDays = vectorExpansionLookbackDays;
+    this.vectorExpansionHnswEfSearch = vectorExpansionHnswEfSearch;
   }
 
   public Optional<CountryRow> findCountryByIso3(String countryCode) {
@@ -594,9 +618,16 @@ public class CountryIssueFeedRepository {
         news_sources.name AS source_name,
         articles.published_at,
         articles.original_language,
-        articles.category
+        articles.category,
+        NULL::double precision AS cluster_score,
+        CASE
+          WHEN articles.embedding IS NOT NULL AND issues.embedding IS NOT NULL
+            THEN 1 - (articles.embedding <=> issues.embedding)
+          ELSE NULL
+        END AS vector_similarity
       FROM issue_summary_articles
       JOIN articles ON articles.id = issue_summary_articles.article_id
+      JOIN issues ON issues.id = issue_summary_articles.issue_id
       JOIN news_sources ON news_sources.id = articles.source_id
       WHERE issue_summary_articles.issue_id = :issueId
       ORDER BY issue_summary_articles.source_rank
@@ -645,9 +676,16 @@ public class CountryIssueFeedRepository {
         news_sources.name AS source_name,
         articles.published_at,
         articles.original_language,
-        articles.category
+        articles.category,
+        issue_articles.cluster_score,
+        CASE
+          WHEN articles.embedding IS NOT NULL AND issues.embedding IS NOT NULL
+            THEN 1 - (articles.embedding <=> issues.embedding)
+          ELSE NULL
+        END AS vector_similarity
       FROM issue_articles
       JOIN articles ON articles.id = issue_articles.article_id
+      JOIN issues ON issues.id = issue_articles.issue_id
       JOIN news_sources ON news_sources.id = articles.source_id
       WHERE issue_articles.issue_id = :issueId
       ORDER BY issue_articles.cluster_score DESC, articles.published_at DESC NULLS LAST
@@ -665,10 +703,13 @@ public class CountryIssueFeedRepository {
     List<IssueSummarySourceArticleRow> clusterArticles =
       findIssueClusterArticles(issueId, limit);
     if (!clusterArticles.isEmpty()) {
-      return clusterArticles;
+      return expandIssueSummarySourceArticles(issueId, clusterArticles);
     }
 
-    return findIssueSummarySourceArticles(issueId, limit);
+    return expandIssueSummarySourceArticles(
+      issueId,
+      findIssueSummarySourceArticles(issueId, limit)
+    );
   }
 
   public Optional<IssueSummaryStateRow> findIssueSummaryState(UUID issueId) {
@@ -933,7 +974,9 @@ public class CountryIssueFeedRepository {
           rs.getString("source_name"),
           getOffsetDateTime(rs, "published_at"),
           rs.getString("original_language"),
-          rs.getString("category")
+          rs.getString("category"),
+          rs.getBigDecimal("cluster_score"),
+          rs.getBigDecimal("vector_similarity")
         )
       );
       if (page.isEmpty()) {
@@ -946,6 +989,160 @@ public class CountryIssueFeedRepository {
       offset += page.size();
     }
     return rows;
+  }
+
+  private List<IssueSummarySourceArticleRow> expandIssueSummarySourceArticles(
+    UUID issueId,
+    List<IssueSummarySourceArticleRow> sourceArticles
+  ) {
+    if (!vectorExpansionEnabled || vectorExpansionLimit <= 0) {
+      return sourceArticles;
+    }
+    if (!vectorExpansionIncludeSubIssues && isSubIssue(issueId)) {
+      return sourceArticles;
+    }
+
+    List<IssueSummarySourceArticleRow> expansionArticles =
+      findIssueVectorExpansionArticles(issueId, sourceArticles);
+    if (expansionArticles.isEmpty()) {
+      return sourceArticles;
+    }
+
+    LinkedHashMap<UUID, IssueSummarySourceArticleRow> mergedArticles =
+      new LinkedHashMap<>();
+    for (IssueSummarySourceArticleRow article : sourceArticles) {
+      mergedArticles.putIfAbsent(article.id(), article);
+    }
+    for (IssueSummarySourceArticleRow article : expansionArticles) {
+      mergedArticles.putIfAbsent(article.id(), article);
+    }
+    return List.copyOf(mergedArticles.values());
+  }
+
+  private List<IssueSummarySourceArticleRow> findIssueVectorExpansionArticles(
+    UUID issueId,
+    List<IssueSummarySourceArticleRow> sourceArticles
+  ) {
+    List<UUID> excludedArticleIds = sourceArticles
+      .stream()
+      .map(IssueSummarySourceArticleRow::id)
+      .toList();
+    boolean hasExcludedArticles = !excludedArticleIds.isEmpty();
+    String excludedClause = hasExcludedArticles
+      ? "AND articles.id NOT IN (:excludedArticleIds)"
+      : "";
+    String sql = """
+      WITH issue_vector AS (
+        SELECT
+          issues.embedding,
+          issues.representative_country_id,
+          CASE countries.iso3
+            WHEN 'KOR' THEN 'ko'
+            WHEN 'JPN' THEN 'ja'
+            WHEN 'USA' THEN 'en'
+            WHEN 'SAU' THEN 'ar'
+            ELSE NULL
+          END AS representative_language_code
+        FROM issues
+        LEFT JOIN countries ON countries.id = issues.representative_country_id
+        WHERE issues.id = :issueId
+          AND issues.embedding IS NOT NULL
+      )
+      SELECT
+        articles.id,
+        COALESCE(
+          NULLIF(BTRIM(articles.translated_title_ko), ''),
+          articles.original_title
+        ) AS title,
+        COALESCE(
+          NULLIF(articles.original_content, ''),
+          NULLIF(BTRIM(articles.translated_title_ko), ''),
+          articles.original_title
+        ) AS content,
+        articles.url,
+        news_sources.name AS source_name,
+        articles.published_at,
+        articles.original_language,
+        articles.category,
+        0::double precision AS cluster_score,
+        1 - (articles.embedding <=> issue_vector.embedding) AS vector_similarity
+      FROM articles
+      CROSS JOIN issue_vector
+      JOIN news_sources ON news_sources.id = articles.source_id
+      WHERE articles.embedding IS NOT NULL
+        AND articles.published_at >= NOW() - (:lookbackDays * INTERVAL '1 day')
+        AND NULLIF(BTRIM(articles.original_title), '') IS NOT NULL
+        AND (
+          issue_vector.representative_country_id IS NULL
+          OR EXISTS (
+            SELECT 1
+            FROM article_countries
+            WHERE article_countries.article_id = articles.id
+              AND article_countries.country_id = issue_vector.representative_country_id
+          )
+          OR (
+            issue_vector.representative_language_code IS NOT NULL
+            AND articles.original_language = issue_vector.representative_language_code
+          )
+        )
+      """ +
+      excludedClause +
+      """
+      ORDER BY articles.embedding <=> issue_vector.embedding
+      LIMIT :limit
+      """;
+
+    MapSqlParameterSource params = new MapSqlParameterSource()
+      .addValue(PARAM_ISSUE_ID, issueId)
+      .addValue("lookbackDays", Math.max(1, vectorExpansionLookbackDays))
+      .addValue("limit", vectorExpansionLimit);
+    if (hasExcludedArticles) {
+      params.addValue("excludedArticleIds", excludedArticleIds);
+    }
+
+    applyHnswEfSearch();
+
+    return jdbcTemplate.query(
+      sql,
+      params,
+      (rs, rowNum) -> new IssueSummarySourceArticleRow(
+        rs.getObject("id", UUID.class),
+        rs.getString("title"),
+        rs.getString("content"),
+        rs.getString("url"),
+        rs.getString("source_name"),
+        getOffsetDateTime(rs, "published_at"),
+        rs.getString("original_language"),
+        rs.getString("category"),
+        rs.getBigDecimal("cluster_score"),
+        rs.getBigDecimal("vector_similarity")
+      )
+    );
+  }
+
+  private boolean isSubIssue(UUID issueId) {
+    String sql = "SELECT issue_type FROM issues WHERE id = :issueId";
+    String issueType = jdbcTemplate.queryForObject(
+      sql,
+      new MapSqlParameterSource(PARAM_ISSUE_ID, issueId),
+      String.class
+    );
+    return "SUB".equalsIgnoreCase(issueType);
+  }
+
+  private void applyHnswEfSearch() {
+    if (vectorExpansionHnswEfSearch <= 0) {
+      return;
+    }
+
+    jdbcTemplate.queryForObject(
+      "SELECT set_config('hnsw.ef_search', CAST(:efSearch AS text), true)",
+      new MapSqlParameterSource(
+        "efSearch",
+        Math.max(1, vectorExpansionHnswEfSearch)
+      ),
+      String.class
+    );
   }
 
   private static boolean hasText(String value) {
@@ -1144,6 +1341,8 @@ public class CountryIssueFeedRepository {
     String sourceName,
     OffsetDateTime publishedAt,
     String language,
-    String category
+    String category,
+    BigDecimal clusterScore,
+    BigDecimal vectorSimilarity
   ) {}
 }

@@ -947,7 +947,7 @@ export function useGlobeLabels({
 
   const displayLabels = useMemo(
     () =>
-      baseDisplayLabels.map((label) => {
+      baseDisplayLabels.map((label): LabelData => {
         if (!label.onClick) return label;
         if (label.kind === "countryTopIssue") {
           return {
@@ -959,22 +959,9 @@ export function useGlobeLabels({
         if (label.kind === "issue" || label.kind === "subIssue") {
           return label;
         }
-        return {
-          ...label,
-          onHoverStart: () => {
-            if (
-              isSubIssueZoomLevel &&
-              label.kind === "issue" &&
-              label.issueId
-            ) {
-              setZoomAnchorIssueId(label.issueId);
-            }
-            setLabelButtonHoverState(true);
-          },
-          onHoverEnd: () => setLabelButtonHoverState(false),
-        };
+        return label;
       }),
-    [baseDisplayLabels, setLabelButtonHoverState, setZoomAnchorIssueId],
+    [baseDisplayLabels, setLabelButtonHoverState],
   );
 
   return {

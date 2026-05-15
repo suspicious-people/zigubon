@@ -535,6 +535,484 @@ def test_summarize_news_issue_uses_deterministic_relevance_by_default(monkeypatc
     assert "article_relevance_llm_checked" not in result.warnings
 
 
+def test_vector_fields_are_ignored_when_vector_selection_is_disabled(monkeypatch):
+    monkeypatch.setattr(
+        summarizer,
+        "settings",
+        replace(
+            summarizer.settings,
+            llm_provider="openai",
+            gms_key="test-key",
+            news_summary_relevance_llm_enabled=False,
+            news_summary_vector_selection_enabled=False,
+        ),
+    )
+    captured_summary_article_ids: list[str] = []
+
+    def fake_summary_completion(
+        request_payload: NewsSummaryRequest,
+        prompt_articles: list[summarizer.NewsSummaryArticlePayload],
+        trace_id: str | None = None,
+    ) -> dict[str, object]:
+        captured_summary_article_ids.extend(article.id for article in prompt_articles)
+        return _summary_response()
+
+    monkeypatch.setattr(summarizer, "_request_chat_completion", fake_summary_completion)
+
+    result = summarize_news_issue(
+        _request_with_vector_articles(),
+        trace_id="test-vector-off",
+    )
+
+    assert captured_summary_article_ids[0] == "article-1"
+    assert result.used_article_ids == captured_summary_article_ids
+    assert "vector_selection_applied" not in result.warnings
+
+
+def test_vector_selection_reranks_existing_candidates_when_enabled(monkeypatch):
+    _enable_vector_selection(monkeypatch)
+    captured_summary_article_ids: list[str] = []
+    logged_messages: list[str] = []
+
+    def fake_summary_completion(
+        request_payload: NewsSummaryRequest,
+        prompt_articles: list[summarizer.NewsSummaryArticlePayload],
+        trace_id: str | None = None,
+    ) -> dict[str, object]:
+        captured_summary_article_ids.extend(article.id for article in prompt_articles)
+        return _summary_response()
+
+    monkeypatch.setattr(summarizer, "_request_chat_completion", fake_summary_completion)
+    monkeypatch.setattr(
+        summarizer.logger,
+        "info",
+        lambda message, *args: logged_messages.append(message % args),
+    )
+
+    result = summarize_news_issue(
+        _request_with_vector_articles(),
+        trace_id="test-vector-rerank",
+    )
+
+    assert captured_summary_article_ids[0] == "article-2"
+    assert result.used_article_ids == captured_summary_article_ids
+    assert "vector_selection_applied" in result.warnings
+    metrics_log = "\n".join(logged_messages)
+    assert "vector_selection_enabled=True" in metrics_log
+    assert "vector_eligible_count=3" in metrics_log
+    assert "vector_selection_applied=True" in metrics_log
+    assert "vector_fallback_to_deterministic=False" in metrics_log
+
+
+def test_vector_selection_keeps_keyword_matched_article_ahead_of_weak_keyword_candidate(
+    monkeypatch,
+):
+    _enable_vector_selection(monkeypatch)
+    captured_summary_article_ids: list[str] = []
+    request_payload = NewsSummaryRequest(
+        issue_id="issue-1",
+        issue_type="ROOT",
+        title="TSMC 반도체 투자",
+        keywords=["TSMC", "반도체", "투자"],
+        country_code="TWN",
+        country_name="대만",
+        article_count=3,
+        hot_score=88.0,
+        articles=[
+            {
+                "id": "article-keyword",
+                "title": "TSMC 반도체 투자 확대",
+                "content": "TSMC가 반도체 생산과 설비 투자 계획을 발표했다.",
+                "language": "ko",
+                "category": "economy",
+                "cluster_score": 0.9,
+                "vector_similarity": 0.76,
+            },
+            {
+                "id": "article-vector-only",
+                "title": "아시아 증시 강세",
+                "content": "여러 기술주가 상승했지만 특정 기업 투자 내용은 언급되지 않았다.",
+                "language": "ko",
+                "category": "economy",
+                "cluster_score": 0.3,
+                "vector_similarity": 0.98,
+            },
+            {
+                "id": "article-third",
+                "title": "반도체 장비 공급망",
+                "content": "반도체 장비 공급망 관련 논의가 이어졌다.",
+                "language": "ko",
+                "category": "economy",
+                "cluster_score": 0.5,
+                "vector_similarity": 0.64,
+            },
+        ],
+    )
+
+    def fake_summary_completion(
+        request_payload: NewsSummaryRequest,
+        prompt_articles: list[summarizer.NewsSummaryArticlePayload],
+        trace_id: str | None = None,
+    ) -> dict[str, object]:
+        captured_summary_article_ids.extend(article.id for article in prompt_articles)
+        return _summary_response()
+
+    monkeypatch.setattr(summarizer, "_request_chat_completion", fake_summary_completion)
+
+    result = summarize_news_issue(request_payload, trace_id="test-vector-keyword")
+
+    assert captured_summary_article_ids[0] == "article-keyword"
+    assert "article-vector-only" in captured_summary_article_ids
+    assert result.used_article_ids == captured_summary_article_ids
+    assert "vector_selection_applied" in result.warnings
+
+
+def test_issue_similarity_tokens_exclude_country_context():
+    request_payload = NewsSummaryRequest(
+        issue_id="issue-1",
+        issue_type="ROOT",
+        title="반도체 수출",
+        keywords=[],
+        country_code="KOR",
+        country_name="대한민국",
+        articles=[
+            {
+                "id": "article-1",
+                "title": "반도체 수출 증가",
+            }
+        ],
+    )
+
+    tokens = summarizer._issue_similarity_tokens(request_payload)
+
+    assert "반도체" in tokens
+    assert "수출" in tokens
+    assert "대한민국" not in tokens
+    assert "kor" not in tokens
+
+
+def test_vector_selection_falls_back_when_anchor_coverage_would_drop(monkeypatch):
+    _enable_vector_selection(monkeypatch)
+    monkeypatch.setattr(
+        summarizer,
+        "settings",
+        replace(
+            summarizer.settings,
+            news_summary_root_max_articles=3,
+            news_summary_vector_candidate_limit=20,
+        ),
+    )
+    request_payload = NewsSummaryRequest(
+        issue_id="issue-1",
+        issue_type="ROOT",
+        title="경찰 사칭 500만원 사기 체포",
+        keywords=[],
+        country_code="JPN",
+        country_name="일본",
+        article_count=6,
+        hot_score=80.0,
+        articles=[
+            {
+                "id": "article-1",
+                "title": "경찰 사칭 사기 기사",
+            }
+        ],
+    )
+    candidates = [
+        _candidate(
+            "anchor-1",
+            "경찰관 사칭 500만원 사기 사건 재구속",
+            confidence=0.92,
+            cluster_score=0.25,
+            vector_similarity=0.25,
+        ),
+        _candidate(
+            "anchor-2",
+            "경찰 사칭 현금카드 사기 피해",
+            confidence=0.90,
+            cluster_score=0.24,
+            vector_similarity=0.24,
+        ),
+        _candidate(
+            "anchor-3",
+            "500만원 편취 사기 피의자 체포",
+            confidence=0.88,
+            cluster_score=0.23,
+            vector_similarity=0.23,
+        ),
+        _candidate(
+            "broad-1",
+            "회사 임원 870억 무등록 투자 권유 혐의로 체포",
+            confidence=0.62,
+            cluster_score=0.99,
+            vector_similarity=0.99,
+        ),
+        _candidate(
+            "broad-2",
+            "주차 차량 지갑 절도 혐의 남성 체포",
+            confidence=0.60,
+            cluster_score=0.98,
+            vector_similarity=0.98,
+        ),
+        _candidate(
+            "broad-3",
+            "성범죄 혐의 피의자 체포",
+            confidence=0.58,
+            cluster_score=0.97,
+            vector_similarity=0.97,
+        ),
+    ]
+    metrics = summarizer.NewsSummaryGenerationMetrics(candidate_count=len(candidates))
+
+    selected_candidates, applied = summarizer._apply_vector_selection_scores(
+        request_payload,
+        candidates,
+        metrics=metrics,
+    )
+
+    assert selected_candidates == candidates
+    assert applied is False
+    assert metrics.vector_fallback_to_deterministic is True
+
+
+def test_vector_selection_falls_back_when_weak_broad_article_would_be_promoted(
+    monkeypatch,
+):
+    _enable_vector_selection(monkeypatch)
+    monkeypatch.setattr(
+        summarizer,
+        "settings",
+        replace(
+            summarizer.settings,
+            news_summary_root_max_articles=2,
+            news_summary_vector_candidate_limit=20,
+        ),
+    )
+    request_payload = NewsSummaryRequest(
+        issue_id="issue-1",
+        issue_type="ROOT",
+        title="신형 닛산 키ックス 와일드 디자인",
+        keywords=[],
+        country_code="JPN",
+        country_name="일본",
+        article_count=3,
+        hot_score=80.0,
+        articles=[
+            {
+                "id": "article-1",
+                "title": "닛산 키ックス 와일드 디자인 공개",
+            }
+        ],
+    )
+    candidates = [
+        _candidate(
+            "anchor",
+            "닛산 키ックス 와일드 디자인 공개",
+            confidence=0.90,
+            cluster_score=0.84,
+            vector_similarity=0.73,
+        ),
+        _candidate(
+            "baseline-broad",
+            "인피니티 신형 QX65 디자인 반응",
+            confidence=0.80,
+            cluster_score=0.58,
+            vector_similarity=0.58,
+        ),
+        _candidate(
+            "vector-broad",
+            "아우디 최대 SUV Q9 실내 최초 공개",
+            confidence=0.70,
+            cluster_score=0.69,
+            vector_similarity=0.99,
+        ),
+    ]
+    metrics = summarizer.NewsSummaryGenerationMetrics(candidate_count=len(candidates))
+
+    selected_candidates, applied = summarizer._apply_vector_selection_scores(
+        request_payload,
+        candidates,
+        metrics=metrics,
+    )
+
+    assert selected_candidates == candidates
+    assert applied is False
+    assert metrics.vector_fallback_to_deterministic is True
+
+
+def test_vector_expansion_candidate_without_anchor_gets_no_hybrid_score(monkeypatch):
+    _enable_vector_selection(monkeypatch)
+    request_payload = NewsSummaryRequest(
+        issue_id="issue-1",
+        issue_type="SUB",
+        title="JR 도카이 신형 특급 열차 공개",
+        keywords=[],
+        country_code="JPN",
+        country_name="일본",
+        articles=[
+            {
+                "id": "article-1",
+                "title": "JR 도카이 특급 열차 공개",
+            }
+        ],
+    )
+    broad_expansion_candidate = _candidate(
+        "expanded-broad",
+        "로터스 신형 V8 슈퍼카 출시 예정",
+        confidence=0.2,
+        cluster_score=0.0,
+        vector_similarity=0.99,
+    )
+    anchored_expansion_candidate = _candidate(
+        "expanded-anchor",
+        "JR 도카이 특급 열차 좌석 공개",
+        confidence=0.2,
+        cluster_score=0.0,
+        vector_similarity=0.70,
+    )
+
+    assert (
+        summarizer._vector_hybrid_score(
+            request_payload,
+            broad_expansion_candidate,
+            rank=0,
+        )
+        == 0.0
+    )
+    assert (
+        summarizer._vector_hybrid_score(
+            request_payload,
+            anchored_expansion_candidate,
+            rank=1,
+        )
+        > 0.0
+    )
+    selected_candidates, applied = summarizer._apply_vector_selection_scores(
+        request_payload,
+        [broad_expansion_candidate, anchored_expansion_candidate],
+    )
+
+    assert applied is True
+    assert [candidate.article.id for candidate in selected_candidates] == [
+        "expanded-anchor"
+    ]
+
+
+def test_vector_selection_falls_back_to_deterministic_when_embeddings_are_missing(
+    monkeypatch,
+):
+    _enable_vector_selection(monkeypatch)
+    captured_summary_article_ids: list[str] = []
+
+    def fake_summary_completion(
+        request_payload: NewsSummaryRequest,
+        prompt_articles: list[summarizer.NewsSummaryArticlePayload],
+        trace_id: str | None = None,
+    ) -> dict[str, object]:
+        captured_summary_article_ids.extend(article.id for article in prompt_articles)
+        return _summary_response()
+
+    monkeypatch.setattr(summarizer, "_request_chat_completion", fake_summary_completion)
+
+    result = summarize_news_issue(_request_with_articles(6), trace_id="test-no-vector")
+
+    assert captured_summary_article_ids[0] == "article-1"
+    assert result.used_article_ids == captured_summary_article_ids
+    assert "article_relevance_deterministic" in result.warnings
+    assert "vector_selection_applied" not in result.warnings
+
+
+def test_vector_selection_falls_back_when_most_articles_have_no_vector_score(
+    monkeypatch,
+):
+    _enable_vector_selection(monkeypatch)
+    captured_summary_article_ids: list[str] = []
+    request_payload = _request_with_vector_articles(article_count=9)
+    patched_articles = []
+    for index, article in enumerate(request_payload.articles):
+        if index == 1:
+            patched_articles.append(article)
+            continue
+        patched_articles.append(
+            article.model_copy(
+                update={
+                    "cluster_score": None,
+                    "vector_similarity": None,
+                }
+            )
+        )
+    request_payload = request_payload.model_copy(update={"articles": patched_articles})
+
+    def fake_summary_completion(
+        request_payload: NewsSummaryRequest,
+        prompt_articles: list[summarizer.NewsSummaryArticlePayload],
+        trace_id: str | None = None,
+    ) -> dict[str, object]:
+        captured_summary_article_ids.extend(article.id for article in prompt_articles)
+        return _summary_response()
+
+    monkeypatch.setattr(summarizer, "_request_chat_completion", fake_summary_completion)
+
+    result = summarize_news_issue(
+        request_payload,
+        trace_id="test-mostly-no-vector",
+    )
+
+    assert captured_summary_article_ids[0] == "article-1"
+    assert result.used_article_ids == captured_summary_article_ids
+    assert "vector_selection_applied" not in result.warnings
+
+
+def test_vector_selection_limits_root_issue_prompt_articles_to_eight(monkeypatch):
+    _enable_vector_selection(monkeypatch)
+    captured_summary_article_ids: list[str] = []
+
+    def fake_summary_completion(
+        request_payload: NewsSummaryRequest,
+        prompt_articles: list[summarizer.NewsSummaryArticlePayload],
+        trace_id: str | None = None,
+    ) -> dict[str, object]:
+        captured_summary_article_ids.extend(article.id for article in prompt_articles)
+        return _summary_response()
+
+    monkeypatch.setattr(summarizer, "_request_chat_completion", fake_summary_completion)
+
+    result = summarize_news_issue(
+        _request_with_vector_articles(article_count=10),
+        trace_id="test-vector-root-limit",
+    )
+
+    assert len(captured_summary_article_ids) == 8
+    assert result.used_article_ids == captured_summary_article_ids
+    assert "vector_selection_applied" in result.warnings
+    assert "summary_article_limit_applied" in result.warnings
+
+
+def test_vector_selection_limits_sub_issue_prompt_articles_to_five(monkeypatch):
+    _enable_vector_selection(monkeypatch)
+    captured_summary_article_ids: list[str] = []
+    request_payload = _request_with_vector_articles(article_count=9).model_copy(
+        update={"issue_type": "SUB"}
+    )
+
+    def fake_summary_completion(
+        request_payload: NewsSummaryRequest,
+        prompt_articles: list[summarizer.NewsSummaryArticlePayload],
+        trace_id: str | None = None,
+    ) -> dict[str, object]:
+        captured_summary_article_ids.extend(article.id for article in prompt_articles)
+        return _summary_response()
+
+    monkeypatch.setattr(summarizer, "_request_chat_completion", fake_summary_completion)
+
+    result = summarize_news_issue(request_payload, trace_id="test-vector-sub-limit")
+
+    assert len(captured_summary_article_ids) == 5
+    assert result.used_article_ids == captured_summary_article_ids
+    assert "vector_selection_applied" in result.warnings
+    assert "summary_article_limit_applied" in result.warnings
+
+
 def _enable_llm(monkeypatch):
     monkeypatch.setattr(
         summarizer,
@@ -544,6 +1022,20 @@ def _enable_llm(monkeypatch):
             llm_provider="openai",
             gms_key="test-key",
             news_summary_relevance_llm_enabled=True,
+        ),
+    )
+
+
+def _enable_vector_selection(monkeypatch):
+    monkeypatch.setattr(
+        summarizer,
+        "settings",
+        replace(
+            summarizer.settings,
+            llm_provider="openai",
+            gms_key="test-key",
+            news_summary_relevance_llm_enabled=False,
+            news_summary_vector_selection_enabled=True,
         ),
     )
 
@@ -597,6 +1089,61 @@ def _request_with_articles(article_count: int) -> NewsSummaryRequest:
             }
             for index in range(1, article_count + 1)
         ],
+    )
+
+
+def _request_with_vector_articles(article_count: int = 3) -> NewsSummaryRequest:
+    articles = [
+        {
+            "id": f"article-{index}",
+            "title": f"반도체 수출 관련 기사 {index}",
+            "content": "AI 서버 수요와 한국 반도체 수출 증가 흐름을 다룬 기사입니다.",
+            "language": "ko",
+            "category": "economy",
+            "cluster_score": max(0.1, 1.0 - index * 0.08),
+            "vector_similarity": max(0.1, 1.0 - index * 0.08),
+        }
+        for index in range(1, article_count + 1)
+    ]
+    if articles:
+        articles[0]["vector_similarity"] = 0.2
+        articles[0]["cluster_score"] = 0.2
+    if len(articles) > 1:
+        articles[1]["vector_similarity"] = 0.98
+        articles[1]["cluster_score"] = 0.95
+    return NewsSummaryRequest(
+        issue_id="issue-1",
+        issue_type="ROOT",
+        title="반도체 수출",
+        keywords=["반도체", "수출"],
+        country_code="KOR",
+        country_name="대한민국",
+        article_count=article_count,
+        hot_score=90.0,
+        articles=articles,
+    )
+
+
+def _candidate(
+    article_id: str,
+    title: str,
+    confidence: float,
+    cluster_score: float,
+    vector_similarity: float,
+) -> summarizer.RelevantArticleCandidate:
+    return summarizer.RelevantArticleCandidate(
+        article=summarizer.NewsSummaryArticlePayload(
+            id=article_id,
+            title=title,
+            content=f"{title} 관련 본문입니다.",
+            language="ko",
+            category="society",
+            cluster_score=cluster_score,
+            vector_similarity=vector_similarity,
+        ),
+        confidence=confidence,
+        connection_type="test",
+        reason="test candidate",
     )
 
 

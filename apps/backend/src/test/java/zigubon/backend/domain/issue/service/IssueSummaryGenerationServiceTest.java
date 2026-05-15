@@ -33,7 +33,7 @@ import zigubon.backend.global.exception.BusinessException;
 class IssueSummaryGenerationServiceTest {
 
   private static final int SOURCE_ARTICLE_LIMIT = 100;
-  private static final String PROMPT_VERSION = "news-summary-v8";
+  private static final String PROMPT_VERSION = "news-summary-v9";
 
   private final CountryIssueFeedRepository repository = mock(
     CountryIssueFeedRepository.class
@@ -237,7 +237,9 @@ class IssueSummaryGenerationServiceTest {
     IssueSummarySourceArticleRow oldArticle = article(oldArticleId, "기존 기사");
     IssueSummarySourceArticleRow latestArticle = article(
       latestArticleId,
-      "새 기사"
+      "새 기사",
+      BigDecimal.valueOf(0.91),
+      BigDecimal.valueOf(0.84)
     );
     IssueSummaryStateRow readyState = readyState();
 
@@ -299,6 +301,10 @@ class IssueSummaryGenerationServiceTest {
     assertThat(requestCaptor.getValue().articles())
       .extracting(AiNewsSummaryRequest.AiNewsSummaryArticleRequest::id)
       .containsExactly(latestArticleId.toString());
+    assertThat(requestCaptor.getValue().articles().get(0).cluster_score())
+      .isEqualByComparingTo("0.91");
+    assertThat(requestCaptor.getValue().articles().get(0).vector_similarity())
+      .isEqualByComparingTo("0.84");
     verify(repository)
       .upsertIssueSummary(
         eq(issueId),
@@ -580,6 +586,15 @@ class IssueSummaryGenerationServiceTest {
   }
 
   private IssueSummarySourceArticleRow article(UUID articleId, String title) {
+    return article(articleId, title, null, null);
+  }
+
+  private IssueSummarySourceArticleRow article(
+    UUID articleId,
+    String title,
+    BigDecimal clusterScore,
+    BigDecimal vectorSimilarity
+  ) {
     return new IssueSummarySourceArticleRow(
       articleId,
       title,
@@ -588,7 +603,9 @@ class IssueSummaryGenerationServiceTest {
       "테스트신문",
       OffsetDateTime.parse("2026-05-07T11:00:00+09:00"),
       "ko",
-      "economy"
+      "economy",
+      clusterScore,
+      vectorSimilarity
     );
   }
 }

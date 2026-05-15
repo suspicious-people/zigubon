@@ -5,6 +5,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Literal
 from uuid import uuid4
 
@@ -20,7 +21,7 @@ IssueType = Literal["ROOT", "SUB"]
 RelevanceDecision = Literal["include", "exclude", "uncertain"]
 SummaryFallbackType = Literal["NORMAL", "EXTRACTIVE_FALLBACK", "EMPTY_FALLBACK"]
 
-NEWS_SUMMARY_PROMPT_VERSION = "news-summary-v8"
+NEWS_SUMMARY_PROMPT_VERSION = "news-summary-v9"
 MAX_RELEVANCE_CANDIDATE_ARTICLES = 100
 MAX_RELEVANCE_BATCH_ARTICLES = 12
 MIN_SUMMARY_ARTICLES_FOR_PROMPT = 3
@@ -32,9 +33,38 @@ MAX_TITLE_CHARS = 260
 MAX_SUMMARY_CHARS = 420
 MAX_BACKGROUND_CHARS = 1300
 BACKGROUND_BLOCK_COUNT = 3
+VECTOR_SELECTION_CANDIDATE_LIMIT = 20
+VECTOR_SELECTION_ROOT_MAX_ARTICLES = 8
+VECTOR_SELECTION_SUB_MAX_ARTICLES = 5
+VECTOR_SELECTION_MMR_LAMBDA = 0.7
+VECTOR_SELECTION_SIMILARITY_WEIGHT = 0.45
+VECTOR_SELECTION_RANK_WEIGHT = 0.25
+VECTOR_SELECTION_KEYWORD_WEIGHT = 0.20
+VECTOR_SELECTION_RECENCY_WEIGHT = 0.10
 DETERMINISTIC_RELEVANCE_MIN_SCORE = 0.25
 DETERMINISTIC_RELEVANCE_FALLBACK_MIN_SCORE = 0.12
 SIMILARITY_STOPWORDS = {"기사", "관련", "대한", "있다", "했다", "한다"}
+ISSUE_ANCHOR_STOPWORDS = SIMILARITY_STOPWORDS | {
+    "가능성",
+    "검토",
+    "공개",
+    "관련",
+    "논란",
+    "디자인",
+    "모델",
+    "발표",
+    "사진",
+    "속보",
+    "신형",
+    "예정",
+    "의혹",
+    "조사",
+    "최초",
+    "출시",
+    "체포",
+    "혐의",
+    "확대",
+}
 BACKGROUND_STAGE_NAMES = (
     "배경",
     "전개",
@@ -122,6 +152,10 @@ class NewsSummaryGenerationMetrics:
     fallback_type: SummaryFallbackType = "NORMAL"
     llm_call_count: int = 0
     repair_call_count: int = 0
+    vector_selection_enabled: bool = False
+    vector_eligible_count: int = 0
+    vector_selection_applied: bool = False
+    vector_fallback_to_deterministic: bool = False
 
 
 class NewsSummaryArticlePayload(BaseModel):
@@ -133,6 +167,8 @@ class NewsSummaryArticlePayload(BaseModel):
     published_at: str | None = None
     language: str | None = None
     category: str | None = None
+    cluster_score: float | None = None
+    vector_similarity: float | None = None
 
     @field_validator("id", "title", mode="before")
     @classmethod
@@ -156,6 +192,18 @@ class NewsSummaryArticlePayload(BaseModel):
             return None
         normalized = str(value).strip()
         return normalized or None
+
+    @field_validator("cluster_score", "vector_similarity", mode="before")
+    @classmethod
+    def normalize_optional_float(cls, value: object) -> float | None:
+        if value is None:
+            return None
+        if isinstance(value, str) and not value.strip():
+            return None
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return None
 
     @model_validator(mode="after")
     def validate_article(self) -> "NewsSummaryArticlePayload":
@@ -280,6 +328,7 @@ def summarize_news_issue(
             request_payload,
             candidate_articles,
             trace_id=trace_id,
+            metrics=metrics,
         )
         metrics.selected_count = len(prompt_articles)
         validated_request_payload = request_payload.model_copy(
@@ -313,6 +362,7 @@ def summarize_news_issue(
             request_payload,
             candidate_articles,
             trace_id=trace_id,
+            metrics=metrics,
         )
         metrics.selected_count = len(prompt_articles)
         validated_request_payload = request_payload.model_copy(
@@ -544,7 +594,7 @@ def _with_summary_generation_metrics(
     metrics.fallback_type = response.fallback_type
     metrics.used_article_count = len(response.used_article_ids)
     logger.info(
-        "[summary][%s] generation_metrics issue_id=%s issue_type=%s candidate_count=%d selected_count=%d used_article_count=%d fallback_type=%s llm_call_count=%d repair_call_count=%d elapsed_ms=%.1f warnings=%s",
+        "[summary][%s] generation_metrics issue_id=%s issue_type=%s candidate_count=%d selected_count=%d used_article_count=%d fallback_type=%s llm_call_count=%d repair_call_count=%d vector_selection_enabled=%s vector_eligible_count=%d vector_selection_applied=%s vector_fallback_to_deterministic=%s elapsed_ms=%.1f warnings=%s",
         trace_id or "-",
         request_payload.issue_id,
         request_payload.issue_type,
@@ -554,6 +604,10 @@ def _with_summary_generation_metrics(
         metrics.fallback_type,
         metrics.llm_call_count,
         metrics.repair_call_count,
+        metrics.vector_selection_enabled,
+        metrics.vector_eligible_count,
+        metrics.vector_selection_applied,
+        metrics.vector_fallback_to_deterministic,
         (time.perf_counter() - started_at) * 1000,
         ",".join(response.warnings) or "-",
     )
@@ -1052,6 +1106,7 @@ def _filter_relevant_prompt_articles(
             request_payload,
             candidate_articles,
             trace_id=trace_id,
+            metrics=metrics,
         )
 
     warnings = ["article_relevance_llm_checked"]
@@ -1113,7 +1168,9 @@ def _filter_relevant_prompt_articles(
                 )
             )
 
-        if len(relevant_candidates) >= _max_summary_articles_for_prompt():
+        if len(relevant_candidates) >= _target_relevance_candidate_count(
+            request_payload.issue_type
+        ):
             break
 
     if not relevant_candidates:
@@ -1128,7 +1185,18 @@ def _filter_relevant_prompt_articles(
     if checked_count < len(candidate_articles):
         warnings.append("relevance_scan_stopped_after_target")
 
-    selected_candidates = _select_diverse_relevant_articles(relevant_candidates)
+    relevant_candidates, vector_selection_applied = _apply_vector_selection_scores(
+        request_payload,
+        relevant_candidates,
+        metrics=metrics,
+    )
+    if vector_selection_applied:
+        warnings.append("vector_selection_applied")
+
+    selected_candidates = _select_diverse_relevant_articles(
+        relevant_candidates,
+        issue_type=request_payload.issue_type,
+    )
     if len(selected_candidates) < len(relevant_candidates):
         warnings.append("summary_article_limit_applied")
 
@@ -1162,6 +1230,7 @@ def _select_deterministic_prompt_articles(
     request_payload: NewsSummaryRequest,
     candidate_articles: list[NewsSummaryArticlePayload],
     trace_id: str | None = None,
+    metrics: NewsSummaryGenerationMetrics | None = None,
 ) -> tuple[list[NewsSummaryArticlePayload], list[str]]:
     warnings = ["article_relevance_deterministic"]
     scored_candidates = [
@@ -1189,12 +1258,26 @@ def _select_deterministic_prompt_articles(
             relevant_candidates,
             scored_candidates,
             warnings,
+            request_payload.issue_type,
         )
     else:
-        relevant_candidates = scored_candidates[:_max_summary_articles_for_prompt()]
+        relevant_candidates = scored_candidates[
+            : _target_relevance_candidate_count(request_payload.issue_type)
+        ]
         warnings.append("deterministic_relevance_fallback")
 
-    selected_candidates = _select_diverse_relevant_articles(relevant_candidates)
+    relevant_candidates, vector_selection_applied = _apply_vector_selection_scores(
+        request_payload,
+        relevant_candidates,
+        metrics=metrics,
+    )
+    if vector_selection_applied:
+        warnings.append("vector_selection_applied")
+
+    selected_candidates = _select_diverse_relevant_articles(
+        relevant_candidates,
+        issue_type=request_payload.issue_type,
+    )
     if len(selected_candidates) < len(relevant_candidates):
         warnings.append("summary_article_limit_applied")
 
@@ -1224,10 +1307,11 @@ def _backfill_minimum_prompt_candidates(
     relevant_candidates: list[RelevantArticleCandidate],
     scored_candidates: list[RelevantArticleCandidate],
     warnings: list[str],
+    issue_type: IssueType = "ROOT",
 ) -> list[RelevantArticleCandidate]:
     minimum_articles = min(
         MIN_SUMMARY_ARTICLES_FOR_PROMPT,
-        _max_summary_articles_for_prompt(),
+        _max_summary_articles_for_prompt(issue_type),
     )
     if len(relevant_candidates) >= minimum_articles:
         return relevant_candidates
@@ -1258,10 +1342,13 @@ def _backfill_minimum_prompt_candidates(
 
 
 def _max_relevance_candidate_articles() -> int:
-    return _positive_int_setting(
+    max_articles = _positive_int_setting(
         settings.news_summary_relevance_max_candidate_articles,
         MAX_RELEVANCE_CANDIDATE_ARTICLES,
     )
+    if _vector_expansion_enabled():
+        return max_articles + _max_vector_expansion_articles()
+    return max_articles
 
 
 def _max_relevance_batch_articles() -> int:
@@ -1271,10 +1358,43 @@ def _max_relevance_batch_articles() -> int:
     )
 
 
-def _max_summary_articles_for_prompt() -> int:
+def _max_summary_articles_for_prompt(issue_type: IssueType | None = None) -> int:
+    if _vector_selection_enabled():
+        if issue_type == "SUB":
+            return _positive_int_setting(
+                settings.news_summary_sub_max_articles,
+                VECTOR_SELECTION_SUB_MAX_ARTICLES,
+            )
+        return _positive_int_setting(
+            settings.news_summary_root_max_articles,
+            VECTOR_SELECTION_ROOT_MAX_ARTICLES,
+        )
     return _positive_int_setting(
         settings.news_summary_max_articles_for_prompt,
         MAX_SUMMARY_ARTICLES_FOR_PROMPT,
+    )
+
+
+def _target_relevance_candidate_count(issue_type: IssueType | None = None) -> int:
+    if _vector_selection_enabled():
+        return max(
+            _max_summary_articles_for_prompt(issue_type),
+            _max_vector_candidate_limit(),
+        )
+    return _max_summary_articles_for_prompt(issue_type)
+
+
+def _max_vector_candidate_limit() -> int:
+    return _positive_int_setting(
+        settings.news_summary_vector_candidate_limit,
+        VECTOR_SELECTION_CANDIDATE_LIMIT,
+    )
+
+
+def _max_vector_expansion_articles() -> int:
+    return _positive_int_setting(
+        getattr(settings, "news_summary_vector_expansion_limit", 0),
+        0,
     )
 
 
@@ -1284,6 +1404,14 @@ def _positive_int_setting(value: object, fallback: int) -> int:
     except (TypeError, ValueError):
         parsed = fallback
     return max(1, parsed)
+
+
+def _vector_selection_enabled() -> bool:
+    return bool(getattr(settings, "news_summary_vector_selection_enabled", False))
+
+
+def _vector_expansion_enabled() -> bool:
+    return bool(getattr(settings, "news_summary_vector_expansion_enabled", False))
 
 
 def _request_article_relevance_decisions(
@@ -1327,8 +1455,9 @@ def _request_article_relevance_decisions(
 
 def _select_diverse_relevant_articles(
     candidates: list[RelevantArticleCandidate],
+    issue_type: IssueType = "ROOT",
 ) -> list[RelevantArticleCandidate]:
-    max_articles = _max_summary_articles_for_prompt()
+    max_articles = _max_summary_articles_for_prompt(issue_type)
     if len(candidates) <= max_articles:
         return candidates
 
@@ -1365,7 +1494,397 @@ def _mmr_score(
         )
         for selected_candidate in selected
     )
-    return 0.72 * relevance_score - 0.28 * similarity_penalty
+    lambda_ = _vector_mmr_lambda() if _vector_selection_enabled() else 0.72
+    return lambda_ * relevance_score - (1 - lambda_) * similarity_penalty
+
+
+def _vector_mmr_lambda() -> float:
+    try:
+        value = float(settings.news_summary_vector_mmr_lambda)
+    except (TypeError, ValueError):
+        value = VECTOR_SELECTION_MMR_LAMBDA
+    return max(0.0, min(value, 1.0))
+
+
+def _apply_vector_selection_scores(
+    request_payload: NewsSummaryRequest,
+    candidates: list[RelevantArticleCandidate],
+    metrics: NewsSummaryGenerationMetrics | None = None,
+) -> tuple[list[RelevantArticleCandidate], bool]:
+    vector_enabled = _vector_selection_enabled()
+    if metrics is not None:
+        metrics.vector_selection_enabled = vector_enabled
+
+    if not candidates or not vector_enabled:
+        return candidates, False
+
+    vector_eligible_count = sum(
+        1
+        for candidate in candidates
+        if _normalized_vector_similarity(candidate.article) is not None
+    )
+    if metrics is not None:
+        metrics.vector_eligible_count = max(
+            metrics.vector_eligible_count,
+            vector_eligible_count,
+        )
+
+    minimum_vector_articles = min(
+        len(candidates),
+        _max_summary_articles_for_prompt(request_payload.issue_type),
+    )
+    minimum_vector_articles = max(1, (minimum_vector_articles + 1) // 2)
+    if vector_eligible_count < minimum_vector_articles:
+        if metrics is not None:
+            metrics.vector_fallback_to_deterministic = True
+        return candidates, False
+
+    scored_candidates = []
+    for index, candidate in enumerate(candidates):
+        if _should_skip_vector_expansion_candidate(request_payload, candidate.article):
+            continue
+        scored_candidates.append(
+            RelevantArticleCandidate(
+                article=candidate.article,
+                confidence=_vector_hybrid_score(
+                    request_payload,
+                    candidate,
+                    rank=index,
+                ),
+                connection_type=(
+                    candidate.connection_type
+                    if "vector" in candidate.connection_type
+                    else f"{candidate.connection_type}+vector"
+                ),
+                reason="vector hybrid source article selection",
+            )
+        )
+    if not scored_candidates:
+        if metrics is not None:
+            metrics.vector_fallback_to_deterministic = True
+        return candidates, False
+
+    scored_candidates.sort(key=lambda candidate: candidate.confidence, reverse=True)
+    if _vector_selection_reduces_anchor_coverage(
+        request_payload,
+        candidates,
+        scored_candidates,
+    ):
+        if metrics is not None:
+            metrics.vector_fallback_to_deterministic = True
+        return candidates, False
+    if _vector_selection_promotes_weak_issue_match(
+        request_payload,
+        candidates,
+        scored_candidates,
+    ):
+        if metrics is not None:
+            metrics.vector_fallback_to_deterministic = True
+        return candidates, False
+
+    if metrics is not None:
+        metrics.vector_selection_applied = True
+    return scored_candidates[:_max_vector_candidate_limit()], True
+
+
+def _vector_hybrid_score(
+    request_payload: NewsSummaryRequest,
+    candidate: RelevantArticleCandidate,
+    rank: int,
+) -> float:
+    anchor_tokens = _issue_anchor_tokens(request_payload)
+    if (
+        _is_vector_expansion_candidate(candidate.article)
+        and anchor_tokens
+        and not _has_vector_expansion_anchor_match(
+            request_payload,
+            candidate.article,
+            anchor_tokens,
+        )
+    ):
+        return 0.0
+
+    semantic_score = _normalized_vector_similarity(candidate.article)
+    if semantic_score is None:
+        semantic_score = 0.0
+
+    rank_score = _cluster_or_rank_score(candidate.article, rank)
+    keyword_score = _keyword_overlap_score(request_payload, candidate.article)
+    recency_score = _article_recency_score(candidate.article)
+    return max(
+        0.0,
+        min(
+            1.0,
+            VECTOR_SELECTION_SIMILARITY_WEIGHT * semantic_score
+            + VECTOR_SELECTION_RANK_WEIGHT * rank_score
+            + VECTOR_SELECTION_KEYWORD_WEIGHT * keyword_score
+            + VECTOR_SELECTION_RECENCY_WEIGHT * recency_score,
+        ),
+    )
+
+
+def _normalized_vector_similarity(
+    article: NewsSummaryArticlePayload,
+) -> float | None:
+    value = article.vector_similarity
+    if value is None:
+        return None
+    return max(0.0, min(float(value), 1.0))
+
+
+def _is_vector_expansion_candidate(article: NewsSummaryArticlePayload) -> bool:
+    return article.cluster_score == 0
+
+
+def _should_skip_vector_expansion_candidate(
+    request_payload: NewsSummaryRequest,
+    article: NewsSummaryArticlePayload,
+) -> bool:
+    anchor_tokens = _issue_anchor_tokens(request_payload)
+    return (
+        _is_vector_expansion_candidate(article)
+        and bool(anchor_tokens)
+        and not _has_vector_expansion_anchor_match(
+            request_payload,
+            article,
+            anchor_tokens,
+        )
+    )
+
+
+def _has_vector_expansion_anchor_match(
+    request_payload: NewsSummaryRequest,
+    article: NewsSummaryArticlePayload,
+    anchor_tokens: set[str],
+) -> bool:
+    minimum_overlap = 2 if len(anchor_tokens) >= 3 else 1
+    article_tokens = _article_similarity_tokens(article)
+    return len(anchor_tokens & article_tokens) >= minimum_overlap
+
+
+def _cluster_or_rank_score(
+    article: NewsSummaryArticlePayload,
+    rank: int,
+) -> float:
+    if article.cluster_score is not None:
+        return max(0.0, min(float(article.cluster_score), 1.0))
+    return 1.0 / (rank + 1)
+
+
+def _keyword_overlap_score(
+    request_payload: NewsSummaryRequest,
+    article: NewsSummaryArticlePayload,
+) -> float:
+    issue_tokens = _issue_similarity_tokens(request_payload)
+    keyword_tokens = _text_similarity_tokens(" ".join(request_payload.keywords))
+    title_tokens = _text_similarity_tokens(article.title)
+    article_tokens = _article_similarity_tokens(article)
+    target_tokens = issue_tokens | keyword_tokens
+    if not target_tokens or not article_tokens:
+        return 0.0
+
+    denominator = min(len(target_tokens), 6)
+    title_overlap = len(target_tokens & title_tokens)
+    keyword_overlap = len(keyword_tokens & article_tokens)
+    article_overlap = len(target_tokens & article_tokens)
+    token_score = (
+        0.55 * min(title_overlap / denominator, 1.0)
+        + 0.30 * min(keyword_overlap / max(1, min(len(keyword_tokens), 4)), 1.0)
+        + 0.15 * min(article_overlap / denominator, 1.0)
+    )
+    phrase_score = _keyword_phrase_match_score(request_payload, article)
+    return max(0.0, min(0.75 * token_score + 0.25 * phrase_score, 1.0))
+
+
+def _keyword_phrase_match_score(
+    request_payload: NewsSummaryRequest,
+    article: NewsSummaryArticlePayload,
+) -> float:
+    keywords = [
+        keyword.strip().lower()
+        for keyword in request_payload.keywords
+        if keyword and keyword.strip()
+    ]
+    if not keywords:
+        return 0.0
+
+    title = str(article.title or "").lower()
+    content = str(article.content or "").lower()
+    matched_score = 0.0
+    max_score = min(len(keywords), 4)
+    for keyword in keywords[:4]:
+        if keyword in title:
+            matched_score += 1.0
+        elif keyword in content:
+            matched_score += 0.55
+    return max(0.0, min(matched_score / max_score, 1.0))
+
+
+def _vector_selection_reduces_anchor_coverage(
+    request_payload: NewsSummaryRequest,
+    original_candidates: list[RelevantArticleCandidate],
+    vector_candidates: list[RelevantArticleCandidate],
+) -> bool:
+    anchor_tokens = _issue_anchor_tokens(request_payload)
+    if not anchor_tokens:
+        return False
+
+    baseline_selected = _select_diverse_relevant_articles(
+        original_candidates,
+        issue_type=request_payload.issue_type,
+    )
+    vector_selected = _select_diverse_relevant_articles(
+        vector_candidates,
+        issue_type=request_payload.issue_type,
+    )
+    baseline_anchor_count = _strong_anchor_match_count(
+        request_payload,
+        baseline_selected,
+        anchor_tokens,
+    )
+    vector_anchor_count = _strong_anchor_match_count(
+        request_payload,
+        vector_selected,
+        anchor_tokens,
+    )
+    return vector_anchor_count < baseline_anchor_count
+
+
+def _vector_selection_promotes_weak_issue_match(
+    request_payload: NewsSummaryRequest,
+    original_candidates: list[RelevantArticleCandidate],
+    vector_candidates: list[RelevantArticleCandidate],
+) -> bool:
+    baseline_selected = _select_diverse_relevant_articles(
+        original_candidates,
+        issue_type=request_payload.issue_type,
+    )
+    vector_selected = _select_diverse_relevant_articles(
+        vector_candidates,
+        issue_type=request_payload.issue_type,
+    )
+    baseline_ids = {candidate.article.id for candidate in baseline_selected}
+    vector_ids = {candidate.article.id for candidate in vector_selected}
+    added_candidates = [
+        candidate
+        for candidate in vector_selected
+        if candidate.article.id not in baseline_ids
+    ]
+    if not added_candidates:
+        return False
+
+    weak_added_candidates = [
+        candidate
+        for candidate in added_candidates
+        if not _has_minimum_issue_match(request_payload, candidate.article)
+    ]
+    if not weak_added_candidates:
+        return False
+
+    baseline_score = _selected_issue_match_score(request_payload, baseline_selected)
+    vector_score = _selected_issue_match_score(request_payload, vector_selected)
+    if vector_score > baseline_score + 0.02:
+        return False
+    return vector_ids != baseline_ids
+
+
+def _has_minimum_issue_match(
+    request_payload: NewsSummaryRequest,
+    article: NewsSummaryArticlePayload,
+) -> bool:
+    if _has_strong_anchor_match(request_payload, article):
+        return True
+    return _keyword_overlap_score(request_payload, article) >= 0.15
+
+
+def _selected_issue_match_score(
+    request_payload: NewsSummaryRequest,
+    candidates: list[RelevantArticleCandidate],
+) -> float:
+    if not candidates:
+        return 0.0
+    return sum(
+        _article_issue_match_score(request_payload, candidate.article)
+        for candidate in candidates
+    ) / len(candidates)
+
+
+def _article_issue_match_score(
+    request_payload: NewsSummaryRequest,
+    article: NewsSummaryArticlePayload,
+) -> float:
+    anchor_bonus = 0.15 if _has_strong_anchor_match(request_payload, article) else 0.0
+    return max(
+        0.0,
+        min(
+            1.0,
+            _keyword_overlap_score(request_payload, article) + anchor_bonus,
+        ),
+    )
+
+
+def _strong_anchor_match_count(
+    request_payload: NewsSummaryRequest,
+    candidates: list[RelevantArticleCandidate],
+    anchor_tokens: set[str],
+) -> int:
+    return sum(
+        1
+        for candidate in candidates
+        if _has_strong_anchor_match(request_payload, candidate.article, anchor_tokens)
+    )
+
+
+def _has_strong_anchor_match(
+    request_payload: NewsSummaryRequest,
+    article: NewsSummaryArticlePayload,
+    anchor_tokens: set[str] | None = None,
+) -> bool:
+    resolved_anchor_tokens = anchor_tokens or _issue_anchor_tokens(request_payload)
+    if not resolved_anchor_tokens:
+        return False
+
+    article_tokens = _article_similarity_tokens(article)
+    return bool(resolved_anchor_tokens & article_tokens)
+
+
+def _issue_anchor_tokens(request_payload: NewsSummaryRequest) -> set[str]:
+    return {
+        token
+        for token in _issue_similarity_tokens(request_payload)
+        if token not in ISSUE_ANCHOR_STOPWORDS
+    }
+
+
+def _article_recency_score(article: NewsSummaryArticlePayload) -> float:
+    published_at = _parse_article_datetime(article.published_at)
+    if published_at is None:
+        return 0.4
+    now = datetime.now(timezone.utc)
+    if published_at.tzinfo is None:
+        published_at = published_at.replace(tzinfo=timezone.utc)
+    age_hours = max(
+        0.0,
+        (now - published_at.astimezone(timezone.utc)).total_seconds() / 3600,
+    )
+    if age_hours <= 24:
+        return 1.0
+    if age_hours <= 72:
+        return 0.75
+    if age_hours <= 168:
+        return 0.55
+    if age_hours <= 720:
+        return 0.35
+    return 0.2
+
+
+def _parse_article_datetime(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
 
 
 def _article_similarity_tokens(article: NewsSummaryArticlePayload) -> set[str]:
@@ -1378,8 +1897,6 @@ def _issue_similarity_tokens(request_payload: NewsSummaryRequest) -> set[str]:
             [
                 request_payload.title,
                 " ".join(request_payload.keywords),
-                request_payload.country_name or "",
-                request_payload.country_code or "",
             ]
         )
     )
@@ -1988,7 +2505,7 @@ def _build_extractive_fallback_summary(
     used_article_ids: list[str],
     warnings: list[str],
 ) -> NewsSummaryResponse:
-    evidence_sentences = _collect_evidence_sentences(request_payload.articles)
+    evidence_sentences = _collect_evidence_sentences(request_payload)
     summary = _build_extractive_summary_text(request_payload, evidence_sentences)
     background = _build_extractive_background_text(
         request_payload,
@@ -2047,13 +2564,15 @@ def _build_empty_fallback_summary(
 
 
 def _collect_evidence_sentences(
-    articles: list[NewsSummaryArticlePayload],
+    request_payload: NewsSummaryRequest,
 ) -> list[str]:
     collected: list[str] = []
     seen: set[str] = set()
 
-    candidate_articles = _select_relevance_candidate_articles(articles)
-    for article in candidate_articles[:_max_summary_articles_for_prompt()]:
+    candidate_articles = _select_relevance_candidate_articles(request_payload.articles)
+    for article in candidate_articles[
+        : _max_summary_articles_for_prompt(request_payload.issue_type)
+    ]:
         candidates: list[str] = []
         if article.title:
             candidates.append(article.title)

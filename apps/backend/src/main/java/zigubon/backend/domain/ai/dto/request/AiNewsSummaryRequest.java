@@ -42,7 +42,9 @@ public record AiNewsSummaryRequest(
     String source_name,
     OffsetDateTime published_at,
     String language,
-    String category
+    String category,
+    BigDecimal cluster_score,
+    BigDecimal vector_similarity
   ) {
     public AiNewsSummaryArticleRequest {
       id = normalize(id);

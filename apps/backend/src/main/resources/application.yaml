@@ -70,7 +70,13 @@ app:
       cache-enabled: ${APP_AI_TTS_CACHE_ENABLED:true}
       cache-version: ${TTS_CACHE_VERSION:${APP_AI_TTS_CACHE_VERSION:v2}}
   issue-summary:
-    prompt-version: ${APP_ISSUE_SUMMARY_PROMPT_VERSION:news-summary-v8}
+    prompt-version: ${APP_ISSUE_SUMMARY_PROMPT_VERSION:news-summary-v9}
+    vector-expansion:
+      enabled: ${APP_ISSUE_SUMMARY_VECTOR_EXPANSION_ENABLED:false}
+      include-sub-issues: ${APP_ISSUE_SUMMARY_VECTOR_EXPANSION_INCLUDE_SUB_ISSUES:false}
+      limit: ${APP_ISSUE_SUMMARY_VECTOR_EXPANSION_LIMIT:50}
+      lookback-days: ${APP_ISSUE_SUMMARY_VECTOR_EXPANSION_LOOKBACK_DAYS:3}
+      hnsw-ef-search: ${APP_ISSUE_SUMMARY_VECTOR_EXPANSION_HNSW_EF_SEARCH:100}
     bootstrap:
       enabled: ${APP_ISSUE_SUMMARY_BOOTSTRAP_ENABLED:true}
       root-limit-per-country: ${APP_ISSUE_SUMMARY_BOOTSTRAP_ROOT_LIMIT_PER_COUNTRY:3}

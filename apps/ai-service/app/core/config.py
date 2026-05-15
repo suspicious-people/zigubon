@@ -192,6 +192,37 @@ class Settings:
     news_summary_max_articles_for_prompt: int = int(
         os.getenv("NEWS_SUMMARY_MAX_ARTICLES_FOR_PROMPT", "8")
     )
+    news_summary_vector_selection_enabled: bool = (
+        os.getenv("NEWS_SUMMARY_VECTOR_SELECTION_ENABLED", "false").lower() == "true"
+    )
+    news_summary_vector_candidate_limit: int = int(
+        os.getenv("NEWS_SUMMARY_VECTOR_CANDIDATE_LIMIT", "20")
+    )
+    news_summary_vector_expansion_enabled: bool = (
+        os.getenv("NEWS_SUMMARY_VECTOR_EXPANSION_ENABLED", "false").lower() == "true"
+    )
+    news_summary_vector_expansion_include_sub_issues: bool = (
+        os.getenv("NEWS_SUMMARY_VECTOR_EXPANSION_INCLUDE_SUB_ISSUES", "false").lower()
+        == "true"
+    )
+    news_summary_vector_expansion_limit: int = int(
+        os.getenv("NEWS_SUMMARY_VECTOR_EXPANSION_LIMIT", "50")
+    )
+    news_summary_vector_expansion_lookback_days: int = int(
+        os.getenv("NEWS_SUMMARY_VECTOR_EXPANSION_LOOKBACK_DAYS", "3")
+    )
+    news_summary_hnsw_ef_search: int = int(
+        os.getenv("NEWS_SUMMARY_HNSW_EF_SEARCH", "100")
+    )
+    news_summary_vector_mmr_lambda: float = float(
+        os.getenv("NEWS_SUMMARY_VECTOR_MMR_LAMBDA", "0.7")
+    )
+    news_summary_root_max_articles: int = int(
+        os.getenv("NEWS_SUMMARY_ROOT_MAX_ARTICLES", "8")
+    )
+    news_summary_sub_max_articles: int = int(
+        os.getenv("NEWS_SUMMARY_SUB_MAX_ARTICLES", "5")
+    )
     openai_news_summary_relevance_reasoning_effort: str = os.getenv(
         "OPENAI_NEWS_SUMMARY_RELEVANCE_REASONING_EFFORT",
         "minimal",
