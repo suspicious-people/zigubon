@@ -16,8 +16,11 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import zigubon.backend.domain.ai.service.AiRequestPrincipalResolver;
 import zigubon.backend.domain.auth.security.JwtTokenProvider;
+import zigubon.backend.domain.persona.dto.request.CompanyContextDraftRequest;
 import zigubon.backend.domain.persona.dto.request.PersonaRequest;
+import zigubon.backend.domain.persona.dto.response.CompanyContextDraftResponse;
 import zigubon.backend.domain.persona.dto.response.PersonaResponse;
+import zigubon.backend.domain.persona.service.CompanyContextDraftService;
 import zigubon.backend.domain.persona.service.PersonaService;
 import zigubon.backend.global.dto.ApiResponse;
 
@@ -26,13 +29,16 @@ import zigubon.backend.global.dto.ApiResponse;
 public class PersonaController {
 
   private final PersonaService personaService;
+  private final CompanyContextDraftService companyContextDraftService;
   private final AiRequestPrincipalResolver principalResolver;
 
   public PersonaController(
     PersonaService personaService,
+    CompanyContextDraftService companyContextDraftService,
     AiRequestPrincipalResolver principalResolver
   ) {
     this.personaService = personaService;
+    this.companyContextDraftService = companyContextDraftService;
     this.principalResolver = principalResolver;
   }
 
@@ -53,6 +59,20 @@ public class PersonaController {
   ) {
     UUID userId = resolveUserId(authorization, request);
     return ApiResponse.success(personaService.createPersona(userId, personaRequest));
+  }
+
+  @PostMapping("/company-context/draft")
+  public ApiResponse<CompanyContextDraftResponse> createCompanyContextDraft(
+    @RequestHeader(value = "Authorization", required = false) String authorization,
+    @RequestHeader(value = "x-request-id", required = false) String requestId,
+    @RequestHeader(value = "x-chatbot-trace-id", required = false) String traceId,
+    @RequestBody CompanyContextDraftRequest draftRequest,
+    HttpServletRequest request
+  ) {
+    UUID userId = resolveUserId(authorization, request);
+    return ApiResponse.success(
+      companyContextDraftService.createDraft(userId, draftRequest, requestId, traceId)
+    );
   }
 
   @GetMapping("/{personaId}")

@@ -320,6 +320,23 @@ class Settings:
     brave_search_timeout_seconds: float = float(
         os.getenv("BRAVE_SEARCH_TIMEOUT_SECONDS", "8")
     )
+    company_context_draft_max_results: int = int(
+        os.getenv("COMPANY_CONTEXT_DRAFT_MAX_RESULTS", "8")
+    )
+    openai_company_context_draft_model: str = os.getenv(
+        "OPENAI_COMPANY_CONTEXT_DRAFT_MODEL",
+        os.getenv("OPENAI_EXPLANATION_MODEL", os.getenv("OPENAI_MODEL", "gpt-5-mini")),
+    )
+    openai_company_context_draft_max_completion_tokens: int = int(
+        os.getenv("OPENAI_COMPANY_CONTEXT_DRAFT_MAX_COMPLETION_TOKENS", "900")
+    )
+    openai_company_context_draft_reasoning_effort: str = os.getenv(
+        "OPENAI_COMPANY_CONTEXT_DRAFT_REASONING_EFFORT",
+        "minimal",
+    )
+    openai_company_context_draft_timeout_seconds: float = float(
+        os.getenv("OPENAI_COMPANY_CONTEXT_DRAFT_TIMEOUT_SECONDS", "20")
+    )
     issue_country_perspective_max_results: int = int(
         os.getenv("ISSUE_COUNTRY_PERSPECTIVE_MAX_RESULTS", "6")
     )

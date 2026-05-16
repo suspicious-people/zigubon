@@ -1,0 +1,183 @@
+from types import SimpleNamespace
+
+from app.personas import company_context_draft_service as service
+from app.personas.company_context_draft_service import (
+    CompanyContextDraftRequest,
+    CompanySearchResult,
+    SOURCE_TYPE_IR,
+    SOURCE_TYPE_NEWS,
+    SOURCE_TYPE_OFFICIAL,
+    _build_search_queries,
+    _classify_source,
+    _rank_and_dedupe_results,
+    generate_company_context_draft,
+)
+
+
+def test_build_search_queries_include_official_and_ir_queries():
+    queries = _build_search_queries("카카오")
+    joined = "\n".join(queries)
+
+    assert "카카오" in joined
+    assert "공식 홈페이지" in joined
+    assert "IR" in joined
+    assert "사업보고서" in joined
+
+
+def test_build_search_queries_include_hl_mando_aliases():
+    queries = _build_search_queries("HL만도")
+    joined = "\n".join(queries).lower()
+
+    assert "hl만도" in joined
+    assert "hl mando" in joined
+    assert "hlmando" in joined
+
+
+def test_classify_source_prioritizes_official_ir_and_news():
+    assert (
+        _classify_source(
+            "카카오",
+            "카카오 공식 회사소개",
+            "https://www.kakaocorp.com/page/detail/company",
+            "카카오 공식 홈페이지",
+        )
+        == SOURCE_TYPE_OFFICIAL
+    )
+    assert (
+        _classify_source(
+            "카카오",
+            "카카오 2025 사업보고서",
+            "https://dart.fss.or.kr/dsaf001/main.do",
+            "annual report",
+        )
+        == SOURCE_TYPE_IR
+    )
+    assert (
+        _classify_source(
+            "카카오",
+            "카카오 AI 서비스 경쟁 보도",
+            "https://www.reuters.com/technology/example",
+            "news",
+        )
+        == SOURCE_TYPE_NEWS
+    )
+
+
+def test_rank_results_dedupes_and_prefers_trusted_sources(monkeypatch):
+    monkeypatch.setattr(
+        service,
+        "settings",
+        SimpleNamespace(company_context_draft_max_results=3),
+    )
+    results = [
+        CompanySearchResult(
+            title="일반 블로그",
+            url="https://example.com/kakao",
+            description="카카오 소개",
+            sourceType="GENERAL",
+            score=10,
+        ),
+        CompanySearchResult(
+            title="카카오 공식 회사소개",
+            url="https://www.kakaocorp.com/page/detail/company",
+            description="카카오 공식 홈페이지",
+            sourceType=SOURCE_TYPE_OFFICIAL,
+            score=50,
+        ),
+        CompanySearchResult(
+            title="카카오 공식 회사소개 복제",
+            url="https://www.kakaocorp.com/page/detail/company",
+            description="중복",
+            sourceType=SOURCE_TYPE_OFFICIAL,
+            score=50,
+        ),
+    ]
+
+    ranked = _rank_and_dedupe_results("카카오", results)
+
+    assert [item.url for item in ranked] == [
+        "https://www.kakaocorp.com/page/detail/company",
+        "https://example.com/kakao",
+    ]
+
+
+def test_rank_results_filters_generic_business_documents_for_hl_mando(monkeypatch):
+    monkeypatch.setattr(
+        service,
+        "settings",
+        SimpleNamespace(company_context_draft_max_results=5),
+    )
+    results = [
+        CompanySearchResult(
+            title="Features and Types of Business Models",
+            url="https://prepnuggets.com/cfa-level-1-study-notes/corporate-issuers-study-notes/business-models-and-risks/",
+            description="Business model overview",
+            sourceType="OFFICIAL",
+            score=50,
+        ),
+        CompanySearchResult(
+            title="HL Mando 공식 웹사이트",
+            url="https://www.hlmando.com/ko/main.do",
+            description="HL만도 공식 홈페이지",
+            sourceType=SOURCE_TYPE_OFFICIAL,
+            score=50,
+        ),
+    ]
+
+    ranked = _rank_and_dedupe_results("HL만도", results)
+
+    assert [item.url for item in ranked] == ["https://www.hlmando.com/ko/main.do"]
+
+
+def test_generate_company_context_draft_returns_fallback_without_brave_key(monkeypatch):
+    monkeypatch.setattr(
+        service,
+        "settings",
+        SimpleNamespace(brave_search_api_key="", company_context_draft_max_results=8),
+    )
+
+    response = generate_company_context_draft(
+        CompanyContextDraftRequest(companyName="카카오")
+    )
+
+    assert response.companyName == "카카오"
+    assert response.suggestedPersonaName == "카카오 관점"
+    assert response.sources == []
+    assert response.warnings
+    assert "직접 검토" in response.companyContext
+
+
+def test_generate_company_context_draft_uses_heuristic_when_llm_unavailable(monkeypatch):
+    fake_settings = SimpleNamespace(
+        brave_search_api_key="test-key",
+        company_context_draft_max_results=4,
+    )
+    monkeypatch.setattr(service, "settings", fake_settings)
+    monkeypatch.setattr(
+        service,
+        "_search_brave",
+        lambda *_args, **_kwargs: [
+            CompanySearchResult(
+                title="카카오 공식 회사소개",
+                url="https://www.kakaocorp.com/page/detail/company",
+                description="카카오는 플랫폼과 콘텐츠 서비스를 운영합니다.",
+                sourceType=SOURCE_TYPE_OFFICIAL,
+                score=50,
+            )
+        ],
+    )
+    monkeypatch.setattr(
+        service,
+        "_summarize_with_llm",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            service.CompanyContextDraftServiceError("no llm")
+        ),
+    )
+
+    response = generate_company_context_draft(
+        CompanyContextDraftRequest(companyName="카카오")
+    )
+
+    assert response.sources[0].sourceType == SOURCE_TYPE_OFFICIAL
+    assert "플랫폼" in response.extractedContext.industries
+    assert any("LLM" in warning for warning in response.warnings)

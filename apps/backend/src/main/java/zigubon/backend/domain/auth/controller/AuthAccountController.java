@@ -26,6 +26,9 @@ import zigubon.backend.domain.auth.security.JwtTokenProvider;
 import zigubon.backend.domain.auth.service.AuthSessionService;
 import zigubon.backend.domain.auth.service.OnboardingService;
 import zigubon.backend.domain.auth.service.SocialAuthService;
+import zigubon.backend.domain.persona.dto.request.CompanyContextDraftRequest;
+import zigubon.backend.domain.persona.dto.response.CompanyContextDraftResponse;
+import zigubon.backend.domain.persona.service.CompanyContextDraftService;
 import zigubon.backend.global.dto.ApiResponse;
 import java.util.List;
 
@@ -40,19 +43,22 @@ public class AuthAccountController {
   private final AuthCookieService authCookieService;
   private final AuthSessionService authSessionService;
   private final OnboardingService onboardingService;
+  private final CompanyContextDraftService companyContextDraftService;
 
   public AuthAccountController(
     SocialAuthService socialAuthService,
     JwtTokenProvider jwtTokenProvider,
     AuthCookieService authCookieService,
     AuthSessionService authSessionService,
-    OnboardingService onboardingService
+    OnboardingService onboardingService,
+    CompanyContextDraftService companyContextDraftService
   ) {
     this.socialAuthService = socialAuthService;
     this.jwtTokenProvider = jwtTokenProvider;
     this.authCookieService = authCookieService;
     this.authSessionService = authSessionService;
     this.onboardingService = onboardingService;
+    this.companyContextDraftService = companyContextDraftService;
   }
 
   @GetMapping("/users/{userId}/summary")
@@ -118,6 +124,33 @@ public class AuthAccountController {
         signupResult.userId(),
         signupResult.userRole(),
         signupResult.linkedProvider()
+      )
+    );
+  }
+
+  @PostMapping("/signup/company-context/draft")
+  public ApiResponse<CompanyContextDraftResponse> createSignupCompanyContextDraft(
+    @RequestHeader(value = "Authorization", required = false) String authorization,
+    @RequestHeader(value = "x-request-id", required = false) String requestId,
+    @RequestHeader(value = "x-chatbot-trace-id", required = false) String traceId,
+    @RequestBody CompanyContextDraftRequest draftRequest,
+    HttpServletRequest request
+  ) {
+    String token = resolveAccessToken(authorization, request);
+    JwtTokenProvider.JwtPrincipal principal = jwtTokenProvider.parseAccessToken(token);
+    if (!principal.signupPending()) {
+      throw new ResponseStatusException(
+        HttpStatus.UNAUTHORIZED,
+        "Signup pending session is required."
+      );
+    }
+    UUID pendingUserId = parseUuid(principal.userId(), USER_ID_FIELD);
+    return ApiResponse.success(
+      companyContextDraftService.createDraft(
+        pendingUserId,
+        draftRequest,
+        requestId,
+        traceId
       )
     );
   }

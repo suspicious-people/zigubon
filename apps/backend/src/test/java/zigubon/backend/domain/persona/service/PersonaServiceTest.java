@@ -23,6 +23,8 @@ import org.springframework.web.server.ResponseStatusException;
 import zigubon.backend.domain.ai.dto.request.AiTextEmbeddingRequest;
 import zigubon.backend.domain.ai.dto.response.AiTextEmbeddingResponse;
 import zigubon.backend.domain.ai.service.AiGatewayService;
+import zigubon.backend.domain.auth.dto.request.SignupOnboardingRequest;
+import zigubon.backend.domain.auth.dto.response.OnboardingResponse;
 import zigubon.backend.domain.persona.dto.request.PersonaRequest;
 import zigubon.backend.domain.persona.dto.request.PersonaRequest.CompanyProfileRequest;
 import zigubon.backend.domain.persona.dto.request.PersonaRequest.JobCategoriesRequest;
@@ -167,6 +169,98 @@ class PersonaServiceTest {
     assertThatThrownBy(() -> personaService.createPersona(userId, request))
       .isInstanceOf(ResponseStatusException.class)
       .hasMessageContaining("이미 사용 중인 페르소나 표시 이름입니다.");
+  }
+
+  @Test
+  void savesDefaultPersonOnboardingWithCustomPersonaName() {
+    UUID userId = insertUser();
+    String suffix = UUID
+      .randomUUID()
+      .toString()
+      .replace("-", "")
+      .toUpperCase(java.util.Locale.ROOT);
+    String roleCode = "ROLE_SIGNUP_" + suffix;
+    String interestCode = "INTEREST_SIGNUP_" + suffix;
+    insertJobCategory(roleCode, "ROLE", "데이터 분석");
+    insertTopic(interestCode, "INTEREST", "AI 산업");
+
+    personaService.saveDefaultPersonOnboarding(
+      userId,
+      new SignupOnboardingRequest(
+        new SignupOnboardingRequest.UserProfileRequest("EMPLOYED", "GENERAL"),
+        new SignupOnboardingRequest.JobCategoriesRequest(
+          List.of(new SignupOnboardingRequest.SelectedOptionRequest(roleCode, "데이터 분석")),
+          List.of()
+        ),
+        List.of(new SignupOnboardingRequest.SelectedOptionRequest(interestCode, "AI 산업")),
+        List.of(),
+        "PERSON",
+        "데이터 담당자",
+        null
+      )
+    );
+
+    OnboardingResponse onboarding = personaService.getDefaultOnboarding(userId);
+    assertThat(onboarding.perspectiveType()).isEqualTo("PERSON");
+    assertThat(onboarding.name()).isEqualTo("데이터 담당자");
+    assertThat(onboarding.userProfile().careerStatus()).isEqualTo("EMPLOYED");
+
+    PersonaResponse persona = personaService
+      .getPersonas(userId)
+      .stream()
+      .filter(PersonaResponse::isDefault)
+      .findFirst()
+      .orElseThrow();
+    assertThat(persona.name()).isEqualTo("데이터 담당자");
+    assertThat(persona.perspectiveType()).isEqualTo("PERSON");
+  }
+
+  @Test
+  void savesDefaultCompanyOnboardingWithCompanyContext() {
+    UUID userId = insertUser();
+    String companyContext =
+      "HL만도는 자동차 부품과 모빌리티 기술을 다루며 자율주행, 공급망, 보안 규제에 민감합니다.";
+
+    personaService.saveDefaultCompanyOnboarding(
+      userId,
+      new SignupOnboardingRequest(
+        null,
+        null,
+        List.of(),
+        List.of(),
+        "COMPANY",
+        null,
+        new SignupOnboardingRequest.CompanyProfileRequest(
+          "HL만도",
+          companyContext
+        )
+      )
+    );
+
+    OnboardingResponse onboarding = personaService.getDefaultOnboarding(userId);
+    assertThat(onboarding.perspectiveType()).isEqualTo("COMPANY");
+    assertThat(onboarding.name()).isEqualTo("HL만도");
+    assertThat(onboarding.companyProfile()).isNotNull();
+    assertThat(onboarding.companyProfile().companyContext())
+      .isEqualTo(companyContext);
+
+    PersonaResponse persona = personaService
+      .getPersonas(userId)
+      .stream()
+      .filter(PersonaResponse::isDefault)
+      .findFirst()
+      .orElseThrow();
+    assertThat(persona.perspectiveType()).isEqualTo("COMPANY");
+    assertThat(persona.companyProfile().companyContext())
+      .isEqualTo(companyContext);
+
+    String embeddingText = findPersonaEmbeddingText(
+      UUID.fromString(persona.id())
+    );
+    assertThat(embeddingText)
+      .contains("페르소나 이름: HL만도")
+      .contains("관점 유형: 회사 관점")
+      .contains(companyContext);
   }
 
   private UUID insertUser() {

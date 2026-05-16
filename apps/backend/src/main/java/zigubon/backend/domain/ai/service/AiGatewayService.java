@@ -23,6 +23,7 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import zigubon.backend.domain.ai.dto.request.AiChatIntentRequest;
 import zigubon.backend.domain.ai.dto.request.AiChatSpeechRequest;
+import zigubon.backend.domain.ai.dto.request.AiCompanyContextDraftRequest;
 import zigubon.backend.domain.ai.dto.request.AiGeneralQaRequest;
 import zigubon.backend.domain.ai.dto.request.AiIssueRelatedVideosRequest;
 import zigubon.backend.domain.ai.dto.request.AiIssueCountryImpactRequest;
@@ -35,6 +36,7 @@ import zigubon.backend.domain.ai.dto.request.AiWeatherQaRequest;
 import zigubon.backend.domain.ai.dto.request.AiWeatherSpeechSummaryRequest;
 import zigubon.backend.domain.ai.dto.response.AiArticleTitleTranslationRequestResponse;
 import zigubon.backend.domain.ai.dto.response.AiChatIntentResponse;
+import zigubon.backend.domain.ai.dto.response.AiCompanyContextDraftResponse;
 import zigubon.backend.domain.ai.dto.response.AiGeneralQaResponse;
 import zigubon.backend.domain.ai.dto.response.AiIssueRelatedVideosResponse;
 import zigubon.backend.domain.ai.dto.response.AiIssueCountryImpactResponse;
@@ -78,6 +80,8 @@ public class AiGatewayService {
   private static final String REQUEST_TYPE_ARTICLE_TITLE_TRANSLATION =
     "ARTICLE_TITLE_TRANSLATION";
   private static final String REQUEST_TYPE_TEXT_EMBEDDING = "TEXT_EMBEDDING";
+  private static final String REQUEST_TYPE_COMPANY_CONTEXT_DRAFT =
+    "COMPANY_CONTEXT_DRAFT";
   private static final int TEXT_EMBEDDING_DIMENSION = 384;
   private static final int MAX_TEXT_EMBEDDING_INPUT_CHARS = 6000;
   private static final String TTS_CACHE_MODEL_SCOPE = "ai-service";
@@ -1598,6 +1602,112 @@ public class AiGatewayService {
         exception.getMessage()
       );
       throw new BusinessException(AiErrorCode.AI_UPSTREAM_ERROR);
+    }
+  }
+
+  public AiCompanyContextDraftResponse generateCompanyContextDraft(
+    AiCompanyContextDraftRequest payload,
+    String requestId,
+    String traceId,
+    String userId
+  ) {
+    String companyName = payload == null ? null : payload.companyName();
+    String fallbackWarning = "회사 정보 검색 초안을 생성하지 못했습니다. 회사 설명을 직접 검토해 주세요.";
+    if (companyName == null || companyName.isBlank()) {
+      return AiCompanyContextDraftResponse.fallback("회사", "회사명이 필요합니다.");
+    }
+
+    String normalizedRequestId = normalizeOrDefault(
+      requestId,
+      "ai-" + UUID.randomUUID()
+    );
+    String normalizedTraceId = normalizeOrDefault(traceId, normalizedRequestId);
+    String normalizedUserId = normalizeOrDefault(userId, DEFAULT_USER_ID);
+    long startedAt = System.currentTimeMillis();
+
+    log.info(
+      "[ai-gateway] request_received requestId={} userId={} requestType={} traceId={} companyNameLength={}",
+      normalizedRequestId,
+      normalizedUserId,
+      REQUEST_TYPE_COMPANY_CONTEXT_DRAFT,
+      normalizedTraceId,
+      companyName.trim().length()
+    );
+
+    try {
+      AiCompanyContextDraftResponse response = longTimeoutRestClient
+        .post()
+        .uri(aiServiceUrlResolver.buildUrl("/personas/company-context/draft"))
+        .contentType(MediaType.APPLICATION_JSON)
+        .accept(MediaType.APPLICATION_JSON)
+        .header(HEADER_REQUEST_ID, normalizedRequestId)
+        .header(HEADER_TRACE_ID, normalizedTraceId)
+        .header(HEADER_USER_ID, normalizedUserId)
+        .header(HEADER_AI_REQUEST_TYPE, REQUEST_TYPE_COMPANY_CONTEXT_DRAFT)
+        .body(new AiCompanyContextDraftRequest(companyName.trim()))
+        .retrieve()
+        .body(AiCompanyContextDraftResponse.class);
+
+      if (
+        response == null ||
+        response.companyContext() == null ||
+        response.companyContext().isBlank()
+      ) {
+        return AiCompanyContextDraftResponse.fallback(
+          companyName,
+          fallbackWarning
+        );
+      }
+
+      log.info(
+        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result=success elapsedMs={} sources={} contextLength={} warnings={}",
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_COMPANY_CONTEXT_DRAFT,
+        normalizedTraceId,
+        System.currentTimeMillis() - startedAt,
+        response.sources().size(),
+        response.companyContext().length(),
+        response.warnings() == null ? "-" : String.join(",", response.warnings())
+      );
+
+      return response;
+    } catch (RestClientResponseException exception) {
+      log.warn(
+        LOG_UPSTREAM_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_COMPANY_CONTEXT_DRAFT,
+        normalizedTraceId,
+        exception.getStatusCode().value(),
+        System.currentTimeMillis() - startedAt,
+        summarizeErrorMessage(exception.getResponseBodyAsString())
+      );
+      return AiCompanyContextDraftResponse.fallback(companyName, fallbackWarning);
+    } catch (ResourceAccessException exception) {
+      boolean timeout = isTimeout(exception);
+      log.warn(
+        LOG_CONNECTION_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_COMPANY_CONTEXT_DRAFT,
+        normalizedTraceId,
+        timeout ? RESULT_TIMEOUT : RESULT_CONNECTION_ERROR,
+        System.currentTimeMillis() - startedAt,
+        exception.getMessage()
+      );
+      return AiCompanyContextDraftResponse.fallback(companyName, fallbackWarning);
+    } catch (RestClientException exception) {
+      log.warn(
+        LOG_REST_CLIENT_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_COMPANY_CONTEXT_DRAFT,
+        normalizedTraceId,
+        System.currentTimeMillis() - startedAt,
+        exception.getMessage()
+      );
+      return AiCompanyContextDraftResponse.fallback(companyName, fallbackWarning);
     }
   }
 

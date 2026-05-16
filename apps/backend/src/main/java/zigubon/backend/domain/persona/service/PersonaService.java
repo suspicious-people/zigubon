@@ -265,12 +265,15 @@ public class PersonaService {
       onboarding.interestTopics()
     );
     requireSelection(interests, "관심 이슈 선택이 필요합니다.");
+    String name = requireName(
+      normalizeOrDefault(onboarding.personaName(), DEFAULT_PERSONA_NAME)
+    );
 
-    UUID personaId = findDefaultPersonPersonaId(userId)
+    UUID personaId = findActivePersonaId(userId, PERSON)
       .orElseGet(() ->
         insertPersona(
           userId,
-          DEFAULT_PERSONA_NAME,
+          name,
           PERSON,
           explanationLevel,
           true
@@ -278,20 +281,31 @@ public class PersonaService {
       );
 
     jdbcTemplate.update(
-      """
-        UPDATE user_personas
-        SET explanation_level = :explanationLevel,
-            is_default = TRUE,
-            is_active = TRUE,
-            updated_at = NOW()
-        WHERE id = :personaId
-          AND user_id = :userId
-        """,
-      new MapSqlParameterSource()
-        .addValue(PERSONA_ID_PARAM, personaId)
-        .addValue(USER_ID_PARAM, userId)
-        .addValue("explanationLevel", explanationLevel)
+      "UPDATE user_personas SET is_default = FALSE WHERE user_id = :userId",
+      Map.of(USER_ID_PARAM, userId)
     );
+
+    try {
+      jdbcTemplate.update(
+        """
+          UPDATE user_personas
+          SET name = :name,
+              explanation_level = :explanationLevel,
+              is_default = TRUE,
+              is_active = TRUE,
+              updated_at = NOW()
+          WHERE id = :personaId
+            AND user_id = :userId
+          """,
+        new MapSqlParameterSource()
+          .addValue(PERSONA_ID_PARAM, personaId)
+          .addValue(USER_ID_PARAM, userId)
+          .addValue("name", name)
+          .addValue("explanationLevel", explanationLevel)
+      );
+    } catch (DataIntegrityViolationException exception) {
+      throw badRequest("이미 사용 중인 페르소나 표시 이름입니다.");
+    }
     upsertPersonProfile(personaId, null, careerStatus);
     replacePersonaJobCategories(
       personaId,
@@ -321,7 +335,87 @@ public class PersonaService {
         "assetTopics"
       )
     );
+    jdbcTemplate.update(
+      "DELETE FROM company_persona_profiles WHERE persona_id = :personaId",
+      Map.of(PERSONA_ID_PARAM, personaId)
+    );
     refreshPersonaEmbedding(userId, personaId);
+  }
+
+  @Transactional
+  public void saveDefaultCompanyOnboarding(
+    UUID userId,
+    SignupOnboardingRequest onboarding
+  ) {
+    if (onboarding == null || onboarding.companyProfile() == null) {
+      throw badRequest("회사 프로필 정보가 필요합니다.");
+    }
+    String companyName = normalizeText(onboarding.companyProfile().companyName());
+    if (companyName == null) {
+      throw badRequest("회사명이 필요합니다.");
+    }
+    String companyContext = requireCompanyContext(
+      onboarding.companyProfile().companyContext()
+    );
+    String name = requireName(
+      normalizeOrDefault(onboarding.personaName(), companyName)
+    );
+    String explanationLevel = requireExplanationLevel(
+      onboarding.userProfile() == null
+        ? "GENERAL"
+        : normalizeOrDefault(onboarding.userProfile().explanationLevel(), "GENERAL")
+    );
+
+    UUID personaId = findActivePersonaId(userId, COMPANY)
+      .orElseGet(() ->
+        insertPersona(
+          userId,
+          name,
+          COMPANY,
+          explanationLevel,
+          true
+        )
+      );
+
+    jdbcTemplate.update(
+      "UPDATE user_personas SET is_default = FALSE WHERE user_id = :userId",
+      Map.of(USER_ID_PARAM, userId)
+    );
+
+    try {
+      jdbcTemplate.update(
+        """
+          UPDATE user_personas
+          SET name = :name,
+              explanation_level = :explanationLevel,
+              is_default = TRUE,
+              is_active = TRUE,
+              updated_at = NOW()
+          WHERE id = :personaId
+            AND user_id = :userId
+          """,
+        new MapSqlParameterSource()
+          .addValue(PERSONA_ID_PARAM, personaId)
+          .addValue(USER_ID_PARAM, userId)
+          .addValue("name", name)
+          .addValue("explanationLevel", explanationLevel)
+      );
+    } catch (DataIntegrityViolationException exception) {
+      throw badRequest("이미 사용 중인 페르소나 표시 이름입니다.");
+    }
+
+    upsertCompanyProfile(personaId, companyContext);
+    clearPersonDetail(personaId);
+    refreshPersonaEmbedding(userId, personaId);
+  }
+
+  @Transactional(readOnly = true)
+  public OnboardingResponse getDefaultOnboarding(UUID userId) {
+    UUID personaId = findDefaultPersonaId(userId)
+      .orElseThrow(() ->
+        new ResponseStatusException(HttpStatus.NOT_FOUND, "온보딩 정보를 찾을 수 없습니다.")
+      );
+    return toOnboardingResponse(getPersona(userId, personaId));
   }
 
   @Transactional(readOnly = true)
@@ -805,6 +899,30 @@ public class PersonaService {
     return findDefaultPersonaId(userId, PERSON);
   }
 
+  private java.util.Optional<UUID> findActivePersonaId(
+    UUID userId,
+    String perspectiveType
+  ) {
+    return jdbcTemplate
+      .query(
+        """
+          SELECT id
+          FROM user_personas
+          WHERE user_id = :userId
+            AND perspective_type = :perspectiveType
+            AND is_active = TRUE
+          ORDER BY is_default DESC, updated_at DESC, created_at DESC
+          LIMIT 1
+          """,
+        new MapSqlParameterSource()
+          .addValue(USER_ID_PARAM, userId)
+          .addValue("perspectiveType", perspectiveType),
+        (rs, rowNum) -> rs.getObject("id", UUID.class)
+      )
+      .stream()
+      .findFirst();
+  }
+
   private java.util.Optional<UUID> findDefaultPersonaId(UUID userId) {
     return findDefaultPersonaId(userId, null);
   }
@@ -1064,6 +1182,22 @@ public class PersonaService {
   }
 
   private OnboardingResponse toOnboardingResponse(PersonaResponse persona) {
+    if (COMPANY.equals(persona.perspectiveType())) {
+      return new OnboardingResponse(
+        null,
+        new JobCategoriesResponse(List.of(), List.of()),
+        List.of(),
+        List.of(),
+        persona.perspectiveType(),
+        persona.name(),
+        persona.companyProfile() == null
+          ? null
+          : new OnboardingResponse.CompanyProfileResponse(
+            persona.companyProfile().companyContext(),
+            persona.companyProfile().contextHash()
+          )
+      );
+    }
     return new OnboardingResponse(
       new UserProfileResponse(
         persona.personProfile().careerStatus(),
@@ -1074,7 +1208,10 @@ public class PersonaService {
         toOnboardingOptions(persona.jobCategories().industries())
       ),
       toOnboardingOptions(persona.interestTopics()),
-      toOnboardingOptions(persona.assetTopics())
+      toOnboardingOptions(persona.assetTopics()),
+      persona.perspectiveType(),
+      persona.name(),
+      null
     );
   }
 

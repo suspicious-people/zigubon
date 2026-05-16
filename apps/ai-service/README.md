@@ -8,6 +8,13 @@
 - `GMS_CHAT_COMPLETIONS_URL`
 - `GMS_KEY`
 - `BRAVE_SEARCH_API_KEY`
+- `BRAVE_SEARCH_URL`
+- `BRAVE_SEARCH_TIMEOUT_SECONDS`
+- `COMPANY_CONTEXT_DRAFT_MAX_RESULTS`
+- `OPENAI_COMPANY_CONTEXT_DRAFT_MODEL`
+- `OPENAI_COMPANY_CONTEXT_DRAFT_MAX_COMPLETION_TOKENS`
+- `OPENAI_COMPANY_CONTEXT_DRAFT_REASONING_EFFORT`
+- `OPENAI_COMPANY_CONTEXT_DRAFT_TIMEOUT_SECONDS`
 - `OPENAI_MODEL`
 - `OPENAI_NEWS_SUMMARY_MODEL`
 - `OPENAI_NEWS_SUMMARY_MAX_COMPLETION_TOKENS`
@@ -48,6 +55,7 @@ curl http://localhost:8000/health
 - `POST /summaries`
 - `POST /summaries/news`
 - `POST /personalization`
+- `POST /personas/company-context/draft`
 - `POST /chat/intent-parse`
 - `POST /generate`
 
@@ -65,4 +73,12 @@ News summary example:
 curl -X POST http://localhost:8000/summaries/news ^
   -H "Content-Type: application/json" ^
   -d "{\"issue_id\":\"issue-1\",\"issue_type\":\"ROOT\",\"title\":\"반도체 수출 호조\",\"keywords\":[\"반도체\",\"수출\"],\"articles\":[{\"id\":\"article-1\",\"title\":\"반도체 수출 증가\",\"content\":\"AI 메모리 수요로 반도체 수출이 늘었다.\"}]}"
+```
+
+Company context draft example:
+
+```cmd
+curl -X POST http://localhost:8000/personas/company-context/draft ^
+  -H "Content-Type: application/json" ^
+  -d "{\"companyName\":\"카카오\"}"
 ```

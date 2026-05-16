@@ -157,15 +157,98 @@ Query:
 
 #### POST `/api/auth/social/signup/complete`
 
-소셜 신규 가입을 완료한다. 성공 시 member session 쿠키를 발급한다.
+소셜 신규 가입을 완료한다. 성공 시 member session 쿠키를 발급하고, 요청한 관점에 따라 기본 페르소나를 생성한다.
 
 비고:
 
-- request body는 사용하지 않는다.
 - signup pending access token은 요청 body로 받지 않고 access token 쿠키에서 읽는다.
 - 성공 시 access/refresh token은 HttpOnly cookie로 내려가며 JSON 응답에는 token을 포함하지 않는다.
+- `perspectiveType`이 없으면 기존 호환성을 위해 `PERSON`으로 처리한다.
+
+개인 관점 요청:
+
+```json
+{
+  "linkedProvider": "google",
+  "onboarding": {
+    "perspectiveType": "PERSON",
+    "personaName": "민준 관점",
+    "userProfile": {
+      "careerStatus": "EMPLOYED",
+      "explanationLevel": "GENERAL"
+    },
+    "jobCategories": {
+      "roles": [{ "code": "ROLE_TECH", "label": "기술 / 개발 / 엔지니어링" }],
+      "industries": []
+    },
+    "interestTopics": [{ "code": "INTEREST_AI", "label": "AI" }],
+    "assetTopics": []
+  }
+}
+```
+
+기업 관점 요청:
+
+```json
+{
+  "linkedProvider": "google",
+  "onboarding": {
+    "perspectiveType": "COMPANY",
+    "personaName": "HL만도",
+    "companyProfile": {
+      "companyName": "HL만도",
+      "companyContext": "HL만도는 자동차 부품과 모빌리티 기술을 다루며..."
+    },
+    "userProfile": {
+      "explanationLevel": "GENERAL"
+    },
+    "jobCategories": null,
+    "interestTopics": [],
+    "assetTopics": []
+  }
+}
+```
 
 응답 `data`: `SocialLinkConfirmResponse`
+
+#### POST `/api/auth/signup/company-context/draft`
+
+회원가입 완료 전 signup pending access token 상태에서 기업명 기반 회사 설명 초안을 생성한다. 내부적으로 AI Service의 Brave Search 기반 초안 생성 API를 호출하며, 초안은 저장하지 않는다.
+
+요청:
+
+```json
+{
+  "companyName": "HL만도"
+}
+```
+
+응답 `data`: `CompanyContextDraftResponse`
+
+```json
+{
+  "companyName": "HL만도",
+  "suggestedPersonaName": "HL만도 기업 담당자",
+  "companyContext": "HL만도는 첨단 자동차 부품과 모빌리티 신사업을 추진하는...",
+  "extractedContext": {
+    "industries": ["자동차 부품", "모빌리티/자율주행"],
+    "businessModel": ["부품 제조", "클라우드 기반 데이터 서비스"],
+    "customers": ["자동차 제조사"],
+    "sensitiveIssues": ["정보보호·프라이버시"],
+    "businessRisks": ["규제·보안 컴플라이언스 리스크"],
+    "opportunities": ["자율주행 원격 진단 시장 확대"]
+  },
+  "sources": [],
+  "warnings": []
+}
+```
+
+에러:
+
+| 상태  | 설명                                  |
+| ----- | ------------------------------------- |
+| `400` | 회사명 누락 또는 형식 오류            |
+| `401` | signup pending access token 없음      |
 
 #### POST `/api/auth/refresh`
 
@@ -350,7 +433,63 @@ Query:
 }
 ```
 
-### 3.4 AI Gateway
+### 3.4 Personas
+
+#### POST `/api/personas/company-context/draft`
+
+회사명을 기반으로 AI Service의 Brave Search 기반 초안 생성 API를 호출한다. 생성된 초안은 저장하지 않으며, 사용자가 검토 및 수정한 뒤 기존 `POST /api/personas` 기업 페르소나 생성 API의 `companyProfile.companyContext`로 저장한다.
+
+인증:
+
+- access token 필요
+
+요청:
+
+```json
+{
+  "companyName": "카카오"
+}
+```
+
+응답 `data`:
+
+```json
+{
+  "companyName": "카카오",
+  "suggestedPersonaName": "카카오 관점",
+  "companyContext": "카카오는 국내 주요 IT 플랫폼 기업으로, 메신저, 콘텐츠, 커머스, 금융, 모빌리티 등 다양한 디지털 서비스를 운영합니다. 플랫폼 규제, 개인정보 보호, 광고 시장 변화, AI 서비스 경쟁, 콘텐츠 산업 변화에 민감합니다.",
+  "extractedContext": {
+    "industries": ["IT", "플랫폼", "콘텐츠", "커머스", "금융"],
+    "businessModel": ["디지털 플랫폼", "광고", "콘텐츠", "커머스"],
+    "customers": ["일반 사용자", "광고주", "콘텐츠 소비자", "소상공인"],
+    "sensitiveIssues": ["플랫폼 규제", "개인정보 보호", "AI 경쟁", "광고 시장 변화"],
+    "businessRisks": ["규제 강화", "수익성 악화", "서비스 신뢰도 하락"],
+    "opportunities": ["AI 서비스 확대", "콘텐츠 사업 성장", "글로벌 진출"]
+  },
+  "sources": [
+    {
+      "title": "회사 공식 소개",
+      "url": "https://example.com",
+      "sourceType": "OFFICIAL"
+    }
+  ],
+  "warnings": []
+}
+```
+
+fallback:
+
+- Brave Search API Key 누락, 검색 실패, AI Service 연결 실패, LLM 실패 시에도 서버 오류 대신 `warnings`가 포함된 수정 필요 초안을 반환한다.
+- `sources`가 비어 있을 수 있으며, 이 경우 사용자가 회사 설명을 직접 보완해야 한다.
+
+에러:
+
+| 상태  | 설명                                  |
+| ----- | ------------------------------------- |
+| `400` | `companyName` 누락 또는 길이 초과     |
+| `401` | 로그인 필요                           |
+
+### 3.5 AI Gateway
 
 #### POST `/api/ai/chat/intent`
 
@@ -540,7 +679,7 @@ Intent 값:
 }
 ```
 
-### 3.5 Chatbot
+### 3.6 Chatbot
 
 #### POST `/api/chatbot/orchestrate`
 
@@ -667,7 +806,81 @@ Postgres/Redis DSN 문자열을 반환한다.
 }
 ```
 
-### 4.2 Chat
+### 4.2 Personas
+
+#### POST `/personas/company-context/draft`
+
+Backend 내부 호출용 기업 페르소나 회사 설명 초안 생성 API. Brave Search로 공개 검색 결과를 수집하고, LLM으로 기업 관점 `companyContext`와 구조화된 `extractedContext`를 생성한다.
+
+요청:
+
+```json
+{
+  "companyName": "카카오"
+}
+```
+
+응답:
+
+```json
+{
+  "companyName": "카카오",
+  "suggestedPersonaName": "카카오 관점",
+  "companyContext": "카카오는 국내 주요 IT 플랫폼 기업으로...",
+  "extractedContext": {
+    "industries": ["IT", "플랫폼"],
+    "businessModel": ["광고", "콘텐츠"],
+    "customers": ["일반 사용자"],
+    "sensitiveIssues": ["플랫폼 규제"],
+    "businessRisks": ["규제 강화"],
+    "opportunities": ["AI 서비스 확대"]
+  },
+  "sources": [
+    {
+      "title": "회사 공식 소개",
+      "url": "https://example.com",
+      "sourceType": "OFFICIAL"
+    }
+  ],
+  "warnings": []
+}
+```
+
+`sourceType`:
+
+| 값         | 설명                         |
+| ---------- | ---------------------------- |
+| `OFFICIAL` | 공식 홈페이지/회사 소개      |
+| `IR`       | IR, 사업보고서, 공시성 자료  |
+| `NEWS`     | 공신력 있는 뉴스/언론 보도   |
+| `DOCUMENT` | 일반 소개 문서/프로필        |
+| `GENERAL`  | 기타 검색 결과               |
+
+fallback:
+
+- `BRAVE_SEARCH_API_KEY` 미설정, Brave Search 실패, 검색 결과 부족, LLM 실패 시에도 정상 응답을 반환한다.
+- 이 경우 `warnings`에 검토 필요 사유가 들어가고 `sources`가 비어 있을 수 있다.
+
+환경변수:
+
+| 이름                                             | 기본값                                                | 설명                  |
+| ------------------------------------------------ | ----------------------------------------------------- | --------------------- |
+| `BRAVE_SEARCH_API_KEY`                           | empty                                                 | Brave Search API key  |
+| `BRAVE_SEARCH_URL`                               | `https://api.search.brave.com/res/v1/web/search`      | Brave Search endpoint |
+| `BRAVE_SEARCH_TIMEOUT_SECONDS`                   | `8`                                                   | Brave 호출 timeout    |
+| `COMPANY_CONTEXT_DRAFT_MAX_RESULTS`              | `8`                                                   | 초안 생성 후보 수     |
+| `OPENAI_COMPANY_CONTEXT_DRAFT_MODEL`             | `OPENAI_EXPLANATION_MODEL` 또는 `OPENAI_MODEL` fallback | 초안 생성 모델        |
+| `OPENAI_COMPANY_CONTEXT_DRAFT_MAX_COMPLETION_TOKENS` | `900`                                             | 초안 생성 토큰 한도   |
+| `OPENAI_COMPANY_CONTEXT_DRAFT_REASONING_EFFORT`  | `minimal`                                             | 초안 생성 추론 강도   |
+| `OPENAI_COMPANY_CONTEXT_DRAFT_TIMEOUT_SECONDS`   | `20`                                                  | LLM 호출 timeout      |
+
+에러:
+
+| 상태  | 설명                      |
+| ----- | ------------------------- |
+| `422` | `companyName` validation 실패 |
+
+### 4.3 Chat
 
 #### POST `/chat/intent-parse`
 
@@ -838,7 +1051,7 @@ TTS 음성 합성.
 | `422` | `question` 누락 또는 빈 문자열 |
 | `503` | LLM 호출 실패, 설정 누락       |
 
-### 4.3 Issue / Summary / Personalization
+### 4.4 Issue / Summary / Personalization
 
 이 절의 `/issues`, `/summaries`, `/personalization`은 AI Service API이다. `/api/countries/{countryCode}/issues`는 Backend API이며, 챗봇의 날짜 지정 국가 이슈 조회와 이슈 Q&A grounding에 사용한다.
 
@@ -1342,7 +1555,7 @@ Query:
 }
 ```
 
-### 4.4 Generate
+### 4.5 Generate
 
 #### POST `/generate`
 
