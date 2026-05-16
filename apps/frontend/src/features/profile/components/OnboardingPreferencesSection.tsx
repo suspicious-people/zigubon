@@ -196,10 +196,10 @@ function settingsToDraft(settings: OnboardingSettings | null): OnboardingDraft {
   if (!settings) return EMPTY_DRAFT;
 
   return {
-    careerStatus: settings.userProfile.careerStatus ?? "",
-    explanationLevel: settings.userProfile.explanationLevel ?? "GENERAL",
-    roleCategoryCodes: toCodes(settings.jobCategories.roles),
-    industryCategoryCodes: toCodes(settings.jobCategories.industries),
+    careerStatus: settings.userProfile?.careerStatus ?? "",
+    explanationLevel: settings.userProfile?.explanationLevel ?? "GENERAL",
+    roleCategoryCodes: toCodes(settings.jobCategories?.roles),
+    industryCategoryCodes: toCodes(settings.jobCategories?.industries),
     interestTopicCodes: withParentCodes(
       toCodes(settings.interestTopics),
       INTEREST_PARENT_CODE_BY_OPTION_CODE,
@@ -404,8 +404,8 @@ export function OnboardingPreferencesSection({
       });
     };
 
-    addOptions(settings?.jobCategories.roles);
-    addOptions(settings?.jobCategories.industries);
+    addOptions(settings?.jobCategories?.roles);
+    addOptions(settings?.jobCategories?.industries);
     addOptions(settings?.interestTopics);
     addOptions(settings?.assetTopics);
 

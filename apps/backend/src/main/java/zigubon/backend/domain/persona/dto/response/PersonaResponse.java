@@ -23,7 +23,17 @@ public record PersonaResponse(
 
   public record CompanyProfileResponse(
     String companyContext,
-    String contextHash
+    String contextHash,
+    CompanyKeywordsResponse keywords
+  ) {}
+
+  public record CompanyKeywordsResponse(
+    List<SelectedOptionResponse> industries,
+    List<SelectedOptionResponse> businessModels,
+    List<SelectedOptionResponse> customers,
+    List<SelectedOptionResponse> sensitiveIssues,
+    List<SelectedOptionResponse> risks,
+    List<SelectedOptionResponse> opportunities
   ) {}
 
   public record JobCategoriesResponse(

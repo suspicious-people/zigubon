@@ -114,6 +114,9 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
       query.put("userId", result.userId());
       query.put("userRole", result.userRole());
       query.put("isNewUser", String.valueOf(result.isNewUser()));
+      if (result.providerNickname() != null && !result.providerNickname().isBlank()) {
+        query.put("providerNickname", result.providerNickname());
+      }
       if (shouldPreserveSignupPendingToken) {
         authCookieService.clearRefreshTokenCookie(response);
       } else if (result.isNewUser()) {

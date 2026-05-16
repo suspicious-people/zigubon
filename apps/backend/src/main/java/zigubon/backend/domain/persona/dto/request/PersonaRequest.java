@@ -17,7 +17,19 @@ public record PersonaRequest(
     String careerStatus
   ) {}
 
-  public record CompanyProfileRequest(String companyContext) {}
+  public record CompanyProfileRequest(
+    String companyContext,
+    CompanyKeywordsRequest keywords
+  ) {}
+
+  public record CompanyKeywordsRequest(
+    List<SelectedOptionRequest> industries,
+    List<SelectedOptionRequest> businessModels,
+    List<SelectedOptionRequest> customers,
+    List<SelectedOptionRequest> sensitiveIssues,
+    List<SelectedOptionRequest> risks,
+    List<SelectedOptionRequest> opportunities
+  ) {}
 
   public record JobCategoriesRequest(
     List<SelectedOptionRequest> roles,

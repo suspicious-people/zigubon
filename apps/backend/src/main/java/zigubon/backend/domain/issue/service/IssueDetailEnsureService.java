@@ -51,7 +51,7 @@ public class IssueDetailEnsureService {
     String userId
   ) {
     IssueDetailEnsureRequest safeRequest = request == null
-      ? new IssueDetailEnsureRequest(null, null, false)
+      ? new IssueDetailEnsureRequest(null, null, false, null)
       : request;
     Set<String> sections = normalizeSections(safeRequest);
     List<IssueDetailSectionResponse> sectionResults = new ArrayList<>();
@@ -118,6 +118,7 @@ public class IssueDetailEnsureService {
             personalizedIssueSummaryService.getOrCreatePersonalizedSummary(
               issueId,
               UUID.fromString(userId),
+              safeRequest.personaId(),
               requestId,
               traceId
             );

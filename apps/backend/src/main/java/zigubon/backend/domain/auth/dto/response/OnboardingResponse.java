@@ -23,7 +23,7 @@ public record OnboardingResponse(
       interestTopics,
       assetTopics,
       "PERSON",
-      "내 관점",
+      "개인 프로필",
       null
     );
   }
@@ -40,7 +40,17 @@ public record OnboardingResponse(
 
   public record CompanyProfileResponse(
     String companyContext,
-    String contextHash
+    String contextHash,
+    CompanyKeywordsResponse keywords
+  ) {}
+
+  public record CompanyKeywordsResponse(
+    List<SelectedOptionResponse> industries,
+    List<SelectedOptionResponse> businessModels,
+    List<SelectedOptionResponse> customers,
+    List<SelectedOptionResponse> sensitiveIssues,
+    List<SelectedOptionResponse> risks,
+    List<SelectedOptionResponse> opportunities
   ) {}
 
   public record SelectedOptionResponse(String code, String label) {}

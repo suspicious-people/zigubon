@@ -367,6 +367,9 @@ export default function CountryIssueRightPanel({
   const isLoggedIn = useAuthStore((state) => state.isLoggedIn);
   const selectedDateTimeIso = useUiStore((state) => state.selectedDateTimeIso);
   const openLoginModal = useUiStore((state) => state.openLoginModal);
+  const personaPreferenceVersion = useUiStore(
+    (state) => state.personaPreferenceVersion,
+  );
 
   const selectedIssue = useMemo(() => {
     if (!selectedIssueId) return null;
@@ -499,7 +502,7 @@ export default function CountryIssueRightPanel({
     return () => {
       cancelled = true;
     };
-  }, [isLoggedIn, personalizedSummaryIssueId]);
+  }, [isLoggedIn, personaPreferenceVersion, personalizedSummaryIssueId]);
 
   const displayedPersonalizedImpact = useMemo(() => {
     if (

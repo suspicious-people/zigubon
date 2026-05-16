@@ -19,6 +19,7 @@ import {
   Sparkles,
   Square,
   User,
+  UserRoundCog,
   Volume2,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -47,7 +48,7 @@ import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth-store";
 import { isSignupModalActive, useUiStore } from "@/store/ui-store";
 
-type MenuGroupKey = "summary" | "account" | "voice" | "settings";
+type MenuGroupKey = "summary" | "account" | "profile" | "voice" | "settings";
 type SettingStatus =
   | "idle"
   | "requesting"
@@ -102,6 +103,14 @@ const MENU_GROUPS: MenuGroup[] = [
     icon: User,
     accentClassName:
       "border-violet-200/35 bg-violet-300/14 text-violet-100 shadow-[0_0_30px_rgba(196,181,253,0.16)]",
+  },
+  {
+    key: "profile",
+    label: "프로필",
+    description: "페르소나 관리",
+    icon: UserRoundCog,
+    accentClassName:
+      "border-sky-200/35 bg-sky-300/14 text-sky-100 shadow-[0_0_30px_rgba(125,211,252,0.16)]",
   },
   {
     key: "voice",
@@ -449,6 +458,15 @@ export default function FloatingAuthControls() {
     openLoginModal();
   };
 
+  const handleProfile = () => {
+    if (isLoggedIn) {
+      openOnboardingModal("profiles");
+      return;
+    }
+
+    openLoginModal();
+  };
+
   const handleMicrophoneSettings = async () => {
     if (!navigator.mediaDevices?.getUserMedia) {
       setMicrophoneStatus("unsupported");
@@ -550,6 +568,19 @@ export default function FloatingAuthControls() {
             label="온보딩"
             description="관심사 설정"
             onClick={runDetailAction(openOnboardingModal)}
+          />
+        </DetailPanel>
+      );
+    }
+
+    if (activeGroup === "profile") {
+      return (
+        <DetailPanel group={activeGroupMeta}>
+          <DetailAction
+            icon={UserRoundCog}
+            label="프로필 관리"
+            description={isLoggedIn ? "개인/기업 페르소나" : "로그인 필요"}
+            onClick={runDetailAction(handleProfile)}
           />
         </DetailPanel>
       );

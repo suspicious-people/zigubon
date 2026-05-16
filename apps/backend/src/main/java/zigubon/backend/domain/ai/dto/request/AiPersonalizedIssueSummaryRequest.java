@@ -55,9 +55,42 @@ public record AiPersonalizedIssueSummaryRequest(
     }
   }
 
-  public record CompanyProfilePayload(String company_context) {
+  public record CompanyProfilePayload(
+    String company_context,
+    CompanyKeywordsPayload keywords
+  ) {
     public CompanyProfilePayload {
       company_context = normalize(company_context);
+      keywords = keywords == null ? CompanyKeywordsPayload.empty() : keywords;
+    }
+  }
+
+  public record CompanyKeywordsPayload(
+    List<SelectedOptionPayload> industries,
+    List<SelectedOptionPayload> business_models,
+    List<SelectedOptionPayload> customers,
+    List<SelectedOptionPayload> sensitive_issues,
+    List<SelectedOptionPayload> risks,
+    List<SelectedOptionPayload> opportunities
+  ) {
+    public CompanyKeywordsPayload {
+      industries = copyOrEmpty(industries);
+      business_models = copyOrEmpty(business_models);
+      customers = copyOrEmpty(customers);
+      sensitive_issues = copyOrEmpty(sensitive_issues);
+      risks = copyOrEmpty(risks);
+      opportunities = copyOrEmpty(opportunities);
+    }
+
+    public static CompanyKeywordsPayload empty() {
+      return new CompanyKeywordsPayload(
+        List.of(),
+        List.of(),
+        List.of(),
+        List.of(),
+        List.of(),
+        List.of()
+      );
     }
   }
 

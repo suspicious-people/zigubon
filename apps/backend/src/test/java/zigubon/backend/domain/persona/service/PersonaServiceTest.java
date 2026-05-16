@@ -81,7 +81,17 @@ class PersonaServiceTest {
         "COMPANY",
         "GENERAL",
         null,
-        new CompanyProfileRequest(companyContext),
+        new CompanyProfileRequest(
+          companyContext,
+          new PersonaRequest.CompanyKeywordsRequest(
+            List.of(new SelectedOptionRequest("COMMERCE_RETAIL", "커머스/유통")),
+            List.of(new SelectedOptionRequest("B2B_SERVICE", "B2B 서비스")),
+            List.of(new SelectedOptionRequest("ENTERPRISE_CUSTOMER", "기업 고객")),
+            List.of(),
+            List.of(new SelectedOptionRequest("FX_RAW_MATERIAL", "환율/원자재 리스크")),
+            List.of(new SelectedOptionRequest("GLOBAL_EXPANSION", "글로벌 진출"))
+          )
+        ),
         null,
         List.of(),
         List.of()
@@ -95,6 +105,9 @@ class PersonaServiceTest {
     assertThat(response.companyProfile().companyContext())
       .isEqualTo(companyContext);
     assertThat(response.companyProfile().contextHash()).hasSize(64);
+    assertThat(response.companyProfile().keywords().risks())
+      .extracting(PersonaResponse.SelectedOptionResponse::code)
+      .containsExactly("FX_RAW_MATERIAL");
 
     String embeddingText = findPersonaEmbeddingText(
       UUID.fromString(response.id())
@@ -102,6 +115,7 @@ class PersonaServiceTest {
     assertThat(embeddingText)
       .contains("페르소나 이름: 우리 회사 관점")
       .contains("관점 유형: 회사 관점")
+      .contains("환율/원자재 리스크")
       .contains(companyContext);
   }
 
@@ -195,14 +209,14 @@ class PersonaServiceTest {
         List.of(new SignupOnboardingRequest.SelectedOptionRequest(interestCode, "AI 산업")),
         List.of(),
         "PERSON",
-        "데이터 담당자",
+        "김태선",
         null
       )
     );
 
     OnboardingResponse onboarding = personaService.getDefaultOnboarding(userId);
     assertThat(onboarding.perspectiveType()).isEqualTo("PERSON");
-    assertThat(onboarding.name()).isEqualTo("데이터 담당자");
+    assertThat(onboarding.name()).isEqualTo("김태선");
     assertThat(onboarding.userProfile().careerStatus()).isEqualTo("EMPLOYED");
 
     PersonaResponse persona = personaService
@@ -211,7 +225,7 @@ class PersonaServiceTest {
       .filter(PersonaResponse::isDefault)
       .findFirst()
       .orElseThrow();
-    assertThat(persona.name()).isEqualTo("데이터 담당자");
+    assertThat(persona.name()).isEqualTo("김태선");
     assertThat(persona.perspectiveType()).isEqualTo("PERSON");
   }
 
@@ -232,7 +246,15 @@ class PersonaServiceTest {
         null,
         new SignupOnboardingRequest.CompanyProfileRequest(
           "HL만도",
-          companyContext
+          companyContext,
+          new SignupOnboardingRequest.CompanyKeywordsRequest(
+            List.of(new SignupOnboardingRequest.SelectedOptionRequest("MOBILITY", "모빌리티")),
+            List.of(new SignupOnboardingRequest.SelectedOptionRequest("MANUFACTURING_SUPPLY", "제조/공급")),
+            List.of(new SignupOnboardingRequest.SelectedOptionRequest("ENTERPRISE_CUSTOMER", "기업 고객")),
+            List.of(new SignupOnboardingRequest.SelectedOptionRequest("REGULATORY_COMPLIANCE", "규제 준수")),
+            List.of(new SignupOnboardingRequest.SelectedOptionRequest("SUPPLY_CHAIN", "공급망 리스크")),
+            List.of(new SignupOnboardingRequest.SelectedOptionRequest("AI_AUTOMATION", "AI/자동화 활용"))
+          )
         )
       )
     );
@@ -253,6 +275,9 @@ class PersonaServiceTest {
     assertThat(persona.perspectiveType()).isEqualTo("COMPANY");
     assertThat(persona.companyProfile().companyContext())
       .isEqualTo(companyContext);
+    assertThat(persona.companyProfile().keywords().industries())
+      .extracting(PersonaResponse.SelectedOptionResponse::code)
+      .containsExactly("MOBILITY");
 
     String embeddingText = findPersonaEmbeddingText(
       UUID.fromString(persona.id())
@@ -260,6 +285,7 @@ class PersonaServiceTest {
     assertThat(embeddingText)
       .contains("페르소나 이름: HL만도")
       .contains("관점 유형: 회사 관점")
+      .contains("공급망 리스크")
       .contains(companyContext);
   }
 

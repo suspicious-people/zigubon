@@ -271,7 +271,7 @@ function StepArrowButton({
   );
 }
 
-function ExplanationLevelToggle({
+export function ExplanationLevelToggle({
   value,
   onChange,
 }: {

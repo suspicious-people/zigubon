@@ -1,12 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  createPersona,
+  deletePersona,
+  getPersonas,
   getProfileSummary,
   getOnboardingSettings,
+  setDefaultPersona,
   unlinkSocialAccount,
+  updatePersona,
   updateOnboardingSettings,
 } from "@/features/profile/service";
 import type {
   OnboardingSettings,
+  PersonaCreateRequest,
+  PersonaProfile,
   ProfileSummary,
   SocialProviderKey,
 } from "@/features/profile/types";
@@ -159,4 +166,89 @@ export function useOnboardingSettings(enabled = true) {
   };
 
   return { settings, loading, saving, error, refetch, saveSettings };
+}
+
+export function usePersonas(enabled = true) {
+  const [personas, setPersonas] = useState<PersonaProfile[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const refetch = useCallback(async () => {
+    if (!enabled) return;
+    setLoading(true);
+    try {
+      const data = await getPersonas();
+      setPersonas(data);
+      setError(null);
+    } catch (err) {
+      setError(
+        resolveErrorMessage(err, "페르소나 목록을 불러오지 못했습니다."),
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [enabled]);
+
+  useEffect(() => {
+    void refetch();
+  }, [refetch]);
+
+  const addPersona = async (payload: PersonaCreateRequest) => {
+    setSaving(true);
+    try {
+      const persona = await createPersona(payload);
+      await refetch();
+      return persona;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const editPersona = async (
+    personaId: string,
+    payload: PersonaCreateRequest,
+  ) => {
+    setSaving(true);
+    try {
+      const persona = await updatePersona(personaId, payload);
+      await refetch();
+      return persona;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const removePersona = async (personaId: string) => {
+    setSaving(true);
+    try {
+      await deletePersona(personaId);
+      await refetch();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const chooseDefaultPersona = async (personaId: string) => {
+    setSaving(true);
+    try {
+      const persona = await setDefaultPersona(personaId);
+      await refetch();
+      return persona;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return {
+    personas,
+    loading,
+    saving,
+    error,
+    refetch,
+    addPersona,
+    editPersona,
+    removePersona,
+    chooseDefaultPersona,
+  };
 }

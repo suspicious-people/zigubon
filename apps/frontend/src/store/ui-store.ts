@@ -14,6 +14,7 @@ export type ActiveModal =
   | "signup_step2"
   | "signup_step3"
   | "mypage";
+export type OnboardingModalView = "survey" | "profiles";
 export type InfoModalType =
   | "world_top_issues"
   | "personalized_issues"
@@ -77,6 +78,7 @@ type UiState = {
   speechAnswerPreviewRequestId: number;
   chatbotPanelOpen: boolean;
   onboardingModalOpen: boolean;
+  onboardingModalView: OnboardingModalView;
   selectedDateIso: string | null;
   selectedDateTimeIso: string | null;
   pendingIssueFocus: PendingIssueFocus | null;
@@ -86,6 +88,7 @@ type UiState = {
   pendingMapDisplayMode: MapDisplayMode | null;
   globeResetRequestId: number;
   currentTimeFocusRequestId: number;
+  personaPreferenceVersion: number;
   mapDisplayMode: MapDisplayMode;
   rightPanel: RightPanelState;
   mapViewContext: MapViewContext;
@@ -96,7 +99,7 @@ type UiState = {
   setChatbotSpeechVolume: (volume: number) => void;
   requestSpeechAnswerPreview: () => void;
   setChatbotPanelOpen: (open: boolean) => void;
-  openOnboardingModal: () => void;
+  openOnboardingModal: (view?: OnboardingModalView) => void;
   closeOnboardingModal: () => void;
   setSelectedDateIso: (dateIso: string | null) => void;
   setSelectedDateTimeIso: (dateTimeIso: string | null) => void;
@@ -116,6 +119,7 @@ type UiState = {
   clearPendingMapDisplayMode: () => void;
   requestGlobeReset: () => void;
   requestCurrentTimeFocus: () => void;
+  notifyPersonaPreferenceChanged: () => void;
   setMapDisplayMode: (mode: MapDisplayMode) => void;
   openLoginModal: () => void;
   openMyPageModal: () => void;
@@ -156,8 +160,7 @@ const initialMapViewContext: MapViewContext = {
 
 export const VOICE_WAKE_STANDBY_STORAGE_KEY =
   "earth:voice-wake-standby-enabled:v1";
-export const CHATBOT_SPEECH_VOICE_STORAGE_KEY =
-  "earth:chatbot-speech-voice:v1";
+export const CHATBOT_SPEECH_VOICE_STORAGE_KEY = "earth:chatbot-speech-voice:v1";
 export const CHATBOT_SPEECH_VOLUME_STORAGE_KEY =
   "earth:chatbot-speech-volume:v1";
 
@@ -280,6 +283,7 @@ export const useUiStore = create<UiState>((set) => ({
   speechAnswerPreviewRequestId: 0,
   chatbotPanelOpen: false,
   onboardingModalOpen: false,
+  onboardingModalView: "survey",
   selectedDateIso: null,
   selectedDateTimeIso: null,
   pendingIssueFocus: null,
@@ -289,6 +293,7 @@ export const useUiStore = create<UiState>((set) => ({
   pendingMapDisplayMode: null,
   globeResetRequestId: 0,
   currentTimeFocusRequestId: 0,
+  personaPreferenceVersion: 0,
   mapDisplayMode: "globe",
   rightPanel: initialRightPanel,
   mapViewContext: initialMapViewContext,
@@ -312,8 +317,10 @@ export const useUiStore = create<UiState>((set) => ({
       speechAnswerPreviewRequestId: state.speechAnswerPreviewRequestId + 1,
     })),
   setChatbotPanelOpen: (open) => set({ chatbotPanelOpen: open }),
-  openOnboardingModal: () => set({ onboardingModalOpen: true }),
-  closeOnboardingModal: () => set({ onboardingModalOpen: false }),
+  openOnboardingModal: (view = "survey") =>
+    set({ onboardingModalOpen: true, onboardingModalView: view }),
+  closeOnboardingModal: () =>
+    set({ onboardingModalOpen: false, onboardingModalView: "survey" }),
   setSelectedDateIso: (dateIso) => set({ selectedDateIso: dateIso }),
   setSelectedDateTimeIso: (dateTimeIso) =>
     set({ selectedDateTimeIso: dateTimeIso }),
@@ -423,6 +430,10 @@ export const useUiStore = create<UiState>((set) => ({
   requestCurrentTimeFocus: () =>
     set((state) => ({
       currentTimeFocusRequestId: state.currentTimeFocusRequestId + 1,
+    })),
+  notifyPersonaPreferenceChanged: () =>
+    set((state) => ({
+      personaPreferenceVersion: state.personaPreferenceVersion + 1,
     })),
   setMapDisplayMode: (mode) =>
     set((state) => {

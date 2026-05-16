@@ -16,6 +16,7 @@ from app.api.personas import router as personas_router
 from app.api.personalization import router as personalization_router
 from app.api.summaries import router as summaries_router
 from app.core.config import settings
+from app.clustering.embedder import warm_up_embedding_model
 from app.db.postgres import get_postgres_dsn
 from app.db.redis import get_redis_dsn
 from app.jobs.collect_articles import run as collect_run
@@ -65,6 +66,12 @@ logger = logging.getLogger("ai_service")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if settings.embedding_model_warmup_enabled:
+        logger.info("[embedder] startup warm-up enabled")
+        await asyncio.to_thread(warm_up_embedding_model)
+    else:
+        logger.info("[embedder] startup warm-up disabled")
+
     if settings.pipeline_scheduler_enabled:
         scheduler = AsyncIOScheduler()
         # 수집: 2시간마다 (0시, 2시, 4시, ... 정각)

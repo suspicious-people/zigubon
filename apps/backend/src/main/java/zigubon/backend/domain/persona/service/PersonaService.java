@@ -42,9 +42,16 @@ public class PersonaService {
 
   private static final String USER_ID_PARAM = "userId";
   private static final String PERSONA_ID_PARAM = "personaId";
-  private static final String DEFAULT_PERSONA_NAME = "내 관점";
+  private static final String DEFAULT_PERSONA_NAME = "개인 프로필";
   private static final String PERSON = "PERSON";
   private static final String COMPANY = "COMPANY";
+  private static final String COMPANY_KEYWORD_SOURCE_AI = "AI";
+  private static final String COMPANY_KEYWORD_INDUSTRY = "INDUSTRY";
+  private static final String COMPANY_KEYWORD_BUSINESS_MODEL = "BUSINESS_MODEL";
+  private static final String COMPANY_KEYWORD_CUSTOMER = "CUSTOMER";
+  private static final String COMPANY_KEYWORD_SENSITIVE_ISSUE = "SENSITIVE_ISSUE";
+  private static final String COMPANY_KEYWORD_RISK = "RISK";
+  private static final String COMPANY_KEYWORD_OPPORTUNITY = "OPPORTUNITY";
   private static final String PERSONA_EMBEDDING_VERSION = "persona-v1";
   private static final int DEFAULT_BACKFILL_LIMIT = 100;
   private static final int MAX_BACKFILL_LIMIT = 500;
@@ -404,7 +411,7 @@ public class PersonaService {
       throw badRequest("이미 사용 중인 페르소나 표시 이름입니다.");
     }
 
-    upsertCompanyProfile(personaId, companyContext);
+    upsertCompanyProfile(personaId, companyContext, onboarding.companyProfile().keywords());
     clearPersonDetail(personaId);
     refreshPersonaEmbedding(userId, personaId);
   }
@@ -548,10 +555,7 @@ public class PersonaService {
         personaId,
         resolveTopicIds(request.assetTopics(), "ASSET", "assetTopics")
       );
-      jdbcTemplate.update(
-        "DELETE FROM company_persona_profiles WHERE persona_id = :personaId",
-        Map.of(PERSONA_ID_PARAM, personaId)
-      );
+      clearCompanyDetail(personaId);
       return;
     }
 
@@ -560,7 +564,11 @@ public class PersonaService {
         ? null
         : request.companyProfile().companyContext()
     );
-    upsertCompanyProfile(personaId, companyContext);
+    upsertCompanyProfile(
+      personaId,
+      companyContext,
+      request.companyProfile() == null ? null : request.companyProfile().keywords()
+    );
     clearPersonDetail(personaId);
   }
 
@@ -651,7 +659,11 @@ public class PersonaService {
     );
   }
 
-  private void upsertCompanyProfile(UUID personaId, String companyContext) {
+  private void upsertCompanyProfile(
+    UUID personaId,
+    String companyContext,
+    PersonaRequest.CompanyKeywordsRequest keywords
+  ) {
     jdbcTemplate.update(
       """
         INSERT INTO company_persona_profiles (
@@ -678,6 +690,184 @@ public class PersonaService {
         .addValue("companyContext", companyContext)
         .addValue("contextHash", sha256Hex(companyContext))
     );
+    replacePersonaCompanyKeywords(personaId, keywords);
+  }
+
+  private void upsertCompanyProfile(
+    UUID personaId,
+    String companyContext,
+    SignupOnboardingRequest.CompanyKeywordsRequest keywords
+  ) {
+    upsertCompanyProfile(personaId, companyContext, toPersonaCompanyKeywords(keywords));
+  }
+
+  private PersonaRequest.CompanyKeywordsRequest toPersonaCompanyKeywords(
+    SignupOnboardingRequest.CompanyKeywordsRequest keywords
+  ) {
+    if (keywords == null) {
+      return null;
+    }
+    return new PersonaRequest.CompanyKeywordsRequest(
+      toPersonaSelections(keywords.industries()),
+      toPersonaSelections(keywords.businessModels()),
+      toPersonaSelections(keywords.customers()),
+      toPersonaSelections(keywords.sensitiveIssues()),
+      toPersonaSelections(keywords.risks()),
+      toPersonaSelections(keywords.opportunities())
+    );
+  }
+
+  private void replacePersonaCompanyKeywords(
+    UUID personaId,
+    PersonaRequest.CompanyKeywordsRequest keywords
+  ) {
+    jdbcTemplate.update(
+      "DELETE FROM persona_company_keywords WHERE persona_id = :personaId",
+      Map.of(PERSONA_ID_PARAM, personaId)
+    );
+    if (keywords == null) {
+      return;
+    }
+
+    insertPersonaCompanyKeywords(
+      personaId,
+      resolveCompanyKeywordIds(
+        keywords.industries(),
+        COMPANY_KEYWORD_INDUSTRY,
+        "companyKeywords.industries"
+      )
+    );
+    insertPersonaCompanyKeywords(
+      personaId,
+      resolveCompanyKeywordIds(
+        keywords.businessModels(),
+        COMPANY_KEYWORD_BUSINESS_MODEL,
+        "companyKeywords.businessModels"
+      )
+    );
+    insertPersonaCompanyKeywords(
+      personaId,
+      resolveCompanyKeywordIds(
+        keywords.customers(),
+        COMPANY_KEYWORD_CUSTOMER,
+        "companyKeywords.customers"
+      )
+    );
+    insertPersonaCompanyKeywords(
+      personaId,
+      resolveCompanyKeywordIds(
+        keywords.sensitiveIssues(),
+        COMPANY_KEYWORD_SENSITIVE_ISSUE,
+        "companyKeywords.sensitiveIssues"
+      )
+    );
+    insertPersonaCompanyKeywords(
+      personaId,
+      resolveCompanyKeywordIds(
+        keywords.risks(),
+        COMPANY_KEYWORD_RISK,
+        "companyKeywords.risks"
+      )
+    );
+    insertPersonaCompanyKeywords(
+      personaId,
+      resolveCompanyKeywordIds(
+        keywords.opportunities(),
+        COMPANY_KEYWORD_OPPORTUNITY,
+        "companyKeywords.opportunities"
+      )
+    );
+  }
+
+  private void insertPersonaCompanyKeywords(
+    UUID personaId,
+    List<Long> companyKeywordIds
+  ) {
+    for (Long companyKeywordId : companyKeywordIds) {
+      jdbcTemplate.update(
+        """
+          INSERT INTO persona_company_keywords (
+            persona_id,
+            company_keyword_id,
+            source,
+            created_at
+          )
+          VALUES (
+            :personaId,
+            :companyKeywordId,
+            :source,
+            NOW()
+          )
+          ON CONFLICT (persona_id, company_keyword_id) DO UPDATE
+          SET source = EXCLUDED.source
+          """,
+        new MapSqlParameterSource()
+          .addValue(PERSONA_ID_PARAM, personaId)
+          .addValue("companyKeywordId", companyKeywordId)
+          .addValue("source", COMPANY_KEYWORD_SOURCE_AI)
+      );
+    }
+  }
+
+  private List<Long> resolveCompanyKeywordIds(
+    List<SelectedOptionRequest> selections,
+    String category,
+    String fieldName
+  ) {
+    if (selections == null || selections.isEmpty()) {
+      return List.of();
+    }
+
+    List<String> codes = selections
+      .stream()
+      .map(SelectedOptionRequest::code)
+      .map(this::value)
+      .filter(code -> !code.isBlank())
+      .map(code -> code.toUpperCase(Locale.ROOT))
+      .distinct()
+      .toList();
+    List<String> labels = selections
+      .stream()
+      .map(SelectedOptionRequest::label)
+      .map(this::value)
+      .filter(label -> !label.isBlank())
+      .map(label -> label.toLowerCase(Locale.ROOT))
+      .distinct()
+      .toList();
+
+    if (codes.isEmpty() && labels.isEmpty()) {
+      return List.of();
+    }
+
+    List<Long> ids = jdbcTemplate.query(
+      """
+        SELECT id
+        FROM company_keywords
+        WHERE category = :category
+          AND is_active = TRUE
+          AND (
+            UPPER(code) IN (:codes)
+            OR LOWER(name_ko) IN (:labels)
+          )
+        ORDER BY sort_order, name_ko
+        """,
+      new MapSqlParameterSource()
+        .addValue("category", category)
+        .addValue("codes", codes.isEmpty() ? List.of("__NO_CODE__") : codes)
+        .addValue("labels", labels.isEmpty() ? List.of("__no_label__") : labels),
+      (rs, rowNum) -> rs.getLong("id")
+    );
+
+    int requestedCount = (int) selections
+      .stream()
+      .filter(selection ->
+        !value(selection.code()).isBlank() || !value(selection.label()).isBlank()
+      )
+      .count();
+    if (ids.size() != requestedCount) {
+      throw badRequest(fieldName + "에 지원하지 않는 회사 키워드가 포함되어 있습니다.");
+    }
+    return ids;
   }
 
   private void clearPersonDetail(UUID personaId) {
@@ -695,6 +885,17 @@ public class PersonaService {
     );
     jdbcTemplate.update(
       "DELETE FROM persona_asset_topics WHERE persona_id = :personaId",
+      Map.of(PERSONA_ID_PARAM, personaId)
+    );
+  }
+
+  private void clearCompanyDetail(UUID personaId) {
+    jdbcTemplate.update(
+      "DELETE FROM company_persona_profiles WHERE persona_id = :personaId",
+      Map.of(PERSONA_ID_PARAM, personaId)
+    );
+    jdbcTemplate.update(
+      "DELETE FROM persona_company_keywords WHERE persona_id = :personaId",
       Map.of(PERSONA_ID_PARAM, personaId)
     );
   }
@@ -825,7 +1026,8 @@ public class PersonaService {
         "\n",
         "페르소나 이름: " + persona.name(),
         "관점 유형: 회사 관점",
-        "회사 설명: " + context
+        "회사 설명: " + context,
+        companyKeywordText(persona)
       );
       return new BuiltProfileText(text, sha256Hex(text));
     }
@@ -1046,11 +1248,49 @@ public class PersonaService {
         Map.of(PERSONA_ID_PARAM, personaId),
         (rs, rowNum) -> new CompanyProfileResponse(
           rs.getString("company_context"),
-          rs.getString("context_hash")
+          rs.getString("context_hash"),
+          findCompanyKeywords(personaId)
         )
       )
       .stream()
       .findFirst();
+  }
+
+  private PersonaResponse.CompanyKeywordsResponse findCompanyKeywords(
+    UUID personaId
+  ) {
+    return new PersonaResponse.CompanyKeywordsResponse(
+      findCompanyKeywordOptions(personaId, COMPANY_KEYWORD_INDUSTRY),
+      findCompanyKeywordOptions(personaId, COMPANY_KEYWORD_BUSINESS_MODEL),
+      findCompanyKeywordOptions(personaId, COMPANY_KEYWORD_CUSTOMER),
+      findCompanyKeywordOptions(personaId, COMPANY_KEYWORD_SENSITIVE_ISSUE),
+      findCompanyKeywordOptions(personaId, COMPANY_KEYWORD_RISK),
+      findCompanyKeywordOptions(personaId, COMPANY_KEYWORD_OPPORTUNITY)
+    );
+  }
+
+  private List<PersonaResponse.SelectedOptionResponse> findCompanyKeywordOptions(
+    UUID personaId,
+    String category
+  ) {
+    return jdbcTemplate.query(
+      """
+        SELECT ck.code, ck.name_ko
+        FROM persona_company_keywords pck
+        JOIN company_keywords ck ON ck.id = pck.company_keyword_id
+        WHERE pck.persona_id = :personaId
+          AND ck.category = :category
+          AND ck.is_active = TRUE
+        ORDER BY ck.sort_order, ck.name_ko
+        """,
+      new MapSqlParameterSource()
+        .addValue(PERSONA_ID_PARAM, personaId)
+        .addValue("category", category),
+      (rs, rowNum) -> new PersonaResponse.SelectedOptionResponse(
+        rs.getString("code"),
+        rs.getString("name_ko")
+      )
+    );
   }
 
   private List<PersonaResponse.SelectedOptionResponse> findJobCategoryOptions(
@@ -1194,7 +1434,8 @@ public class PersonaService {
           ? null
           : new OnboardingResponse.CompanyProfileResponse(
             persona.companyProfile().companyContext(),
-            persona.companyProfile().contextHash()
+            persona.companyProfile().contextHash(),
+            toOnboardingCompanyKeywords(persona.companyProfile().keywords())
           )
       );
     }
@@ -1227,6 +1468,108 @@ public class PersonaService {
       .toList();
   }
 
+  private OnboardingResponse.CompanyKeywordsResponse toOnboardingCompanyKeywords(
+    PersonaResponse.CompanyKeywordsResponse keywords
+  ) {
+    if (keywords == null) {
+      return new OnboardingResponse.CompanyKeywordsResponse(
+        List.of(),
+        List.of(),
+        List.of(),
+        List.of(),
+        List.of(),
+        List.of()
+      );
+    }
+    return new OnboardingResponse.CompanyKeywordsResponse(
+      toOnboardingOptions(keywords.industries()),
+      toOnboardingOptions(keywords.businessModels()),
+      toOnboardingOptions(keywords.customers()),
+      toOnboardingOptions(keywords.sensitiveIssues()),
+      toOnboardingOptions(keywords.risks()),
+      toOnboardingOptions(keywords.opportunities())
+    );
+  }
+
+  private String companyKeywordText(PersonaResponse persona) {
+    return String.join(
+      "\n",
+      "회사 산업 키워드: " + labels(companyKeywordIndustries(persona)),
+      "사업 모델 키워드: " + labels(companyKeywordBusinessModels(persona)),
+      "고객군 키워드: " + labels(companyKeywordCustomers(persona)),
+      "민감 이슈 키워드: " + labels(companyKeywordSensitiveIssues(persona)),
+      "리스크 키워드: " + labels(companyKeywordRisks(persona)),
+      "기회 키워드: " + labels(companyKeywordOpportunities(persona))
+    );
+  }
+
+  private String labels(List<PersonaResponse.SelectedOptionResponse> options) {
+    if (options == null || options.isEmpty()) {
+      return "";
+    }
+    return options
+      .stream()
+      .map(PersonaResponse.SelectedOptionResponse::label)
+      .map(this::value)
+      .filter(label -> !label.isBlank())
+      .distinct()
+      .collect(Collectors.joining(", "));
+  }
+
+  private List<PersonaResponse.SelectedOptionResponse> companyKeywordIndustries(
+    PersonaResponse persona
+  ) {
+    return persona.companyProfile() == null ||
+      persona.companyProfile().keywords() == null
+      ? List.of()
+      : persona.companyProfile().keywords().industries();
+  }
+
+  private List<PersonaResponse.SelectedOptionResponse> companyKeywordBusinessModels(
+    PersonaResponse persona
+  ) {
+    return persona.companyProfile() == null ||
+      persona.companyProfile().keywords() == null
+      ? List.of()
+      : persona.companyProfile().keywords().businessModels();
+  }
+
+  private List<PersonaResponse.SelectedOptionResponse> companyKeywordCustomers(
+    PersonaResponse persona
+  ) {
+    return persona.companyProfile() == null ||
+      persona.companyProfile().keywords() == null
+      ? List.of()
+      : persona.companyProfile().keywords().customers();
+  }
+
+  private List<PersonaResponse.SelectedOptionResponse> companyKeywordSensitiveIssues(
+    PersonaResponse persona
+  ) {
+    return persona.companyProfile() == null ||
+      persona.companyProfile().keywords() == null
+      ? List.of()
+      : persona.companyProfile().keywords().sensitiveIssues();
+  }
+
+  private List<PersonaResponse.SelectedOptionResponse> companyKeywordRisks(
+    PersonaResponse persona
+  ) {
+    return persona.companyProfile() == null ||
+      persona.companyProfile().keywords() == null
+      ? List.of()
+      : persona.companyProfile().keywords().risks();
+  }
+
+  private List<PersonaResponse.SelectedOptionResponse> companyKeywordOpportunities(
+    PersonaResponse persona
+  ) {
+    return persona.companyProfile() == null ||
+      persona.companyProfile().keywords() == null
+      ? List.of()
+      : persona.companyProfile().keywords().opportunities();
+  }
+
   private String buildCanonicalPersona(PersonaResponse persona) {
     if (COMPANY.equals(persona.perspectiveType())) {
       return String.join(
@@ -1240,7 +1583,13 @@ public class PersonaService {
             : persona.companyProfile().companyContext()),
         "context_hash=" + value(persona.companyProfile() == null
             ? ""
-            : persona.companyProfile().contextHash())
+            : persona.companyProfile().contextHash()),
+        "company_industries=" + canonicalCodes(companyKeywordIndustries(persona)),
+        "company_business_models=" + canonicalCodes(companyKeywordBusinessModels(persona)),
+        "company_customers=" + canonicalCodes(companyKeywordCustomers(persona)),
+        "company_sensitive_issues=" + canonicalCodes(companyKeywordSensitiveIssues(persona)),
+        "company_risks=" + canonicalCodes(companyKeywordRisks(persona)),
+        "company_opportunities=" + canonicalCodes(companyKeywordOpportunities(persona))
       );
     }
     return String.join(

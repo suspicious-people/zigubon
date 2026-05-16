@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest;
+import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest.CompanyKeywordsPayload;
 import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest.CompanyProfilePayload;
 import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest.GenerationPayload;
 import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest.IssuePayload;
@@ -229,7 +230,8 @@ public class PersonalizedIssueSummaryService {
       ? new CompanyProfilePayload(
         persona.companyProfile() == null
           ? null
-          : persona.companyProfile().companyContext()
+          : persona.companyProfile().companyContext(),
+        buildCompanyKeywordsPayload(persona)
       )
       : null;
 
@@ -278,6 +280,24 @@ public class PersonalizedIssueSummaryService {
     );
   }
 
+  private CompanyKeywordsPayload buildCompanyKeywordsPayload(
+    PersonaResponse persona
+  ) {
+    if (persona.companyProfile() == null || persona.companyProfile().keywords() == null) {
+      return CompanyKeywordsPayload.empty();
+    }
+    PersonaResponse.CompanyKeywordsResponse keywords = persona.companyProfile()
+      .keywords();
+    return new CompanyKeywordsPayload(
+      toAiPersonaOptions(keywords.industries()),
+      toAiPersonaOptions(keywords.businessModels()),
+      toAiPersonaOptions(keywords.customers()),
+      toAiPersonaOptions(keywords.sensitiveIssues()),
+      toAiPersonaOptions(keywords.risks()),
+      toAiPersonaOptions(keywords.opportunities())
+    );
+  }
+
   private String buildPersonalizedContent(
     IssueSummaryContextRow issue,
     PersonaResponse persona
@@ -310,17 +330,47 @@ public class PersonalizedIssueSummaryService {
     String context = persona.companyProfile() == null
       ? ""
       : value(persona.companyProfile().companyContext());
+    String keywordPhrase = buildCompanyKeywordPhrase(persona);
     String title = value(issue.title());
     String base = "회사 영향: " +
       name +
       "에서는 " +
       (title.isBlank() ? "이 이슈" : title) +
       "를 비용, 규제, 고객 수요, 공급망 변화와 연결해 점검하는 것이 좋습니다. ";
+    if (!keywordPhrase.isBlank()) {
+      return limitContent(base + keywordPhrase + " 관점에서 실제 사업 영향으로 이어지는지 확인해 보세요.");
+    }
     if (!context.isBlank()) {
       return limitContent(base +
       "회사 설명에 포함된 민감 산업과 리스크 키워드가 실제 사업 영향으로 이어지는지 확인해 보세요.");
     }
     return limitContent(base + "관련 부서가 확인해야 할 리스크와 기회 신호를 함께 정리해 보세요.");
+  }
+
+  private String buildCompanyKeywordPhrase(PersonaResponse persona) {
+    if (persona.companyProfile() == null || persona.companyProfile().keywords() == null) {
+      return "";
+    }
+    PersonaResponse.CompanyKeywordsResponse keywords = persona.companyProfile()
+      .keywords();
+    List<String> parts = List.of(
+      labelPart("산업", keywords.industries()),
+      labelPart("고객군", keywords.customers()),
+      labelPart("리스크", keywords.risks()),
+      labelPart("기회", keywords.opportunities())
+    )
+      .stream()
+      .filter(part -> !part.isBlank())
+      .toList();
+    return String.join(", ", parts);
+  }
+
+  private String labelPart(
+    String label,
+    List<PersonaResponse.SelectedOptionResponse> options
+  ) {
+    String values = labelsPersonaOptions(options);
+    return values.isBlank() ? "" : label + " " + values;
   }
 
   private String easyActionPhrase(OnboardingResponse onboarding) {
@@ -404,6 +454,27 @@ public class PersonalizedIssueSummaryService {
         .stream()
         .sorted(Comparator.comparing(option -> value(option.label())))
         .map(SelectedOptionResponse::label)
+        .map(this::value)
+        .filter(label -> !label.isBlank())
+        .distinct()
+        .limit(4)
+        .toList()
+    );
+  }
+
+  private String labelsPersonaOptions(
+    List<PersonaResponse.SelectedOptionResponse> options
+  ) {
+    if (options == null || options.isEmpty()) {
+      return "";
+    }
+
+    return String.join(
+      ", ",
+      options
+        .stream()
+        .sorted(Comparator.comparing(option -> value(option.label())))
+        .map(PersonaResponse.SelectedOptionResponse::label)
         .map(this::value)
         .filter(label -> !label.isBlank())
         .distinct()

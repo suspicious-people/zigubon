@@ -85,6 +85,9 @@ export default function PersonalizedIssuesModalContent({
 }: PersonalizedIssuesModalContentProps) {
   const isLoggedIn = useAuthStore((state) => state.isLoggedIn);
   const openLoginModal = useUiStore((state) => state.openLoginModal);
+  const personaPreferenceVersion = useUiStore(
+    (state) => state.personaPreferenceVersion,
+  );
   const [status, setStatus] = useState<PersonalizedIssuesStatus>("loading");
   const [issues, setIssues] = useState<PersonalizedIssue[]>([]);
   const [generatedAt, setGeneratedAt] = useState<string | null>(null);
@@ -127,7 +130,7 @@ export default function PersonalizedIssuesModalContent({
       });
 
     return () => controller.abort();
-  }, [isLoggedIn]);
+  }, [isLoggedIn, personaPreferenceVersion]);
 
   const handleIssueClick = (issue: PersonalizedIssue) => {
     if (onIssueClick) {

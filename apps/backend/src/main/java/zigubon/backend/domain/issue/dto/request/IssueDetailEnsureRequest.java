@@ -5,5 +5,6 @@ import java.util.List;
 public record IssueDetailEnsureRequest(
   String countryCode,
   List<String> sections,
-  Boolean force
+  Boolean force,
+  String personaId
 ) {}

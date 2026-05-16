@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import FloatingAuthControls from "@/components/common/FloatingAuthControls";
 import { InfoModalHost } from "@/features/main/components/modals/InfoModalHost";
 import { MainChatbotPanel } from "@/features/main/components/MainChatbotPanel";
-import { OnboardingPreviewExperience } from "@/app/(public)/onboarding-preview/page";
+import { OnboardingPreviewExperience } from "@/features/onboarding/components/OnboardingPreviewExperience";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth-store";
 import { isSignupModalActive, useUiStore } from "@/store/ui-store";
@@ -13,6 +13,7 @@ export default function MainPage() {
   const signupStep = useAuthStore((state) => state.signupStep);
   const activeModal = useUiStore((state) => state.activeModal);
   const onboardingModalOpen = useUiStore((state) => state.onboardingModalOpen);
+  const onboardingModalView = useUiStore((state) => state.onboardingModalView);
   const openSignupStepModal = useUiStore((state) => state.openSignupStepModal);
   const openOnboardingModal = useUiStore((state) => state.openOnboardingModal);
   const closeOnboardingModal = useUiStore(
@@ -56,6 +57,7 @@ export default function MainPage() {
       {onboardingModalOpen ? (
         <OnboardingPreviewExperience
           mode="modal"
+          initialView={onboardingModalView}
           onRequestClose={closeOnboardingModal}
         />
       ) : null}

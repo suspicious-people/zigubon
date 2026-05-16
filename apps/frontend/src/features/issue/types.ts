@@ -144,6 +144,7 @@ export type IssueDetailEnsureRequest = {
     "SUMMARY" | "BACKGROUND" | "RELATED_COUNTRIES" | "PERSONALIZED" | string
   >;
   force?: boolean;
+  personaId?: string | null;
 };
 
 export type CountryIssueFeedApiResponse = ApiResponse<CountryIssueFeed>;

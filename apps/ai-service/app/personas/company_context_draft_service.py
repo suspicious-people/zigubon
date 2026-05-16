@@ -52,6 +52,7 @@ DOCUMENT_HINTS = ("wikipedia", "namu.wiki", "crunchbase", "pitchbook", "linkedin
 
 class CompanyContextDraftRequest(BaseModel):
     companyName: str
+    keywordCatalog: list["CompanyKeywordOption"] = Field(default_factory=list)
 
     @field_validator("companyName", mode="before")
     @classmethod
@@ -64,6 +65,12 @@ class CompanyContextDraftRequest(BaseModel):
         if len(normalized) > 120:
             raise ValueError("companyName must be 120 characters or less")
         return normalized
+
+
+class CompanyKeywordOption(BaseModel):
+    category: str
+    code: str
+    label: str
 
 
 class CompanyExtractedContext(BaseModel):
@@ -137,7 +144,12 @@ def generate_company_context_draft(
 
     if ranked_results:
         try:
-            response = _summarize_with_llm(company_name, ranked_results, trace_id=trace_id)
+            response = _summarize_with_llm(
+                company_name,
+                ranked_results,
+                request_payload.keywordCatalog,
+                trace_id=trace_id,
+            )
             response.warnings = _dedupe_texts([*response.warnings, *warnings])
             logger.info(
                 "[personas][company-context-draft][%s] draft_done total_ms=%.1f company=%s sources=%s warnings=%s",
@@ -283,6 +295,7 @@ def _rank_and_dedupe_results(
 def _summarize_with_llm(
     company_name: str,
     search_results: list[CompanySearchResult],
+    keyword_catalog: list[CompanyKeywordOption],
     trace_id: str | None = None,
 ) -> CompanyContextDraftResponse:
     if settings.llm_provider.lower() == "stub":
@@ -294,7 +307,7 @@ def _summarize_with_llm(
         "model": settings.openai_company_context_draft_model,
         "reasoning_effort": settings.openai_company_context_draft_reasoning_effort,
         "max_completion_tokens": settings.openai_company_context_draft_max_completion_tokens,
-        "messages": _build_messages(company_name, search_results),
+        "messages": _build_messages(company_name, search_results, keyword_catalog),
         "response_format": {
             "type": "json_schema",
             "json_schema": _draft_response_schema(),
@@ -360,6 +373,7 @@ def _summarize_with_llm(
 def _build_messages(
     company_name: str,
     search_results: list[CompanySearchResult],
+    keyword_catalog: list[CompanyKeywordOption],
 ) -> list[dict[str, str]]:
     system_prompt = """
 You generate Korean draft context for a company-perspective persona.
@@ -368,7 +382,7 @@ Rules:
 - Use only the provided Brave Search titles/snippets. Do not invent unsupported facts.
 - Return JSON only matching the schema.
 - companyContext must be a concise Korean paragraph for a business persona, covering business area, customers, sensitive issues, risks, and opportunities when supported.
-- extractedContext arrays must be short Korean labels.
+- extractedContext arrays must use only Korean label values from keywordCatalog. Use label, never code. Do not create new keyword labels.
 - If evidence is thin, keep fields conservative and include a warning.
 - Do not say the draft is saved. It is only for user review.
 """.strip()
@@ -385,6 +399,22 @@ Rules:
                 }
                 for result in search_results
             ],
+            "keywordCatalog": [
+                {
+                    "category": option.category,
+                    "code": option.code,
+                    "label": option.label,
+                }
+                for option in keyword_catalog
+            ],
+            "keywordFieldMapping": {
+                "industries": "INDUSTRY",
+                "businessModel": "BUSINESS_MODEL",
+                "customers": "CUSTOMER",
+                "sensitiveIssues": "SENSITIVE_ISSUE",
+                "businessRisks": "RISK",
+                "opportunities": "OPPORTUNITY",
+            },
         },
         ensure_ascii=False,
     )
@@ -510,22 +540,23 @@ def _extract_heuristic_context(
         industries=_keyword_labels(
             text,
             {
-                "플랫폼": ("platform", "플랫폼", "app", "앱"),
-                "IT": ("it", "software", "소프트웨어", "ai", "인공지능"),
-                "콘텐츠": ("content", "콘텐츠", "media", "엔터"),
+                "IT/소프트웨어": ("it", "software", "소프트웨어", "app", "앱"),
+                "AI/데이터": ("ai", "인공지능", "data", "데이터"),
+                "콘텐츠/미디어": ("content", "콘텐츠", "media", "엔터"),
                 "금융": ("finance", "bank", "payment", "금융", "결제"),
-                "커머스": ("commerce", "retail", "커머스", "쇼핑"),
+                "커머스/유통": ("commerce", "retail", "커머스", "쇼핑"),
                 "제조": ("manufacturing", "factory", "semiconductor", "제조", "반도체"),
             },
         ),
         businessModel=_keyword_labels(
             text,
             {
-                "디지털 서비스": ("service", "서비스", "platform", "플랫폼"),
-                "광고": ("ad", "advertising", "광고"),
-                "구독": ("subscription", "구독"),
-                "커머스": ("commerce", "커머스", "판매"),
-                "콘텐츠": ("content", "콘텐츠"),
+                "플랫폼 운영": ("service", "서비스", "platform", "플랫폼"),
+                "B2B 서비스": ("enterprise", "b2b", "기업 고객"),
+                "B2C 서비스": ("consumer", "b2c", "구독", "광고"),
+                "커머스/판매": ("commerce", "커머스", "판매"),
+                "데이터 서비스": ("data", "데이터"),
+                "소프트웨어 개발": ("software", "소프트웨어", "개발"),
             },
         ),
         customers=_keyword_labels(
@@ -534,16 +565,16 @@ def _extract_heuristic_context(
                 "일반 사용자": ("user", "consumer", "사용자", "소비자"),
                 "기업 고객": ("enterprise", "b2b", "기업"),
                 "광고주": ("advertiser", "광고주"),
-                "투자자": ("investor", "shareholder", "투자자", "주주"),
+                "투자자/주주": ("investor", "shareholder", "투자자", "주주"),
             },
         ),
         sensitiveIssues=_keyword_labels(
             text,
             {
-                "규제": ("regulation", "규제", "공정위", "금감원"),
+                "규제 준수": ("regulation", "규제", "공정위", "금감원"),
                 "개인정보 보호": ("privacy", "개인정보", "data"),
                 "AI 경쟁": ("ai", "인공지능"),
-                "시장 경쟁": ("competition", "경쟁"),
+                "정보보안": ("security", "보안", "해킹"),
             },
         ),
         businessRisks=["규제 강화", "시장 경쟁 심화"],

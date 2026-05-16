@@ -31,6 +31,7 @@ export type ChatbotActiveModalContext = {
     | "signup_step1"
     | "signup_step2"
     | "signup_step3"
+    | "profile"
     | "myPage"
     | "weather"
     | "worldTopIssues"

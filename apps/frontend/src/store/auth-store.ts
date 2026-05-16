@@ -6,6 +6,7 @@ export type SignupStep = 1 | 2 | 3;
 export type SocialProvider = "google" | "kakao" | "naver";
 export type OnboardingMode = "ai" | "guided";
 export type ExplanationLevel = "EASY" | "GENERAL";
+export type PersonaPerspectiveType = "PERSON" | "COMPANY";
 
 export type SignupProfile = {
   aiAnswer: string;
@@ -17,11 +18,24 @@ export type SignupProfile = {
   industryCategoryCodes: string[];
   interestTopicCodes: string[];
   assetTopicCodes: string[];
+  perspectiveType: PersonaPerspectiveType | null;
+  personaName: string;
+  companyName: string;
+  companyContext: string;
+  companyKeywords: {
+    industries: string[];
+    businessModel: string[];
+    customers: string[];
+    sensitiveIssues: string[];
+    businessRisks: string[];
+    opportunities: string[];
+  };
 };
 
 export type AuthState = {
   userId: string | null;
   userRole: UserRole | null;
+  userDisplayName: string | null;
   isLoggedIn: boolean;
   authStatus: AuthStatus;
   pendingSignupUserId: string | null;
@@ -31,8 +45,16 @@ export type AuthState = {
   hasSignupLinkDecision: boolean;
   onboardingMode: OnboardingMode | null;
   signupProfile: SignupProfile;
-  login: (payload: { userId: string; userRole: UserRole }) => void;
-  startSignup: (payload: { userId: string; provider: SocialProvider }) => void;
+  login: (payload: {
+    userId: string;
+    userRole: UserRole;
+    displayName?: string | null;
+  }) => void;
+  startSignup: (payload: {
+    userId: string;
+    provider: SocialProvider;
+    displayName?: string | null;
+  }) => void;
   chooseSignupLink: (provider: SocialProvider | null) => void;
   setOnboardingMode: (mode: OnboardingMode | null) => void;
   nextSignupStep: () => void;
@@ -44,6 +66,7 @@ export type AuthState = {
   setAuth: (payload: {
     userId: string | null;
     userRole: UserRole | null;
+    displayName?: string | null;
   }) => void;
 };
 
@@ -57,11 +80,24 @@ const initialSignupProfile: SignupProfile = {
   industryCategoryCodes: [],
   interestTopicCodes: [],
   assetTopicCodes: [],
+  perspectiveType: null,
+  personaName: "",
+  companyName: "",
+  companyContext: "",
+  companyKeywords: {
+    industries: [],
+    businessModel: [],
+    customers: [],
+    sensitiveIssues: [],
+    businessRisks: [],
+    opportunities: [],
+  },
 };
 
 export const initialAuthState = {
   userId: null,
   userRole: null,
+  userDisplayName: null,
   isLoggedIn: false,
   authStatus: "guest" as AuthStatus,
   pendingSignupUserId: null,
@@ -75,10 +111,11 @@ export const initialAuthState = {
 
 export const useAuthStore = create<AuthState>((set) => ({
   ...initialAuthState,
-  login: ({ userId, userRole }) =>
+  login: ({ userId, userRole, displayName }) =>
     set({
       userId,
       userRole,
+      userDisplayName: displayName?.trim() || null,
       isLoggedIn: true,
       authStatus: "member",
       pendingSignupUserId: null,
@@ -89,10 +126,11 @@ export const useAuthStore = create<AuthState>((set) => ({
       onboardingMode: null,
       signupProfile: initialSignupProfile,
     }),
-  startSignup: ({ userId, provider }) =>
+  startSignup: ({ userId, provider, displayName }) =>
     set({
       userId: null,
       userRole: null,
+      userDisplayName: displayName?.trim() || null,
       isLoggedIn: false,
       authStatus: "social_authed_new",
       pendingSignupUserId: userId,
@@ -159,10 +197,11 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({
       ...initialAuthState,
     }),
-  setAuth: ({ userId, userRole }) =>
+  setAuth: ({ userId, userRole, displayName }) =>
     set({
       userId,
       userRole,
+      userDisplayName: displayName?.trim() || null,
       isLoggedIn: Boolean(userId),
       authStatus: userId ? "member" : "guest",
       pendingSignupUserId: null,

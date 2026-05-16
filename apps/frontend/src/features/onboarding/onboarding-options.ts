@@ -1,4 +1,5 @@
-import type { SignupProfile } from "@/store/auth-store";
+import type { PersonaPerspectiveType, SignupProfile } from "@/store/auth-store";
+import { toCompanyKeywordSelections } from "@/features/onboarding/company-context-keywords";
 
 export type OnboardingOption = {
   code: string;
@@ -505,15 +506,70 @@ const toSelectedTopics = (codes: string[]) =>
     label: labelLookup.get(code) ?? code,
   }));
 
-export const buildSignupOnboardingPayload = (profile: SignupProfile) => ({
+export type SignupOnboardingPayload = {
+  perspectiveType: PersonaPerspectiveType;
+  personaName: string;
   userProfile: {
-    careerStatus: profile.careerStatus,
-    explanationLevel: profile.explanationLevel,
-  },
+    careerStatus?: string;
+    explanationLevel: SignupProfile["explanationLevel"];
+  };
   jobCategories: {
-    roles: toSelectedTopics(profile.roleCategoryCodes),
-    industries: toSelectedTopics(profile.industryCategoryCodes),
-  },
-  interestTopics: toSelectedTopics(profile.interestTopicCodes),
-  assetTopics: toSelectedTopics(profile.assetTopicCodes),
-});
+    roles: ReturnType<typeof toSelectedTopics>;
+    industries: ReturnType<typeof toSelectedTopics>;
+  } | null;
+  interestTopics: ReturnType<typeof toSelectedTopics>;
+  assetTopics: ReturnType<typeof toSelectedTopics>;
+  companyProfile?: {
+    companyName: string;
+    companyContext: string;
+    keywords: ReturnType<typeof toCompanyKeywordSelections>;
+  } | null;
+};
+
+const resolvePersonaName = (profile: SignupProfile) => {
+  const personaName = profile.personaName.trim();
+  if (personaName) return personaName;
+  if (profile.perspectiveType === "COMPANY" && profile.companyName.trim()) {
+    return profile.companyName.trim();
+  }
+  return "개인 프로필";
+};
+
+export const buildSignupOnboardingPayload = (
+  profile: SignupProfile,
+): SignupOnboardingPayload => {
+  if (profile.perspectiveType === "COMPANY") {
+    const companyName = profile.companyName.trim();
+    return {
+      perspectiveType: "COMPANY",
+      personaName: resolvePersonaName(profile),
+      companyProfile: {
+        companyName,
+        companyContext: profile.companyContext.trim(),
+        keywords: toCompanyKeywordSelections(profile.companyKeywords),
+      },
+      userProfile: {
+        explanationLevel: profile.explanationLevel,
+      },
+      jobCategories: null,
+      interestTopics: [],
+      assetTopics: [],
+    };
+  }
+
+  return {
+    perspectiveType: "PERSON",
+    personaName: resolvePersonaName(profile),
+    userProfile: {
+      careerStatus: profile.careerStatus,
+      explanationLevel: profile.explanationLevel,
+    },
+    jobCategories: {
+      roles: toSelectedTopics(profile.roleCategoryCodes),
+      industries: toSelectedTopics(profile.industryCategoryCodes),
+    },
+    interestTopics: toSelectedTopics(profile.interestTopicCodes),
+    assetTopics: toSelectedTopics(profile.assetTopicCodes),
+    companyProfile: null,
+  };
+};

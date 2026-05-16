@@ -1,6 +1,8 @@
 import { requestBff } from "@/lib/api-client";
 import type {
   OnboardingSettings,
+  PersonaCreateRequest,
+  PersonaProfile,
   ProfileSummary,
   SocialProviderKey,
 } from "@/features/profile/types";
@@ -63,6 +65,88 @@ export async function updateOnboardingSettingsFromServer(
   if (!response.success || !response.data) {
     throw new Error(
       response.error?.message ?? "온보딩 정보 저장에 실패했습니다.",
+    );
+  }
+
+  return response.data;
+}
+
+export async function getPersonasFromServer(): Promise<PersonaProfile[]> {
+  const response = await requestBff<ApiResponse<PersonaProfile[]>>("/personas");
+
+  if (!response.success || !response.data) {
+    throw new Error(
+      response.error?.message ?? "페르소나 목록을 불러오지 못했습니다.",
+    );
+  }
+
+  return response.data;
+}
+
+export async function createPersonaFromServer(
+  payload: PersonaCreateRequest,
+): Promise<PersonaProfile> {
+  const response = await requestBff<ApiResponse<PersonaProfile>>("/personas", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+  if (!response.success || !response.data) {
+    throw new Error(
+      response.error?.message ?? "페르소나 프로필을 추가하지 못했습니다.",
+    );
+  }
+
+  return response.data;
+}
+
+export async function updatePersonaFromServer(
+  personaId: string,
+  payload: PersonaCreateRequest,
+): Promise<PersonaProfile> {
+  const response = await requestBff<ApiResponse<PersonaProfile>>(
+    `/personas/${personaId}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    },
+  );
+
+  if (!response.success || !response.data) {
+    throw new Error(
+      response.error?.message ?? "페르소나 프로필을 수정하지 못했습니다.",
+    );
+  }
+
+  return response.data;
+}
+
+export async function deletePersonaFromServer(
+  personaId: string,
+): Promise<void> {
+  const response = await requestBff<ApiResponse<void>>(
+    `/personas/${personaId}`,
+    { method: "DELETE" },
+  );
+
+  if (!response.success) {
+    throw new Error(
+      response.error?.message ?? "페르소나 프로필을 삭제하지 못했습니다.",
+    );
+  }
+}
+
+export async function setDefaultPersonaFromServer(
+  personaId: string,
+): Promise<PersonaProfile> {
+  const response = await requestBff<ApiResponse<PersonaProfile>>(
+    `/personas/${personaId}/default`,
+    { method: "PATCH" },
+  );
+
+  if (!response.success || !response.data) {
+    throw new Error(
+      response.error?.message ?? "현재 프로필을 변경하지 못했습니다.",
     );
   }
 

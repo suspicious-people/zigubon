@@ -1644,7 +1644,7 @@ public class AiGatewayService {
         .header(HEADER_TRACE_ID, normalizedTraceId)
         .header(HEADER_USER_ID, normalizedUserId)
         .header(HEADER_AI_REQUEST_TYPE, REQUEST_TYPE_COMPANY_CONTEXT_DRAFT)
-        .body(new AiCompanyContextDraftRequest(companyName.trim()))
+        .body(new AiCompanyContextDraftRequest(companyName.trim(), payload.keywordCatalog()))
         .retrieve()
         .body(AiCompanyContextDraftResponse.class);
 

@@ -52,3 +52,16 @@ def embed_documents(
     )
     logger.info("[embedder] 완료 — shape: %s", embeddings.shape)
     return embeddings.astype(np.float32)
+
+
+def warm_up_embedding_model() -> None:
+    """
+    서비스 시작 시 모델 다운로드/로딩과 첫 encode 초기화를 미리 끝낸다.
+    """
+    logger.info("[embedder] warm-up 시작")
+    embeddings = embed_documents(
+        ["임베딩 모델 warm-up"],
+        batch_size=1,
+        show_progress_bar=False,
+    )
+    logger.info("[embedder] warm-up 완료 — shape: %s", embeddings.shape)

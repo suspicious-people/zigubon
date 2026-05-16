@@ -323,6 +323,9 @@ class Settings:
     company_context_draft_max_results: int = int(
         os.getenv("COMPANY_CONTEXT_DRAFT_MAX_RESULTS", "8")
     )
+    embedding_model_warmup_enabled: bool = (
+        os.getenv("EMBEDDING_MODEL_WARMUP_ENABLED", "true").lower() == "true"
+    )
     openai_company_context_draft_model: str = os.getenv(
         "OPENAI_COMPANY_CONTEXT_DRAFT_MODEL",
         os.getenv("OPENAI_EXPLANATION_MODEL", os.getenv("OPENAI_MODEL", "gpt-5-mini")),

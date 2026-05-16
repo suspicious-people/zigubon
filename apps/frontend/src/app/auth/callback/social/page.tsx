@@ -52,6 +52,7 @@ function SocialCallbackContent() {
   const message = searchParams.get("message");
   const userId = searchParams.get("userId");
   const userRole = searchParams.get("userRole");
+  const providerNickname = searchParams.get("providerNickname");
   const isNewUser = searchParams.get("isNewUser") === "true";
 
   useEffect(() => {
@@ -91,6 +92,7 @@ function SocialCallbackContent() {
       startSignup({
         userId: linkIntent.sourceUserId,
         provider: linkIntent.sourceProvider,
+        displayName: providerNickname,
       });
       router.replace("/main?onboarding=1");
       return;
@@ -111,15 +113,16 @@ function SocialCallbackContent() {
       startSignup({
         userId: linkIntent.sourceUserId,
         provider: linkIntent.sourceProvider,
+        displayName: providerNickname,
       });
       router.replace("/main?onboarding=1");
       return;
     }
 
     if (isNewUser) {
-      startSignup({ userId, provider });
+      startSignup({ userId, provider, displayName: providerNickname });
     } else {
-      login({ userId, userRole });
+      login({ userId, userRole, displayName: providerNickname });
     }
 
     router.replace(isNewUser ? "/main?signup=1" : "/main");
@@ -127,6 +130,7 @@ function SocialCallbackContent() {
     isNewUser,
     login,
     provider,
+    providerNickname,
     router,
     startSignup,
     status,

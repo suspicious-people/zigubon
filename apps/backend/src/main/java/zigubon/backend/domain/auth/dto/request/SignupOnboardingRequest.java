@@ -32,7 +32,17 @@ public record SignupOnboardingRequest(
 
   public record CompanyProfileRequest(
     String companyName,
-    String companyContext
+    String companyContext,
+    CompanyKeywordsRequest keywords
+  ) {}
+
+  public record CompanyKeywordsRequest(
+    List<SelectedOptionRequest> industries,
+    List<SelectedOptionRequest> businessModels,
+    List<SelectedOptionRequest> customers,
+    List<SelectedOptionRequest> sensitiveIssues,
+    List<SelectedOptionRequest> risks,
+    List<SelectedOptionRequest> opportunities
   ) {}
 
   public record SelectedOptionRequest(String code, String label) {}
