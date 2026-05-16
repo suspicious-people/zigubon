@@ -11,6 +11,7 @@ import type {
   SubIssueFeedItem,
   RelatedCountryItem,
 } from "@/features/issue/types";
+import { isDisplayableSummaryStatus } from "@/features/main/components/globe/lib/summaryPresentation";
 
 const DEFAULT_SUB_ISSUE_TEMPLATES: Array<{
   title: string;
@@ -20,8 +21,6 @@ const DEFAULT_SUB_ISSUE_TEMPLATES: Array<{
   detail: (issueTitle, iso) =>
     `${iso}의 "${issueTitle}" 이슈에서 서브이슈 ${index + 1}의 흐름을 점검합니다.`,
 }));
-const SUMMARY_FALLBACK_TYPE_NORMAL = "NORMAL";
-
 type NormalizeCountryIssueOptions = {
   padSubIssues?: boolean;
 };
@@ -81,13 +80,7 @@ function normalizeSummary(
   value: string | null | undefined,
   summaryStatus: IssueSummaryStatus | null | undefined,
 ) {
-  if (summaryStatus?.status !== "READY") {
-    return "";
-  }
-  if (
-    summaryStatus.fallbackType &&
-    summaryStatus.fallbackType !== SUMMARY_FALLBACK_TYPE_NORMAL
-  ) {
+  if (!isDisplayableSummaryStatus(summaryStatus)) {
     return "";
   }
 
@@ -111,10 +104,7 @@ function mapRelatedCountryItem(
 }
 
 function mapSubIssueFeedItem(subIssue: SubIssueFeedItem): SubIssueData {
-  const summary = normalizeSummary(
-    subIssue.summary,
-    subIssue.summaryStatus,
-  );
+  const summary = normalizeSummary(subIssue.summary, subIssue.summaryStatus);
 
   return {
     id: subIssue.id,
@@ -135,16 +125,12 @@ function mapIssueFeedItem(issue: IssueFeedItem): IssueData {
     id: issue.id,
     title: issue.title,
     summary: normalizeSummary(issue.summary, issue.summaryStatus),
-    background:
-      issue.summaryStatus?.fallbackType &&
-      issue.summaryStatus.fallbackType !== SUMMARY_FALLBACK_TYPE_NORMAL
-        ? undefined
-        : issue.background?.trim() || undefined,
+    background: isDisplayableSummaryStatus(issue.summaryStatus)
+      ? issue.background?.trim() || undefined
+      : undefined,
     summaryStatus: issue.summaryStatus ?? null,
     hotScore: issue.hotScore,
-    relatedCountries: (issue.relatedCountries ?? []).map(
-      mapRelatedCountryItem,
-    ),
+    relatedCountries: (issue.relatedCountries ?? []).map(mapRelatedCountryItem),
     summaryArticles: issue.summaryArticles,
     subIssues: issue.subIssues.map(mapSubIssueFeedItem),
   };

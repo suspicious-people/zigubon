@@ -17,9 +17,9 @@ import { mapCountryIssueFeedToCountryIssueData } from "@/features/main/component
 import { type RelatedCountryInfo } from "@/features/main/components/globe/lib/globeVisualization.shared";
 import {
   PENDING_SUMMARY_TEXT,
-  SUMMARY_FALLBACK_TYPE_NORMAL,
   shouldRequestIssueSummaryGeneration,
 } from "@/features/main/components/globe/lib/issueSummaryGenerationPolicy";
+import { isDisplayableSummaryStatus } from "@/features/main/components/globe/lib/summaryPresentation";
 import { fetchIssueDetailEnsure } from "@/features/issue/api.client";
 import type { RelatedCountryItem } from "@/features/issue/types";
 import { getCountryIssueFeed } from "@/features/issue/service";
@@ -119,6 +119,13 @@ function resolveSelectedIssue(
   );
 }
 
+export function resolveEffectiveSelectedIssueId(
+  selectedIssueId: string | null,
+  selectedIssue: IssueData | null,
+) {
+  return selectedIssueId ?? selectedIssue?.id ?? null;
+}
+
 function mapApiRelatedCountry(country: RelatedCountryData): RelatedCountryInfo {
   return {
     iso: country.countryCode,
@@ -147,6 +154,67 @@ function mapRelatedCountryItem(
     description: country.description,
     articles: country.articles ?? [],
   };
+}
+
+export function getDisplayRelatedCountries({
+  countries,
+  selectedCountry,
+  selectedCountryIso,
+  selectedDateTimeIso,
+  selectedIssue,
+  selectedIssueId,
+  selectedSubIssue,
+  completedRelatedCountryKeys,
+}: {
+  countries: CountryFeature[];
+  selectedCountry: CountryFeature | null;
+  selectedCountryIso: string | null;
+  selectedDateTimeIso: string | null | undefined;
+  selectedIssue: IssueData | null;
+  selectedIssueId: string | null;
+  selectedSubIssue: SubIssueData | null;
+  completedRelatedCountryKeys: ReadonlySet<string>;
+}): RelatedCountryInfo[] {
+  const effectiveSelectedIssueId = resolveEffectiveSelectedIssueId(
+    selectedIssueId,
+    selectedIssue,
+  );
+  if (!selectedCountry || !selectedIssue || !effectiveSelectedIssueId) {
+    return [];
+  }
+
+  const relationTarget = selectedSubIssue ?? selectedIssue;
+  const requestKey =
+    selectedCountryIso && relationTarget
+      ? `${selectedCountryIso}:${relationTarget.id}:${selectedDateTimeIso ?? "latest"}`
+      : "";
+  if (
+    isUuid(relationTarget.id) &&
+    !completedRelatedCountryKeys.has(requestKey)
+  ) {
+    return [];
+  }
+
+  const selectedCountryCode = selectedCountry.properties.ISO_A3;
+  const apiRelatedCountries = selectedSubIssue
+    ? (selectedSubIssue.relatedCountries ?? [])
+    : (selectedIssue.relatedCountries ?? []);
+  const availableCountryCodes = new Set(
+    countries.map((country) => country.properties.ISO_A3),
+  );
+
+  if (apiRelatedCountries.length > 0) {
+    return apiRelatedCountries
+      .filter(
+        (country) =>
+          country.countryCode !== selectedCountryCode &&
+          availableCountryCodes.has(country.countryCode),
+      )
+      .slice(0, 4)
+      .map(mapApiRelatedCountry);
+  }
+
+  return [];
 }
 
 export function useGlobeIssueModel({
@@ -549,40 +617,16 @@ export function useGlobeIssueModel({
   ]);
 
   const relatedCountries = useMemo<RelatedCountryInfo[]>(() => {
-    if (!selectedCountry || !selectedIssue || !selectedIssueId) return [];
-
-    const relationTarget = selectedSubIssue ?? selectedIssue;
-    const requestKey =
-      selectedCountryIso && relationTarget
-        ? `${selectedCountryIso}:${relationTarget.id}:${selectedDateTimeIso ?? "latest"}`
-        : "";
-    if (
-      isUuid(relationTarget.id) &&
-      !completedRelatedCountriesKeySetRef.current.has(requestKey)
-    ) {
-      return [];
-    }
-
-    const selectedCountryCode = selectedCountry.properties.ISO_A3;
-    const apiRelatedCountries = selectedSubIssue
-      ? (selectedSubIssue.relatedCountries ?? [])
-      : (selectedIssue.relatedCountries ?? []);
-    const availableCountryCodes = new Set(
-      countries.map((country) => country.properties.ISO_A3),
-    );
-
-    if (apiRelatedCountries.length > 0) {
-      return apiRelatedCountries
-        .filter(
-          (country) =>
-            country.countryCode !== selectedCountryCode &&
-            availableCountryCodes.has(country.countryCode),
-        )
-        .slice(0, 4)
-        .map(mapApiRelatedCountry);
-    }
-
-    return [];
+    return getDisplayRelatedCountries({
+      countries,
+      selectedCountry,
+      selectedCountryIso,
+      selectedDateTimeIso,
+      selectedIssue,
+      selectedIssueId,
+      selectedSubIssue,
+      completedRelatedCountryKeys: completedRelatedCountriesKeySetRef.current,
+    });
   }, [
     countries,
     selectedCountry,
@@ -603,10 +647,7 @@ export function useGlobeIssueModel({
     const summaryStatus = selectedSubIssue
       ? selectedSubIssue.summaryStatus
       : selectedIssue.summaryStatus;
-    if (
-      summaryStatus?.fallbackType &&
-      summaryStatus.fallbackType !== SUMMARY_FALLBACK_TYPE_NORMAL
-    ) {
+    if (summaryStatus && !isDisplayableSummaryStatus(summaryStatus)) {
       return "";
     }
     if (selectedSubIssue) {
@@ -621,8 +662,8 @@ export function useGlobeIssueModel({
       return "";
     }
     if (
-      selectedIssue.summaryStatus?.fallbackType &&
-      selectedIssue.summaryStatus.fallbackType !== SUMMARY_FALLBACK_TYPE_NORMAL
+      selectedIssue.summaryStatus &&
+      !isDisplayableSummaryStatus(selectedIssue.summaryStatus)
     ) {
       return "";
     }

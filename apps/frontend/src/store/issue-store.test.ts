@@ -1,0 +1,92 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { CountryIssueData } from "@/features/main/components/globe/lib/globe.types";
+import type { IssueDetailSummary } from "@/features/issue/types";
+
+function createMemoryStorage(): Storage {
+  const data = new Map<string, string>();
+
+  return {
+    get length() {
+      return data.size;
+    },
+    clear: vi.fn(() => data.clear()),
+    getItem: vi.fn((key: string) => data.get(key) ?? null),
+    key: vi.fn((index: number) => Array.from(data.keys())[index] ?? null),
+    removeItem: vi.fn((key: string) => {
+      data.delete(key);
+    }),
+    setItem: vi.fn((key: string, value: string) => {
+      data.set(key, value);
+    }),
+  };
+}
+
+function createIssueData(): CountryIssueData {
+  return {
+    countryOverview: "일본 이슈",
+    issues: [
+      {
+        id: "root-1",
+        title: "일본 자동차 이슈",
+        summary: "",
+        subIssues: [],
+      },
+    ],
+    pipelineRun: null,
+  };
+}
+
+function createSummary(
+  fallbackType: IssueDetailSummary["fallbackType"],
+): IssueDetailSummary {
+  return {
+    issueId: "root-1",
+    issueType: "ROOT",
+    summary: "기사 기반 요약입니다.",
+    background: "기사 기반 배경입니다.",
+    status: "READY",
+    promptVersion: "news-summary-v10",
+    model: "extractive-fallback",
+    fallbackType,
+    sourceArticleCount: fallbackType === "EMPTY_FALLBACK" ? 0 : 1,
+    usedArticleCount: fallbackType === "EMPTY_FALLBACK" ? 0 : 1,
+  };
+}
+
+describe("issue-store", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("detail ensure의 READY EXTRACTIVE_FALLBACK summary와 background를 store에 유지한다", async () => {
+    vi.resetModules();
+    vi.stubGlobal("localStorage", createMemoryStorage());
+    const { useIssueStore } = await import("@/store/issue-store");
+
+    useIssueStore.getState().setCountryIssueData("JPN", createIssueData());
+    useIssueStore.getState().setIssueDetailData("JPN", "root-1", {
+      summary: createSummary("EXTRACTIVE_FALLBACK"),
+    });
+
+    const storedIssue =
+      useIssueStore.getState().countryIssueByIso.JPN.issues[0];
+    expect(storedIssue.summary).toBe("기사 기반 요약입니다.");
+    expect(storedIssue.background).toBe("기사 기반 배경입니다.");
+  });
+
+  it("detail ensure의 EMPTY_FALLBACK은 표시 요약으로 store에 유지하지 않는다", async () => {
+    vi.resetModules();
+    vi.stubGlobal("localStorage", createMemoryStorage());
+    const { useIssueStore } = await import("@/store/issue-store");
+
+    useIssueStore.getState().setCountryIssueData("JPN", createIssueData());
+    useIssueStore.getState().setIssueDetailData("JPN", "root-1", {
+      summary: createSummary("EMPTY_FALLBACK"),
+    });
+
+    const storedIssue =
+      useIssueStore.getState().countryIssueByIso.JPN.issues[0];
+    expect(storedIssue.summary).toBe("");
+    expect(storedIssue.background).toBe("");
+  });
+});

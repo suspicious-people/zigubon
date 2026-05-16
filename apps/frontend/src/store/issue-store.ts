@@ -62,10 +62,14 @@ function normalizeCountryCode(countryCode: string) {
   return countryCode.trim().toUpperCase();
 }
 
-function isNormalReadySummary(summary: IssueDetailSummary | null | undefined) {
+function isDisplayableReadySummary(
+  summary: IssueDetailSummary | null | undefined,
+) {
+  const fallbackType = summary?.fallbackType?.trim().toUpperCase() ?? "NORMAL";
+
   return (
-    summary?.status === "READY" &&
-    (!summary.fallbackType || summary.fallbackType === "NORMAL")
+    summary?.status?.trim().toUpperCase() === "READY" &&
+    (fallbackType === "NORMAL" || fallbackType === "EXTRACTIVE_FALLBACK")
   );
 }
 
@@ -127,11 +131,7 @@ export const useIssueStore = create<IssueState>()(
           },
         }));
       },
-      setIssueRelatedCountries: (
-        countryCode,
-        issueId,
-        relatedCountries,
-      ) => {
+      setIssueRelatedCountries: (countryCode, issueId, relatedCountries) => {
         const normalizedCountryCode = normalizeCountryCode(countryCode);
         if (!normalizedCountryCode || !issueId) return;
 
@@ -196,7 +196,7 @@ export const useIssueStore = create<IssueState>()(
             }
 
             const summary = detail.summary;
-            const canDisplaySummary = isNormalReadySummary(summary);
+            const canDisplaySummary = isDisplayableReadySummary(summary);
             const nextSummary = canDisplaySummary
               ? summary?.summary?.trim() || ""
               : "";

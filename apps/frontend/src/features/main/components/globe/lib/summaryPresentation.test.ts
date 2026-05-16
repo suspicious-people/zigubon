@@ -3,6 +3,7 @@ import {
   getSummaryPreview,
   getSummaryDisplayPriority,
   getSummaryTypeLabel,
+  isDisplayableSummaryStatus,
   sortSummaryReadyItemsForPanel,
 } from "@/features/main/components/globe/lib/summaryPresentation";
 import type { IssueSummaryStatusData } from "@/features/main/components/globe/lib/globe.types";
@@ -63,6 +64,29 @@ describe("summaryPresentation", () => {
     ).toBe("요약 확인 필요");
   });
 
+  it("READY NORMAL과 READY EXTRACTIVE_FALLBACK만 표시 가능한 요약으로 본다", () => {
+    expect(
+      isDisplayableSummaryStatus(
+        createItem("normal", "READY", "NORMAL").summaryStatus,
+      ),
+    ).toBe(true);
+    expect(
+      isDisplayableSummaryStatus(
+        createItem("extractive", "READY", "EXTRACTIVE_FALLBACK").summaryStatus,
+      ),
+    ).toBe(true);
+    expect(
+      isDisplayableSummaryStatus(
+        createItem("empty", "READY", "EMPTY_FALLBACK").summaryStatus,
+      ),
+    ).toBe(false);
+    expect(
+      isDisplayableSummaryStatus(
+        createItem("failed", "FAILED", "EXTRACTIVE_FALLBACK").summaryStatus,
+      ),
+    ).toBe(false);
+  });
+
   it("표시 가능한 요약을 앞에 두고 같은 그룹 안 기존 순서를 유지한다", () => {
     const items = [
       createItem("pending-1", "PENDING", null),
@@ -89,18 +113,19 @@ describe("summaryPresentation", () => {
     );
   });
 
-  it("요약이 2문장이면 두 문장을 preview로 유지한다", () => {
+  it("요약이 2문장이면 첫 문장만 preview로 선택한다", () => {
     const preview = getSummaryPreview(
       "국민배당금 구상을 두고 정치권 공방이 커지고 있어요. 대통령 측은 초과세수 검토 취지였다고 설명했습니다.",
     );
 
     expect(preview.previewSentences).toEqual([
       "국민배당금 구상을 두고 정치권 공방이 커지고 있어요.",
+    ]);
+    expect(preview.hiddenSentences).toEqual([
       "대통령 측은 초과세수 검토 취지였다고 설명했습니다.",
     ]);
-    expect(preview.hiddenSentences).toEqual([]);
     expect(preview.fullSentences).toHaveLength(2);
-    expect(preview.hasMore).toBe(false);
+    expect(preview.hasMore).toBe(true);
   });
 
   it("요약이 3문장이면 첫 문장과 마지막 문장만 preview로 선택한다", () => {

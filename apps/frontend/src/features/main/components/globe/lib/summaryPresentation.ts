@@ -22,6 +22,10 @@ export type SummaryPreview = {
 };
 
 const PENDING_SUMMARY_TEXT = "요약 준비 중";
+const SUMMARY_STATUS_READY = "READY";
+const SUMMARY_FALLBACK_TYPE_NORMAL = "NORMAL";
+const SUMMARY_FALLBACK_TYPE_EXTRACTIVE = "EXTRACTIVE_FALLBACK";
+const SUMMARY_FALLBACK_TYPE_EMPTY = "EMPTY_FALLBACK";
 const SUMMARY_PREVIEW_SINGLE_SENTENCE_MAX_CHARS = 90;
 const SUMMARY_PREVIEW_FIRST_SENTENCE_MAX_CHARS = 80;
 const SUMMARY_PREVIEW_LAST_SENTENCE_MAX_CHARS = 110;
@@ -59,16 +63,35 @@ function getNormalizedFallbackType(
   return fallbackType?.toUpperCase() ?? null;
 }
 
+export function isDisplayableSummaryStatus(
+  status: IssueSummaryStatusData | null | undefined,
+) {
+  if (getNormalizedStatus(status) !== SUMMARY_STATUS_READY) return false;
+
+  const fallbackType =
+    getNormalizedFallbackType(status?.fallbackType) ??
+    SUMMARY_FALLBACK_TYPE_NORMAL;
+
+  return (
+    fallbackType === SUMMARY_FALLBACK_TYPE_NORMAL ||
+    fallbackType === SUMMARY_FALLBACK_TYPE_EXTRACTIVE
+  );
+}
+
 export function getSummaryDisplayPriority(
   status: IssueSummaryStatusData | null | undefined,
 ) {
   const normalizedStatus = getNormalizedStatus(status);
   const fallbackType = getNormalizedFallbackType(status?.fallbackType);
 
-  if (fallbackType === "EMPTY_FALLBACK") return 3;
+  if (fallbackType === SUMMARY_FALLBACK_TYPE_EMPTY) return 3;
 
-  if (normalizedStatus === "READY") {
-    return fallbackType === "EXTRACTIVE_FALLBACK" ? 1 : 0;
+  if (normalizedStatus === SUMMARY_STATUS_READY) {
+    if (fallbackType === SUMMARY_FALLBACK_TYPE_EXTRACTIVE) return 1;
+    if (!fallbackType || fallbackType === SUMMARY_FALLBACK_TYPE_NORMAL) {
+      return 0;
+    }
+    return 3;
   }
 
   if (!status) return 1;
@@ -102,11 +125,14 @@ export function getSummaryTypeLabel(
   const normalizedStatus = getNormalizedStatus(status);
   const fallbackType = getNormalizedFallbackType(status?.fallbackType);
 
-  if (fallbackType === "EMPTY_FALLBACK") return "요약 근거 부족";
-  if (normalizedStatus === "READY" && fallbackType === "EXTRACTIVE_FALLBACK") {
+  if (fallbackType === SUMMARY_FALLBACK_TYPE_EMPTY) return "요약 근거 부족";
+  if (
+    normalizedStatus === SUMMARY_STATUS_READY &&
+    fallbackType === SUMMARY_FALLBACK_TYPE_EXTRACTIVE
+  ) {
     return "기사 기반 간단 요약";
   }
-  if (normalizedStatus === "READY") return "AI 요약";
+  if (normalizedStatus === SUMMARY_STATUS_READY) return "AI 요약";
   if (normalizedStatus === "PENDING" || normalizedStatus === "PROCESSING") {
     return "요약 준비 중";
   }
@@ -168,9 +194,7 @@ export function getSummaryPreview(value: string): SummaryPreview {
   }
 
   const previewIndexes =
-    fullSentences.length <= 2
-      ? fullSentences.map((_, index) => index)
-      : [0, fullSentences.length - 1];
+    fullSentences.length <= 2 ? [0] : [0, fullSentences.length - 1];
   const previewIndexSet = new Set(previewIndexes);
   let hasTruncatedPreview = false;
 
