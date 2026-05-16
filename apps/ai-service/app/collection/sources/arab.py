@@ -33,7 +33,6 @@ _TOPICS = [
     "nation",
     "business",
     "technology",
-    "entertainment",
     "sports",
     "science",
     "health",

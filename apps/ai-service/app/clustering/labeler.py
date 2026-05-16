@@ -48,12 +48,14 @@ def generate_labeling_tool(
             "root_topic_id": None,
             "sub_cluster": None,
             "is_gnews": False,
+            "centroid_sim": None,
         })
         id_to_idx[art_id] = i
 
     # ── 2차 클러스터 처리 (second_data) ───────────────────────────────────
-    # second_data[i] = {topic_id, original_count, arts, sub_topics, sub_topic_titles, ...}
+    # second_data[i] = {topic_id, original_count, arts, sub_topics, sub_topic_titles, embs, ...}
     root_cluster_info: dict[int, dict] = {}  # topic_id → {subs, all_indices}
+    gnews_embs: dict[int, np.ndarray] = {}   # new_idx → embedding (centroid_sim 계산용)
 
     if second_data:
         for rd in second_data:
@@ -61,6 +63,7 @@ def generate_labeling_tool(
             if topic_id is None:
                 continue
             rd_arts = rd.get("arts", [])
+            rd_embs = rd.get("embs")
             original_count = rd.get("original_count", len(rd_arts))
             sub_topics = rd.get("sub_topics", [])
             sub_topic_titles = rd.get("sub_topic_titles", {})
@@ -97,9 +100,12 @@ def generate_labeling_tool(
                         "root_topic_id": topic_id,
                         "sub_cluster": sub_topics[j] if j < len(sub_topics) else None,
                         "is_gnews": True,
+                        "centroid_sim": None,
                     })
                     id_to_idx[gnews_id] = new_idx
                     all_indices.append(new_idx)
+                    if rd_embs is not None and j < len(rd_embs):
+                        gnews_embs[new_idx] = rd_embs[j]
 
             # 서브 클러스터 그룹 빌드
             sub_idx_map: dict[int, list[int]] = defaultdict(list)
@@ -169,6 +175,37 @@ def generate_labeling_tool(
             "is_root": False,
             "subs": [],
         })
+
+    # ── centroid 유사도 계산 및 정렬 ──────────────────────────────────────
+    # articles_data 원본 기사는 enumerate 순서대로 idx=i로 추가되므로
+    # articles_data index == embeddings index (0..N-1) 가 항상 보장됨
+    n_orig = min(len(articles), len(embeddings))
+    idx_to_emb: dict[int, np.ndarray] = {i: embeddings[i] for i in range(n_orig)}
+    idx_to_emb.update(gnews_embs)
+
+    def _cosine_sim(a: np.ndarray, b: np.ndarray) -> float:
+        na, nb = np.linalg.norm(a), np.linalg.norm(b)
+        if na == 0 or nb == 0:
+            return 0.0
+        return float(np.dot(a, b) / (na * nb))
+
+    for c in cluster_list:
+        vecs = [idx_to_emb[i] for i in c["indices"] if i in idx_to_emb]
+        if not vecs:
+            continue
+        centroid = np.mean(vecs, axis=0)
+        sims: list[tuple[int, float]] = []
+        for i in c["indices"]:
+            if i in idx_to_emb:
+                sim = _cosine_sim(idx_to_emb[i], centroid)
+                articles_data[i]["centroid_sim"] = round(sim, 4)
+                sims.append((i, sim))
+            else:
+                sims.append((i, -1.0))
+        c["indices"] = [i for i, _ in sorted(sims, key=lambda x: x[1], reverse=True)]
+        for sub in c.get("subs", []):
+            sub_sims = [(i, articles_data[i].get("centroid_sim") or -1.0) for i in sub["indices"]]
+            sub["indices"] = [i for i, _ in sorted(sub_sims, key=lambda x: x[1], reverse=True)]
 
     storage_key = f"labels_{country_name}_{run_id or folder_name}"
     total = len(articles_data)
@@ -386,6 +423,11 @@ body {{ font-family: 'Segoe UI', sans-serif; background: #f0f2f7; color: #1e2340
 }}
 /* 추가 수집 포함 클러스터 배지 */
 .ci-badge.has-gnews {{ background: #fff3c0; color: #8a6000; }}
+/* centroid 유사도 색상 */
+.sim-score {{ font-size: 0.65rem; font-weight: 700; padding: 1px 5px; border-radius: 3px; flex-shrink: 0; }}
+.sim-green  {{ background: #d4f5e9; color: #006a4e; }}
+.sim-blue   {{ background: #dce8ff; color: #1a47a8; }}
+.sim-orange {{ background: #ffe8cc; color: #8a4400; }}
 
 /* 오른쪽: 기사 상세 */
 #col-detail {{
@@ -901,12 +943,19 @@ function renderArticleList(indices) {{
     div.onclick = function() {{ selectArticle(artIdx); }};
     var gTag = art.is_gnews ? '<span class="gnews-tag">추가 수집</span>' : '';
     var displaySource = art.is_gnews ? 'GNews' : (art.source || '');
+    var simHtml = '';
+    if (art.centroid_sim !== null && art.centroid_sim !== undefined) {{
+      var sim = art.centroid_sim;
+      var simCls = sim >= 0.90 ? 'sim-green' : sim >= 0.75 ? 'sim-blue' : 'sim-orange';
+      simHtml = '<span class="sim-score ' + simCls + '">' + (sim * 100).toFixed(1) + '%</span>';
+    }}
     div.innerHTML =
       '<div class="ai-num">' + (pos + 1) + '</div>' +
       '<div class="ai-body">' +
         '<div class="ai-title">' + esc(art.title || '(제목 없음)') + gTag + '</div>' +
         '<div class="ai-meta">' + esc(displaySource) + (art.published_at ? ' · ' + art.published_at : '') + '</div>' +
       '</div>' +
+      simHtml +
       '<div class="ai-badge">' + icon + '</div>';
     wrap.appendChild(div);
   }});
@@ -938,6 +987,9 @@ function selectArticle(artIdx) {{
   if (srcDisplay) meta.push('출처: ' + srcDisplay);
   if (art.category) meta.push('카테고리: ' + art.category);
   if (art.published_at) meta.push('날짜: ' + art.published_at);
+  if (art.centroid_sim !== null && art.centroid_sim !== undefined) {{
+    meta.push('중심 유사도: ' + (art.centroid_sim * 100).toFixed(1) + '%');
+  }}
   document.getElementById('detail-meta').textContent = meta.join(' · ');
   document.getElementById('detail-text').textContent = art.content || '(본문 없음)';
 

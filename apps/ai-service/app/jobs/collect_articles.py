@@ -4,13 +4,15 @@ cluster job에 데이터를 넘기는 역할만 한다. 클러스터링 코드 �
 """
 import asyncio
 import logging
+import time
 
 from app.collection.collector import collect_articles
 from app.collection.models import Article
 from app.collection.preprocess import preprocess_articles, group_by_country
+from app.clustering.embedder import embed_documents
 from app.db.repos.news_source_repo import upsert_sources
 from app.db.repos.pipeline_run_repo import create_pipeline_run, complete_pipeline_run, fail_pipeline_run
-from app.db.repos.article_repo import bulk_insert_articles
+from app.db.repos.article_repo import bulk_insert_articles, save_article_embeddings_by_url
 
 logger = logging.getLogger("ai_service")
 
@@ -38,6 +40,18 @@ async def run(run_id: int | None = None) -> dict[str, list[Article]]:
         source_id_map = await asyncio.to_thread(upsert_sources)
         saved = await asyncio.to_thread(bulk_insert_articles, all_articles, source_id_map)
         logger.info("[job:collect] DB 저장 완료: %d건 신규 / %d건 중복 skip", saved, len(all_articles) - saved)
+
+        # 국가별 임베딩 계산 후 embedding IS NULL인 기사만 저장
+        t0 = time.perf_counter()
+        total_embedded = 0
+        for country_code, arts in by_country.items():
+            if not arts:
+                continue
+            texts = [a.clean_text for a in arts]
+            embs = await asyncio.to_thread(embed_documents, texts, 8, False)
+            updated = await asyncio.to_thread(save_article_embeddings_by_url, arts, embs)
+            total_embedded += updated
+        logger.info("[job:collect] 임베딩 계산 완료: %d건 신규 저장 (소요: %.1fs)", total_embedded, time.perf_counter() - t0)
 
         if standalone:
             await asyncio.to_thread(complete_pipeline_run, run_id, len(all_articles))

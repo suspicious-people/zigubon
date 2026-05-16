@@ -18,7 +18,8 @@ from app.api.summaries import router as summaries_router
 from app.core.config import settings
 from app.db.postgres import get_postgres_dsn
 from app.db.redis import get_redis_dsn
-from app.jobs.pipeline import run_pipeline
+from app.jobs.collect_articles import run as collect_run
+from app.clustering.clustering_service import run_clustering_pipeline
 
 
 def configure_logging() -> None:
@@ -66,12 +67,15 @@ logger = logging.getLogger("ai_service")
 async def lifespan(app: FastAPI):
     if settings.pipeline_scheduler_enabled:
         scheduler = AsyncIOScheduler()
-        scheduler.add_job(run_pipeline, "cron", minute=0, id="pipeline")
+        # 수집: 2시간마다 (0시, 2시, 4시, ... 정각)
+        scheduler.add_job(collect_run, "cron", hour="*/2", minute=0, id="collect")
+        # 클러스터링: 6시간마다 (0시, 6시, 12시, 18시 정각)
+        scheduler.add_job(run_clustering_pipeline, "cron", hour="*/6", minute=0, id="cluster")
         scheduler.start()
-        logger.info("[scheduler] 파이프라인 스케줄러 시작 (매 정각 실행)")
+        logger.info("[scheduler] 스케줄러 시작 — 수집 2시간마다 / 클러스터링 6시간마다")
     else:
         scheduler = None
-        logger.info("[scheduler] 파이프라인 스케줄러 비활성화 (PIPELINE_SCHEDULER_ENABLED=false)")
+        logger.info("[scheduler] 스케줄러 비활성화 (PIPELINE_SCHEDULER_ENABLED=false)")
     yield
     if scheduler:
         scheduler.shutdown()

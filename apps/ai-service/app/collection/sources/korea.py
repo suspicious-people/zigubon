@@ -20,7 +20,7 @@ logger = logging.getLogger("ai_service")
 # 정희님의 SID 정의
 _KOREA_SECTIONS = [
     ('정치', '100'), ('경제', '101'), ('사회', '102'),
-    ('생활/문화', '103'), ('IT/과학', '105')
+    ('IT/과학', '105')
 ]
 
 

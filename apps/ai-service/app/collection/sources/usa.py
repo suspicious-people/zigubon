@@ -11,7 +11,6 @@ _CNN_SECTIONS = [
     ("Politics", "https://edition.cnn.com/politics"),
     ("Business", "https://edition.cnn.com/business"),
     ("Health", "https://edition.cnn.com/health"),
-    ("Entertainment", "https://edition.cnn.com/entertainment"),
     ("Tech", "https://edition.cnn.com/business/tech"),
     ("Science", "https://edition.cnn.com/science")
 ]

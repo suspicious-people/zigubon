@@ -9,60 +9,27 @@ from app.collection.models import Article
 
 logger = logging.getLogger("ai_service")
 
-# paraphrase-multilingual-MiniLM-L12-v2 최대 128 토큰 예산 내에서
-# 제목 2회 반복 후 남은 공간에 채울 본문 최대 글자 수 (언어별)
-_CONTENT_MAX_CHARS: dict[str, int] = {
-    "ko": 100,
-    "ja": 100,
-    "en": 250,
-    "ar": 150,
-}
-_CONTENT_MAX_CHARS_DEFAULT = 150
-
-
 def _strip_leading_noise(text: str, lang: str) -> str:
     """본문 도입부 노이즈 제거: 바이라인, 출처 태그, 이메일 주소"""
-    # 공통: 이메일 주소
     text = re.sub(r"[\w.+-]+@[\w.-]+", "", text)
 
     if lang == "ko":
-        # [서울=뉴시스], [베이징 AFP=연합] 형태 출처 태그
         text = re.sub(r"^\[.*?\]\s*", "", text)
-        # "홍길동 기자", "홍길동 특파원" 바이라인
         text = re.sub(r"^[가-힣\s]{2,8}\s+기자\s*", "", text)
         text = re.sub(r"^[가-힣\s]{2,8}\s+특파원\s*", "", text)
     elif lang == "en":
-        # (CNN) / (Reuters) / (AP) 형태 출처 태그
         text = re.sub(r"^\([A-Z][A-Za-z\s]+\)\s*", "", text)
-        # "By John Smith, CNN\n" 형태 바이라인
         text = re.sub(r"^By\s+[\w\s,.\-]{5,60}[\r\n]+", "", text)
 
     return text.strip()
 
 
-def _trim_to_sentence_boundary(text: str, max_chars: int) -> str:
-    """max_chars 이내에서 마지막 완전한 문장 경계까지 반환"""
-    if len(text) <= max_chars:
-        return text
-
-    boundary = re.compile(r"[.!?。！？]\s")
-    last_end = 0
-    for m in boundary.finditer(text[:max_chars]):
-        last_end = m.end()
-
-    return text[:last_end].strip() if last_end > 0 else text[:max_chars].strip()
+_CONTENT_MAX_CHARS = 500  # GPU 6GB 제한 대응 (이전 MiniLM 128토큰 대비 ~4배)
 
 
 def _build_clean_text(title: str, content: str, lang: str) -> str:
-    """
-    제목 2회 반복 + 노이즈 제거된 본문 앞부분.
-    제목 반복은 128 토큰 예산 내에서 주제 신호를 강화하기 위함.
-    """
-    max_chars = _CONTENT_MAX_CHARS.get(lang, _CONTENT_MAX_CHARS_DEFAULT)
-    clean_content = _trim_to_sentence_boundary(
-        _strip_leading_noise(content, lang), max_chars
-    )
-    return f"{title} {title} {clean_content}".strip()
+    clean_content = _strip_leading_noise(content, lang)[:_CONTENT_MAX_CHARS]
+    return f"{title} {clean_content}".strip()
 
 
 # 제목 기반 노이즈 필터: 언어별 운세·점성술 키워드를 제목에 포함한 기사 제거

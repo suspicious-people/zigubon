@@ -4,7 +4,7 @@ import numpy as np
 import re
 from app.db.postgres import get_connection
 from psycopg2.extras import execute_values
-from app.db.repos.article_repo import get_raw_articles_for_clustering
+from app.db.repos.article_repo import get_raw_articles_for_clustering, save_article_embeddings_by_url
 from app.collection.preprocess import preprocess_articles, group_by_country
 from app.clustering.embedder import embed_documents
 from app.clustering.cluster_builder import build_issue_clusters
@@ -211,13 +211,52 @@ async def run_clustering_pipeline(min_article_count: int = 50, run_id: int | Non
             ) for d in raw_data
         ]
 
+        # DB에서 로드한 임베딩 캐시 구성 (id → np.ndarray)
+        embedding_cache: dict[str, np.ndarray] = {}
+        for d in raw_data:
+            raw_emb = d.get('embedding')
+            if raw_emb is None:
+                continue
+            try:
+                if isinstance(raw_emb, str):
+                    emb = np.array([float(x) for x in raw_emb.strip('[]').split(',')], dtype=np.float32)
+                else:
+                    emb = np.array(raw_emb, dtype=np.float32)
+                embedding_cache[str(d['id'])] = emb
+            except Exception:
+                pass
+
         preprocessed_articles = preprocess_articles(articles)
         grouped_articles = group_by_country(preprocessed_articles)
 
         t = time.perf_counter()
-        logger.info("[2단계] 임베딩 생성 시작 (국가별)")
-        embeddings_dict = {c: embed_documents([a.clean_text for a in arts]) for c, arts in grouped_articles.items()}
-        logger.info("[2단계] 임베딩 생성 완료 (소요: %s)", _fmt(time.perf_counter() - t))
+        logger.info("[2단계] 임베딩 로드/생성 시작 (국가별)")
+        embeddings_dict = {}
+        for country_code, arts in grouped_articles.items():
+            n = len(arts)
+            full_embs = np.zeros((n, 1024), dtype=np.float32)
+            missing_idx, missing_texts = [], []
+
+            for i, art in enumerate(arts):
+                art_id = str(art.id)
+                if art_id in embedding_cache:
+                    full_embs[i] = embedding_cache[art_id]
+                else:
+                    missing_idx.append(i)
+                    missing_texts.append(art.clean_text)
+
+            cached_count = n - len(missing_idx)
+            if missing_texts:
+                logger.info("[2단계] [%s] 새 임베딩: %d건 / 캐시 재사용: %d건", country_code, len(missing_texts), cached_count)
+                new_embs = embed_documents(missing_texts)
+                for local_i, global_i in enumerate(missing_idx):
+                    full_embs[global_i] = new_embs[local_i]
+                save_article_embeddings_by_url([arts[i] for i in missing_idx], new_embs)
+            else:
+                logger.info("[2단계] [%s] 전체 캐시 재사용: %d건", country_code, n)
+
+            embeddings_dict[country_code] = full_embs
+        logger.info("[2단계] 임베딩 완료 (소요: %s)", _fmt(time.perf_counter() - t))
 
         t = time.perf_counter()
         logger.info("[3단계] 1차 클러스터링 시작 (BERTopic + HDBSCAN)")

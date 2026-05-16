@@ -26,10 +26,7 @@ YAHOO_CATEGORY_URLS = [
     ("경제",   "https://news.yahoo.co.jp/categories/business"),
     ("IT",     "https://news.yahoo.co.jp/categories/it"),
     ("과학",   "https://news.yahoo.co.jp/categories/science"),
-    ("엔터",   "https://news.yahoo.co.jp/categories/entertainment"),
     ("스포츠", "https://news.yahoo.co.jp/categories/sports"),
-    ("라이프", "https://news.yahoo.co.jp/categories/life"),
-    ("지역",   "https://news.yahoo.co.jp/categories/local"),
 ]
 
 

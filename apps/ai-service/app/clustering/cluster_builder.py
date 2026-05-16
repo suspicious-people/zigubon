@@ -281,7 +281,9 @@ def build_issue_clusters(articles_by_country: dict[str, list[Article]], embeddin
             logger.warning("[cluster] %s 기사 수 부족 (%d건) — 최소 20건 필요, 건너뜀", country_name, len(texts))
             continue
 
-        min_size = 5
+        # 기사 수에 비례한 min_cluster_size: 소규모에서 너무 커서 클러스터가 안 생기는 문제 방지
+        # 100건 미만: 3, 100~200건: 4, 200건 초과: 5
+        min_size = 3 if len(texts) < 100 else (4 if len(texts) < 200 else 5)
 
         logger.info(f"[cluster] {country_name}({country_code}/{lang_code}) 분석 시작: {len(texts)}건")
         # embeddings = embed_documents(texts)
