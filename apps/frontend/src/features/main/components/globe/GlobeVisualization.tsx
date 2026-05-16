@@ -66,6 +66,7 @@ import { searchPlacesByText } from "@/features/main/place-search.api";
 import { useUiStore } from "@/store/ui-store";
 
 type SubIssueViewMode = "zoom" | "drilldown" | null;
+const SUB_ISSUE_RIGHT_ROTATION_BIAS = 1.2;
 
 const koreanRegionNames =
   typeof Intl !== "undefined" && "DisplayNames" in Intl
@@ -630,7 +631,11 @@ export default function GlobeVisualization({
   );
   const getSubIssueBiasedLng = useCallback(
     (lat: number, lng: number, altitude: number) =>
-      normalizeLongitude(lng - calculateLngOffsetForRightPanel(lat, altitude)),
+      normalizeLongitude(
+        lng -
+          calculateLngOffsetForRightPanel(lat, altitude) *
+            SUB_ISSUE_RIGHT_ROTATION_BIAS,
+      ),
     [],
   );
   const focusCountryTop10View = useCallback(

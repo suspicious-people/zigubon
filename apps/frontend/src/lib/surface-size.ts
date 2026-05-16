@@ -8,5 +8,5 @@ export const surfaceSize = {
 } as const;
 
 export const surfaceWidth = {
-  rightInspector: "clamp(560px,36vw,720px)",
+  rightInspector: "clamp(672px,43.2vw,864px)",
 } as const;

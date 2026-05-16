@@ -242,7 +242,6 @@ function extractKeywordCandidates(value: string | null | undefined) {
 export function buildSummaryKeywordBadges(input: SummaryKeywordInput) {
   const candidates = [
     input.countryName,
-    input.countryCode?.toUpperCase(),
     ...extractKeywordCandidates(input.issueTitle),
     ...extractKeywordCandidates(input.parentIssueTitle),
   ];

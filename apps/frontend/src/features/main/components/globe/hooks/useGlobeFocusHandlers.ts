@@ -236,7 +236,7 @@ export function useGlobeFocusHandlers({
           const center = getPolygonCenter(targetRegion);
           focusOnCoordinates(
             center.lat,
-            getUiBiasedLng(center.lng, targetAltitude),
+            getSubIssueBiasedLng(center.lat, center.lng, targetAltitude),
             targetAltitude,
             900,
           );
@@ -264,7 +264,7 @@ export function useGlobeFocusHandlers({
         });
         focusOnCoordinates(
           focusPoint.lat,
-          getUiBiasedLng(focusPoint.lng, targetAltitude),
+          getSubIssueBiasedLng(focusPoint.lat, focusPoint.lng, targetAltitude),
           targetAltitude,
           900,
         );
@@ -274,14 +274,14 @@ export function useGlobeFocusHandlers({
       const center = getPolygonCenter(selectedCountry);
       focusOnCoordinates(
         center.lat,
-        getUiBiasedLng(center.lng, targetAltitude),
+        getSubIssueBiasedLng(center.lat, center.lng, targetAltitude),
         targetAltitude,
         900,
       );
     },
     [
       focusOnCoordinates,
-      getUiBiasedLng,
+      getSubIssueBiasedLng,
       isKoreaSegmentationActive,
       issueLabels,
       koreaIssueRegions,

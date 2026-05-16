@@ -9,7 +9,7 @@ import {
   Tags,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/action/button";
 import { requestArticleTitleTranslation } from "@/features/article/api.client";
 import { fetchPersonalizedIssueSummary } from "@/features/issue/api.client";
@@ -32,6 +32,7 @@ import ArticleCard from "@/features/article/components/ArticleCard";
 import { useAuthStore } from "@/store/auth-store";
 import { useUiStore } from "@/store/ui-store";
 import { surfaceWidth } from "@/lib/surface-size";
+import type { CSSProperties, MouseEvent, PointerEvent } from "react";
 
 type RelatedCountryInfo = {
   iso: string;
@@ -91,13 +92,64 @@ type RelatedVideoState = {
   errorMessage: string | null;
 };
 
+type BackFacePointerState = {
+  iso: string;
+  x: number;
+  y: number;
+  moved: boolean;
+};
+
+type TextFlipPointerState = {
+  x: number;
+  y: number;
+  moved: boolean;
+};
+
 type SummaryViewState = "display" | "loading" | "empty" | "failed";
+
+const ISO_A3_TO_A2: Record<string, string> = {
+  CHN: "CN",
+  DEU: "DE",
+  FRA: "FR",
+  GBR: "GB",
+  IND: "IN",
+  IRN: "IR",
+  ISR: "IL",
+  JPN: "JP",
+  KOR: "KR",
+  NLD: "NL",
+  PRK: "KP",
+  RUS: "RU",
+  SAU: "SA",
+  TWN: "TW",
+  USA: "US",
+  VNM: "VN",
+};
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const RELATED_COUNTRY_ARTICLE_SCROLL_THRESHOLD = 5;
 
 function isUuid(value: string | null | undefined) {
   return Boolean(value && UUID_PATTERN.test(value));
+}
+
+function toggleStringValue(values: string[], value: string) {
+  return values.includes(value)
+    ? values.filter((item) => item !== value)
+    : [...values, value];
+}
+
+function getCountryFlagIconUrl(countryCode: string | null | undefined) {
+  const normalizedCode = countryCode?.trim().toUpperCase();
+  if (!normalizedCode) return null;
+
+  const isoAlpha2 = /^[A-Z]{2}$/.test(normalizedCode)
+    ? normalizedCode
+    : ISO_A3_TO_A2[normalizedCode];
+  if (!isoAlpha2) return null;
+
+  return `/api/flags/${isoAlpha2.toLowerCase()}.png?size=icon`;
 }
 
 function getIssueFeedStatusTitle(status: CountryIssueFeedStatus | undefined) {
@@ -257,31 +309,76 @@ function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function renderHighlightedText(value: string, keywords: string[]) {
-  const activeKeywords = keywords
+function getActiveHighlightKeywords(keywords: string[]) {
+  return keywords
     .filter((keyword) => keyword.length >= 2)
     .sort((left, right) => right.length - left.length);
+}
 
-  if (activeKeywords.length === 0) return value;
-
-  const matcher = new RegExp(
+function createHighlightMatcher(activeKeywords: string[]) {
+  return new RegExp(
     `(${activeKeywords.map(escapeRegExp).join("|")})`,
     "gi",
   );
+}
+
+function countHighlightedText(value: string, keywords: string[]) {
+  const activeKeywords = getActiveHighlightKeywords(keywords);
+
+  if (activeKeywords.length === 0) return 0;
+
+  const matcher = createHighlightMatcher(activeKeywords);
+  const normalizedKeywords = new Set(
+    activeKeywords.map((keyword) => keyword.toLowerCase()),
+  );
+
+  return value
+    .split(matcher)
+    .filter((part) => normalizedKeywords.has(part.toLowerCase())).length;
+}
+
+function buildHighlightOffsets(values: string[], keywords: string[]) {
+  let nextOffset = 0;
+
+  return values.map((value) => {
+    const offset = nextOffset;
+    nextOffset += countHighlightedText(value, keywords);
+    return offset;
+  });
+}
+
+function renderHighlightedText(
+  value: string,
+  keywords: string[],
+  highlightDelayOffset = 0,
+) {
+  const activeKeywords = getActiveHighlightKeywords(keywords);
+
+  if (activeKeywords.length === 0) return value;
+
+  const matcher = createHighlightMatcher(activeKeywords);
+  const normalizedKeywords = new Set(
+    activeKeywords.map((keyword) => keyword.toLowerCase()),
+  );
+  let highlightIndex = highlightDelayOffset;
 
   return value.split(matcher).map((part, index) => {
-    const isHighlighted = activeKeywords.some(
-      (keyword) => keyword.toLowerCase() === part.toLowerCase(),
-    );
+    const isHighlighted = normalizedKeywords.has(part.toLowerCase());
 
     if (!isHighlighted) return part;
+
+    const highlightStyle = {
+      "--keyword-highlight-delay": `${225 + highlightIndex * 375}ms`,
+    } as CSSProperties;
+    highlightIndex += 1;
 
     return (
       <mark
         key={`${part}:${index}`}
-        className="rounded bg-amber-300/15 px-0.5 font-semibold text-amber-100"
+        className="summary-keyword-highlight"
+        style={highlightStyle}
       >
-        {part}
+        <span className="summary-keyword-highlight__text">{part}</span>
       </mark>
     );
   });
@@ -345,6 +442,30 @@ function requestPendingArticleTitleTranslations(
     .forEach((article) => {
       void requestArticleTitleTranslation(article.id).catch(() => undefined);
     });
+}
+
+function FoldedCornerHint() {
+  return (
+    <span
+      aria-hidden="true"
+      className="pointer-events-none absolute right-0 top-0 h-16 w-16 overflow-hidden rounded-tr-xl"
+    >
+      <span className="absolute right-0 top-0 h-16 w-16 rounded-tr-xl bg-[linear-gradient(135deg,transparent_0%,transparent_43%,rgba(2,6,23,0.18)_44%,transparent_58%)]" />
+      <span
+        className="absolute right-0 top-0 h-16 w-16 rounded-tr-xl bg-[linear-gradient(135deg,rgba(226,232,240,0.26)_0%,rgba(148,163,184,0.18)_38%,rgba(30,41,59,0.34)_68%,rgba(15,23,42,0.02)_100%)] shadow-[-10px_12px_24px_rgba(2,6,23,0.36),inset_-1px_1px_0_rgba(255,255,255,0.18)] ring-1 ring-white/10 transition-transform duration-300 [clip-path:polygon(100%_0,100%_100%,0_0)] group-hover:scale-105"
+      />
+      <span className="absolute right-0 top-14 h-px w-24 origin-right -rotate-45 bg-gradient-to-l from-white/28 via-white/10 to-transparent" />
+    </span>
+  );
+}
+
+function StageBadge({ label }: { label: string }) {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-cyan-100/18 bg-white/[0.08] px-2.5 py-0.5 text-[10px] font-semibold text-cyan-50/80 shadow-[0_8px_18px_rgba(2,6,23,0.24)]">
+      <span className="h-1.5 w-1.5 rounded-full bg-cyan-200/80 shadow-[0_0_10px_rgba(125,211,252,0.55)]" />
+      {label}
+    </span>
+  );
 }
 
 export default function CountryIssueRightPanel({
@@ -428,6 +549,18 @@ export default function CountryIssueRightPanel({
       countryCode,
     });
   }, [countryCode, countryName, selectedIssue, selectedSubIssue]);
+  const summaryHighlightOffsets = useMemo(
+    () => buildHighlightOffsets(summarySentences, summaryKeywordBadges),
+    [summaryKeywordBadges, summarySentences],
+  );
+  const fullSummaryHighlightOffsets = useMemo(
+    () =>
+      buildHighlightOffsets(
+        summaryPreview.fullSentences,
+        summaryKeywordBadges,
+      ),
+    [summaryKeywordBadges, summaryPreview.fullSentences],
+  );
   const backgroundKnowledgeBlocks = useMemo(
     () =>
       selectedSubIssue || isEmptyFallbackSummaryStatus(selectedSummaryStatus)
@@ -515,16 +648,32 @@ export default function CountryIssueRightPanel({
     return "";
   }, [personalizedSummaryState]);
 
-  const issueModeSectionTitle = selectedSubIssue
-    ? "서브이슈 분석 모드"
-    : "이슈 분석 모드";
+  const selectedIssueRank = selectedIssue
+    ? issues.findIndex((issue) => issue.id === selectedIssue.id) + 1
+    : 0;
+  const selectedIssueDisplayTitle = selectedIssue?.title.trim() || "메인이슈";
+  const issueModeRankLabel =
+    selectedIssueRank > 0 ? `TOP${selectedIssueRank} 이슈` : "TOP N 이슈";
 
   const [isArticleListOpen, setIsArticleListOpen] = useState(false);
   const [isRelatedVideoListOpen, setIsRelatedVideoListOpen] = useState(false);
   const [isSummaryDetailOpen, setIsSummaryDetailOpen] = useState(false);
+  const [summaryCardHeight, setSummaryCardHeight] = useState<number | null>(
+    null,
+  );
   const [selectedVideoId, setSelectedVideoId] = useState<string | null>(null);
-  const [isBackgroundDetailOpen, setIsBackgroundDetailOpen] = useState(false);
+  const [flippedBackgroundBlockKeys, setFlippedBackgroundBlockKeys] = useState<
+    string[]
+  >([]);
+  const [flippedRelatedCountryIsoList, setFlippedRelatedCountryIsoList] =
+    useState<string[]>([]);
   const relatedVideoScrollRef = useRef<HTMLDivElement | null>(null);
+  const summaryCardPointerRef = useRef<TextFlipPointerState | null>(null);
+  const summaryFrontFaceRef = useRef<HTMLDivElement | null>(null);
+  const summaryBackFaceRef = useRef<HTMLDivElement | null>(null);
+  const relatedCountryBackPointerRef = useRef<BackFacePointerState | null>(
+    null,
+  );
   const [relatedVideoState, setRelatedVideoState] = useState<RelatedVideoState>(
     {
       status: "idle",
@@ -533,9 +682,36 @@ export default function CountryIssueRightPanel({
     },
   );
   const panelSectionClassName =
-    "rounded-[1.15rem] bg-white/[0.04] p-4 shadow-[0_16px_40px_rgba(2,6,23,0.12)]";
+    "rounded-[1.15rem] bg-white/[0.04] p-5 shadow-[0_16px_40px_rgba(2,6,23,0.12)]";
   const sectionLabelClassName =
     "text-accent text-xs font-semibold uppercase tracking-[0.16em]";
+  const actionButtonClassName =
+    "border-border/80 bg-background/20 text-foreground shadow-none transition-colors hover:bg-background/35 hover:text-foreground";
+  const stateBoxClassName =
+    "rounded-xl border border-indigo-200/25 bg-background/15 px-3 py-4";
+  const inlineLoadingBoxClassName =
+    "text-muted-foreground mt-3 flex items-center gap-2 rounded-xl border border-indigo-200/15 bg-background/20 px-3 py-3 text-sm";
+  const flipSceneClassName = "[perspective:1400px]";
+  const flipCardBaseClassName =
+    "relative grid transition-transform duration-[650ms] ease-[cubic-bezier(0.22,1,0.36,1)] [transform-style:preserve-3d] motion-reduce:transition-none";
+  const summaryFlipHeightClassName =
+    "relative overflow-hidden transition-[height] duration-[650ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none";
+  const summaryFlipCardBaseClassName =
+    "relative h-full transition-transform duration-[650ms] ease-[cubic-bezier(0.22,1,0.36,1)] [transform-style:preserve-3d] motion-reduce:transition-none";
+  const summaryFlipFaceClassName =
+    "absolute inset-x-0 top-0 rounded-xl border border-indigo-200/15 bg-background/18 px-3.5 py-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] [backface-visibility:hidden]";
+  const summaryFlipBackFaceClassName =
+    "absolute inset-x-0 top-0 rounded-xl border border-indigo-200/15 bg-background/20 px-3.5 py-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] [backface-visibility:hidden] [transform:rotateY(180deg)]";
+  const flipInteractiveFaceClassName =
+    "absolute inset-0 overflow-hidden rounded-xl border border-indigo-200/15 bg-background/18 px-3.5 py-3 shadow-[0_14px_32px_rgba(2,6,23,0.22),inset_0_1px_0_rgba(255,255,255,0.04)] [backface-visibility:hidden]";
+  const flipInteractiveBackFaceClassName =
+    "absolute inset-0 overflow-hidden rounded-xl border border-indigo-200/15 bg-background/20 px-3.5 py-3 shadow-[0_14px_32px_rgba(2,6,23,0.24),inset_0_1px_0_rgba(255,255,255,0.04)] [backface-visibility:hidden] [transform:rotateY(180deg)]";
+  const flipInteractiveRelativeFaceClassName =
+    "relative col-start-1 row-start-1 overflow-hidden rounded-xl border border-indigo-200/15 bg-background/18 px-3.5 py-3 shadow-[0_14px_32px_rgba(2,6,23,0.22),inset_0_1px_0_rgba(255,255,255,0.04)] [backface-visibility:hidden]";
+  const flipInteractiveRelativeBackFaceClassName =
+    "relative col-start-1 row-start-1 overflow-hidden rounded-xl border border-indigo-200/15 bg-background/20 px-3.5 py-3 shadow-[0_14px_32px_rgba(2,6,23,0.24),inset_0_1px_0_rgba(255,255,255,0.04)] [backface-visibility:hidden] [transform:rotateY(180deg)]";
+  const flipBackHoverClassName =
+    "cursor-pointer transition-[background-color,border-color,box-shadow,transform] duration-300 hover:border-cyan-100/25 hover:bg-background/30 hover:shadow-[0_22px_48px_rgba(2,6,23,0.42),0_0_0_1px_rgba(125,211,252,0.10)] hover:[transform:rotateY(168deg)_translateY(-3px)_scale(1.015)] active:[transform:rotateY(180deg)_scale(0.995)]";
   const normalizedCountryIso2 =
     countryIso2 && /^[a-z]{2}$/i.test(countryIso2)
       ? countryIso2.toLowerCase()
@@ -543,15 +719,59 @@ export default function CountryIssueRightPanel({
   const flagIconUrl = normalizedCountryIso2
     ? `/api/flags/${normalizedCountryIso2}.png?size=icon`
     : null;
-  const canShowBackgroundDetail = backgroundKnowledgeBlocks.some((block) =>
-    Boolean(block.body.trim()),
+  const summaryCardMeasureKey = useMemo(
+    () =>
+      [
+        summarySentences.join("\u001F"),
+        summaryPreview.fullSentences.join("\u001F"),
+        summaryKeywordBadges.join("\u001F"),
+      ].join("\u001E"),
+    [summaryKeywordBadges, summaryPreview.fullSentences, summarySentences],
   );
+
+  useLayoutEffect(() => {
+    if (summaryViewState !== "display") {
+      setSummaryCardHeight(null);
+      return;
+    }
+
+    const activeFace = isSummaryDetailOpen
+      ? summaryBackFaceRef.current
+      : summaryFrontFaceRef.current;
+
+    if (!activeFace) return;
+
+    const measure = () => {
+      const nextHeight = Math.ceil(activeFace.getBoundingClientRect().height);
+      setSummaryCardHeight((currentHeight) =>
+        currentHeight === nextHeight ? currentHeight : nextHeight,
+      );
+    };
+
+    measure();
+    window.addEventListener("resize", measure);
+
+    if (typeof ResizeObserver === "undefined") {
+      return () => {
+        window.removeEventListener("resize", measure);
+      };
+    }
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(activeFace);
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [isSummaryDetailOpen, summaryCardMeasureKey, summaryViewState]);
 
   useEffect(() => {
     setIsArticleListOpen(false);
     setIsRelatedVideoListOpen(false);
     setIsSummaryDetailOpen(false);
-    setIsBackgroundDetailOpen(false);
+    setFlippedBackgroundBlockKeys([]);
+    setFlippedRelatedCountryIsoList([]);
     setSelectedVideoId(null);
     setRelatedVideoState({
       status: "idle",
@@ -635,20 +855,99 @@ export default function CountryIssueRightPanel({
     }
   };
 
+  const handleSummaryCardPointerDown = (
+    event: PointerEvent<HTMLDivElement>,
+  ) => {
+    if (!summaryPreview.hasMore || event.button !== 0) return;
+
+    summaryCardPointerRef.current = {
+      x: event.clientX,
+      y: event.clientY,
+      moved: false,
+    };
+  };
+
+  const handleSummaryCardPointerMove = (
+    event: PointerEvent<HTMLDivElement>,
+  ) => {
+    const pointer = summaryCardPointerRef.current;
+    if (!pointer) return;
+
+    const distanceX = Math.abs(event.clientX - pointer.x);
+    const distanceY = Math.abs(event.clientY - pointer.y);
+    if (distanceX > 6 || distanceY > 6) {
+      pointer.moved = true;
+    }
+  };
+
+  const handleSummaryCardClick = () => {
+    if (!summaryPreview.hasMore) return;
+
+    const pointer = summaryCardPointerRef.current;
+    summaryCardPointerRef.current = null;
+
+    if (pointer?.moved) return;
+    if (window.getSelection()?.toString().trim()) return;
+
+    setIsSummaryDetailOpen((isOpen) => !isOpen);
+  };
+
+  const handleRelatedCountryBackPointerDown = (
+    countryIso: string,
+    event: PointerEvent<HTMLDivElement>,
+  ) => {
+    if (event.button !== 0) return;
+
+    relatedCountryBackPointerRef.current = {
+      iso: countryIso,
+      x: event.clientX,
+      y: event.clientY,
+      moved: false,
+    };
+  };
+
+  const handleRelatedCountryBackPointerMove = (
+    countryIso: string,
+    event: PointerEvent<HTMLDivElement>,
+  ) => {
+    const pointer = relatedCountryBackPointerRef.current;
+    if (!pointer || pointer.iso !== countryIso) return;
+
+    const distanceX = Math.abs(event.clientX - pointer.x);
+    const distanceY = Math.abs(event.clientY - pointer.y);
+    if (distanceX > 6 || distanceY > 6) {
+      pointer.moved = true;
+    }
+  };
+
+  const handleRelatedCountryBackClick = (
+    countryIso: string,
+    event: MouseEvent<HTMLDivElement>,
+  ) => {
+    const pointer = relatedCountryBackPointerRef.current;
+    relatedCountryBackPointerRef.current = null;
+
+    const target = event.target;
+    if (target instanceof Element && target.closest("a")) return;
+    if (pointer?.iso === countryIso && pointer.moved) return;
+    if (window.getSelection()?.toString().trim()) return;
+
+    setFlippedRelatedCountryIsoList((isoList) =>
+      toggleStringValue(isoList, countryIso),
+    );
+  };
+
   return (
     <aside
-      className="absolute bottom-6 right-6 top-6 z-40 hidden flex-col overflow-hidden rounded-[1.5rem] border border-indigo-200/15 bg-card/75 p-4 shadow-[0_24px_70px_rgba(2,6,23,0.36)] ring-1 ring-white/5 backdrop-blur-xl lg:flex"
+      className="absolute bottom-6 right-6 top-6 z-40 hidden flex-col overflow-hidden rounded-[1.5rem] border border-indigo-200/15 bg-card/75 p-5 shadow-[0_24px_70px_rgba(2,6,23,0.36)] ring-1 ring-white/5 backdrop-blur-xl lg:flex"
       style={{ width: surfaceWidth.rightInspector }}
       onClick={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}
     >
       <div className="relative mb-4 flex items-start justify-between gap-3 overflow-hidden border-b border-indigo-200/30 pb-4">
         <div className="relative z-10 pl-2.5">
-          <p className="text-muted-foreground text-xs uppercase tracking-[0.16em]">
-            Country
-          </p>
-          <div className="mt-1 flex items-center gap-4">
-            <h3 className="text-lg font-semibold text-foreground">
+          <div className="flex items-center gap-4">
+            <h3 className="text-xl font-semibold leading-7 text-foreground">
               {countryName}
             </h3>
             {flagIconUrl && (
@@ -659,9 +958,6 @@ export default function CountryIssueRightPanel({
               />
             )}
           </div>
-          <p className="text-muted-foreground mt-1 text-xs">
-            ISO: {countryCode}
-          </p>
         </div>
         <Button
           onClick={(event) => {
@@ -670,16 +966,30 @@ export default function CountryIssueRightPanel({
           }}
           variant="ghost"
           size="icon-sm"
-          className="relative z-10 rounded-full border border-indigo-200/30 bg-card/55 text-muted-foreground hover:bg-card/75 hover:text-foreground"
+          className="relative z-10 rounded-full border border-indigo-200/30 bg-card/55 text-muted-foreground transition-colors hover:bg-card/75 hover:text-foreground"
           aria-label="상세 패널 닫기"
         >
           <X className="h-4 w-4" />
         </Button>
       </div>
 
-      <p className="text-accent mb-4 text-xs uppercase tracking-[0.18em]">
-        {issueModeSectionTitle}
-      </p>
+      {selectedSubIssue ? (
+        <div className="mb-4 flex min-w-0 items-center gap-2 text-xs leading-5">
+          <span className="min-w-0 truncate font-semibold text-foreground">
+            {selectedIssueDisplayTitle}
+          </span>
+          <span className="shrink-0 text-muted-foreground/45">-</span>
+          <span className="shrink-0 font-medium text-muted-foreground">
+            서브이슈
+          </span>
+        </div>
+      ) : (
+        <div className="mb-4 flex items-center text-xs leading-5">
+          <span className="inline-flex h-6 shrink-0 items-center rounded-full border border-cyan-200/25 bg-cyan-300/10 px-2.5 text-[11px] font-bold tracking-[0.08em] text-cyan-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+            {issueModeRankLabel}
+          </span>
+        </div>
+      )}
 
       {isArticleListOpen ? (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -697,7 +1007,7 @@ export default function CountryIssueRightPanel({
               onClick={() => setIsArticleListOpen(false)}
               variant="ghost"
               size="sm"
-              className="shrink-0 border border-indigo-200/25 bg-card/45 text-muted-foreground shadow-none hover:bg-card/70 hover:text-foreground"
+              className={`shrink-0 ${actionButtonClassName}`}
             >
               <ArrowLeft className="h-4 w-4" />
               분석으로
@@ -725,7 +1035,7 @@ export default function CountryIssueRightPanel({
                 ))}
               </div>
             ) : (
-              <div className="rounded-[1.15rem] border border-dashed border-indigo-200/30 px-4 py-8 text-center">
+              <div className={`${stateBoxClassName} py-8 text-center`}>
                 <div className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
                   <Loader2 className="h-4 w-4 animate-spin" />
                   <span>요약에 사용된 기사를 정리하고 있습니다.</span>
@@ -750,7 +1060,7 @@ export default function CountryIssueRightPanel({
               onClick={() => setIsRelatedVideoListOpen(false)}
               variant="ghost"
               size="sm"
-              className="shrink-0 border border-indigo-200/25 bg-card/45 text-muted-foreground shadow-none hover:bg-card/70 hover:text-foreground"
+              className={`shrink-0 ${actionButtonClassName}`}
             >
               <ArrowLeft className="h-4 w-4" />
               분석으로
@@ -761,14 +1071,14 @@ export default function CountryIssueRightPanel({
             className="themed-scrollbar min-h-0 flex-1 overflow-y-auto pb-10 pr-1"
           >
             {relatedVideoState.status === "loading" ? (
-              <div className="flex min-h-60 items-center justify-center rounded-[1.15rem] border border-dashed border-indigo-200/30">
+              <div className={`${stateBoxClassName} flex min-h-60 items-center justify-center`}>
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Loader2 className="h-4 w-4 animate-spin" />
                   관련 영상을 찾고 있습니다.
                 </div>
               </div>
             ) : relatedVideoState.status === "error" ? (
-              <div className="rounded-[1.15rem] border border-dashed border-rose-300/35 px-4 py-8 text-center">
+              <div className="rounded-xl border border-rose-300/35 bg-background/15 px-4 py-8 text-center">
                 <p className="text-sm font-medium text-foreground">
                   관련 영상을 불러오지 못했습니다.
                 </p>
@@ -777,7 +1087,7 @@ export default function CountryIssueRightPanel({
                 </p>
               </div>
             ) : relatedVideoState.status === "empty" ? (
-              <div className="rounded-[1.15rem] border border-dashed border-indigo-200/30 px-4 py-8 text-center">
+              <div className={`${stateBoxClassName} py-8 text-center`}>
                 <p className="text-sm font-medium text-foreground">
                   표시할 관련 영상이 없습니다.
                 </p>
@@ -810,7 +1120,7 @@ export default function CountryIssueRightPanel({
                           href={selectedVideo.url}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-white/10 bg-white/[0.06] px-2 py-1 text-xs font-semibold text-white/78 transition hover:bg-white/10 hover:text-white"
+                          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/10 bg-white/[0.06] px-2.5 py-1 text-xs font-semibold text-white/78 transition-colors hover:bg-white/10 hover:text-white"
                         >
                           <ExternalLink className="h-3.5 w-3.5" />
                           YouTube
@@ -877,7 +1187,7 @@ export default function CountryIssueRightPanel({
           </div>
         </div>
       ) : !selectedIssue ? (
-        <div className="text-muted-foreground rounded-[1.15rem] border border-dashed border-indigo-200/30 px-4 py-4 text-sm leading-relaxed">
+        <div className={`${stateBoxClassName} text-sm leading-relaxed text-muted-foreground`}>
           <p className="font-semibold text-foreground">
             {getIssueFeedStatusTitle(issueFeedStatus)}
           </p>
@@ -892,10 +1202,10 @@ export default function CountryIssueRightPanel({
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <div className={panelSectionClassName}>
             <p className={sectionLabelClassName}>1. 이슈 설명 요약</p>
-            <h4 className="mt-1.5 text-base font-semibold text-foreground">
+            <h4 className="mt-2 text-lg font-semibold leading-7 text-foreground">
               {selectedSubIssue ? selectedSubIssue.title : selectedIssue.title}
             </h4>
-            <div className="mt-3 space-y-3">
+            <div className="mt-4 space-y-4">
               <div className="flex flex-wrap items-center gap-2">
                 <span
                   className={getSummaryBadgeClassName(selectedSummaryStatus)}
@@ -911,31 +1221,13 @@ export default function CountryIssueRightPanel({
 
               {summaryViewState === "display" ? (
                 <>
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2 text-xs font-semibold text-cyan-100/85">
-                      <Newspaper className="h-3.5 w-3.5" />
-                      핵심 요약
-                    </div>
-                    <div className="space-y-2">
-                      {summarySentences.map((sentence, index) => (
-                        <div
-                          key={`${sentence}:${index}`}
-                          className="flex gap-3 rounded-xl border border-indigo-200/15 bg-background/18 px-3 py-2.5"
-                        >
-                          <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-cyan-100/25 bg-cyan-300/10 text-[11px] font-semibold text-cyan-100">
-                            {index + 1}
-                          </span>
-                          <p className="text-sm leading-6 text-muted-foreground">
-                            {renderHighlightedText(
-                              sentence,
-                              summaryKeywordBadges,
-                            )}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-                    {summaryPreview.hasMore ? (
-                      <div className="flex justify-end">
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-cyan-100/85">
+                        <Newspaper className="h-3.5 w-3.5" />
+                        {isSummaryDetailOpen ? "전체 요약" : "핵심 요약"}
+                      </div>
+                      {summaryPreview.hasMore ? (
                         <Button
                           type="button"
                           variant="outline"
@@ -944,38 +1236,105 @@ export default function CountryIssueRightPanel({
                           onClick={() =>
                             setIsSummaryDetailOpen((isOpen) => !isOpen)
                           }
-                          className="border-cyan-100/20 bg-cyan-300/10 text-xs font-semibold text-cyan-50 shadow-none hover:bg-cyan-300/20 hover:text-cyan-50"
+                          className="border-cyan-100/20 bg-cyan-300/10 text-xs font-semibold text-cyan-50 shadow-none transition-colors hover:bg-cyan-300/20 hover:text-cyan-50"
                         >
                           <FileText className="h-3.5 w-3.5" />
                           {isSummaryDetailOpen
-                            ? "간단히 보기"
+                            ? "핵심 요약으로"
                             : "이슈 상세보기"}
                         </Button>
-                      </div>
-                    ) : null}
-                    {isSummaryDetailOpen ? (
-                      <div className="rounded-xl border border-indigo-200/15 bg-background/16 px-3 py-3">
-                        <div className="flex items-center gap-2 text-xs font-semibold text-indigo-100/85">
-                          <FileText className="h-3.5 w-3.5" />
-                          전체 요약
+                      ) : null}
+                    </div>
+                    <div className={flipSceneClassName}>
+                      <div
+                        className={summaryFlipHeightClassName}
+                        style={
+                          summaryCardHeight
+                            ? { height: summaryCardHeight }
+                            : undefined
+                        }
+                      >
+                        <div
+                          className={`${summaryFlipCardBaseClassName} ${
+                            isSummaryDetailOpen
+                              ? "[transform:rotateY(180deg)]"
+                              : ""
+                          }`}
+                        >
+                          <div
+                            ref={summaryFrontFaceRef}
+                            onClick={handleSummaryCardClick}
+                            onPointerCancel={() => {
+                              summaryCardPointerRef.current = null;
+                            }}
+                            onPointerDown={handleSummaryCardPointerDown}
+                            onPointerMove={handleSummaryCardPointerMove}
+                            className={`${summaryFlipFaceClassName} ${
+                              isSummaryDetailOpen ? "pointer-events-none" : ""
+                            } ${
+                              summaryPreview.hasMore ? "cursor-pointer" : ""
+                            }`}
+                          >
+                            <div className="space-y-2">
+                              {summarySentences.map((sentence, index) => (
+                                <div
+                                  key={`${sentence}:${index}`}
+                                  className="flex gap-3"
+                                >
+                                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-cyan-100/25 bg-cyan-300/10 text-[11px] font-semibold text-cyan-100">
+                                    {index + 1}
+                                  </span>
+                                  <p className="text-sm leading-6 text-muted-foreground">
+                                    {renderHighlightedText(
+                                      sentence,
+                                      summaryKeywordBadges,
+                                      summaryHighlightOffsets[index] ?? 0,
+                                    )}
+                                  </p>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                          <div
+                            ref={summaryBackFaceRef}
+                            onClick={handleSummaryCardClick}
+                            onPointerCancel={() => {
+                              summaryCardPointerRef.current = null;
+                            }}
+                            onPointerDown={handleSummaryCardPointerDown}
+                            onPointerMove={handleSummaryCardPointerMove}
+                            className={`${summaryFlipBackFaceClassName} ${
+                              isSummaryDetailOpen
+                                ? ""
+                                : "pointer-events-none"
+                            } ${
+                              summaryPreview.hasMore ? "cursor-pointer" : ""
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 text-xs font-semibold text-indigo-100/85">
+                              <FileText className="h-3.5 w-3.5" />
+                              상세 요약
+                            </div>
+                            <div className="themed-scrollbar mt-2 max-h-72 space-y-2 overflow-y-auto pr-1">
+                              {summaryPreview.fullSentences.map(
+                                (sentence, index) => (
+                                  <p
+                                    key={`full:${sentence}:${index}`}
+                                    className="text-sm leading-6 text-muted-foreground"
+                                  >
+                                    {renderHighlightedText(
+                                      sentence,
+                                      summaryKeywordBadges,
+                                      fullSummaryHighlightOffsets[index] ?? 0,
+                                    )}
+                                  </p>
+                                ),
+                              )}
+                            </div>
+                          </div>
                         </div>
-                        <div className="mt-2 space-y-2">
-                          {summaryPreview.fullSentences.map(
-                            (sentence, index) => (
-                              <p
-                                key={`full:${sentence}:${index}`}
-                                className="text-sm leading-6 text-muted-foreground"
-                              >
-                                {renderHighlightedText(
-                                  sentence,
-                                  summaryKeywordBadges,
-                                )}
-                              </p>
-                            ),
-                          )}
-                        </div>
                       </div>
-                    ) : null}
+                    </div>
                   </div>
 
                   {summaryKeywordBadges.length > 0 ? (
@@ -998,7 +1357,7 @@ export default function CountryIssueRightPanel({
                   ) : null}
                 </>
               ) : (
-                <div className="rounded-xl border border-dashed border-indigo-200/25 bg-background/15 px-3 py-4">
+                <div className={stateBoxClassName}>
                   <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
                     {summaryViewState === "loading" ? (
                       <Loader2 className="h-4 w-4 animate-spin text-cyan-100" />
@@ -1011,12 +1370,12 @@ export default function CountryIssueRightPanel({
                 </div>
               )}
             </div>
-            <div className="mt-3 flex justify-end gap-2">
+            <div className="mt-4 flex justify-end gap-2">
               <Button
                 onClick={handleRelatedVideoOpen}
                 variant="outline"
                 size="sm"
-                className="border-border/80 bg-background/20 text-foreground shadow-none hover:bg-background/35 hover:text-foreground"
+                className={actionButtonClassName}
               >
                 <PlayCircle className="h-4 w-4" />
                 관련영상 보기
@@ -1030,22 +1389,123 @@ export default function CountryIssueRightPanel({
                 }}
                 variant="outline"
                 size="sm"
-                className="border-border/80 bg-background/20 text-foreground shadow-none hover:bg-background/35 hover:text-foreground"
+                className={actionButtonClassName}
               >
                 기사목록 보기
               </Button>
             </div>
           </div>
 
+          {!selectedSubIssue && (
+            <div className={panelSectionClassName}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className={sectionLabelClassName}>2. 배경지식</p>
+              </div>
+              {backgroundKnowledgeBlocks.length === 0 ? (
+                <div className={inlineLoadingBoxClassName}>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>배경지식을 정리하고 있습니다.</span>
+                </div>
+              ) : (
+                <div className="mt-3 space-y-3">
+                  {backgroundKnowledgeBlocks.map((block, index) => {
+                    const blockKey = `${block.stage ?? "none"}:${block.title ?? ""}:${index}`;
+                    const isFlipped =
+                      flippedBackgroundBlockKeys.includes(blockKey);
+                    const blockTitle =
+                      block.title ?? block.stage ?? `배경지식 ${index + 1}`;
+                    const stageLabel =
+                      block.stage?.replace("현재 상황", "현재상황") ??
+                      `요약 ${index + 1}`;
+
+                    return (
+                      <div
+                        key={blockKey}
+                        className={`${flipSceneClassName} transition-[min-height] duration-[650ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                          isFlipped ? "min-h-[150px]" : "min-h-[68px]"
+                        }`}
+                      >
+                        <div
+                          className={`${flipCardBaseClassName} ${
+                            isFlipped
+                              ? "min-h-[150px] [transform:rotateY(180deg)]"
+                              : "min-h-[68px]"
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFlippedBackgroundBlockKeys((keys) =>
+                                toggleStringValue(keys, blockKey),
+                              )
+                            }
+                            aria-expanded={isFlipped}
+                            tabIndex={isFlipped ? -1 : 0}
+                            className={`${flipInteractiveFaceClassName} ${
+                              isFlipped
+                                ? "pointer-events-none"
+                                : "pointer-events-auto"
+                            } group flex w-full items-center gap-3.5 pr-16 text-left transition-[background-color,box-shadow,transform] duration-300 hover:bg-background/25 hover:[transform:translateY(-2px)_rotateY(-6deg)] hover:shadow-[0_18px_38px_rgba(2,6,23,0.30)]`}
+                          >
+                            <StageBadge label={stageLabel} />
+                            <span className="min-w-0 flex-1 text-sm font-semibold text-foreground line-clamp-2">
+                              {blockTitle}
+                            </span>
+                            <FoldedCornerHint />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFlippedBackgroundBlockKeys((keys) =>
+                                toggleStringValue(keys, blockKey),
+                              )
+                            }
+                            aria-expanded={isFlipped}
+                            tabIndex={isFlipped ? 0 : -1}
+                            className={`${flipInteractiveBackFaceClassName} ${
+                              isFlipped
+                                ? "pointer-events-auto"
+                                : "pointer-events-none"
+                            } ${flipBackHoverClassName} w-full text-left`}
+                          >
+                            <div className="space-y-2">
+                              <StageBadge label={stageLabel} />
+                              <span className="block text-sm font-semibold text-foreground">
+                                {blockTitle}
+                              </span>
+                            </div>
+                            <p className="themed-scrollbar mt-2 max-h-24 overflow-y-auto pr-1 text-sm leading-relaxed text-muted-foreground">
+                              {block.body.trim() ||
+                                "상세 배경지식을 정리하고 있습니다."}
+                            </p>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className={panelSectionClassName}>
-            <p className={sectionLabelClassName}>
-              {selectedSubIssue
-                ? "2. 국가 간 연관관계"
-                : "2. 이슈와 연관 국가 뽑기"}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className={sectionLabelClassName}>
+                  {selectedSubIssue
+                    ? "2. 국가 간 연관관계"
+                    : "3. 이슈와 연관 국가"}
+                </p>
+                {relatedCountries.length > 0 ? (
+                  <span className="rounded-full border border-border/70 bg-background/25 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                    {relatedCountries.length}개
+                  </span>
+                ) : null}
+              </div>
+            </div>
             {relatedCountries.length === 0 ? (
               relatedCountryGenerationState?.status === "loading" ? (
-                <div className="mt-3 flex items-center gap-2 rounded-xl border border-indigo-200/15 bg-background/20 px-3 py-3 text-sm text-muted-foreground">
+                <div className={inlineLoadingBoxClassName}>
                   <Loader2 className="h-4 w-4 animate-spin" />
                   <span>
                     {selectedSubIssue
@@ -1060,114 +1520,172 @@ export default function CountryIssueRightPanel({
               )
             ) : (
               <div className="mt-2 space-y-2">
-                {relatedCountries.map((country) => (
-                  <div
-                    key={country.iso}
-                    className="rounded-xl bg-white/[0.02] px-3 py-2.5 backdrop-blur-xl"
-                  >
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-sm font-semibold text-foreground">
-                        {country.name} ({country.iso})
-                      </p>
-                    </div>
-                    {country.description?.trim() ? (
-                      <p className="text-muted-foreground mt-1 text-xs leading-relaxed">
-                        {country.description}
-                      </p>
-                    ) : (
-                      <div className="text-muted-foreground mt-2 flex items-center gap-2 text-xs">
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        <span>국가별 영향을 정리하고 있습니다.</span>
-                      </div>
-                    )}
-                    {country.articles && country.articles.length > 0 ? (
-                      <div className="mt-2 space-y-1.5">
-                        {country.articles.slice(0, 2).map((article) => (
-                          <a
-                            key={article.id}
-                            href={article.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="block rounded-lg border border-indigo-200/15 bg-background/20 px-2.5 py-2 text-xs transition hover:border-indigo-200/30 hover:bg-background/35"
+                {relatedCountries.map((country) => {
+                  const flagIconUrl = getCountryFlagIconUrl(country.iso);
+                  const isFlipped = flippedRelatedCountryIsoList.includes(
+                    country.iso,
+                  );
+                  const detailId = `related-country-${country.iso}`;
+                  const relatedCountryArticles = country.articles ?? [];
+                  const shouldScrollArticleList =
+                    relatedCountryArticles.length >
+                    RELATED_COUNTRY_ARTICLE_SCROLL_THRESHOLD;
+
+                  return (
+                    <div
+                      key={country.iso}
+                      className={flipSceneClassName}
+                    >
+                      <div
+                        className={`${flipCardBaseClassName} ${
+                          isFlipped
+                            ? "[transform:rotateY(180deg)]"
+                            : ""
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFlippedRelatedCountryIsoList((isoList) =>
+                              toggleStringValue(isoList, country.iso),
+                            )
+                          }
+                          aria-expanded={isFlipped}
+                          aria-controls={detailId}
+                          tabIndex={isFlipped ? -1 : 0}
+                          className={`${
+                            isFlipped
+                              ? flipInteractiveFaceClassName
+                              : flipInteractiveRelativeFaceClassName
+                          } ${
+                            isFlipped
+                              ? "pointer-events-none"
+                              : "pointer-events-auto min-h-[68px]"
+                          } group flex w-full items-center gap-2 pr-16 text-left transition-[background-color,box-shadow,transform] duration-300 hover:bg-background/25 hover:[transform:translateY(-2px)_rotateY(-6deg)] hover:shadow-[0_18px_38px_rgba(2,6,23,0.30)]`}
+                        >
+                          {flagIconUrl ? (
+                            <img
+                              alt=""
+                              aria-hidden="true"
+                              className="h-4 w-5 shrink-0 rounded-[2px] object-cover ring-1 ring-white/15"
+                              draggable={false}
+                              src={flagIconUrl}
+                              onError={(event) => {
+                                event.currentTarget.style.display = "none";
+                              }}
+                            />
+                          ) : null}
+                          <span className="min-w-0 flex-1 text-sm font-semibold text-foreground">
+                            {country.name}
+                          </span>
+                          <FoldedCornerHint />
+                        </button>
+                        <div
+                          id={detailId}
+                          onClick={(event) =>
+                            handleRelatedCountryBackClick(country.iso, event)
+                          }
+                          onPointerCancel={() => {
+                            relatedCountryBackPointerRef.current = null;
+                          }}
+                          onPointerDown={(event) =>
+                            handleRelatedCountryBackPointerDown(
+                              country.iso,
+                              event,
+                            )
+                          }
+                          onPointerMove={(event) =>
+                            handleRelatedCountryBackPointerMove(
+                              country.iso,
+                              event,
+                            )
+                          }
+                          className={`${
+                            isFlipped
+                              ? flipInteractiveRelativeBackFaceClassName
+                              : flipInteractiveBackFaceClassName
+                          } ${
+                            isFlipped
+                              ? "pointer-events-auto"
+                              : "pointer-events-none"
+                          } ${flipBackHoverClassName} group flex flex-col`}
+                        >
+                          <button
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setFlippedRelatedCountryIsoList((isoList) =>
+                                toggleStringValue(isoList, country.iso),
+                              );
+                            }}
+                            aria-expanded={isFlipped}
+                            tabIndex={isFlipped ? 0 : -1}
+                            className="flex w-full items-center gap-2 text-left"
                           >
-                            <span className="line-clamp-1 font-medium text-foreground">
-                              {article.title}
+                            {flagIconUrl ? (
+                              <img
+                                alt=""
+                                aria-hidden="true"
+                                className="h-4 w-5 shrink-0 rounded-[2px] object-cover ring-1 ring-white/15"
+                                draggable={false}
+                                src={flagIconUrl}
+                                onError={(event) => {
+                                  event.currentTarget.style.display = "none";
+                                }}
+                              />
+                            ) : null}
+                            <span className="min-w-0 flex-1 text-sm font-semibold text-foreground">
+                              {country.name}
                             </span>
-                            <span className="mt-0.5 block text-[11px] text-muted-foreground">
-                              {article.sourceName ??
-                                article.source ??
-                                "출처 미상"}
-                            </span>
-                          </a>
-                        ))}
+                          </button>
+                          {country.description?.trim() ? (
+                            <p className="text-muted-foreground mt-1 text-xs leading-relaxed">
+                              {country.description}
+                            </p>
+                          ) : (
+                            <div className="text-muted-foreground mt-2 flex items-center gap-2 text-xs">
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              <span>국가별 영향을 정리하고 있습니다.</span>
+                            </div>
+                          )}
+                          {relatedCountryArticles.length > 0 ? (
+                            <div
+                              className={`mt-3 w-full space-y-2 ${
+                                shouldScrollArticleList
+                                  ? "themed-scrollbar max-h-[430px] overflow-y-auto pr-1"
+                                  : ""
+                              }`}
+                            >
+                              {relatedCountryArticles.map((article) => (
+                                <a
+                                  key={article.id}
+                                  href={article.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  onClick={(event) => event.stopPropagation()}
+                                  tabIndex={isFlipped ? 0 : -1}
+                                  className="block min-h-[72px] w-full rounded-lg border border-indigo-200/15 bg-background/20 px-3 py-2.5 text-xs transition-colors hover:border-indigo-200/30 hover:bg-background/35"
+                                >
+                                  <span className="line-clamp-2 font-medium leading-5 text-foreground">
+                                    {article.title}
+                                  </span>
+                                  <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                                    {article.sourceName ??
+                                      article.source ??
+                                      "출처 미상"}
+                                  </span>
+                                </a>
+                              ))}
+                            </div>
+                          ) : null}
+                        </div>
                       </div>
-                    ) : null}
-                  </div>
-                ))}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
-
-          {!selectedSubIssue && (
-            <div className={panelSectionClassName}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className={sectionLabelClassName}>3. 배경지식</p>
-                {canShowBackgroundDetail ? (
-                  <Button
-                    type="button"
-                    onClick={() =>
-                      setIsBackgroundDetailOpen((isOpen) => !isOpen)
-                    }
-                    aria-expanded={isBackgroundDetailOpen}
-                    variant="outline"
-                    size="sm"
-                    className="h-8 border-border/70 bg-background/20 px-2.5 text-xs text-foreground shadow-none hover:bg-background/35 hover:text-foreground"
-                  >
-                    <FileText className="h-3.5 w-3.5" />
-                    {isBackgroundDetailOpen
-                      ? "배경지식 접기"
-                      : "배경지식 자세히 보기"}
-                  </Button>
-                ) : null}
-              </div>
-              {backgroundKnowledgeBlocks.length === 0 ? (
-                <div className="text-muted-foreground mt-3 flex items-center gap-2 rounded-xl border border-indigo-200/15 bg-background/20 px-3 py-3 text-sm">
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>배경지식을 정리하고 있습니다.</span>
-                </div>
-              ) : (
-                <div className="mt-3 space-y-3">
-                  {backgroundKnowledgeBlocks.map((block, index) => (
-                    <section
-                      key={`${block.title ?? block.body}:${index}`}
-                      className="rounded-xl border border-indigo-200/15 bg-background/14 px-3 py-3 transition"
-                    >
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-cyan-100/25 bg-cyan-300/10 text-[11px] font-semibold text-cyan-100">
-                          {index + 1}
-                        </span>
-                        <p className="min-w-0 flex-1 text-sm font-semibold text-foreground">
-                          {block.title ??
-                            block.stage ??
-                            `배경지식 ${index + 1}`}
-                        </p>
-                        {block.stage ? (
-                          <span className="rounded-full border border-border/70 bg-background/25 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                            {block.stage}
-                          </span>
-                        ) : null}
-                      </div>
-                      {isBackgroundDetailOpen && block.body ? (
-                        <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
-                          {block.body}
-                        </p>
-                      ) : null}
-                    </section>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
 
           <div className={panelSectionClassName}>
             <p className={sectionLabelClassName}>
@@ -1175,7 +1693,7 @@ export default function CountryIssueRightPanel({
             </p>
             {personalizedSummaryState.status === "ready" &&
             displayedPersonalizedImpact ? (
-              <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
+              <p className="text-muted-foreground mt-3 text-sm leading-relaxed">
                 {displayedPersonalizedImpact}
               </p>
             ) : personalizedSummaryState.status === "login-required" ? (
@@ -1207,7 +1725,7 @@ export default function CountryIssueRightPanel({
                 </div>
               </div>
             ) : personalizedSummaryState.status === "fallback" ? null : (
-              <div className="text-muted-foreground mt-3 flex items-center gap-2 text-sm">
+              <div className={inlineLoadingBoxClassName}>
                 <Loader2 className="h-4 w-4 animate-spin" />
                 <span>맞춤 요약을 정리하고 있습니다.</span>
               </div>

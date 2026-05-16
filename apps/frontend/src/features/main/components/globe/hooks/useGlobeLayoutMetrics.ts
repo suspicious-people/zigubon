@@ -32,7 +32,7 @@ export function useGlobeLayoutMetrics({
       ? 0
       : Math.round((globeCanvasWidth - viewportWidth) / 2);
     const issueGlobeShiftPx = Math.round(viewportWidth * 0.6);
-    const subIssueGlobeShiftPx = Math.round(viewportWidth * 0.74);
+    const subIssueGlobeShiftPx = Math.round(viewportWidth * 0.888);
     const totalGlobeShiftPx = shouldReserveSubIssueLane
       ? subIssueGlobeShiftPx
       : shouldReserveIssueLane

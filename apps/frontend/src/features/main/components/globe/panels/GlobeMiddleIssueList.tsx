@@ -89,6 +89,9 @@ export function GlobeMiddleIssueList({
     [activeIssueId, displayIssues, issues],
   );
   const shouldShowSubIssueList = Boolean(selectedSubIssueId && activeIssue);
+  const subIssueListRightCss = `calc(${rightPanelWidthCss} - 24px)`;
+  const subIssueListWidthCss =
+    `min(456px, calc(100vw - ${subIssueListRightCss} - 32px))`;
 
   const requestCenterFloatingSubIssue = useCallback((subIssueId: string) => {
     const container = floatingListRef.current;
@@ -243,7 +246,7 @@ export function GlobeMiddleIssueList({
                     requestCenterFloatingSubIssue(subIssue.id);
                     onSubIssueSelect(subIssue.id);
                   }}
-                  className={`group relative flex w-full items-center gap-4 px-1 py-1 text-left transition-all duration-200 ${
+                  className={`group relative flex w-full items-center gap-3 px-1 py-1 text-left transition-all duration-200 ${
                     isActive ? "z-10" : "hover:z-10"
                   }`}
                   style={{
@@ -252,7 +255,7 @@ export function GlobeMiddleIssueList({
                   }}
                 >
                   <span
-                    className={`h-px w-12 shrink-0 bg-gradient-to-r from-transparent transition-opacity ${
+                    className={`h-px w-8 shrink-0 bg-gradient-to-r from-transparent transition-opacity ${
                       isActive
                         ? "via-cyan-100/90 to-cyan-100/10 opacity-100"
                         : "via-cyan-100/35 to-cyan-100/5 opacity-70 group-hover:opacity-100"
@@ -268,7 +271,7 @@ export function GlobeMiddleIssueList({
                     {subIssue.title}
                   </span>
                   <span
-                    className={`h-px w-5 shrink-0 bg-gradient-to-r from-cyan-100/5 to-transparent transition-opacity ${
+                    className={`h-px w-4 shrink-0 bg-gradient-to-r from-cyan-100/5 to-transparent transition-opacity ${
                       isActive
                         ? "opacity-90"
                         : "opacity-35 group-hover:opacity-70"
@@ -286,12 +289,13 @@ export function GlobeMiddleIssueList({
   return (
     <div
       className={`absolute top-1/2 -translate-y-1/2 z-30 p-6 lg:flex flex-col gap-6 pointer-events-none ${
-        shouldShowSubIssueList ? "w-[min(380px,calc(100vw-2rem))]" : "w-[320px]"
+        shouldShowSubIssueList ? "" : "w-[320px]"
       }`}
       style={{
         right: shouldShowSubIssueList
-          ? `calc(${rightPanelWidthCss} - 24px)`
+          ? subIssueListRightCss
           : rightPanelWidthCss,
+        width: shouldShowSubIssueList ? subIssueListWidthCss : undefined,
       }}
     >
       <div
