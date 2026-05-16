@@ -5,8 +5,17 @@ import java.util.List;
 public record AiPersonalizedIssueSummaryRequest(
   IssuePayload issue,
   UserProfilePayload user_profile,
+  PersonaPayload persona,
   GenerationPayload generation
 ) {
+  public AiPersonalizedIssueSummaryRequest(
+    IssuePayload issue,
+    UserProfilePayload user_profile,
+    GenerationPayload generation
+  ) {
+    this(issue, user_profile, null, generation);
+  }
+
   public AiPersonalizedIssueSummaryRequest {
     generation =
       generation == null
@@ -27,6 +36,28 @@ public record AiPersonalizedIssueSummaryRequest(
       title_ko = normalize(title_ko);
       summary_ko = normalizeOrDefault(summary_ko, "");
       background_ko = normalizeOrDefault(background_ko, "");
+    }
+  }
+
+  public record PersonaPayload(
+    String persona_id,
+    String name,
+    String perspective_type,
+    String explanation_level,
+    UserProfilePayload person_profile,
+    CompanyProfilePayload company_profile
+  ) {
+    public PersonaPayload {
+      persona_id = normalize(persona_id);
+      name = normalize(name);
+      perspective_type = normalizeOrDefault(perspective_type, "PERSON");
+      explanation_level = normalizeOrDefault(explanation_level, "GENERAL");
+    }
+  }
+
+  public record CompanyProfilePayload(String company_context) {
+    public CompanyProfilePayload {
+      company_context = normalize(company_context);
     }
   }
 

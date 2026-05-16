@@ -1488,11 +1488,11 @@ public class AiGatewayService {
       payload.issue().issue_id().isBlank() ||
       payload.issue().title_ko() == null ||
       payload.issue().title_ko().isBlank() ||
-      payload.user_profile() == null
+      (payload.user_profile() == null && payload.persona() == null)
     ) {
       throw new BusinessException(
         AiErrorCode.AI_BAD_REQUEST,
-        "issue, title_ko, and user_profile are required."
+        "issue, title_ko, and persona are required."
       );
     }
 

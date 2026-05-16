@@ -106,6 +106,7 @@ public class IssueSummaryController {
     @RequestHeader(value = "Authorization", required = false) String authorization,
     @RequestHeader(value = "x-request-id", required = false) String requestId,
     @RequestHeader(value = "x-chatbot-trace-id", required = false) String traceId,
+    @org.springframework.web.bind.annotation.RequestParam(value = "personaId", required = false) String personaId,
     HttpServletRequest request
   ) {
     JwtTokenProvider.JwtPrincipal principal = aiRequestPrincipalResolver
@@ -119,12 +120,13 @@ public class IssueSummaryController {
       );
 
     return ApiResponse.success(
-      personalizedIssueSummaryService.getOrCreatePersonalizedSummary(
-        issueId,
-        UUID.fromString(principal.userId()),
-        requestId,
-        traceId
-      )
+        personalizedIssueSummaryService.getOrCreatePersonalizedSummary(
+          issueId,
+          UUID.fromString(principal.userId()),
+          personaId,
+          requestId,
+          traceId
+        )
     );
   }
 

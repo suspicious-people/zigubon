@@ -6,8 +6,16 @@ import java.util.List;
 
 public record PersonalizedIssueRecommendationResponse(
   OffsetDateTime generatedAt,
+  PersonaSummaryResponse persona,
   List<PersonalizedIssueRecommendationItemResponse> issues
 ) {
+  public record PersonaSummaryResponse(
+    String id,
+    String name,
+    String perspectiveType,
+    boolean isDefault
+  ) {}
+
   public record PersonalizedIssueRecommendationItemResponse(
     String issueId,
     String pipelineRunId,

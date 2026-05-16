@@ -11,8 +11,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import zigubon.backend.domain.issue.dto.response.PersonalizedIssueRecommendationResponse;
 import zigubon.backend.domain.issue.dto.response.PersonalizedIssueRecommendationResponse.PersonalizedIssueRecommendationItemResponse;
+import zigubon.backend.domain.issue.dto.response.PersonalizedIssueRecommendationResponse.PersonaSummaryResponse;
 import zigubon.backend.domain.issue.repository.PersonalizedIssueRecommendationRepository;
 import zigubon.backend.domain.issue.repository.PersonalizedIssueRecommendationRepository.RecommendedIssueRow;
+import zigubon.backend.domain.persona.service.PersonaService;
 
 @Service
 public class PersonalizedIssueRecommendationService {
@@ -26,25 +28,33 @@ public class PersonalizedIssueRecommendationService {
   private static final String GENERIC_CATEGORY = "일반";
 
   private final PersonalizedIssueRecommendationRepository repository;
+  private final PersonaService personaService;
   private final String issueSummaryPromptVersion;
 
   public PersonalizedIssueRecommendationService(
     PersonalizedIssueRecommendationRepository repository,
+    PersonaService personaService,
     @Value("${app.issue-summary.prompt-version:news-summary-v10}") String issueSummaryPromptVersion
   ) {
     this.repository = repository;
+    this.personaService = personaService;
     this.issueSummaryPromptVersion = issueSummaryPromptVersion;
   }
 
   @Transactional(readOnly = true)
   public PersonalizedIssueRecommendationResponse getRecommendations(
     UUID userId,
-    Integer limit
+    Integer limit,
+    String personaId
   ) {
     int normalizedLimit = normalizeLimit(limit);
     OffsetDateTime generatedAt = OffsetDateTime.now(RESPONSE_ZONE);
+    UUID resolvedPersonaId = personaService.resolvePersonaId(userId, personaId);
+    zigubon.backend.domain.persona.dto.response.PersonaResponse.PersonaSummaryResponse persona =
+      personaService.getPersonaSummary(userId, resolvedPersonaId);
     List<RecommendedIssueRow> rows = repository.findPersonalizedRootIssues(
       userId,
+      resolvedPersonaId,
       normalizedLimit,
       issueSummaryPromptVersion,
       generatedAt,
@@ -53,6 +63,12 @@ public class PersonalizedIssueRecommendationService {
 
     return new PersonalizedIssueRecommendationResponse(
       generatedAt,
+      new PersonaSummaryResponse(
+        persona.id(),
+        persona.name(),
+        persona.perspectiveType(),
+        persona.isDefault()
+      ),
       rows.stream().map(this::toResponse).toList()
     );
   }

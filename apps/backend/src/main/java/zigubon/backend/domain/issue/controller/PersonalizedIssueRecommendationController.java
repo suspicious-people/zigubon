@@ -37,6 +37,7 @@ public class PersonalizedIssueRecommendationController {
   public ApiResponse<PersonalizedIssueRecommendationResponse> getRecommendations(
     @RequestHeader(value = "Authorization", required = false) String authorization,
     @RequestParam(value = "limit", required = false) Integer limit,
+    @RequestParam(value = "personaId", required = false) String personaId,
     HttpServletRequest request
   ) {
     JwtTokenProvider.JwtPrincipal principal = aiRequestPrincipalResolver
@@ -52,7 +53,8 @@ public class PersonalizedIssueRecommendationController {
     return ApiResponse.success(
       recommendationService.getRecommendations(
         UUID.fromString(principal.userId()),
-        limit
+        limit,
+        personaId
       )
     );
   }

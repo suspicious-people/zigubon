@@ -46,6 +46,35 @@ public class PersonalizedIssueSummaryRepository {
       .findFirst();
   }
 
+  public Optional<String> findPersonaContent(
+    UUID personaId,
+    UUID issueId,
+    String personaSnapshotHash,
+    String promptVersion
+  ) {
+    String sql = """
+      SELECT content
+      FROM persona_issue_summaries
+      WHERE persona_id = :personaId
+        AND issue_id = :issueId
+        AND persona_snapshot_hash = :personaSnapshotHash
+        AND prompt_version = :promptVersion
+      """;
+
+    return jdbcTemplate
+      .query(
+        sql,
+        new MapSqlParameterSource()
+          .addValue("personaId", personaId)
+          .addValue(PARAM_ISSUE_ID, issueId)
+          .addValue("personaSnapshotHash", personaSnapshotHash)
+          .addValue("promptVersion", promptVersion),
+        (rs, rowNum) -> rs.getString("content")
+      )
+      .stream()
+      .findFirst();
+  }
+
   public Optional<IssueSummaryContextRow> findIssueSummaryContext(UUID issueId) {
     String sql = """
       SELECT
@@ -113,6 +142,54 @@ public class PersonalizedIssueSummaryRepository {
         .addValue("onboardingHash", onboardingHash)
         .addValue("content", content)
         .addValue("promptVersion", promptVersion)
+    );
+  }
+
+  public void upsertPersonaContent(
+    UUID personaId,
+    UUID issueId,
+    String personaSnapshotHash,
+    String content,
+    String promptVersion,
+    String model
+  ) {
+    String sql = """
+      INSERT INTO persona_issue_summaries (
+        persona_id,
+        issue_id,
+        persona_snapshot_hash,
+        content,
+        prompt_version,
+        model,
+        created_at,
+        updated_at
+      )
+      VALUES (
+        :personaId,
+        :issueId,
+        :personaSnapshotHash,
+        :content,
+        :promptVersion,
+        :model,
+        NOW(),
+        NOW()
+      )
+      ON CONFLICT (persona_id, issue_id, persona_snapshot_hash, prompt_version) DO UPDATE
+      SET
+        content = EXCLUDED.content,
+        model = EXCLUDED.model,
+        updated_at = NOW()
+      """;
+
+    jdbcTemplate.update(
+      sql,
+      new MapSqlParameterSource()
+        .addValue("personaId", personaId)
+        .addValue(PARAM_ISSUE_ID, issueId)
+        .addValue("personaSnapshotHash", personaSnapshotHash)
+        .addValue("content", content)
+        .addValue("promptVersion", promptVersion)
+        .addValue("model", model)
     );
   }
 

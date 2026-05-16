@@ -13,18 +13,23 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest;
+import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest.CompanyProfilePayload;
 import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest.GenerationPayload;
 import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest.IssuePayload;
+import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest.PersonaPayload;
 import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest.SelectedOptionPayload;
 import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest.UserProfilePayload;
 import zigubon.backend.domain.ai.dto.response.AiPersonalizedIssueSummaryResponse;
 import zigubon.backend.domain.ai.service.AiGatewayService;
 import zigubon.backend.domain.auth.dto.response.OnboardingResponse;
+import zigubon.backend.domain.auth.dto.response.OnboardingResponse.JobCategoriesResponse;
 import zigubon.backend.domain.auth.dto.response.OnboardingResponse.SelectedOptionResponse;
-import zigubon.backend.domain.auth.service.OnboardingService;
+import zigubon.backend.domain.auth.dto.response.OnboardingResponse.UserProfileResponse;
 import zigubon.backend.domain.issue.dto.response.PersonalizedIssueSummaryResponse;
 import zigubon.backend.domain.issue.repository.PersonalizedIssueSummaryRepository;
 import zigubon.backend.domain.issue.repository.PersonalizedIssueSummaryRepository.IssueSummaryContextRow;
+import zigubon.backend.domain.persona.dto.response.PersonaResponse;
+import zigubon.backend.domain.persona.service.PersonaService;
 import zigubon.backend.global.exception.BusinessException;
 
 @Slf4j
@@ -49,16 +54,19 @@ public class PersonalizedIssueSummaryService {
     Map.entry("OTHER", "기타")
   );
 
-  private final OnboardingService onboardingService;
+  private static final String PERSON = "PERSON";
+  private static final String COMPANY = "COMPANY";
+
+  private final PersonaService personaService;
   private final PersonalizedIssueSummaryRepository repository;
   private final AiGatewayService aiGatewayService;
 
   public PersonalizedIssueSummaryService(
-    OnboardingService onboardingService,
+    PersonaService personaService,
     PersonalizedIssueSummaryRepository repository,
     AiGatewayService aiGatewayService
   ) {
-    this.onboardingService = onboardingService;
+    this.personaService = personaService;
     this.repository = repository;
     this.aiGatewayService = aiGatewayService;
   }
@@ -70,11 +78,37 @@ public class PersonalizedIssueSummaryService {
     String requestId,
     String traceId
   ) {
-    OnboardingResponse onboarding = onboardingService.getUserOnboarding(userId);
-    String onboardingHash = calculateOnboardingHash(onboarding);
+    return getOrCreatePersonalizedSummary(
+      issueId,
+      userId,
+      null,
+      requestId,
+      traceId
+    );
+  }
+
+  @Transactional
+  public PersonalizedIssueSummaryResponse getOrCreatePersonalizedSummary(
+    UUID issueId,
+    UUID userId,
+    String personaId,
+    String requestId,
+    String traceId
+  ) {
+    UUID resolvedPersonaId = personaService.resolvePersonaId(userId, personaId);
+    PersonaResponse persona = personaService.getPersona(userId, resolvedPersonaId);
+    String personaSnapshotHash = personaService.buildPersonaSnapshotHash(
+      userId,
+      resolvedPersonaId
+    );
 
     return repository
-      .findContent(issueId, onboardingHash, PROMPT_VERSION)
+      .findPersonaContent(
+        resolvedPersonaId,
+        issueId,
+        personaSnapshotHash,
+        PROMPT_VERSION
+      )
       .map(content ->
         new PersonalizedIssueSummaryResponse(
           issueId.toString(),
@@ -87,8 +121,8 @@ public class PersonalizedIssueSummaryService {
         createAndCachePersonalizedSummary(
           issueId,
           userId,
-          onboarding,
-          onboardingHash,
+          persona,
+          personaSnapshotHash,
           requestId,
           traceId
         )
@@ -98,8 +132,8 @@ public class PersonalizedIssueSummaryService {
   private PersonalizedIssueSummaryResponse createAndCachePersonalizedSummary(
     UUID issueId,
     UUID userId,
-    OnboardingResponse onboarding,
-    String onboardingHash,
+    PersonaResponse persona,
+    String personaSnapshotHash,
     String requestId,
     String traceId
   ) {
@@ -111,22 +145,25 @@ public class PersonalizedIssueSummaryService {
 
     GeneratedPersonalizedContent generatedContent = generatePersonalizedContent(
       issue,
-      onboarding,
+      persona,
       requestId,
       traceId,
       userId.toString()
     );
     if (generatedContent.cacheable()) {
-      repository.upsertContent(
+      repository.upsertPersonaContent(
+        UUID.fromString(persona.id()),
         issueId,
-        onboardingHash,
+        personaSnapshotHash,
         generatedContent.content(),
-        PROMPT_VERSION
+        PROMPT_VERSION,
+        generatedContent.model()
       );
     } else {
       log.info(
-        "[personalized-summary] fallback_response_not_cached issueId={} promptVersion={}",
+        "[personalized-summary] fallback_response_not_cached issueId={} personaId={} promptVersion={}",
         issueId,
+        persona.id(),
         PROMPT_VERSION
       );
     }
@@ -141,14 +178,14 @@ public class PersonalizedIssueSummaryService {
 
   private GeneratedPersonalizedContent generatePersonalizedContent(
     IssueSummaryContextRow issue,
-    OnboardingResponse onboarding,
+    PersonaResponse persona,
     String requestId,
     String traceId,
     String userId
   ) {
     try {
       AiPersonalizedIssueSummaryResponse response = aiGatewayService.generatePersonalizedIssueSummary(
-        buildAiRequest(issue, onboarding),
+        buildAiRequest(issue, persona),
         requestId,
         traceId,
         userId
@@ -161,7 +198,11 @@ public class PersonalizedIssueSummaryService {
         value(response.model()).isBlank() ? "-" : response.model(),
         response.warnings() == null ? "-" : String.join(",", response.warnings())
       );
-      return new GeneratedPersonalizedContent(response.content().trim(), true);
+      return new GeneratedPersonalizedContent(
+        response.content().trim(),
+        true,
+        value(response.model()).isBlank() ? null : response.model()
+      );
     } catch (BusinessException exception) {
       log.warn(
         "[personalized-summary] ai_generation_failed_fallback issueId={} errorCode={} message={}",
@@ -170,16 +211,28 @@ public class PersonalizedIssueSummaryService {
         exception.getMessage()
       );
       return new GeneratedPersonalizedContent(
-        buildPersonalizedContent(issue, onboarding),
-        false
+        buildPersonalizedContent(issue, persona),
+        false,
+        null
       );
     }
   }
 
   private AiPersonalizedIssueSummaryRequest buildAiRequest(
     IssueSummaryContextRow issue,
-    OnboardingResponse onboarding
+    PersonaResponse persona
   ) {
+    UserProfilePayload personProfile = PERSON.equals(persona.perspectiveType())
+      ? buildUserProfilePayload(persona)
+      : null;
+    CompanyProfilePayload companyProfile = COMPANY.equals(persona.perspectiveType())
+      ? new CompanyProfilePayload(
+        persona.companyProfile() == null
+          ? null
+          : persona.companyProfile().companyContext()
+      )
+      : null;
+
     return new AiPersonalizedIssueSummaryRequest(
       new IssuePayload(
         issue.issueId().toString(),
@@ -188,16 +241,14 @@ public class PersonalizedIssueSummaryService {
         value(issue.summary()),
         value(issue.background())
       ),
-      new UserProfilePayload(
-        new SelectedOptionPayload(
-          onboarding.userProfile().careerStatus(),
-          labelCareerStatus(onboarding.userProfile().careerStatus())
-        ),
-        onboarding.userProfile().explanationLevel(),
-        toAiOptions(onboarding.jobCategories().roles()),
-        toAiOptions(onboarding.jobCategories().industries()),
-        toAiOptions(onboarding.interestTopics()),
-        toAiOptions(onboarding.assetTopics())
+      personProfile,
+      new PersonaPayload(
+        persona.id(),
+        persona.name(),
+        persona.perspectiveType(),
+        persona.explanationLevel(),
+        personProfile,
+        companyProfile
       ),
       new GenerationPayload(
         "ko",
@@ -207,26 +258,34 @@ public class PersonalizedIssueSummaryService {
     );
   }
 
-  private String calculateOnboardingHash(OnboardingResponse onboarding) {
-    return sha256Hex(buildCanonicalOnboarding(onboarding));
-  }
-
-  private String buildCanonicalOnboarding(OnboardingResponse onboarding) {
-    return String.join(
-      "\n",
-      "career_status=" + value(onboarding.userProfile().careerStatus()),
-      "explanation_level=" + value(onboarding.userProfile().explanationLevel()),
-      "roles=" + canonicalCodes(onboarding.jobCategories().roles()),
-      "industries=" + canonicalCodes(onboarding.jobCategories().industries()),
-      "interest_topics=" + canonicalCodes(onboarding.interestTopics()),
-      "asset_topics=" + canonicalCodes(onboarding.assetTopics())
+  private UserProfilePayload buildUserProfilePayload(PersonaResponse persona) {
+    return new UserProfilePayload(
+      new SelectedOptionPayload(
+        persona.personProfile() == null
+          ? null
+          : persona.personProfile().careerStatus(),
+        labelCareerStatus(
+          persona.personProfile() == null
+            ? null
+            : persona.personProfile().careerStatus()
+        )
+      ),
+      persona.explanationLevel(),
+      toAiPersonaOptions(persona.jobCategories().roles()),
+      toAiPersonaOptions(persona.jobCategories().industries()),
+      toAiPersonaOptions(persona.interestTopics()),
+      toAiPersonaOptions(persona.assetTopics())
     );
   }
 
   private String buildPersonalizedContent(
     IssueSummaryContextRow issue,
-    OnboardingResponse onboarding
+    PersonaResponse persona
   ) {
+    if (COMPANY.equals(persona.perspectiveType())) {
+      return buildCompanyPersonalizedContent(issue, persona);
+    }
+    OnboardingResponse onboarding = toOnboardingResponse(persona);
     String profile = buildProfilePhrase(onboarding);
     String background = value(issue.background());
 
@@ -241,6 +300,27 @@ public class PersonalizedIssueSummaryService {
     profile +
     "라면 이 이슈를 관심 분야와 나의 역할에 어떤 신호가 되는지 점검하는 관점으로 보면 좋습니다. " +
     generalActionPhrase(onboarding, background));
+  }
+
+  private String buildCompanyPersonalizedContent(
+    IssueSummaryContextRow issue,
+    PersonaResponse persona
+  ) {
+    String name = value(persona.name()).isBlank() ? "회사 관점" : persona.name();
+    String context = persona.companyProfile() == null
+      ? ""
+      : value(persona.companyProfile().companyContext());
+    String title = value(issue.title());
+    String base = "회사 영향: " +
+      name +
+      "에서는 " +
+      (title.isBlank() ? "이 이슈" : title) +
+      "를 비용, 규제, 고객 수요, 공급망 변화와 연결해 점검하는 것이 좋습니다. ";
+    if (!context.isBlank()) {
+      return limitContent(base +
+      "회사 설명에 포함된 민감 산업과 리스크 키워드가 실제 사업 영향으로 이어지는지 확인해 보세요.");
+    }
+    return limitContent(base + "관련 부서가 확인해야 할 리스크와 기회 신호를 함께 정리해 보세요.");
   }
 
   private String easyActionPhrase(OnboardingResponse onboarding) {
@@ -354,6 +434,57 @@ public class PersonalizedIssueSummaryService {
       .toList();
   }
 
+  private List<SelectedOptionPayload> toAiPersonaOptions(
+    List<PersonaResponse.SelectedOptionResponse> options
+  ) {
+    if (options == null || options.isEmpty()) {
+      return List.of();
+    }
+
+    return options
+      .stream()
+      .map(option ->
+        new SelectedOptionPayload(
+          value(option.code()),
+          value(option.label())
+        )
+      )
+      .filter(option ->
+        option.code() != null ||
+        option.label() != null
+      )
+      .toList();
+  }
+
+  private OnboardingResponse toOnboardingResponse(PersonaResponse persona) {
+    return new OnboardingResponse(
+      new UserProfileResponse(
+        persona.personProfile() == null
+          ? null
+          : persona.personProfile().careerStatus(),
+        persona.explanationLevel()
+      ),
+      new JobCategoriesResponse(
+        toOnboardingOptions(persona.jobCategories().roles()),
+        toOnboardingOptions(persona.jobCategories().industries())
+      ),
+      toOnboardingOptions(persona.interestTopics()),
+      toOnboardingOptions(persona.assetTopics())
+    );
+  }
+
+  private List<SelectedOptionResponse> toOnboardingOptions(
+    List<PersonaResponse.SelectedOptionResponse> options
+  ) {
+    if (options == null || options.isEmpty()) {
+      return List.of();
+    }
+    return options
+      .stream()
+      .map(option -> new SelectedOptionResponse(option.code(), option.label()))
+      .toList();
+  }
+
   private boolean isEmpty(List<SelectedOptionResponse> options) {
     return options == null || options.isEmpty();
   }
@@ -430,6 +561,7 @@ public class PersonalizedIssueSummaryService {
 
   private record GeneratedPersonalizedContent(
     String content,
-    boolean cacheable
+    boolean cacheable,
+    String model
   ) {}
 }

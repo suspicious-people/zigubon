@@ -24,6 +24,7 @@ public class PersonalizedIssueRecommendationRepository {
 
   public List<RecommendedIssueRow> findPersonalizedRootIssues(
     UUID userId,
+    UUID personaId,
     int limit,
     String promptVersion,
     OffsetDateTime asOf,
@@ -109,16 +110,16 @@ public class PersonalizedIssueRecommendationRepository {
         FROM fallback_display_roots
         WHERE NOT EXISTS (SELECT 1 FROM recent_display_roots)
       ),
-      user_interest_labels AS (
+      persona_interest_labels AS (
         SELECT
-          user_interest_topics.user_id,
+          persona_interest_topics.persona_id,
           STRING_AGG(topics.name_ko, ', ' ORDER BY topics.sort_order, topics.name_ko) AS labels
-        FROM user_interest_topics
-        JOIN topics ON topics.id = user_interest_topics.topic_id
-        WHERE user_interest_topics.user_id = :userId
+        FROM persona_interest_topics
+        JOIN topics ON topics.id = persona_interest_topics.topic_id
+        WHERE persona_interest_topics.persona_id = :personaId
           AND topics.category = 'INTEREST'
           AND topics.is_active = TRUE
-        GROUP BY user_interest_topics.user_id
+        GROUP BY persona_interest_topics.persona_id
       )
       SELECT
         display_roots.id,
@@ -128,14 +129,18 @@ public class PersonalizedIssueRecommendationRepository {
         display_roots.country_code,
         display_roots.country_name,
         COALESCE(issue_category.category, '일반') AS category,
-        COALESCE(user_interest_labels.labels, '') AS interest_labels,
+        COALESCE(persona_interest_labels.labels, '') AS interest_labels,
         display_roots.hot_score,
-        CAST(1 - (display_roots.embedding <=> user_onboarding_embeddings.embedding) AS NUMERIC) AS similarity
+        CAST(1 - (display_roots.embedding <=> persona_embeddings.embedding) AS NUMERIC) AS similarity
       FROM display_roots
-      JOIN user_onboarding_embeddings
-        ON user_onboarding_embeddings.user_id = :userId
-      LEFT JOIN user_interest_labels
-        ON user_interest_labels.user_id = user_onboarding_embeddings.user_id
+      JOIN persona_embeddings
+        ON persona_embeddings.persona_id = :personaId
+      JOIN user_personas
+        ON user_personas.id = persona_embeddings.persona_id
+       AND user_personas.user_id = :userId
+       AND user_personas.is_active = TRUE
+      LEFT JOIN persona_interest_labels
+        ON persona_interest_labels.persona_id = persona_embeddings.persona_id
       LEFT JOIN issue_summaries
         ON issue_summaries.issue_id = display_roots.id
        AND issue_summaries.status = 'READY'
@@ -150,9 +155,9 @@ public class PersonalizedIssueRecommendationRepository {
       ) issue_category ON TRUE
       WHERE display_roots.country_rank <= :displayRootLimitPerCountry
         AND display_roots.embedding IS NOT NULL
-        AND CAST(1 - (display_roots.embedding <=> user_onboarding_embeddings.embedding) AS NUMERIC) >= :minimumSimilarity
+        AND CAST(1 - (display_roots.embedding <=> persona_embeddings.embedding) AS NUMERIC) >= :minimumSimilarity
       ORDER BY
-        display_roots.embedding <=> user_onboarding_embeddings.embedding,
+        display_roots.embedding <=> persona_embeddings.embedding,
         display_roots.hot_score DESC,
         display_roots.run_at DESC
       LIMIT :limit
@@ -162,6 +167,7 @@ public class PersonalizedIssueRecommendationRepository {
       sql,
       new MapSqlParameterSource()
         .addValue("userId", userId)
+        .addValue("personaId", personaId)
         .addValue("limit", limit)
         .addValue("promptVersion", promptVersion)
         .addValue("placeholderTitle", ISSUE_TITLE_PLACEHOLDER)

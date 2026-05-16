@@ -1,0 +1,261 @@
+package zigubon.backend.domain.persona.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.IntStream;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import zigubon.backend.domain.ai.dto.request.AiTextEmbeddingRequest;
+import zigubon.backend.domain.ai.dto.response.AiTextEmbeddingResponse;
+import zigubon.backend.domain.ai.service.AiGatewayService;
+import zigubon.backend.domain.persona.dto.request.PersonaRequest;
+import zigubon.backend.domain.persona.dto.request.PersonaRequest.CompanyProfileRequest;
+import zigubon.backend.domain.persona.dto.request.PersonaRequest.JobCategoriesRequest;
+import zigubon.backend.domain.persona.dto.request.PersonaRequest.PersonProfileRequest;
+import zigubon.backend.domain.persona.dto.request.PersonaRequest.SelectedOptionRequest;
+import zigubon.backend.domain.persona.dto.response.PersonaResponse;
+
+@ActiveProfiles("test")
+@SpringBootTest
+@Transactional
+class PersonaServiceTest {
+
+  @Autowired
+  private PersonaService personaService;
+
+  @Autowired
+  private NamedParameterJdbcTemplate jdbcTemplate;
+
+  @MockBean
+  private AiGatewayService aiGatewayService;
+
+  @BeforeEach
+  void setUp() {
+    when(
+      aiGatewayService.createTextEmbedding(
+        any(AiTextEmbeddingRequest.class),
+        anyString(),
+        anyString(),
+        anyString()
+      )
+    )
+      .thenReturn(
+        new AiTextEmbeddingResponse(
+          IntStream
+            .range(0, 384)
+            .mapToObj(index -> index == 0 ? 0.1 : 0.0)
+            .toList(),
+          "test-embedding-model",
+          384
+        )
+      );
+  }
+
+  @Test
+  void createsCompanyPersonaWithDisplayNameAndContextEmbedding() {
+    UUID userId = insertUser();
+    String companyContext =
+      "우리 회사는 글로벌 물류 SaaS를 운영하고 환율, 항만 파업, 클라우드 비용에 민감합니다.";
+
+    PersonaResponse response = personaService.createPersona(
+      userId,
+      new PersonaRequest(
+        "우리 회사 관점",
+        "COMPANY",
+        "GENERAL",
+        null,
+        new CompanyProfileRequest(companyContext),
+        null,
+        List.of(),
+        List.of()
+      )
+    );
+
+    assertThat(response.name()).isEqualTo("우리 회사 관점");
+    assertThat(response.perspectiveType()).isEqualTo("COMPANY");
+    assertThat(response.isDefault()).isTrue();
+    assertThat(response.companyProfile()).isNotNull();
+    assertThat(response.companyProfile().companyContext())
+      .isEqualTo(companyContext);
+    assertThat(response.companyProfile().contextHash()).hasSize(64);
+
+    String embeddingText = findPersonaEmbeddingText(
+      UUID.fromString(response.id())
+    );
+    assertThat(embeddingText)
+      .contains("페르소나 이름: 우리 회사 관점")
+      .contains("관점 유형: 회사 관점")
+      .contains(companyContext);
+  }
+
+  @Test
+  void createsPersonPersonaWithSelectedOptionsAndRejectsDuplicateName() {
+    UUID userId = insertUser();
+    String suffix = UUID
+      .randomUUID()
+      .toString()
+      .replace("-", "")
+      .toUpperCase(java.util.Locale.ROOT);
+    String roleCode = "ROLE_TEST_" + suffix;
+    String industryCode = "INDUSTRY_TEST_" + suffix;
+    String interestCode = "INTEREST_TEST_" + suffix;
+    String assetCode = "ASSET_TEST_" + suffix;
+    insertJobCategory(roleCode, "ROLE", "백엔드 개발");
+    insertJobCategory(industryCode, "INDUSTRY", "물류 SaaS");
+    insertTopic(interestCode, "INTEREST", "공급망");
+    insertTopic(assetCode, "ASSET", "달러");
+
+    PersonaRequest request = new PersonaRequest(
+      "취준생 공급망 관점",
+      "PERSON",
+      "EASY",
+      new PersonProfileRequest("20S", "JOB_SEEKER"),
+      null,
+      new JobCategoriesRequest(
+        List.of(new SelectedOptionRequest(roleCode, "백엔드 개발")),
+        List.of(new SelectedOptionRequest(industryCode, "물류 SaaS"))
+      ),
+      List.of(new SelectedOptionRequest(interestCode, "공급망")),
+      List.of(new SelectedOptionRequest(assetCode, "달러"))
+    );
+
+    PersonaResponse response = personaService.createPersona(userId, request);
+
+    assertThat(response.name()).isEqualTo("취준생 공급망 관점");
+    assertThat(response.perspectiveType()).isEqualTo("PERSON");
+    assertThat(response.explanationLevel()).isEqualTo("EASY");
+    assertThat(response.personProfile().ageGroup()).isEqualTo("20S");
+    assertThat(response.personProfile().careerStatus()).isEqualTo("JOB_SEEKER");
+    assertThat(response.jobCategories().roles())
+      .extracting(PersonaResponse.SelectedOptionResponse::code)
+      .containsExactly(roleCode);
+    assertThat(response.jobCategories().industries())
+      .extracting(PersonaResponse.SelectedOptionResponse::code)
+      .containsExactly(industryCode);
+    assertThat(response.interestTopics())
+      .extracting(PersonaResponse.SelectedOptionResponse::code)
+      .containsExactly(interestCode);
+    assertThat(response.assetTopics())
+      .extracting(PersonaResponse.SelectedOptionResponse::code)
+      .containsExactly(assetCode);
+
+    String embeddingText = findPersonaEmbeddingText(
+      UUID.fromString(response.id())
+    );
+    assertThat(embeddingText)
+      .contains("취업준비생")
+      .contains("백엔드 개발")
+      .contains("물류 SaaS")
+      .contains("공급망")
+      .contains("달러");
+
+    assertThatThrownBy(() -> personaService.createPersona(userId, request))
+      .isInstanceOf(ResponseStatusException.class)
+      .hasMessageContaining("이미 사용 중인 페르소나 표시 이름입니다.");
+  }
+
+  private UUID insertUser() {
+    return jdbcTemplate.queryForObject(
+      """
+        INSERT INTO users (
+          status,
+          user_role,
+          created_at,
+          updated_at
+        )
+        VALUES (
+          'ACTIVE',
+          'USER',
+          NOW(),
+          NOW()
+        )
+        RETURNING id
+        """,
+      Map.of(),
+      UUID.class
+    );
+  }
+
+  private void insertJobCategory(
+    String code,
+    String categoryType,
+    String nameKo
+  ) {
+    jdbcTemplate.update(
+      """
+        INSERT INTO job_categories (
+          code,
+          category_type,
+          name_ko,
+          depth,
+          sort_order,
+          is_active
+        )
+        VALUES (
+          :code,
+          :categoryType,
+          :nameKo,
+          1,
+          0,
+          TRUE
+        )
+        """,
+      new MapSqlParameterSource()
+        .addValue("code", code)
+        .addValue("categoryType", categoryType)
+        .addValue("nameKo", nameKo)
+    );
+  }
+
+  private void insertTopic(String code, String category, String nameKo) {
+    jdbcTemplate.update(
+      """
+        INSERT INTO topics (
+          code,
+          category,
+          name_ko,
+          sort_order,
+          is_active
+        )
+        VALUES (
+          :code,
+          :category,
+          :nameKo,
+          0,
+          TRUE
+        )
+        """,
+      new MapSqlParameterSource()
+        .addValue("code", code)
+        .addValue("category", category)
+        .addValue("nameKo", nameKo)
+    );
+  }
+
+  private String findPersonaEmbeddingText(UUID personaId) {
+    return jdbcTemplate.queryForObject(
+      """
+        SELECT embedding_text
+        FROM persona_embeddings
+        WHERE persona_id = :personaId
+        """,
+      Map.of("personaId", personaId),
+      String.class
+    );
+  }
+}

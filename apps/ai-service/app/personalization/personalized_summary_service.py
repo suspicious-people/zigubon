@@ -22,6 +22,7 @@ PERSONALIZED_SUMMARY_REASONING_EFFORT = "low"
 
 IssueType = Literal["ROOT", "SUB"]
 ExplanationLevel = Literal["EASY", "GENERAL"]
+PerspectiveType = Literal["PERSON", "COMPANY"]
 
 logger = logging.getLogger("ai_service.personalization.personalized_summary")
 
@@ -89,6 +90,49 @@ class PersonalizedUserProfile(BaseModel):
         return normalized or "GENERAL"
 
 
+class PersonalizedCompanyProfile(BaseModel):
+    company_context: str
+
+    @field_validator("company_context", mode="before")
+    @classmethod
+    def normalize_company_context(cls, value: str | None) -> str:
+        return str(value or "").strip()
+
+
+class PersonalizedPersona(BaseModel):
+    persona_id: str | None = None
+    name: str | None = None
+    perspective_type: PerspectiveType = "PERSON"
+    explanation_level: ExplanationLevel = "GENERAL"
+    person_profile: PersonalizedUserProfile | None = None
+    company_profile: PersonalizedCompanyProfile | None = None
+
+    @field_validator("persona_id", "name", mode="before")
+    @classmethod
+    def normalize_optional_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = str(value).strip()
+        return normalized or None
+
+    @field_validator("perspective_type", "explanation_level", mode="before")
+    @classmethod
+    def normalize_code(cls, value: str | None) -> str:
+        normalized = str(value or "").strip().upper()
+        return normalized or "PERSON"
+
+    @model_validator(mode="after")
+    def validate_profile_by_type(self) -> "PersonalizedPersona":
+        if self.perspective_type == "PERSON" and self.person_profile is None:
+            raise ValueError("persona.person_profile is required for PERSON.")
+        if self.perspective_type == "COMPANY":
+            if self.company_profile is None or not self.company_profile.company_context:
+                raise ValueError(
+                    "persona.company_profile.company_context is required for COMPANY."
+                )
+        return self
+
+
 class PersonalizedSummaryGeneration(BaseModel):
     language: str = "ko"
     prompt_version: str = PERSONALIZED_SUMMARY_PROMPT_VERSION
@@ -120,10 +164,17 @@ class PersonalizedSummaryGeneration(BaseModel):
 
 class PersonalizedSummaryRequest(BaseModel):
     issue: PersonalizedIssuePayload
-    user_profile: PersonalizedUserProfile
+    user_profile: PersonalizedUserProfile | None = None
+    persona: PersonalizedPersona | None = None
     generation: PersonalizedSummaryGeneration = Field(
         default_factory=PersonalizedSummaryGeneration
     )
+
+    @model_validator(mode="after")
+    def validate_personalization_payload(self) -> "PersonalizedSummaryRequest":
+        if self.persona is None and self.user_profile is None:
+            raise ValueError("persona or user_profile is required.")
+        return self
 
 
 class PersonalizedSummaryResponse(BaseModel):
@@ -192,9 +243,25 @@ def generate_personalized_summary_stub(
     request_payload: PersonalizedSummaryRequest,
 ) -> PersonalizedSummaryResponse:
     issue = request_payload.issue
-    user_profile = request_payload.user_profile
+    persona = _active_persona(request_payload)
     generation = request_payload.generation
 
+    if persona and persona.perspective_type == "COMPANY":
+        content = _build_company_stub_content(issue, persona)
+        warnings: list[str] = ["stub_response"]
+        if not issue.summary_ko:
+            warnings.append("summary_missing")
+        if not issue.background_ko:
+            warnings.append("background_missing")
+        return PersonalizedSummaryResponse(
+            content=_limit_text(content, generation.max_chars),
+            prompt_version=generation.prompt_version,
+            model="stub",
+            source=FALLBACK_RULE_SOURCE,
+            warnings=warnings,
+        )
+
+    user_profile = _active_user_profile(request_payload)
     profile_phrase = _build_profile_phrase(user_profile)
 
     if user_profile.explanation_level == "EASY":
@@ -221,6 +288,49 @@ def generate_personalized_summary_stub(
         model="stub",
         source=FALLBACK_RULE_SOURCE,
         warnings=warnings,
+    )
+
+
+def _active_persona(
+    request_payload: PersonalizedSummaryRequest,
+) -> PersonalizedPersona | None:
+    return request_payload.persona
+
+
+def _active_user_profile(
+    request_payload: PersonalizedSummaryRequest,
+) -> PersonalizedUserProfile:
+    if request_payload.persona and request_payload.persona.person_profile:
+        return request_payload.persona.person_profile
+    if request_payload.user_profile:
+        return request_payload.user_profile
+    raise PersonalizedSummaryServiceError("PERSON profile is missing.")
+
+
+def _build_company_stub_content(
+    issue: PersonalizedIssuePayload,
+    persona: PersonalizedPersona,
+) -> str:
+    name = persona.name or "회사 관점"
+    context = (
+        persona.company_profile.company_context
+        if persona.company_profile is not None
+        else ""
+    )
+    issue_label = issue.title_ko or "이 이슈"
+    if persona.explanation_level == "EASY":
+        return (
+            f"{name}에서는 {issue_label}를 비용, 고객, 규제 변화와 연결해 쉽게 확인해볼 만해요. "
+            "회사 설명에 나온 민감한 키워드와 실제 사업 영향이 이어지는지 살펴보세요."
+        )
+    if context:
+        return (
+            f"{name}에서는 {issue_label}를 비용 구조, 규제 변화, 고객 수요, 공급망 리스크와 함께 점검하는 것이 좋아요. "
+            "회사 설명에 포함된 민감 산업과 리스크 키워드가 실제 사업 영향으로 이어지는지 확인해 보세요."
+        )
+    return (
+        f"{name}에서는 {issue_label}를 회사의 리스크와 기회 신호로 나눠 보는 것이 좋아요. "
+        "관련 부서가 확인해야 할 비용, 규제, 고객 변화 포인트를 함께 정리해 보세요."
     )
 
 
@@ -298,7 +408,7 @@ def _build_messages(
 ) -> list[dict[str, str]]:
     system_prompt = """
 당신은 한국어 뉴스 서비스의 개인 영향 코멘트 작성자입니다.
-입력으로 제공된 이슈 제목, 요약, 배경지식, 사용자 온보딩 선택값만 근거로 사용하세요.
+입력으로 제공된 이슈 제목, 요약, 배경지식, 페르소나 정보만 근거로 사용하세요.
 입력에 없는 사실, 수치, 기사 출처, 원인, 전망, 투자 판단은 만들지 마세요.
 사용자의 이름, 이메일, userId 같은 개인정보는 입력되지 않으며 추측하지 마세요.
 
@@ -308,6 +418,9 @@ issue.summary_ko는 이미 화면에 표시된 일반 요약입니다. content�
 첫 문장을 이슈 사실, 날짜, 수치, "이번 이슈는 ..." 같은 일반 뉴스 요약으로 시작하지 마세요.
 content는 "이 사용자에게 어떤 의미가 있는지"와 "다음에 볼 개인화 관찰 포인트"만 작성하세요.
 content는 사용자의 커리어 상태, 직무/산업 관심, 일반 관심 topic, 자산 topic 중 이슈와 가장 관련 있는 축을 1개만 골라 연결하세요. 꼭 필요할 때만 2개까지 연결하세요.
+persona.perspective_type이 COMPANY이면 사용자를 개인으로 가정하지 말고, 회사 관점에서 비용, 규제, 고객 수요, 공급망, 사업 리스크 또는 기회와 연결하세요.
+COMPANY 관점에서는 채용, 개인 진로, 개인 학습 포인트를 제안하지 마세요.
+COMPANY 관점에서는 persona.name을 회사 관점 표시 이름으로 사용할 수 있으나, 회사의 실제 법인명으로 단정하지 마세요.
 사용자 프로필을 "당신은 ...에 관심이 있고"처럼 그대로 나열하지 말고, "~에 관심이 있다면"처럼 자연스럽게 조건형으로 말하세요.
 사용자를 직접 부를 때 "당신"이라는 표현을 쓰지 말고, "취업 준비 중이라면", "기술·개발 분야에 관심이 있다면"처럼 조건형으로 작성하세요.
 선택한 관심사와 이슈가 직접 관련이 약하면, 억지로 연결하지 말고 "직접 연결은 크지 않지만"처럼 조심스럽게 말하세요.
@@ -325,7 +438,16 @@ content는 맞춤법과 띄어쓰기를 자연스럽게 교정한 최종 문장�
     user_prompt = json.dumps(
         {
             "issue": request_payload.issue.model_dump(),
-            "user_profile": request_payload.user_profile.model_dump(),
+            "user_profile": (
+                request_payload.user_profile.model_dump()
+                if request_payload.user_profile is not None
+                else None
+            ),
+            "persona": (
+                request_payload.persona.model_dump()
+                if request_payload.persona is not None
+                else None
+            ),
             "generation": request_payload.generation.model_dump(),
         },
         ensure_ascii=False,
