@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, LoaderCircle } from "lucide-react";
+import { AlertTriangle, LoaderCircle, Lock } from "lucide-react";
 import { fetchPersonalizedIssueRecommendations } from "@/features/main/components/modals/personalized-issues/personalized-issues.api";
 import {
   type PersonalizedIssue,
@@ -12,6 +12,8 @@ import {
   modalInteractivePanelClassName,
   modalPanelClassName,
 } from "@/components/ui/overlay/modal-styles";
+import { useAuthStore } from "@/store/auth-store";
+import { useUiStore } from "@/store/ui-store";
 
 const PERSONALIZED_ISSUES_LIMIT = 10;
 const PERSONALIZED_ISSUES_ERROR_MESSAGE =
@@ -81,6 +83,8 @@ type PersonalizedIssuesModalContentProps = {
 export default function PersonalizedIssuesModalContent({
   onIssueClick,
 }: PersonalizedIssuesModalContentProps) {
+  const isLoggedIn = useAuthStore((state) => state.isLoggedIn);
+  const openLoginModal = useUiStore((state) => state.openLoginModal);
   const [status, setStatus] = useState<PersonalizedIssuesStatus>("loading");
   const [issues, setIssues] = useState<PersonalizedIssue[]>([]);
   const [generatedAt, setGeneratedAt] = useState<string | null>(null);
@@ -92,6 +96,10 @@ export default function PersonalizedIssuesModalContent({
   }, [generatedAt]);
 
   useEffect(() => {
+    if (!isLoggedIn) {
+      return;
+    }
+
     const controller = new AbortController();
 
     setStatus("loading");
@@ -119,13 +127,47 @@ export default function PersonalizedIssuesModalContent({
       });
 
     return () => controller.abort();
-  }, []);
+  }, [isLoggedIn]);
 
   const handleIssueClick = (issue: PersonalizedIssue) => {
     if (onIssueClick) {
       onIssueClick(issue);
     }
   };
+
+  if (!isLoggedIn) {
+    return (
+      <section className="space-y-4">
+        <div className="flex flex-col items-center justify-center gap-4 rounded-xl border border-dashed border-white/20 bg-white/[0.04] px-4 py-10 text-center">
+          <div className="flex h-12 w-12 items-center justify-center rounded-full border border-white/15 bg-white/[0.06]">
+            <Lock className="h-5 w-5 text-white/60" />
+          </div>
+          <div className="space-y-1.5">
+            <p className="text-base font-semibold text-white/90">
+              <button
+                type="button"
+                onClick={openLoginModal}
+                className="underline underline-offset-2 transition-colors hover:text-white"
+              >
+                로그인
+              </button>
+              이 필요한 기능입니다.
+            </p>
+            <p className="text-sm text-white/55">
+              <button
+                type="button"
+                onClick={openLoginModal}
+                className="font-medium text-white/70 underline underline-offset-2 transition-colors hover:text-white"
+              >
+                로그인
+              </button>{" "}
+              후 나만의 맞춤 이슈를 확인해보세요.
+            </p>
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="space-y-4">

@@ -3,6 +3,7 @@ import {
   ExternalLink,
   FileText,
   Loader2,
+  Lock,
   Newspaper,
   PlayCircle,
   Tags,
@@ -365,6 +366,7 @@ export default function CountryIssueRightPanel({
 }: CountryIssueRightPanelProps) {
   const isLoggedIn = useAuthStore((state) => state.isLoggedIn);
   const selectedDateTimeIso = useUiStore((state) => state.selectedDateTimeIso);
+  const openLoginModal = useUiStore((state) => state.openLoginModal);
 
   const selectedIssue = useMemo(() => {
     if (!selectedIssueId) return null;
@@ -1173,7 +1175,35 @@ export default function CountryIssueRightPanel({
               <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
                 {displayedPersonalizedImpact}
               </p>
-            ) : (
+            ) : personalizedSummaryState.status === "login-required" ? (
+              <div className="relative mt-3 overflow-hidden rounded-xl">
+                <div
+                  className="select-none space-y-2 blur-sm"
+                  aria-hidden="true"
+                >
+                  <div className="h-3 w-full rounded bg-white/10" />
+                  <div className="h-3 w-5/6 rounded bg-white/10" />
+                  <div className="h-3 w-4/5 rounded bg-white/10" />
+                  <div className="h-3 w-full rounded bg-white/10" />
+                  <div className="h-3 w-3/4 rounded bg-white/10" />
+                </div>
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-2">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-card/80 backdrop-blur-sm">
+                    <Lock className="h-4 w-4 text-white/70" />
+                  </div>
+                  <p className="text-xs font-semibold text-white/80">
+                    <button
+                      type="button"
+                      onClick={openLoginModal}
+                      className="underline underline-offset-2 transition-colors hover:text-white"
+                    >
+                      로그인
+                    </button>
+                    이 필요한 기능입니다.
+                  </p>
+                </div>
+              </div>
+            ) : personalizedSummaryState.status === "fallback" ? null : (
               <div className="text-muted-foreground mt-3 flex items-center gap-2 text-sm">
                 <Loader2 className="h-4 w-4 animate-spin" />
                 <span>맞춤 요약을 정리하고 있습니다.</span>
