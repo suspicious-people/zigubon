@@ -26,7 +26,7 @@ YAHOO_CATEGORY_URLS = [
     ("경제",   "https://news.yahoo.co.jp/categories/business"),
     ("IT",     "https://news.yahoo.co.jp/categories/it"),
     ("과학",   "https://news.yahoo.co.jp/categories/science"),
-    ("스포츠", "https://news.yahoo.co.jp/categories/sports"),
+    # 스포츠 제외: 야구 시즌 중 경기별 세분화 보도(1경기 10건+)가 전체 클러스터링 잠식
 ]
 
 

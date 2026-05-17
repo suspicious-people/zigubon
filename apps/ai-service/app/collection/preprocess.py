@@ -75,7 +75,8 @@ def preprocess_articles(articles: list[Article]) -> list[Article]:
     # Pydantic v2 frozen 모델이라 직접 할당 불가 → model_copy()로 업데이트
     result = []
     for a in filtered:
-        clean = _build_clean_text(a.title, a.content, a.lang)
+        lead = _strip_leading_noise(a.content, a.lang)[:150]
+        clean = f"{a.title} {lead}".strip()
         result.append(a.model_copy(update={"clean_text": clean}))
 
     return result

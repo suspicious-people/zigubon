@@ -1,4 +1,5 @@
 import logging
+import os
 import time
 import numpy as np
 import re
@@ -153,7 +154,13 @@ def _top_titles_by_centroid(
     return [articles[indices[i]].title for i in top_local]
 
 
-def build_sub_clusters(articles: list, embeddings: np.ndarray, max_clusters: int = 5):
+def build_sub_clusters(articles: list, embeddings: np.ndarray, max_clusters: int = 10):
+    """
+    ROOT 클러스터 내 SUB 클러스터링 — HAC average linkage, cosine distance.
+
+    threshold=0.35 (cosine_sim ≥ 0.65): ROOT(0.40)보다 타이트하게
+    같은 관점·보도 각도로 묶인 기사들만 SUB로 분리.
+    """
     all_indices = list(range(len(articles)))
 
     if len(articles) < 4:
@@ -161,7 +168,7 @@ def build_sub_clusters(articles: list, embeddings: np.ndarray, max_clusters: int
 
     dist_matrix = cosine_distances(embeddings)
     clustering_model = AgglomerativeClustering(
-        n_clusters=None, distance_threshold=0.4, metric='precomputed', linkage='average'
+        n_clusters=None, distance_threshold=0.35, metric='precomputed', linkage='average'
     )
     labels = clustering_model.fit_predict(dist_matrix)
 
@@ -171,11 +178,9 @@ def build_sub_clusters(articles: list, embeddings: np.ndarray, max_clusters: int
 
     valid = {k: v for k, v in clusters.items() if len(v) >= 2}
 
-    # 최소 1개 보장: 유효 클러스터가 없으면 전체를 1개로 묶기
     if not valid:
         return {0: all_indices}
 
-    # 최대 10개 제한: 큰 순서대로 상위 max_clusters개만 유지
     if len(valid) > max_clusters:
         valid = dict(sorted(valid.items(), key=lambda x: len(x[1]), reverse=True)[:max_clusters])
 
@@ -213,18 +218,18 @@ async def run_clustering_pipeline(min_article_count: int = 50, run_id: int | Non
 
         # DB에서 로드한 임베딩 캐시 구성 (id → np.ndarray)
         embedding_cache: dict[str, np.ndarray] = {}
-        for d in raw_data:
-            raw_emb = d.get('embedding')
-            if raw_emb is None:
-                continue
-            try:
-                if isinstance(raw_emb, str):
-                    emb = np.array([float(x) for x in raw_emb.strip('[]').split(',')], dtype=np.float32)
-                else:
-                    emb = np.array(raw_emb, dtype=np.float32)
-                embedding_cache[str(d['id'])] = emb
-            except Exception:
-                pass
+        # for d in raw_data:
+        #     raw_emb = d.get('embedding')
+        #     if raw_emb is None:
+        #         continue
+        #     try:
+        #         if isinstance(raw_emb, str):
+        #             emb = np.array([float(x) for x in raw_emb.strip('[]').split(',')], dtype=np.float32)
+        #         else:
+        #             emb = np.array(raw_emb, dtype=np.float32)
+        #         embedding_cache[str(d['id'])] = emb
+        #     except Exception:
+        #         pass
 
         preprocessed_articles = preprocess_articles(articles)
         grouped_articles = group_by_country(preprocessed_articles)
@@ -259,7 +264,7 @@ async def run_clustering_pipeline(min_article_count: int = 50, run_id: int | Non
         logger.info("[2단계] 임베딩 완료 (소요: %s)", _fmt(time.perf_counter() - t))
 
         t = time.perf_counter()
-        logger.info("[3단계] 1차 클러스터링 시작 (BERTopic + HDBSCAN)")
+        logger.info("[3단계] 1차 클러스터링 시작 (HAC)")
         cluster_output = build_issue_clusters(grouped_articles, embeddings_dict)
         logger.info("[3단계] 1차 클러스터링 완료 (소요: %s)", _fmt(time.perf_counter() - t))
 
@@ -269,7 +274,8 @@ async def run_clustering_pipeline(min_article_count: int = 50, run_id: int | Non
                 from datetime import datetime as _dt
                 if run_id is None:
                     run_id = create_pipeline_run(cur)
-                vis_run_dir = _dt.now().strftime(f"%Y%m%d_PL{run_id}_%H%M") if vis_enabled else None
+                run_folder = _dt.now().strftime(f"%Y%m%d_PL{run_id}_%H%M")
+                vis_run_dir = run_folder if vis_enabled else None
                 total_article_count = 0
                 for country_code, data in cluster_output.items():
                     country_start = time.perf_counter()
@@ -382,19 +388,30 @@ async def run_clustering_pipeline(min_article_count: int = 50, run_id: int | Non
                         issue_data.topic_id: issue_data.keywords
                         for issue_data in valid_issues_data
                     }
-                    # Top 10 밖 군집도 BERTopic 모델에서 키워드 추출
-                    top_topic_ids = set(vis_topic_keywords.keys())
-                    bertopic_model = cluster_output[country_code]["model"]
-                    for tid in set(t for t in cluster_output[country_code]["topics"] if t != -1):
-                        if tid not in top_topic_ids:
-                            topic_info = bertopic_model.get_topic(tid) or []
-                            if topic_info:
-                                vis_topic_keywords[tid] = " ".join(w for w, _ in topic_info[:5])
+                    # HAC 모드: Gemini 이름 확정 직후 덴드로그램 저장 (vis_enabled 무관)
+                    hac_meta = cluster_output[country_code].get("hac_meta")
+                    if hac_meta is not None:
+                        try:
+                            from app.clustering.visualizer import save_hac_dendrogram, _REPORTS_BASE
+                            root_names_for_vis = {
+                                issue_data.topic_id: issue_final_titles[i]
+                                for i, issue_data in enumerate(valid_issues_data)
+                            }
+                            dend_dir = os.path.join(_REPORTS_BASE, run_folder)
+                            save_hac_dendrogram(
+                                hac_meta=hac_meta,
+                                root_names=root_names_for_vis,
+                                country_name=COUNTRY_MAP.get(country_code, country_code.upper()),
+                                run_dir=dend_dir,
+                            )
+                        except Exception as _e:
+                            logger.warning("[hac-vis] 덴드로그램 생성 실패 (무시): %s", _e)
+
                     second_vis_data: list[dict] = []
 
                     t = time.perf_counter()
                     sub_total = 0
-                    logger.info("[6단계] [%s] 2차 클러스터링 + DB 저장 시작 (DBSCAN)", country_code)
+                    logger.info("[6단계] [%s] 2차 클러스터링 + DB 저장 시작 (HAC)", country_code)
 
                     for idx, (issue_data, extra_raw) in enumerate(zip(valid_issues_data, extra_raw_list)):
                         final_title = issue_final_titles[idx]
@@ -441,7 +458,9 @@ async def run_clustering_pipeline(min_article_count: int = 50, run_id: int | Non
                                 else:
                                     logger.warning(f"    -> [경고] 보강 수집된 기사가 ROOT 이슈와 연관성이 낮아 모두 제외되었습니다.")
 
-                        sub_clusters = build_sub_clusters(cur_arts, cur_embs)
+                        sub_texts = [f"{a.title} {a.content}".strip() for a in cur_arts]
+                        sub_content_embs = embed_documents(sub_texts)
+                        sub_clusters = build_sub_clusters(cur_arts, sub_content_embs)
                         sub_total += len(sub_clusters)
                         cur.execute(
                             "INSERT INTO issues (issue_type, title_ko, representative_country_id, pipeline_run_id, hot_score, article_count, embedding) VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
@@ -460,23 +479,22 @@ async def run_clustering_pipeline(min_article_count: int = 50, run_id: int | Non
                                     "titles": _top_titles_by_centroid(
                                         indices,
                                         cur_arts,
-                                        cur_embs,
+                                        sub_content_embs,
                                         top_n=5,
                                     ),
                                 }
                                 for _, indices in sub_clusters.items()
                             ]
-                            sub_titles_res = gemini.summarize_all_issues(sub_payload)
+                            sub_titles_res = gemini.summarize_all_issues(sub_payload, root_title=final_title)
 
                             for s_idx, (sub_label, sub_indices) in enumerate(sub_clusters.items()):
-                                sub_t = sub_titles_res[s_idx].get('headline', cur_arts[sub_indices[0]].title[
-                                    :50]) if sub_titles_res and s_idx < len(sub_titles_res) else cur_arts[
-                                    sub_indices[0]].title[:50]
+                                raw_sub = sub_titles_res[s_idx] if sub_titles_res and s_idx < len(sub_titles_res) else {}
+                                sub_t = _resolve_generated_headline(raw_sub.get('headline')) or f"{final_title} 세부 이슈 {s_idx + 1}"
                                 sub_topic_titles_vis[sub_label] = f"서브 {s_idx + 1}: {sub_t} ({len(sub_indices)}건)"
                                 cur.execute(
                                     "INSERT INTO issues (issue_type, title_ko, parent_id, representative_country_id, pipeline_run_id, article_count, embedding) VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
                                     ('SUB', sub_t, root_id, country_id, run_id, len(sub_indices),
-                                     np.mean(cur_embs[sub_indices], axis=0).tolist()))
+                                     np.mean(sub_content_embs[sub_indices], axis=0).tolist()))
                                 sub_id = cur.fetchone()[0]
                                 for art_idx in sub_indices:
                                     art_to_issue_map[art_idx] = sub_id
@@ -506,12 +524,11 @@ async def run_clustering_pipeline(min_article_count: int = 50, run_id: int | Non
                         # 2. 서브 이슈(SUB)가 있다면, 해당 기사들은 SUB 중심점 기준으로 점수 덮어쓰기
                         if sub_clusters:
                             for sub_label, sub_indices in sub_clusters.items():
-                                sub_embs = cur_embs[sub_indices]
-                                sub_centroid = np.mean(sub_embs, axis=0).reshape(1, -1)
-                                sub_similarities = cosine_similarity(sub_embs, sub_centroid).flatten()
+                                sub_slice = sub_content_embs[sub_indices]
+                                sub_centroid = np.mean(sub_slice, axis=0).reshape(1, -1)
+                                sub_similarities = cosine_similarity(sub_slice, sub_centroid).flatten()
 
                                 for arr_idx, art_idx in enumerate(sub_indices):
-                                    # 서브 그룹 중심점과의 유사도로 덮어씌움
                                     final_scores[art_idx] = float(sub_similarities[arr_idx])
 
                         # 3. 매핑 데이터 만들기

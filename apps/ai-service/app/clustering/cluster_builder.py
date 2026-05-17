@@ -1,18 +1,15 @@
 """
-BERTopic으로 1차 클러스터링 수행.
-나라별로 따로 돌린다 — 다국어 데이터는 언어별 분리가 BERTopic 공식 권고사항.
-군집 크기(기사 수)가 클수록 핫한 이슈 → Top 10 추출.
+Bottom-up HAC(Hierarchical Agglomerative Clustering)로 1차 클러스터링 수행.
+전국가 동일 알고리즘 — Qwen3 다국어 임베딩을 L2 정규화 후 euclidean HAC 적용.
+  1단계(SUB): 같은 사건 다른 보도를 tight하게 묶기 (sub_threshold)
+  2단계(ROOT): SUB centroid 기반으로 같은 이슈 합치기 (root_threshold)
+언어별 threshold는 _HAC_THRESHOLDS에서 관리.
+BERTopic/_run_bertopic()은 레거시로 보존 (필요시 활성화 가능).
 """
 import logging
-import pandas as pd
 from collections import Counter
-from sklearn.feature_extraction.text import CountVectorizer
-from sklearn.metrics import silhouette_score
 from sklearn.metrics.pairwise import cosine_similarity
 import numpy as np
-from bertopic import BERTopic
-from hdbscan import HDBSCAN
-from umap import UMAP
 
 from app.collection.models import Article, ClusterResult
 
@@ -132,7 +129,13 @@ def _run_bertopic(
     lang_code: str,
     min_cluster_size: int = 3,
     top_n: int = 10,
-) -> tuple[BERTopic, list[int], list[ClusterResult]]:
+):
+    from bertopic import BERTopic
+    from hdbscan import HDBSCAN
+    from umap import UMAP
+    import pandas as pd  # noqa: F401 (BERTopic 내부 의존)
+    from sklearn.feature_extraction.text import CountVectorizer
+    from sklearn.metrics import silhouette_score
 
     stop_words = STOPS_DICT.get(lang_code, None)
 
@@ -265,6 +268,130 @@ def _assign_noise_to_nearest(
     return topics, updated
 
 
+# 언어별 HAC 임계값 (L2-정규화 후 euclidean distance)
+# 변환 공식: cosine_sim = 1 - threshold² / 2
+#   0.65 → cosine_sim ≈ 0.79  (같은 사건 다른 보도 수준)
+#   0.90 → cosine_sim ≈ 0.60  (같은 이슈/토픽 수준)
+#   0.80 → cosine_sim ≈ 0.68  (영어 — 0.85에서 완화, 유사 주제 분열 방지)
+#   0.85 → cosine_sim ≈ 0.64  (아랍어)
+_HAC_THRESHOLDS: dict[str, tuple[float, float]] = {
+    "ko": (0.65, 0.90),
+    "ja": (0.65, 0.90),
+    "en": (0.65, 0.80),
+    "ar": (0.65, 0.85),
+}
+_HAC_DEFAULT = (0.65, 0.90)
+
+
+def _run_hac(
+    texts: list[str],
+    embeddings: np.ndarray,
+    country_name: str,
+    top_n: int = 10,
+    sub_threshold: float = 0.65,
+    root_threshold: float = 0.90,
+) -> tuple[None, list[int], list[ClusterResult], dict]:
+    """
+    Bottom-up Hierarchical Agglomerative Clustering.
+
+    1단계 (SUB): 타이트한 클러스터 다수 생성 — 같은 사건의 다른 보도들
+    2단계 (ROOT): SUB centroid 기반으로 느슨하게 합치기 — 같은 이슈/토픽
+
+    BERTopic 대비 장점:
+    - 결정적 (random_state 불필요)
+    - 노이즈 없음 (모든 기사 배정)
+    - 계층 구조 보장 (같은 토픽이 두 ROOT로 쪼개지는 문제 방지)
+
+    threshold 기준 (정규화 후 euclidean = cosine distance):
+    - euclidean 0.65 ≈ cosine_sim 0.79
+    - euclidean 0.90 ≈ cosine_sim 0.60
+
+    반환값 4번째 hac_meta: 덴드로그램 시각화에 필요한 메타데이터
+    """
+    from sklearn.cluster import AgglomerativeClustering
+    from scipy.cluster.hierarchy import linkage as scipy_linkage
+    from scipy.spatial.distance import pdist
+
+    # cosine 거리를 euclidean으로 쓰기 위해 L2 정규화
+    norms = np.linalg.norm(embeddings, axis=1, keepdims=True)
+    normed = embeddings / np.maximum(norms, 1e-9)
+
+    # 1단계: 타이트한 SUB 클러스터
+    sub_labels: np.ndarray = AgglomerativeClustering(
+        n_clusters=None,
+        distance_threshold=sub_threshold,
+        metric="euclidean",
+        linkage="average",
+    ).fit_predict(normed)
+
+    n_sub = len(set(sub_labels))
+    logger.info("[hac] %s — 1단계 SUB: %d개 클러스터", country_name, n_sub)
+
+    # 2단계: SUB centroid 기반 ROOT 합치기
+    unique_subs = sorted(set(sub_labels.tolist()))
+    sub_centroids = np.stack([
+        np.mean(normed[sub_labels == s], axis=0) for s in unique_subs
+    ])
+    c_norms = np.linalg.norm(sub_centroids, axis=1, keepdims=True)
+    sub_centroids = sub_centroids / np.maximum(c_norms, 1e-9)
+
+    root_labels_for_subs: np.ndarray = AgglomerativeClustering(
+        n_clusters=None,
+        distance_threshold=root_threshold,
+        metric="euclidean",
+        linkage="average",
+    ).fit_predict(sub_centroids)
+
+    sub_to_root = {s: int(root_labels_for_subs[i]) for i, s in enumerate(unique_subs)}
+    article_root = [sub_to_root[int(s)] for s in sub_labels]
+
+    n_root = len(set(article_root))
+    logger.info("[hac] %s — 2단계 ROOT: %d개 클러스터", country_name, n_root)
+
+    root_counts = Counter(article_root)
+    top_roots = root_counts.most_common(top_n)
+
+    results: list[ClusterResult] = []
+    for rank, (root_id, count) in enumerate(top_roots, start=1):
+        indices = [i for i, r in enumerate(article_root) if r == root_id]
+        results.append(ClusterResult(
+            topic_id=root_id,
+            rank=rank,
+            article_count=count,
+            keywords="",
+            article_indices=indices,
+        ))
+
+    # 덴드로그램용 메타데이터: SUB centroid 기반 scipy 링케이지 + 각 SUB 대표 제목
+    sub_top_titles: dict[int, str] = {}
+    for i, s in enumerate(unique_subs):
+        mask = sub_labels == s
+        sub_idx = np.where(mask)[0]
+        sims = normed[sub_idx] @ sub_centroids[i]
+        best = sub_idx[int(np.argmax(sims))]
+        sub_top_titles[i] = texts[best][:40]
+
+    pairwise = pdist(sub_centroids, metric="euclidean")
+    linkage_matrix = scipy_linkage(pairwise, method="average")
+
+    hac_meta = {
+        "linkage_matrix": linkage_matrix,       # scipy 링케이지 (덴드로그램 입력)
+        "sub_top_titles": sub_top_titles,        # leaf index → 대표 기사 제목
+        "sub_to_root": sub_to_root,              # sub_cluster_id → root_id
+        "unique_subs": unique_subs,              # sub_cluster_id 목록
+        "sub_threshold": sub_threshold,          # SUB 컷 위치 표시용
+        "root_threshold": root_threshold,        # ROOT 컷 위치 표시용
+        "n_sub": n_sub,
+        "n_root": n_root,
+    }
+
+    logger.info(
+        "[hac-metric] %s | 전체 %d건 | ROOT %d개 | SUB %d개",
+        country_name, len(texts), n_root, n_sub,
+    )
+    return None, article_root, results, hac_meta
+
+
 def build_issue_clusters(articles_by_country: dict[str, list[Article]], embeddings_dict: dict[str, np.ndarray]) -> dict[str, dict]:
     from app.clustering.embedder import embed_documents
     output: dict[str, dict] = {}
@@ -281,21 +408,20 @@ def build_issue_clusters(articles_by_country: dict[str, list[Article]], embeddin
             logger.warning("[cluster] %s 기사 수 부족 (%d건) — 최소 20건 필요, 건너뜀", country_name, len(texts))
             continue
 
-        # 기사 수에 비례한 min_cluster_size: 소규모에서 너무 커서 클러스터가 안 생기는 문제 방지
-        # 100건 미만: 3, 100~200건: 4, 200건 초과: 5
-        min_size = 3 if len(texts) < 100 else (4 if len(texts) < 200 else 5)
-
         logger.info(f"[cluster] {country_name}({country_code}/{lang_code}) 분석 시작: {len(texts)}건")
-        # embeddings = embed_documents(texts)
         embeddings = embeddings_dict.get(country_code)
 
         if embeddings is None:
             logger.warning(f"[cluster] {country_code}에 대한 임베딩 데이터가 없습니다. 건너뜁니다.")
             continue
-            
-        # 분석 실행 (언어 코드 전달)
-        model, topics, results = _run_bertopic(texts, embeddings, country_name, lang_code, min_size)
-        output[country_code] = {"model": model, "topics": topics, "results": results}
+
+        sub_thr, root_thr = _HAC_THRESHOLDS.get(lang_code, _HAC_DEFAULT)
+        model, topics, results, hac_meta = _run_hac(
+            texts, embeddings, country_name, top_n=10,
+            sub_threshold=sub_thr, root_threshold=root_thr,
+        )
+
+        output[country_code] = {"model": model, "topics": topics, "results": results, "hac_meta": hac_meta}
 
         # 출력 확인용 데이터 정리
         final_summary[country_name] = [f"{r.rank}위: {r.keywords} ({r.article_count}건)" for r in results]
@@ -305,11 +431,17 @@ def build_issue_clusters(articles_by_country: dict[str, list[Article]], embeddin
     print("=" * 50)
 
     max_len = max(len(v) for v in final_summary.values()) if final_summary else 0
-    for k in final_summary: 
+    for k in final_summary:
         final_summary[k] += ["-"] * (max_len - len(final_summary[k]))
 
-    summary_df = pd.DataFrame(final_summary)
-    print(summary_df.to_string(index=False))
+    countries = list(final_summary.keys())
+    col_w = max((len(c) for c in countries), default=10) + 2
+    header = "  ".join(c.center(col_w) for c in countries)
+    print(header)
+    print("-" * len(header))
+    for row_i in range(max_len):
+        row = "  ".join(final_summary[c][row_i][:col_w].ljust(col_w) for c in countries)
+        print(row)
     print("=" * 50 + "\n")
 
     return output

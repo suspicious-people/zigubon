@@ -28,8 +28,8 @@ _GNEWS_URL = "https://gnews.io/api/v4/top-headlines"
 
 # 수집할 카테고리 목록 — 변경 시 여기만 수정
 # world(국제) 제외: 글로벌 이슈가 섞여 아랍 고유 이슈 구분이 흐려지는 문제 방지
+# general 제외: 분류 미지정 기사 집합으로 주제 다양성이 극단적으로 높아 잡탕 클러스터 원인
 _TOPICS = [
-    "general",
     "nation",
     "business",
     "technology",

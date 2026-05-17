@@ -1,7 +1,10 @@
 import json
 import logging
 import os
+import warnings
 from datetime import datetime
+
+warnings.filterwarnings("ignore", message="n_jobs value.*random_state", category=UserWarning)
 
 import numpy as np
 import plotly.graph_objects as go
@@ -385,4 +388,155 @@ document.getElementById('{div_2}').on('plotly_click', function(data) {{
 
     except Exception as e:
         logger.error("[visualizer] 시각화 생성 실패 (%s): %s", country_name, e)
+        return None
+
+
+def save_hac_dendrogram(
+    hac_meta: dict,
+    root_names: dict[int, str],
+    country_name: str,
+    run_dir: str,
+) -> str | None:
+    """
+    HAC 병합 트리를 인터랙티브 HTML 덴드로그램으로 저장.
+
+    - X축: 병합 거리 (낮을수록 더 유사)
+    - Y축(leaf): 각 SUB 클러스터의 대표 기사 제목
+    - 브랜치 색상: 같은 ROOT 안의 병합은 ROOT 색상, ROOT 경계를 넘는 병합은 회색
+    - 수직선: 파란 점선(SUB 컷) / 빨간 점선(ROOT 컷)
+    """
+    try:
+        import plotly.graph_objects as go
+        from scipy.cluster.hierarchy import dendrogram as scipy_dendrogram
+
+        lm             = hac_meta["linkage_matrix"]
+        sub_top_titles = hac_meta["sub_top_titles"]
+        sub_to_root    = hac_meta["sub_to_root"]
+        unique_subs    = hac_meta["unique_subs"]
+        sub_threshold  = hac_meta.get("sub_threshold", 0.65)
+        root_threshold = hac_meta["root_threshold"]
+
+        n_subs = len(unique_subs)
+
+        # ROOT 색상 매핑
+        root_ids = sorted(set(sub_to_root.values()))
+        palette = [
+            "#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f",
+            "#edc948", "#b07aa1", "#ff9da7", "#9c755f", "#bab0ac",
+            "#6acc65", "#d65f5f", "#ee854a", "#4878d0", "#6dccda",
+        ]
+        root_color = {rid: palette[i % len(palette)] for i, rid in enumerate(root_ids)}
+        CROSS_COLOR = "#cccccc"  # ROOT 경계를 넘는 병합
+
+        # 각 내부 노드에 속한 leaf 집합 계산 → 브랜치가 같은 ROOT 안인지 판단
+        node_leaves: dict[int, frozenset] = {i: frozenset([i]) for i in range(n_subs)}
+        for row_i, row in enumerate(lm):
+            left, right = int(row[0]), int(row[1])
+            node_id = n_subs + row_i
+            node_leaves[node_id] = node_leaves[left] | node_leaves[right]
+
+        def link_color_func(node_id: int) -> str:
+            leaves = node_leaves[node_id]
+            roots = {sub_to_root[unique_subs[l]] for l in leaves}
+            return root_color[next(iter(roots))] if len(roots) == 1 else CROSS_COLOR
+
+        dend = scipy_dendrogram(
+            lm,
+            labels=list(range(n_subs)),
+            no_plot=True,
+            orientation="left",
+            link_color_func=link_color_func,
+        )
+
+        fig = go.Figure()
+
+        # 브랜치 선 — ROOT별 색상 / ROOT 경계 병합은 회색
+        for xs, ys, color in zip(dend["dcoord"], dend["icoord"], dend["color_list"]):
+            fig.add_trace(go.Scatter(
+                x=xs, y=ys,
+                mode="lines",
+                line=dict(color=color, width=1.5),
+                hoverinfo="skip",
+                showlegend=False,
+            ))
+
+        # SUB 컷 선 (파란 점선)
+        fig.add_vline(
+            x=sub_threshold,
+            line=dict(color="#4e79a7", width=1.2, dash="dot"),
+            annotation_text=f"SUB 컷 ({sub_threshold})",
+            annotation_position="top left",
+            annotation_font=dict(color="#4e79a7", size=10),
+        )
+
+        # ROOT 컷 선 (빨간 점선)
+        fig.add_vline(
+            x=root_threshold,
+            line=dict(color="red", width=1.5, dash="dash"),
+            annotation_text=f"ROOT 컷 ({root_threshold})",
+            annotation_position="top right",
+            annotation_font=dict(color="red", size=10),
+        )
+
+        # leaf 점 + 라벨 (ROOT 색상)
+        leaf_order = dend["leaves"]
+        y_vals = [(i + 0.5) * 10 for i in range(n_subs)]
+
+        for pos, leaf_idx in enumerate(leaf_order):
+            s = unique_subs[leaf_idx]
+            root_id = sub_to_root[s]
+            root_name = root_names.get(root_id, f"이슈 {root_id}")
+            title = sub_top_titles.get(leaf_idx, "")
+            color = root_color[root_id]
+            fig.add_trace(go.Scatter(
+                x=[0], y=[y_vals[pos]],
+                mode="markers+text",
+                marker=dict(color=color, size=7),
+                text=[f"  {title[:35]}"],
+                textposition="middle right",
+                textfont=dict(size=8, color=color),
+                hovertemplate=(
+                    f"<b>{root_name}</b><br>"
+                    f"{title}<br>"
+                    f"ROOT id: {root_id}"
+                    "<extra></extra>"
+                ),
+                showlegend=False,
+            ))
+
+        # ROOT 범례
+        for root_id in root_ids:
+            name = root_names.get(root_id, f"이슈 {root_id}")
+            fig.add_trace(go.Scatter(
+                x=[None], y=[None],
+                mode="markers",
+                marker=dict(color=root_color[root_id], size=10),
+                name=name[:30],
+                showlegend=True,
+            ))
+
+        fig.update_layout(
+            title=f"{country_name} HAC 병합 트리 — 파란선: SUB 컷 / 빨간선: ROOT 컷",
+            xaxis_title="병합 거리 (낮을수록 유사)",
+            yaxis=dict(showticklabels=False),
+            height=max(600, n_subs * 14),
+            width=1400,
+            plot_bgcolor="white",
+            legend=dict(
+                title="ROOT 이슈",
+                font=dict(size=9),
+                x=1.01, y=1,
+                xanchor="left",
+            ),
+            margin=dict(l=320, r=300, t=60, b=40),
+        )
+
+        os.makedirs(run_dir, exist_ok=True)
+        path = os.path.join(run_dir, f"{country_name}_dendrogram.html")
+        fig.write_html(path, include_plotlyjs="cdn")
+        logger.info("[hac-vis] 덴드로그램 저장: %s", path)
+        return path
+
+    except Exception as e:
+        logger.error("[hac-vis] 덴드로그램 생성 실패 (%s): %s", country_name, e)
         return None
