@@ -147,6 +147,12 @@ export function GlobeDateNavigator({
 
     return new Set(parsedAvailableRuns.map((run) => formatLocalDateKey(run.runDate)));
   }, [hasAvailableRuns, parsedAvailableRuns]);
+
+  const currentDayRuns = useMemo(() => {
+    return parsedAvailableRuns.filter((run) => isSameLocalDate(run.runDate, date));
+  }, [parsedAvailableRuns, date]);
+
+  const hasCurrentDayRuns = currentDayRuns.length > 0;
   const availableDateRange = useMemo(() => {
     if (!hasAvailableRuns) {
       return weatherDateRange;
@@ -162,7 +168,7 @@ export function GlobeDateNavigator({
   }, [hasAvailableRuns, parsedAvailableRuns, weatherDateRange]);
   const visibleHourItems = useMemo(
     () => {
-      if (!hasAvailableRuns) {
+      if (!hasCurrentDayRuns) {
         return Array.from({ length: HOUR_ARC_HALF_RANGE * 2 + 1 }, (_, index) =>
           ({
             item: addHours(date, index - HOUR_ARC_HALF_RANGE),
@@ -171,21 +177,21 @@ export function GlobeDateNavigator({
         );
       }
 
-      const selectedRunIndex = findClosestRunIndex(parsedAvailableRuns, date);
+      const selectedRunIndex = findClosestRunIndex(currentDayRuns, date);
       const startIndex = Math.max(0, selectedRunIndex - HOUR_ARC_HALF_RANGE);
       const endIndex = Math.min(
-        parsedAvailableRuns.length,
+        currentDayRuns.length,
         selectedRunIndex + HOUR_ARC_HALF_RANGE + 1,
       );
 
-      return parsedAvailableRuns
+      return currentDayRuns
         .slice(startIndex, endIndex)
         .map((run, index) => ({
           item: run.runDate,
           hourOffset: startIndex + index - selectedRunIndex,
         }));
     },
-    [date, hasAvailableRuns, parsedAvailableRuns],
+    [date, hasCurrentDayRuns, currentDayRuns],
   );
   const arcPoints = useMemo(() => {
     const centerX = 290;
@@ -274,13 +280,13 @@ export function GlobeDateNavigator({
   };
 
   const commitHourOffset = (baseDate: Date, offset: number) => {
-    if (hasAvailableRuns) {
-      const currentIndex = findClosestRunIndex(parsedAvailableRuns, baseDate);
+    if (hasCurrentDayRuns) {
+      const currentIndex = findClosestRunIndex(currentDayRuns, baseDate);
       const nextIndex = Math.min(
-        parsedAvailableRuns.length - 1,
+        currentDayRuns.length - 1,
         Math.max(0, currentIndex + offset),
       );
-      const nextRun = parsedAvailableRuns[nextIndex];
+      const nextRun = currentDayRuns[nextIndex];
       if (nextRun && !isSameHour(nextRun.runDate, date)) {
         onDateChange(nextRun.runDate);
       }
@@ -325,7 +331,7 @@ export function GlobeDateNavigator({
     const delta = event.deltaY || event.deltaX;
     if (delta === 0) return;
 
-    const direction = delta < 0 ? 1 : -1;
+    const direction = delta > 0 ? 1 : -1;
     const isMouseWheelInput = event.deltaMode !== 0 || Math.abs(delta) >= 50;
 
     if (isMouseWheelInput) {
@@ -334,7 +340,7 @@ export function GlobeDateNavigator({
       return;
     }
 
-    wheelAccumulatorRef.current += -delta;
+    wheelAccumulatorRef.current += delta;
     if (Math.abs(wheelAccumulatorRef.current) < TRACKPAD_WHEEL_THRESHOLD) {
       return;
     }
@@ -358,14 +364,17 @@ export function GlobeDateNavigator({
   const isCurrentHourSelected = isSameHour(date, currentFocusDate);
   const restingClassName = isSubdued ? "-translate-y-12" : "-translate-y-7";
   const orbitClassName = isSubdued
-    ? "opacity-45 group-hover:opacity-100 group-focus-within:opacity-100"
-    : "opacity-60 group-hover:opacity-100 group-focus-within:opacity-100";
+    ? "opacity-45 group-hover:opacity-100 group-focus-within:opacity-100 group-data-[calendar-open=true]:opacity-100"
+    : "opacity-60 group-hover:opacity-100 group-focus-within:opacity-100 group-data-[calendar-open=true]:opacity-100";
 
   return (
     <div className="pointer-events-none fixed inset-x-0 top-2 z-[120] flex justify-center px-4">
-      <div className="group pointer-events-auto relative w-full max-w-[500px]">
+      <div 
+        className="group pointer-events-auto relative w-full max-w-[500px]"
+        data-calendar-open={isCalendarOpen}
+      >
         <div
-          className={`relative px-3 pb-2 pt-0 transition-transform duration-300 ease-out ${restingClassName} group-hover:translate-y-0 group-focus-within:translate-y-0`}
+          className={`relative px-3 pb-2 pt-0 transition-transform duration-300 ease-out ${restingClassName} group-hover:translate-y-0 group-focus-within:translate-y-0 group-data-[calendar-open=true]:translate-y-0`}
         >
           <svg
             viewBox="0 0 580 160"
@@ -438,7 +447,7 @@ export function GlobeDateNavigator({
             />
           </svg>
 
-          <div className="pointer-events-none absolute left-1/2 top-[0.65rem] flex -translate-x-1/2 items-center gap-1.5 opacity-0 transition-opacity duration-200 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
+          <div className="pointer-events-none absolute left-1/2 top-[0.65rem] flex -translate-x-1/2 items-center gap-1.5 opacity-0 transition-opacity duration-200 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-data-[calendar-open=true]:pointer-events-auto group-data-[calendar-open=true]:opacity-100">
             {!isCurrentHourSelected && (
               <button
                 type="button"
@@ -480,8 +489,7 @@ export function GlobeDateNavigator({
                 </button>
               </PopoverAnchor>
               <PopoverContent
-                align="end"
-                alignOffset={18}
+                align="center"
                 sideOffset={12}
                 className="z-[90] w-auto rounded-[1.15rem] border border-transparent bg-slate-950/42 p-2 shadow-none backdrop-blur-xl"
               >

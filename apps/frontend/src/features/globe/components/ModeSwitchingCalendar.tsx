@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useMemo } from "react";
+import { toast } from "sonner";
 import { addMonths, setMonth, setYear } from "date-fns";
 import { Calendar, CalendarDayButton } from "@/components/ui/form/calendar";
 import { ChevronLeft, ChevronRight } from "lucide-react";
@@ -176,11 +177,10 @@ export function ModeSwitchingCalendar({
                 key={i}
                 variant="ghost"
                 disabled={!isAvailable}
-                className={`h-10 rounded-sm shadow-none disabled:pointer-events-none disabled:opacity-30 ${
-                  month === i
+                className={`h-10 rounded-sm shadow-none disabled:pointer-events-none disabled:opacity-30 ${month === i
                     ? "bg-transparent font-semibold text-white underline decoration-white/60 underline-offset-4 hover:bg-white/[0.035]"
                     : "text-white/78 hover:bg-white/[0.05] hover:text-white/96"
-                }`}
+                  }`}
                 onClick={() => handleMonthSelect(i)}
               >
                 {i + 1}월
@@ -247,11 +247,10 @@ export function ModeSwitchingCalendar({
                 key={y}
                 variant="ghost"
                 disabled={!isAvailable}
-                className={`h-10 rounded-sm shadow-none disabled:pointer-events-none disabled:opacity-30 ${
-                  year === y
+                className={`h-10 rounded-sm shadow-none disabled:pointer-events-none disabled:opacity-30 ${year === y
                     ? "bg-transparent font-semibold text-white underline decoration-white/60 underline-offset-4 hover:bg-white/[0.035]"
                     : "text-white/78 hover:bg-white/[0.05] hover:text-white/96"
-                } ${y < startYear || y > startYear + 9 ? "opacity-50" : ""}`}
+                  } ${y < startYear || y > startYear + 9 ? "opacity-50" : ""}`}
                 onClick={() => handleYearSelect(y)}
               >
                 {y}
@@ -304,6 +303,7 @@ export function ModeSwitchingCalendar({
         <ChevronRight className="h-4 w-4" />
       </Button>
       <Calendar
+        showOutsideDays={false}
         mode="single"
         selected={date}
         disabled={(day) =>
@@ -326,19 +326,6 @@ export function ModeSwitchingCalendar({
             handleDateSelect(newDate);
           }
         }}
-        onDayClick={(newDate) => {
-          if (newDate.getMonth() !== currentDate.getMonth()) return;
-          if (
-            !isCalendarDateAvailable(
-              newDate,
-              availableDateRange,
-              availableDateKeys,
-            )
-          ) {
-            return;
-          }
-          handleDateSelect(newDate);
-        }}
         month={currentDate}
         onMonthChange={setCurrentDate}
         className="w-fit bg-transparent p-2 text-white/94 shadow-none [--cell-size:--spacing(8)] [&_button]:!rounded-none [&_button]:!bg-transparent [&_button]:!shadow-none [&_button]:text-white/84 [&_button:hover]:!bg-white/[0.05] [&_button:hover]:text-white [&_button[data-selected-single=true]]:!bg-transparent [&_button[data-selected-single=true]]:font-semibold [&_button[data-selected-single=true]]:text-white [&_button[data-selected-single=true]]:underline [&_button[data-selected-single=true]]:decoration-white/75 [&_button[data-selected-single=true]]:underline-offset-4 [&_button[data-selected-single=true]]:hover:!bg-white/[0.05]"
@@ -354,22 +341,6 @@ export function ModeSwitchingCalendar({
           today: "rounded-sm bg-transparent text-white/95",
           disabled:
             "pointer-events-none text-white/28 opacity-40 hover:bg-transparent",
-        }}
-        components={{
-          DayButton: (props) => (
-            <CalendarDayButton
-              {...props}
-              onClick={(event) => {
-                if (props.modifiers.disabled) {
-                  event.preventDefault();
-                  return;
-                }
-
-                props.onClick?.(event);
-                handleDateSelect(props.day.date);
-              }}
-            />
-          ),
         }}
       />
       <div
