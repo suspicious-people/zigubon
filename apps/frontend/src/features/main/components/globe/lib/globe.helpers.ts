@@ -128,8 +128,8 @@ export const createCountryLabelElement = (label: LabelData) => {
   (
     el.style as CSSStyleDeclaration & { WebkitBackdropFilter?: string }
   ).WebkitBackdropFilter = isCountryTopIssue
-    ? "blur(7px)"
-    : "blur(9px) saturate(1.18)";
+      ? "blur(7px)"
+      : "blur(9px) saturate(1.18)";
 
   const applyVisualState = (hovered: boolean) => {
     const emphasis = hovered || isHovered;
@@ -142,12 +142,17 @@ export const createCountryLabelElement = (label: LabelData) => {
       el.style.boxShadow =
         "0 12px 26px rgba(0, 0, 0, 0.28), 0 0 12px rgba(92, 220, 255, 0.08)";
     } else if (isSubIssue) {
+      const fillAlpha = 0.18 + rankWeight * 0.09;
+      const borderAlpha = 0.22 + rankWeight * 0.24;
+      el.style.background = `rgba(72, 82, 82, ${fillAlpha + 0.1})`;
+      el.style.border = `1px solid rgba(244, 255, 242, ${borderAlpha})`;
+      el.style.boxShadow = "0 4px 10px rgba(0,0,0,0.16)";
+    } else if (isIssue) {
       const fillAlpha = 0.18 + rankWeight * 0.08;
       const borderAlpha = 0.32 + rankWeight * 0.24;
-      el.style.background = `rgba(16, 42, 56, ${fillAlpha + 0.12})`;
-      el.style.border = `1px solid rgba(126, 234, 248, ${borderAlpha})`;
-      el.style.boxShadow =
-        "inset 1.5px 0 0 rgba(126,246,255,0.42), 0 4px 10px rgba(0,0,0,0.16)";
+      el.style.background = `rgba(72, 82, 82, ${fillAlpha + 0.04})`;
+      el.style.border = "1px solid transparent";
+      el.style.boxShadow = "0 4px 10px rgba(0,0,0,0.16)";
     } else {
       const fillAlpha = 0.18 + rankWeight * 0.09;
       const borderAlpha = 0.22 + rankWeight * 0.24;
@@ -235,28 +240,56 @@ export const createCountryLabelElement = (label: LabelData) => {
     marker.style.boxShadow = `0 0 ${scalePx(7)} rgba(72, 229, 255, 0.42)`;
 
     title.textContent = label.issueTitle;
+    title.style.display = "inline-block";
     title.style.minWidth = "0";
-    title.style.maxWidth = scalePx(132);
+    title.style.width = "auto";
+    title.style.maxWidth = scalePx(220);
     title.style.overflow = "hidden";
     title.style.textOverflow = "ellipsis";
+    title.style.whiteSpace = "nowrap";
+    title.style.lineHeight = "1";
+    title.style.verticalAlign = "middle";
 
     el.append(marker, title);
     el.style.display = "inline-flex";
     el.style.alignItems = "center";
     el.style.gap = scalePx(6);
-    el.style.maxWidth = scalePx(156);
+    el.style.maxWidth = scalePx(252);
     el.style.overflow = "hidden";
     el.style.fontSize = scalePx(9.8);
     el.style.fontWeight = "750";
     el.style.letterSpacing = "0";
-    el.style.padding = `${scalePx(3.5)} ${scalePx(9)} ${scalePx(3.5)} ${scalePx(8)}`;
-    el.style.borderRadius = scalePx(8);
+    el.style.padding = `${scalePx(1)} ${scalePx(9)} ${scalePx(1)} ${scalePx(8)}`;
   } else if (isIssue) {
+    const labelRing = document.createElement("span");
     const rank = document.createElement("span");
+    const rankRing = document.createElementNS(
+      "http://www.w3.org/2000/svg",
+      "svg",
+    );
+    const rankRingDefs = document.createElementNS(
+      "http://www.w3.org/2000/svg",
+      "defs",
+    );
+    const rankRingGradient = document.createElementNS(
+      "http://www.w3.org/2000/svg",
+      "linearGradient",
+    );
+    const rankRingCircle = document.createElementNS(
+      "http://www.w3.org/2000/svg",
+      "circle",
+    );
+    const rankText = document.createElement("span");
     const title = document.createElement("span");
 
-    rank.textContent =
+    rankText.textContent =
       typeof label.displayRank === "number" ? String(label.displayRank) : "";
+    rankText.style.display = "block";
+    rankText.style.lineHeight = "1";
+    rankText.style.position = "relative";
+    rankText.style.transform = "translateY(-0.04em)";
+    rankText.style.zIndex = "1";
+
     rank.style.display = label.displayRank ? "inline-flex" : "none";
     rank.style.alignItems = "center";
     rank.style.justifyContent = "center";
@@ -264,29 +297,110 @@ export const createCountryLabelElement = (label: LabelData) => {
     rank.style.height = scalePx(15);
     rank.style.flex = "0 0 auto";
     rank.style.borderRadius = "9999px";
-    rank.style.border = "1px solid rgba(244, 255, 242, 0.42)";
-    rank.style.background = "rgba(255, 255, 255, 0.08)";
+    rank.style.background = "transparent";
+    rank.style.boxShadow = "none";
     rank.style.fontSize = scalePx(8);
     rank.style.fontWeight = "800";
     rank.style.lineHeight = "1";
-    rank.style.color = "rgba(248, 252, 245, 0.94)";
+    rank.style.color = "rgba(248, 252, 245, 0.97)";
+    rank.style.position = "relative";
+    rank.style.top = scalePx(-0.95);
+    rank.style.zIndex = "1";
+
+    rankRing.style.position = "absolute";
+    rankRing.style.inset = "0";
+    rankRing.style.display = "block";
+    rankRing.style.height = "100%";
+    rankRing.style.pointerEvents = "none";
+    rankRing.style.width = "100%";
+    rankRing.setAttribute("aria-hidden", "true");
+    rankRing.setAttribute("focusable", "false");
+    rankRing.setAttribute("viewBox", "0 0 24 24");
+    rankRing.setAttribute("preserveAspectRatio", "none");
+
+    const rankGradientId = `globe-rank-ring-${label.id.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+    rankRingGradient.setAttribute("id", rankGradientId);
+    rankRingGradient.setAttribute("x1", "0%");
+    rankRingGradient.setAttribute("x2", "100%");
+    rankRingGradient.setAttribute("y1", "50%");
+    rankRingGradient.setAttribute("y2", "50%");
+    const rankRingAlpha = 0.18 + rankWeight * 0.2;
+    [
+      ["0%", "rgb(122, 232, 255)", String(rankRingAlpha + 0.04)],
+      ["58%", "rgb(99, 213, 255)", String(rankRingAlpha)],
+      ["86%", "rgb(139, 132, 255)", String(rankRingAlpha * 0.78)],
+      ["100%", "rgb(176, 126, 255)", String(rankRingAlpha * 0.52)],
+    ].forEach(([offset, color, opacity]) => {
+      const stop = document.createElementNS(
+        "http://www.w3.org/2000/svg",
+        "stop",
+      );
+      stop.setAttribute("offset", offset);
+      stop.setAttribute("stop-color", color);
+      stop.setAttribute("stop-opacity", opacity);
+      rankRingGradient.append(stop);
+    });
+    rankRingCircle.setAttribute("cx", "12");
+    rankRingCircle.setAttribute("cy", "12");
+    rankRingCircle.setAttribute("r", "11.5");
+    rankRingCircle.setAttribute("fill", "none");
+    rankRingCircle.setAttribute("stroke", `url(#${rankGradientId})`);
+    rankRingCircle.setAttribute("stroke-width", "1.2");
+    rankRingCircle.setAttribute("vector-effect", "non-scaling-stroke");
+    rankRingDefs.append(rankRingGradient);
+    rankRing.append(rankRingDefs, rankRingCircle);
 
     title.textContent = label.issueTitle;
     title.style.minWidth = "0";
     title.style.maxWidth = scalePx(150);
     title.style.overflow = "hidden";
     title.style.textOverflow = "ellipsis";
+    title.style.lineHeight = "1";
+    title.style.marginLeft = scalePx(4);
+    title.style.position = "relative";
+    title.style.zIndex = "1";
 
-    el.append(rank, title);
+    const issueBorderAlpha = 0.18 + rankWeight * 0.2;
+    labelRing.style.position = "absolute";
+    labelRing.style.inset = "0";
+    labelRing.style.borderRadius = "inherit";
+    labelRing.style.padding = "1.55px";
+    labelRing.style.boxSizing = "border-box";
+    labelRing.style.pointerEvents = "none";
+    labelRing.style.zIndex = "0";
+    labelRing.style.background = `linear-gradient(90deg, rgba(244, 255, 242, ${issueBorderAlpha}) 0%, rgba(244, 255, 242, ${issueBorderAlpha}) 56%, rgba(122, 232, 255, 0.22) 72%, rgba(99, 213, 255, 0.19) 86%, rgba(139, 132, 255, 0.14) 100%)`;
+    labelRing.style.mask =
+      "linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0)";
+    (
+      labelRing.style as CSSStyleDeclaration & {
+        WebkitMask?: string;
+        WebkitMaskComposite?: string;
+        maskComposite?: string;
+      }
+    ).WebkitMask =
+      "linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0)";
+    (
+      labelRing.style as CSSStyleDeclaration & {
+        WebkitMaskComposite?: string;
+        maskComposite?: string;
+      }
+    ).WebkitMaskComposite = "xor";
+    (
+      labelRing.style as CSSStyleDeclaration & { maskComposite?: string }
+    ).maskComposite = "exclude";
+
+    rank.append(rankRing, rankText);
+    el.append(labelRing, rank, title);
     el.style.display = "inline-flex";
     el.style.alignItems = "center";
-    el.style.gap = scalePx(7);
+    el.style.gap = "0";
     el.style.maxWidth = scalePx(178);
     el.style.overflow = "hidden";
     el.style.fontSize = scalePx(11.5);
     el.style.fontWeight = "800";
     el.style.letterSpacing = "0";
-    el.style.padding = `${scalePx(5)} ${scalePx(13)} ${scalePx(5)} ${scalePx(8)}`;
+    el.style.padding = `${scalePx(5.7)} ${scalePx(12.8)} ${scalePx(5.7)} ${scalePx(8.3)}`;
+    el.style.borderRadius = scalePx(10);
   } else {
     el.textContent = label.issueTitle;
     el.style.maxWidth = scalePx(166);
@@ -298,11 +412,9 @@ export const createCountryLabelElement = (label: LabelData) => {
     el.style.padding = `${scalePx(5)} ${scalePx(13)}`;
   }
 
-  el.style.color = isSubIssue
-    ? "rgba(232, 250, 255, 0.97)"
-    : isCountryTopIssue
-      ? "rgba(224, 247, 255, 0.95)"
-      : "rgba(248, 252, 245, 0.97)";
+  el.style.color = isCountryTopIssue
+    ? "rgba(224, 247, 255, 0.95)"
+    : "rgba(248, 252, 245, 0.97)";
   el.style.pointerEvents = isInteractive ? "auto" : "none";
   el.style.cursor = isInteractive ? "pointer" : "default";
   el.style.textShadow = isCountryTopIssue
