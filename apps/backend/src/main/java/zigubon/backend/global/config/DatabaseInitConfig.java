@@ -7,20 +7,13 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.flyway.FlywayMigrationStrategy;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 
 @Configuration
 public class DatabaseInitConfig {
 
   private static final Logger log = LoggerFactory.getLogger(DatabaseInitConfig.class);
   private static final String SCHEMA = "public";
-  private static final String DEVELOPMENT_NEWS_SEED =
-    "db/seed/seed-news-run166.sql";
-  private static final long DEVELOPMENT_NEWS_SEED_RUN_ID = 166L;
-  private static final String DEVELOPMENT_NEWS_SEED_COMMENT_PREFIX =
-    "-- development-seed-comment:";
 
   @Bean
   @ConditionalOnProperty(
@@ -46,19 +39,6 @@ public class DatabaseInitConfig {
         jdbcTemplate
       );
 
-      if (shouldLoadDevelopmentNewsSeed(jdbcTemplate)) {
-        loadDevelopmentNewsSeed(dataSource);
-        normalizedArticleTitleCount += normalizeArticleTitleTranslationStatuses(
-          jdbcTemplate
-        );
-        resetSequenceToMax(jdbcTemplate, "pipeline_runs", "id");
-        log.info(
-          "Database init completed with development news seed loaded, normalizedArticleTitles={}",
-          normalizedArticleTitleCount
-        );
-        return;
-      }
-
       log.info(
         "Database init completed without development data loading, normalizedArticleTitles={}",
         normalizedArticleTitleCount
@@ -78,56 +58,6 @@ public class DatabaseInitConfig {
       Integer.class,
       SCHEMA
     );
-  }
-
-  private boolean shouldLoadDevelopmentNewsSeed(JdbcTemplate jdbcTemplate) {
-    long articleCount = countRows(jdbcTemplate, "articles");
-    long seededRunCount = jdbcTemplate.queryForObject(
-      """
-      SELECT COUNT(*)
-      FROM pipeline_runs
-      WHERE id = ?
-      """,
-      Long.class,
-      DEVELOPMENT_NEWS_SEED_RUN_ID
-    );
-
-    log.info(
-      "Development news seed check: articles={}, seededRuns={}, seedRunId={}",
-      articleCount,
-      seededRunCount,
-      DEVELOPMENT_NEWS_SEED_RUN_ID
-    );
-
-    return articleCount == 0 && seededRunCount == 0;
-  }
-
-  private long countRows(JdbcTemplate jdbcTemplate, String tableName) {
-    return jdbcTemplate.queryForObject(
-      "SELECT COUNT(*) FROM " + tableName,
-      Long.class
-    );
-  }
-
-  private void loadDevelopmentNewsSeed(DataSource dataSource) {
-    ClassPathResource seedResource = new ClassPathResource(DEVELOPMENT_NEWS_SEED);
-
-    if (!seedResource.exists()) {
-      log.warn(
-        "Development news seed not found on classpath: {}",
-        DEVELOPMENT_NEWS_SEED
-      );
-      return;
-    }
-
-    log.info("Loading development news seed: {}", DEVELOPMENT_NEWS_SEED);
-
-    ResourceDatabasePopulator populator = new ResourceDatabasePopulator();
-    populator.setSqlScriptEncoding("UTF-8");
-    // Article bodies in the seed can contain lines starting with "--".
-    populator.setCommentPrefixes(DEVELOPMENT_NEWS_SEED_COMMENT_PREFIX);
-    populator.addScript(seedResource);
-    populator.execute(dataSource);
   }
 
   private int normalizeArticleTitleTranslationStatuses(
@@ -198,22 +128,6 @@ public class DatabaseInitConfig {
           OR articles.title_translation_updated_at IS NULL
         )
       """
-    );
-  }
-
-  private void resetSequenceToMax(
-    JdbcTemplate jdbcTemplate,
-    String tableName,
-    String columnName
-  ) {
-    jdbcTemplate.execute(
-      """
-      SELECT setval(
-          pg_get_serial_sequence('%s', '%s'),
-          COALESCE((SELECT MAX(%s) FROM %s), 1),
-          TRUE
-      )
-      """.formatted(tableName, columnName, columnName, tableName)
     );
   }
 }
