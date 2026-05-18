@@ -4,18 +4,16 @@ MRL(Matryoshka Representation Learning) 지원: truncate_dim=1024
 (pgvector HNSW 2000차원 제한 대응)
 """
 import logging
-import os
-
-os.environ.setdefault("HF_HUB_OFFLINE", "1")
-os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
 
 import numpy as np
 import torch
 from sentence_transformers import SentenceTransformer
 
+from app.core.config import settings
+
 logger = logging.getLogger("ai_service")
 
-EMBEDDING_MODEL_NAME = "Qwen/Qwen3-Embedding-0.6B"
+EMBEDDING_MODEL_NAME = settings.embedding_model_name
 _EMBEDDING_DIM = 1024
 _MAX_SEQ_LENGTH = 512
 _DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
@@ -26,10 +24,19 @@ _model: SentenceTransformer | None = None
 def _get_model() -> SentenceTransformer:
     global _model
     if _model is None:
-        logger.info("[embedder] 모델 로딩 중 (최초 1회): %s  device=%s", EMBEDDING_MODEL_NAME, _DEVICE)
+        cache_folder = settings.embedding_model_cache_folder or None
+        logger.info(
+            "[embedder] 모델 로딩 중 (최초 1회): %s  device=%s local_files_only=%s cache_folder=%s",
+            EMBEDDING_MODEL_NAME,
+            _DEVICE,
+            settings.embedding_model_local_files_only,
+            cache_folder or "-",
+        )
         _model = SentenceTransformer(
             EMBEDDING_MODEL_NAME,
+            cache_folder=cache_folder,
             device=_DEVICE,
+            local_files_only=settings.embedding_model_local_files_only,
             trust_remote_code=True,
             truncate_dim=_EMBEDDING_DIM,
         )

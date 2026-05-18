@@ -65,7 +65,12 @@ logger = logging.getLogger("ai_service")
 async def lifespan(app: FastAPI):
     if settings.embedding_model_warmup_enabled:
         logger.info("[embedder] startup warm-up enabled")
-        await asyncio.to_thread(warm_up_embedding_model)
+        try:
+            await asyncio.to_thread(warm_up_embedding_model)
+        except Exception:
+            logger.exception("[embedder] startup warm-up failed")
+            if settings.embedding_model_warmup_required:
+                raise
     else:
         logger.info("[embedder] startup warm-up disabled")
 

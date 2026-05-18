@@ -31,7 +31,7 @@ const HOUR_ARC_HALF_RANGE = 6;
 const TRACKPAD_WHEEL_THRESHOLD = 80;
 
 function formatMeridiemHour(date: Date) {
-  return String(date.getHours() % 12).padStart(2, "0");
+  return String(date.getHours() % 12 || 12).padStart(2, "0");
 }
 
 function formatLocalDateKey(date: Date) {

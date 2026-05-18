@@ -327,6 +327,17 @@ class Settings:
     embedding_model_warmup_enabled: bool = (
         os.getenv("EMBEDDING_MODEL_WARMUP_ENABLED", "true").lower() == "true"
     )
+    embedding_model_warmup_required: bool = (
+        os.getenv("EMBEDDING_MODEL_WARMUP_REQUIRED", "false").lower() == "true"
+    )
+    embedding_model_name: str = os.getenv(
+        "EMBEDDING_MODEL_NAME",
+        "Qwen/Qwen3-Embedding-0.6B",
+    )
+    embedding_model_local_files_only: bool = (
+        os.getenv("EMBEDDING_MODEL_LOCAL_FILES_ONLY", "false").lower() == "true"
+    )
+    embedding_model_cache_folder: str = os.getenv("EMBEDDING_MODEL_CACHE_FOLDER", "")
     openai_company_context_draft_model: str = os.getenv(
         "OPENAI_COMPANY_CONTEXT_DRAFT_MODEL",
         os.getenv("OPENAI_EXPLANATION_MODEL", os.getenv("OPENAI_MODEL", "gpt-5-mini")),
