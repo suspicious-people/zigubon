@@ -93,6 +93,7 @@ export default function GlobeVisualization({
   const lastLayerClickAtRef = useRef(0);
   const pendingLocalSubIssueSelectionRef = useRef<string | null>(null);
   const isLabelButtonHoveringRef = useRef(false);
+  const suppressCenterCountryAutoSelectRef = useRef(false);
   const previousZoomAltitudeRef = useRef(2.0);
   const viewportSize = useGlobeViewportSize();
   const resolveZoomAnchorIssueIdFromPointer =
@@ -173,6 +174,10 @@ export default function GlobeVisualization({
   const closeRightPanel = useUiStore((state) => state.closeRightPanel);
   const previousRightPanelRef = useRef(rightPanel);
   const isDesktopViewport = viewportSize.width >= 1024;
+  suppressCenterCountryAutoSelectRef.current =
+    isFocusTransitioning ||
+    requestedIssuePanelCountryId !== null ||
+    rightPanel.open;
   const getLocalizedCountryName = useCallback((country: CountryFeature) => {
     const manualName = COUNTRY_NAME_KO[country.properties.ISO_A3];
     if (manualName) return manualName;
@@ -801,6 +806,7 @@ export default function GlobeVisualization({
     if (!centerCountry) return;
     if (isFocusTransitioning) return;
     if (requestedIssuePanelCountryId !== null || rightPanel.open) return;
+    if (suppressCenterCountryAutoSelectRef.current) return;
     if (selectedPlace) return;
     if (selectedIssueId || selectedSubIssueId) return;
     if (zoomAltitude > centerCountryIssueZoomThreshold) return;
