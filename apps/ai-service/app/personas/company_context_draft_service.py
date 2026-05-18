@@ -48,6 +48,70 @@ IR_HINTS = (
 )
 OFFICIAL_HINTS = ("공식", "회사소개", "about", "official", "corporate", "overview")
 DOCUMENT_HINTS = ("wikipedia", "namu.wiki", "crunchbase", "pitchbook", "linkedin")
+CORPORATE_CONTEXT_HINTS = (
+    "회사소개",
+    "회사 정보",
+    "기업",
+    "사업영역",
+    "사업 영역",
+    "사업부",
+    "사업보고서",
+    "분기보고서",
+    "반기보고서",
+    "투자정보",
+    "ir",
+    "investor",
+    "annual report",
+    "sustainability",
+    "corporate",
+    "about us",
+    "company info",
+    "business area",
+    "semiconductor",
+)
+CONSUMER_NOISE_HINTS = (
+    "서비스센터",
+    "고객지원",
+    "고객 지원",
+    "채용",
+    "careers",
+    "jobs",
+    "support",
+    "shop",
+    "store",
+    "manual",
+    "download",
+    "제품",
+    "갤럭시",
+    "galaxy",
+    "tv",
+    "냉장고",
+    "이벤트",
+    "쿠폰",
+    "멤버스",
+    "members",
+    "community",
+)
+RELATED_COMPANY_SUFFIXES = (
+    "서비스",
+    "판매",
+    "생명",
+    "화재",
+    "물산",
+    "sds",
+    "전기",
+    "디스플레이",
+    "중공업",
+    "엔지니어링",
+    "카드",
+    "증권",
+    "로지텍",
+    "모빌리티",
+    "페이",
+    "뱅크",
+    "게임즈",
+    "엔터테인먼트",
+)
 
 
 class CompanyContextDraftRequest(BaseModel):
@@ -175,14 +239,15 @@ def generate_company_context_draft(
 def _build_search_queries(company_name: str) -> list[str]:
     company = _cleanup_query_text(company_name)
     aliases = [alias for alias in _company_aliases(company_name) if alias != company.lower()]
-    alias_query = " ".join(aliases[:3])
+    alias_query = " ".join(_quote_query_term(alias) for alias in aliases[:4])
+    quoted_company = _quote_query_term(company)
     return _dedupe_texts(
         [
-            f'{company} 회사 소개 사업 고객 리스크',
-            f'{company} 공식 홈페이지 회사소개 사업영역',
-            f'{company} IR 사업보고서 annual report investor relations',
-            f'{company} business model customers risks opportunities',
-            f'{company} {alias_query}'.strip(),
+            f'{quoted_company} 회사 소개 사업 고객 리스크',
+            f'{quoted_company} 공식 홈페이지 회사소개 사업영역',
+            f'{quoted_company} IR 사업보고서 annual report investor relations',
+            f'{quoted_company} business model customers risks opportunities',
+            f'{quoted_company} {alias_query}'.strip(),
             company,
         ]
     )
@@ -273,6 +338,7 @@ def _rank_and_dedupe_results(
 ) -> list[CompanySearchResult]:
     seen_urls: set[str] = set()
     deduped: list[CompanySearchResult] = []
+    trusted_domains = _infer_trusted_domains(company_name, results)
     for result in results:
         url_key = result.url.lower().rstrip("/")
         if url_key in seen_urls:
@@ -281,9 +347,20 @@ def _rank_and_dedupe_results(
         haystack = " ".join(
             part for part in [result.title, result.description, result.sourceName, result.url] if part
         )
-        if not _has_company_signal(company_name, haystack):
+        parsed_domain = urlparse(result.url).netloc.lower()
+        is_trusted_domain = _normalize_domain(parsed_domain) in trusted_domains
+        if not _has_company_signal(company_name, haystack) and not is_trusted_domain:
             continue
-        deduped.append(result.model_copy(update={"score": result.score + 8}))
+        relevance_score = _company_result_relevance_score(
+            company_name,
+            result,
+            is_trusted_domain=is_trusted_domain,
+        )
+        if relevance_score is None:
+            continue
+        deduped.append(
+            result.model_copy(update={"score": result.score + 8 + relevance_score})
+        )
 
     return sorted(
         deduped,
@@ -541,6 +618,7 @@ def _extract_heuristic_context(
             text,
             {
                 "IT/소프트웨어": ("it", "software", "소프트웨어", "app", "앱"),
+                "플랫폼": ("platform", "플랫폼"),
                 "AI/데이터": ("ai", "인공지능", "data", "데이터"),
                 "콘텐츠/미디어": ("content", "콘텐츠", "media", "엔터"),
                 "금융": ("finance", "bank", "payment", "금융", "결제"),
@@ -644,6 +722,67 @@ def _classify_source(
     return SOURCE_TYPE_GENERAL
 
 
+def _company_result_relevance_score(
+    company_name: str,
+    result: CompanySearchResult,
+    is_trusted_domain: bool = False,
+) -> int | None:
+    haystack = " ".join(
+        part
+        for part in [result.title, result.description, result.sourceName, result.url]
+        if part
+    ).lower()
+    domain = urlparse(result.url).netloc.lower()
+    has_corporate_context = any(hint in haystack for hint in CORPORATE_CONTEXT_HINTS)
+    has_noise_context = any(hint in haystack for hint in CONSUMER_NOISE_HINTS)
+    has_company_signal = _has_company_signal(company_name, haystack)
+
+    if _looks_like_related_company(company_name, haystack):
+        return None
+    if is_trusted_domain and not has_company_signal and not has_corporate_context:
+        return None
+    if has_noise_context and not has_corporate_context:
+        return None
+
+    score = 0
+    if has_corporate_context:
+        score += 12
+    if _company_domain_match(company_name, domain):
+        score += 6
+    if result.sourceType in (SOURCE_TYPE_OFFICIAL, SOURCE_TYPE_IR):
+        score += 4
+    if is_trusted_domain:
+        score += 4
+    if has_noise_context:
+        score -= 8
+    return score
+
+
+def _infer_trusted_domains(
+    company_name: str,
+    results: list[CompanySearchResult],
+) -> set[str]:
+    domains: set[str] = set()
+    for result in results:
+        haystack = " ".join(
+            part
+            for part in [result.title, result.description, result.sourceName, result.url]
+            if part
+        ).lower()
+        if not _has_company_signal(company_name, haystack):
+            continue
+        if _looks_like_related_company(company_name, haystack):
+            continue
+        if result.sourceType not in (SOURCE_TYPE_OFFICIAL, SOURCE_TYPE_IR):
+            continue
+        if not any(hint in haystack for hint in CORPORATE_CONTEXT_HINTS):
+            continue
+        domain = _normalize_domain(urlparse(result.url).netloc)
+        if domain:
+            domains.add(domain)
+    return domains
+
+
 def _source_score(source_type: str) -> int:
     return {
         SOURCE_TYPE_OFFICIAL: 50,
@@ -693,9 +832,7 @@ def _company_tokens(company_name: str) -> list[str]:
 def _company_aliases(company_name: str) -> list[str]:
     normalized = _normalize_space(company_name)
     aliases = [normalized, normalized.replace(" ", "")]
-    lowered = normalized.lower()
-    if "만도" in lowered or "mando" in lowered:
-        aliases.extend(["HL Mando", "HLMando", "hlmando", "HL만도", "만도", "mando"])
+    aliases.extend(_split_alpha_hangul_aliases(normalized))
     return _dedupe_texts([alias.lower() for alias in aliases if len(alias.strip()) >= 2])
 
 
@@ -707,7 +844,12 @@ def _has_company_signal(company_name: str, value: str) -> bool:
     for alias in _company_aliases(company_name):
         if len(alias) < 3 and not re.search(r"[가-힣]", alias):
             continue
-        if alias in lowered or alias.replace(" ", "") in compact:
+        if _contains_alias_with_boundary(lowered, alias):
+            return True
+        if " " in alias and _contains_alias_with_boundary(
+            compact,
+            alias.replace(" ", ""),
+        ):
             return True
     return False
 
@@ -719,6 +861,45 @@ def _company_domain_match(company_name: str, domain: str) -> bool:
         if len(compact_alias) >= 4 and compact_alias in compact_domain:
             return True
     return False
+
+
+def _contains_alias_with_boundary(value: str, alias: str) -> bool:
+    normalized_alias = re.escape(alias.lower())
+    for match in re.finditer(normalized_alias, value):
+        before = value[match.start() - 1] if match.start() > 0 else ""
+        after = value[match.end()] if match.end() < len(value) else ""
+        if _is_word_char(before):
+            continue
+        if not _is_word_char(after) or after in "은는이가을를의와과도만에로":
+            return True
+    return False
+
+
+def _looks_like_related_company(company_name: str, value: str) -> bool:
+    compact_value = re.sub(r"\s+", "", value.lower())
+    for alias in _company_aliases(company_name):
+        compact_alias = re.sub(r"[^0-9a-z가-힣]+", "", alias.lower())
+        if not re.search(r"[가-힣]", compact_alias) or len(compact_alias) < 3:
+            continue
+        for suffix in RELATED_COMPANY_SUFFIXES:
+            if compact_alias + suffix in compact_value:
+                return True
+    return False
+
+
+def _is_word_char(value: str) -> bool:
+    return bool(value and re.match(r"[0-9a-z가-힣]", value))
+
+
+def _split_alpha_hangul_aliases(company_name: str) -> list[str]:
+    spaced = re.sub(r"(?<=[A-Za-z])(?=[가-힣])|(?<=[가-힣])(?=[A-Za-z])", " ", company_name)
+    if spaced == company_name:
+        return []
+    return [spaced, spaced.replace(" ", "")]
+
+
+def _normalize_domain(domain: str) -> str:
+    return domain.lower().removeprefix("www.").strip()
 
 
 def _dedupe_texts(values: list[str]) -> list[str]:
@@ -738,6 +919,13 @@ def _dedupe_texts(values: list[str]) -> list[str]:
 
 def _cleanup_query_text(value: str) -> str:
     return _normalize_space(re.sub(r"[\"'“”‘’]+", " ", value))
+
+
+def _quote_query_term(value: str) -> str:
+    cleaned = _cleanup_query_text(value)
+    if not cleaned:
+        return cleaned
+    return f'"{cleaned}"'
 
 
 def _cleanup_text(value: str) -> str:

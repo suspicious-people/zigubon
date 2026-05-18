@@ -1,5 +1,7 @@
 import {
   ArrowLeft,
+  Check,
+  ChevronDown,
   ExternalLink,
   FileText,
   Loader2,
@@ -11,6 +13,13 @@ import {
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/action/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/overlay/dropdown-menu";
 import { requestArticleTitleTranslation } from "@/features/article/api.client";
 import { fetchPersonalizedIssueSummary } from "@/features/issue/api.client";
 import { fetchIssueRelatedVideos } from "@/features/main/components/chatbot/ai/chatbot.qa.api";
@@ -29,6 +38,8 @@ import {
   isDisplayableSummaryText,
 } from "@/features/main/components/globe/lib/summaryPresentation";
 import ArticleCard from "@/features/article/components/ArticleCard";
+import { usePersonas } from "@/features/profile/hooks";
+import type { PersonaProfile } from "@/features/profile/types";
 import { useAuthStore } from "@/store/auth-store";
 import { useUiStore } from "@/store/ui-store";
 import { surfaceWidth } from "@/lib/surface-size";
@@ -274,6 +285,31 @@ function getSummaryStateMessage(
   return "";
 }
 
+function getPersonaDisplayName(persona: PersonaProfile | null) {
+  return persona?.name.trim() || "현재 프로필";
+}
+
+function getPersonaHeadingSuffix(persona: PersonaProfile | null) {
+  if (!persona) return "기준 개인화 설명";
+  return persona.perspectiveType === "COMPANY"
+    ? "관점에서 보는 영향"
+    : "기준 개인화 설명";
+}
+
+function getPersonaMenuTypeLabel(persona: PersonaProfile) {
+  return persona.perspectiveType === "COMPANY" ? "기업 관점" : "개인 관점";
+}
+
+function getPersonaMetaLabel(persona: PersonaProfile | null) {
+  if (!persona) return "";
+  return [
+    getPersonaMenuTypeLabel(persona),
+    persona.isDefault ? "기본 프로필" : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 function getSummaryBadgeClassName(
   summaryStatus: IssueSummaryStatusData | null | undefined,
 ) {
@@ -488,8 +524,17 @@ export default function CountryIssueRightPanel({
   const isLoggedIn = useAuthStore((state) => state.isLoggedIn);
   const selectedDateTimeIso = useUiStore((state) => state.selectedDateTimeIso);
   const openLoginModal = useUiStore((state) => state.openLoginModal);
+  const openOnboardingModal = useUiStore((state) => state.openOnboardingModal);
   const personaPreferenceVersion = useUiStore(
     (state) => state.personaPreferenceVersion,
+  );
+  const {
+    personas,
+    loading: personasLoading,
+    refetch: refetchPersonas,
+  } = usePersonas(isLoggedIn);
+  const [selectedPersonaId, setSelectedPersonaId] = useState<string | null>(
+    null,
   );
 
   const selectedIssue = useMemo(() => {
@@ -568,6 +613,17 @@ export default function CountryIssueRightPanel({
         : parseBackgroundKnowledge(backgroundKnowledge),
     [backgroundKnowledge, selectedSubIssue, selectedSummaryStatus],
   );
+  const defaultPersona = useMemo(
+    () => personas.find((persona) => persona.isDefault) ?? personas[0] ?? null,
+    [personas],
+  );
+  const selectedPersona = useMemo(
+    () =>
+      personas.find((persona) => persona.id === selectedPersonaId) ??
+      defaultPersona,
+    [defaultPersona, personas, selectedPersonaId],
+  );
+  const selectedPersonaName = getPersonaDisplayName(selectedPersona);
 
   const personalizedSummaryIssueId =
     selectedSubIssue?.id ?? selectedIssue?.id ?? null;
@@ -576,6 +632,28 @@ export default function CountryIssueRightPanel({
       status: "idle",
       content: null,
     });
+
+  useEffect(() => {
+    if (!isLoggedIn) {
+      setSelectedPersonaId(null);
+      return;
+    }
+
+    if (personas.length === 0) return;
+    if (
+      selectedPersonaId &&
+      personas.some((persona) => persona.id === selectedPersonaId)
+    ) {
+      return;
+    }
+
+    setSelectedPersonaId(defaultPersona?.id ?? personas[0]?.id ?? null);
+  }, [defaultPersona?.id, isLoggedIn, personas, selectedPersonaId]);
+
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    void refetchPersonas();
+  }, [isLoggedIn, personaPreferenceVersion, refetchPersonas]);
 
   useEffect(() => {
     if (!personalizedSummaryIssueId || !isUuid(personalizedSummaryIssueId)) {
@@ -594,7 +672,10 @@ export default function CountryIssueRightPanel({
     let cancelled = false;
     setPersonalizedSummaryState({ status: "loading", content: null });
 
-    fetchPersonalizedIssueSummary(personalizedSummaryIssueId)
+    fetchPersonalizedIssueSummary(
+      personalizedSummaryIssueId,
+      selectedPersona?.id ?? selectedPersonaId,
+    )
       .then((response) => {
         if (cancelled) return;
         if (!response.success || !response.data) {
@@ -635,7 +716,13 @@ export default function CountryIssueRightPanel({
     return () => {
       cancelled = true;
     };
-  }, [isLoggedIn, personaPreferenceVersion, personalizedSummaryIssueId]);
+  }, [
+    isLoggedIn,
+    personaPreferenceVersion,
+    personalizedSummaryIssueId,
+    selectedPersona?.id,
+    selectedPersonaId,
+  ]);
 
   const displayedPersonalizedImpact = useMemo(() => {
     if (
@@ -681,6 +768,7 @@ export default function CountryIssueRightPanel({
       errorMessage: null,
     },
   );
+  const [isPersonaMenuOpen, setIsPersonaMenuOpen] = useState(false);
   const panelSectionClassName =
     "rounded-[1.15rem] bg-white/[0.04] p-5 shadow-[0_16px_40px_rgba(2,6,23,0.12)]";
   const sectionLabelClassName =
@@ -770,6 +858,7 @@ export default function CountryIssueRightPanel({
     setIsArticleListOpen(false);
     setIsRelatedVideoListOpen(false);
     setIsSummaryDetailOpen(false);
+    setIsPersonaMenuOpen(false);
     setFlippedBackgroundBlockKeys([]);
     setFlippedRelatedCountryIsoList([]);
     setSelectedVideoId(null);
@@ -779,6 +868,16 @@ export default function CountryIssueRightPanel({
       errorMessage: null,
     });
   }, [selectedIssueId, selectedSubIssueId]);
+
+  const handlePersonaSelectChange = (personaId: string) => {
+    setSelectedPersonaId(personaId || null);
+    setIsPersonaMenuOpen(false);
+  };
+
+  const handleProfileManagementOpen = () => {
+    setIsPersonaMenuOpen(false);
+    openOnboardingModal("profiles");
+  };
 
   const selectedVideo = useMemo(
     () =>
@@ -1688,14 +1787,104 @@ export default function CountryIssueRightPanel({
           </div>
 
           <div className={panelSectionClassName}>
-            <p className={sectionLabelClassName}>
-              {selectedSubIssue ? "3. 개인화" : "4. 개인화"}
-            </p>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1 space-y-2">
+                <p className={sectionLabelClassName}>
+                  {selectedSubIssue ? "3. 개인화 설명" : "4. 개인화 설명"}
+                </p>
+                {isLoggedIn ? (
+                  <h3 className="text-base font-bold leading-snug text-foreground sm:text-lg">
+                    <DropdownMenu
+                      open={isPersonaMenuOpen}
+                      onOpenChange={setIsPersonaMenuOpen}
+                    >
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          type="button"
+                          disabled={personasLoading}
+                          className="inline-flex max-w-full translate-y-[-1px] items-center gap-1 rounded-md border border-cyan-100/20 bg-cyan-300/8 px-1.5 py-0.5 align-baseline text-cyan-50 outline-none transition-colors hover:border-cyan-100/36 hover:bg-cyan-300/12 focus:border-cyan-100/50 disabled:cursor-wait disabled:opacity-70"
+                        >
+                          <span className="max-w-[13rem] truncate">
+                            {getPersonaDisplayName(selectedPersona)}
+                          </span>
+                          <ChevronDown
+                            aria-hidden="true"
+                            className={`h-3.5 w-3.5 shrink-0 text-cyan-50/75 transition-transform ${
+                              isPersonaMenuOpen ? "rotate-180" : ""
+                            }`}
+                          />
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent
+                        align="start"
+                        side="bottom"
+                        sideOffset={8}
+                        collisionPadding={12}
+                        className="w-64 max-h-72 rounded-xl border-cyan-100/20 bg-slate-950/95 p-1.5 shadow-[0_22px_52px_rgba(2,6,23,0.45)] backdrop-blur-md"
+                      >
+                        {personas.length === 0 ? (
+                          <div className="px-3 py-2.5 text-sm font-semibold text-muted-foreground">
+                            불러온 프로필이 없습니다.
+                          </div>
+                        ) : (
+                          personas.map((persona) => {
+                            const selected = persona.id === selectedPersona?.id;
+                            return (
+                              <DropdownMenuItem
+                                key={persona.id}
+                                onSelect={() =>
+                                  handlePersonaSelectChange(persona.id)
+                                }
+                                className={`rounded-lg px-3 py-2.5 ${
+                                  selected
+                                    ? "bg-cyan-300/16 text-cyan-50 focus:bg-cyan-300/22 focus:text-white"
+                                    : "text-slate-100 focus:bg-cyan-300/10 focus:text-white"
+                                }`}
+                              >
+                                <span className="flex min-w-0 flex-1 items-center gap-2">
+                                  {selected ? (
+                                    <Check className="h-4 w-4 shrink-0 text-cyan-100" />
+                                  ) : (
+                                    <span className="h-4 w-4 shrink-0" />
+                                  )}
+                                  <span className="min-w-0">
+                                    <span className="block truncate text-sm font-bold">
+                                      {getPersonaDisplayName(persona)}
+                                    </span>
+                                    <span className="mt-0.5 block text-xs font-medium text-muted-foreground">
+                                      {getPersonaMetaLabel(persona)}
+                                    </span>
+                                  </span>
+                                </span>
+                              </DropdownMenuItem>
+                            );
+                          })
+                        )}
+                        <DropdownMenuSeparator className="my-1 bg-cyan-100/15" />
+                        <DropdownMenuItem
+                          onSelect={handleProfileManagementOpen}
+                          className="rounded-lg px-3 py-2.5 text-sm font-bold text-cyan-100 focus:bg-cyan-300/12 focus:text-white"
+                        >
+                          프로필 관리
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>{" "}
+                    <span>{getPersonaHeadingSuffix(selectedPersona)}</span>
+                  </h3>
+                ) : (
+                  <h3 className="text-base font-bold leading-snug text-foreground sm:text-lg">
+                    프로필 기준 개인화 설명
+                  </h3>
+                )}
+              </div>
+            </div>
             {personalizedSummaryState.status === "ready" &&
             displayedPersonalizedImpact ? (
-              <p className="text-muted-foreground mt-3 text-sm leading-relaxed">
-                {displayedPersonalizedImpact}
-              </p>
+              <>
+                <p className="text-muted-foreground mt-4 text-sm leading-relaxed">
+                  {displayedPersonalizedImpact}
+                </p>
+              </>
             ) : personalizedSummaryState.status === "login-required" ? (
               <div className="relative mt-3 overflow-hidden rounded-xl">
                 <div
@@ -1727,7 +1916,10 @@ export default function CountryIssueRightPanel({
             ) : personalizedSummaryState.status === "fallback" ? null : (
               <div className={inlineLoadingBoxClassName}>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                <span>맞춤 요약을 정리하고 있습니다.</span>
+                <span>
+                  {selectedPersonaName} 프로필 기준으로 영향을 다시 정리하고
+                  있습니다.
+                </span>
               </div>
             )}
           </div>

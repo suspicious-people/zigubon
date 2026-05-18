@@ -318,6 +318,11 @@ def _build_company_stub_content(
         else ""
     )
     issue_label = issue.title_ko or "이 이슈"
+    if not _is_company_issue_relevant(issue, persona):
+        return (
+            f"{name} 프로필과 {issue_label}를 직접 연결할 만한 근거가 부족해요. "
+            "후속 보도에서 회사명, 산업, 고객, 공급망, 규제 키워드가 함께 등장하는지 확인해 보세요."
+        )
     if persona.explanation_level == "EASY":
         return (
             f"{name}에서는 {issue_label}를 비용, 고객, 규제 변화와 연결해 쉽게 확인해볼 만해요. "
@@ -421,6 +426,9 @@ content는 사용자의 커리어 상태, 직무/산업 관심, 일반 관심 to
 persona.perspective_type이 COMPANY이면 사용자를 개인으로 가정하지 말고, 회사 관점에서 비용, 규제, 고객 수요, 공급망, 사업 리스크 또는 기회와 연결하세요.
 COMPANY 관점에서는 채용, 개인 진로, 개인 학습 포인트를 제안하지 마세요.
 COMPANY 관점에서는 persona.name을 회사 관점 표시 이름으로 사용할 수 있으나, 회사의 실제 법인명으로 단정하지 마세요.
+COMPANY 관점에서도 이슈와 회사 설명 사이의 직접 또는 합리적인 간접 연결이 부족하면 억지로 비용, 규제, 고객 수요, 공급망 영향으로 연결하지 마세요.
+COMPANY 관점에서 관련성이 낮은 스포츠, 연예, 사건 사고, 지역 소식 등은 "직접 연결할 만한 근거가 부족하다"는 취지로 작성하고, 후속 확인 키워드만 제안하세요.
+COMPANY 관점에서 주가, 개인 투자자, 신용융자, 수급 이슈는 회사의 직접 비용이나 자금조달 리스크로 단정하지 말고, 주가 변동성, 주주 구성, IR/주주 커뮤니케이션 부담 같은 간접 영향으로 표현하세요.
 사용자 프로필을 "당신은 ...에 관심이 있고"처럼 그대로 나열하지 말고, "~에 관심이 있다면"처럼 자연스럽게 조건형으로 말하세요.
 사용자를 직접 부를 때 "당신"이라는 표현을 쓰지 말고, "취업 준비 중이라면", "기술·개발 분야에 관심이 있다면"처럼 조건형으로 작성하세요.
 선택한 관심사와 이슈가 직접 관련이 약하면, 억지로 연결하지 말고 "직접 연결은 크지 않지만"처럼 조심스럽게 말하세요.
@@ -606,6 +614,79 @@ def _option_labels(options: list[SelectedOption]) -> str:
         if len(labels) >= 4:
             break
     return ", ".join(labels)
+
+
+def _is_company_issue_relevant(
+    issue: PersonalizedIssuePayload,
+    persona: PersonalizedPersona,
+) -> bool:
+    issue_text = _normalize_for_matching(
+        " ".join([issue.title_ko, issue.summary_ko or "", issue.background_ko or ""])
+    )
+    if not issue_text:
+        return False
+    persona_name = _normalize_for_matching(persona.name or "")
+    if persona_name and persona_name in issue_text:
+        return True
+    context = (
+        persona.company_profile.company_context
+        if persona.company_profile is not None
+        else ""
+    )
+    matched_count = 0
+    for term in _company_relevance_terms(context):
+        if term not in issue_text:
+            continue
+        if _is_strong_company_relevance_term(term):
+            return True
+        matched_count += 1
+        if matched_count >= 2:
+            return True
+    return False
+
+
+def _company_relevance_terms(value: str) -> list[str]:
+    low_signal_terms = {
+        "회사",
+        "기업",
+        "사업",
+        "시장",
+        "고객",
+        "일반",
+        "소비자",
+        "투자자",
+        "주주",
+        "서비스",
+        "신규",
+        "확대",
+        "변화",
+        "경쟁",
+        "리스크",
+        "기회",
+        "글로벌",
+        "진출",
+        "파트너십",
+        "산업",
+        "기술",
+        "운영",
+    }
+    terms: list[str] = []
+    seen: set[str] = set()
+    for term in re.split(r"[^0-9a-z가-힣]+", value.lower()):
+        if len(term) < 2 or term in low_signal_terms or term in seen:
+            continue
+        seen.add(term)
+        terms.append(term)
+    return terms
+
+
+def _is_strong_company_relevance_term(term: str) -> bool:
+    has_korean = any("가" <= char <= "힣" for char in term)
+    return len(term) >= (3 if has_korean else 4)
+
+
+def _normalize_for_matching(value: str) -> str:
+    return re.sub(r"\s+", "", str(value or "").lower())
 
 
 def _limit_text(value: str, max_chars: int) -> str:

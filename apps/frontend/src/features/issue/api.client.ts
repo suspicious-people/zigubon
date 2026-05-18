@@ -46,11 +46,17 @@ export function getPipelineRunTimelineFromApi(
   );
 }
 
-export function fetchPersonalizedIssueSummary(issueId: string) {
+export function fetchPersonalizedIssueSummary(
+  issueId: string,
+  personaId?: string | null,
+) {
   return requestBff<PersonalizedIssueSummaryApiResponse>(
     `/issues/${issueId}/personalized-summary/generate`,
     {
       method: "POST",
+      query: {
+        personaId,
+      },
     },
   );
 }

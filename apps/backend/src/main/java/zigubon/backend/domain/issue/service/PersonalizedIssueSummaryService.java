@@ -3,10 +3,14 @@ package zigubon.backend.domain.issue.service;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -57,6 +61,33 @@ public class PersonalizedIssueSummaryService {
 
   private static final String PERSON = "PERSON";
   private static final String COMPANY = "COMPANY";
+  private static final Pattern TOKEN_SPLIT_PATTERN = Pattern.compile(
+    "[^0-9A-Za-z가-힣]+"
+  );
+  private static final Set<String> LOW_SIGNAL_COMPANY_TERMS = Set.of(
+    "회사",
+    "기업",
+    "사업",
+    "시장",
+    "고객",
+    "일반",
+    "소비자",
+    "투자자",
+    "주주",
+    "서비스",
+    "신규",
+    "확대",
+    "변화",
+    "경쟁",
+    "리스크",
+    "기회",
+    "글로벌",
+    "진출",
+    "파트너십",
+    "산업",
+    "기술",
+    "운영"
+  );
 
   private final PersonaService personaService;
   private final PersonalizedIssueSummaryRepository repository;
@@ -332,6 +363,11 @@ public class PersonalizedIssueSummaryService {
       : value(persona.companyProfile().companyContext());
     String keywordPhrase = buildCompanyKeywordPhrase(persona);
     String title = value(issue.title());
+
+    if (!isIssueRelevantToCompany(issue, persona)) {
+      return buildWeakCompanyRelevanceContent(name);
+    }
+
     String base = "회사 영향: " +
       name +
       "에서는 " +
@@ -345,6 +381,116 @@ public class PersonalizedIssueSummaryService {
       "회사 설명에 포함된 민감 산업과 리스크 키워드가 실제 사업 영향으로 이어지는지 확인해 보세요.");
     }
     return limitContent(base + "관련 부서가 확인해야 할 리스크와 기회 신호를 함께 정리해 보세요.");
+  }
+
+  private String buildWeakCompanyRelevanceContent(String name) {
+    return limitContent(
+      "회사 영향: " +
+      name +
+      " 프로필과 이 이슈를 직접 연결할 만한 근거가 부족합니다. " +
+      "후속 보도에서 회사명, 산업, 고객, 공급망, 규제 키워드가 함께 등장하는지 확인해 보세요."
+    );
+  }
+
+  private boolean isIssueRelevantToCompany(
+    IssueSummaryContextRow issue,
+    PersonaResponse persona
+  ) {
+    String issueText = normalizeForMatching(
+      String.join(
+        " ",
+        value(issue.title()),
+        value(issue.summary()),
+        value(issue.background())
+      )
+    );
+    if (issueText.isBlank()) {
+      return false;
+    }
+
+    String personaName = normalizeForMatching(value(persona.name()));
+    if (!personaName.isBlank() && issueText.contains(personaName)) {
+      return true;
+    }
+
+    List<String> terms = buildCompanyRelevanceTerms(persona);
+    int matchedTermCount = 0;
+    for (String term : terms) {
+      if (!issueText.contains(term)) {
+        continue;
+      }
+      if (isStrongCompanyRelevanceTerm(term)) {
+        return true;
+      }
+      matchedTermCount++;
+      if (matchedTermCount >= 2) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  private List<String> buildCompanyRelevanceTerms(PersonaResponse persona) {
+    Set<String> terms = new LinkedHashSet<>();
+    if (persona.companyProfile() != null) {
+      addRelevanceTerms(terms, persona.companyProfile().companyContext());
+      PersonaResponse.CompanyKeywordsResponse keywords = persona.companyProfile()
+        .keywords();
+      if (keywords != null) {
+        addOptionRelevanceTerms(terms, keywords.industries());
+        addOptionRelevanceTerms(terms, keywords.businessModels());
+        addOptionRelevanceTerms(terms, keywords.customers());
+        addOptionRelevanceTerms(terms, keywords.sensitiveIssues());
+        addOptionRelevanceTerms(terms, keywords.risks());
+        addOptionRelevanceTerms(terms, keywords.opportunities());
+      }
+    }
+    return new ArrayList<>(terms);
+  }
+
+  private void addOptionRelevanceTerms(
+    Set<String> terms,
+    List<PersonaResponse.SelectedOptionResponse> options
+  ) {
+    if (options == null) {
+      return;
+    }
+    options.forEach(option -> addRelevanceTerms(terms, option.label()));
+  }
+
+  private void addRelevanceTerms(Set<String> terms, String value) {
+    String normalized = normalizeWhitespace(value(value)).toLowerCase();
+    if (normalized.isBlank()) {
+      return;
+    }
+    for (String token : TOKEN_SPLIT_PATTERN.split(normalized)) {
+      if (isUsableCompanyRelevanceTerm(token)) {
+        terms.add(token);
+      }
+    }
+  }
+
+  private boolean isUsableCompanyRelevanceTerm(String term) {
+    if (term == null || term.isBlank()) {
+      return false;
+    }
+    if (LOW_SIGNAL_COMPANY_TERMS.contains(term)) {
+      return false;
+    }
+    return term.length() >= 2;
+  }
+
+  private boolean isStrongCompanyRelevanceTerm(String term) {
+    if (term == null) {
+      return false;
+    }
+    boolean hasKorean = term.chars().anyMatch(this::isKoreanCodePoint);
+    return hasKorean ? term.length() >= 3 : term.length() >= 4;
+  }
+
+  private boolean isKoreanCodePoint(int codePoint) {
+    return codePoint >= '가' && codePoint <= '힣';
   }
 
   private String buildCompanyKeywordPhrase(PersonaResponse persona) {
@@ -610,6 +756,12 @@ public class PersonalizedIssueSummaryService {
     }
 
     return builder.toString();
+  }
+
+  private String normalizeForMatching(String value) {
+    return normalizeWhitespace(value(value))
+      .toLowerCase()
+      .replace(" ", "");
   }
 
   private String value(String value) {

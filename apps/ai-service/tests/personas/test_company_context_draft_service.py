@@ -29,8 +29,15 @@ def test_build_search_queries_include_hl_mando_aliases():
     joined = "\n".join(queries).lower()
 
     assert "hl만도" in joined
-    assert "hl mando" in joined
-    assert "hlmando" in joined
+    assert "hl 만도" in joined
+
+
+def test_build_search_queries_quote_company_name_for_exact_search():
+    queries = _build_search_queries("삼성전자")
+    joined = "\n".join(queries)
+
+    assert '"삼성전자" 회사 소개 사업 고객 리스크' in joined
+    assert '"삼성전자" IR 사업보고서 annual report investor relations' in joined
 
 
 def test_classify_source_prioritizes_official_ir_and_news():
@@ -60,6 +67,15 @@ def test_classify_source_prioritizes_official_ir_and_news():
             "news",
         )
         == SOURCE_TYPE_NEWS
+    )
+    assert (
+        _classify_source(
+            "삼성전자",
+            "Samsung Electronics Investor Relations",
+            "https://www.samsung.com/global/ir/",
+            "삼성전자 annual report",
+        )
+        == SOURCE_TYPE_IR
     )
 
 
@@ -127,6 +143,51 @@ def test_rank_results_filters_generic_business_documents_for_hl_mando(monkeypatc
     ranked = _rank_and_dedupe_results("HL만도", results)
 
     assert [item.url for item in ranked] == ["https://www.hlmando.com/ko/main.do"]
+
+
+def test_rank_results_filters_samsung_related_company_and_consumer_noise(monkeypatch):
+    monkeypatch.setattr(
+        service,
+        "settings",
+        SimpleNamespace(company_context_draft_max_results=5),
+    )
+    results = [
+        CompanySearchResult(
+            title="삼성전자서비스 센터 찾기",
+            url="https://www.samsungsvc.co.kr/",
+            description="삼성전자서비스 고객지원 서비스센터 안내",
+            sourceType="GENERAL",
+            score=10,
+        ),
+        CompanySearchResult(
+            title="Samsung 대한민국 고객지원",
+            url="https://www.samsung.com/sec/support/",
+            description="갤럭시 제품 매뉴얼 다운로드",
+            sourceType=SOURCE_TYPE_OFFICIAL,
+            score=50,
+        ),
+        CompanySearchResult(
+            title="삼성전자 회사소개",
+            url="https://www.samsung.com/sec/about-us/company-info/",
+            description="삼성전자는 DX와 DS 등 주요 사업을 운영합니다.",
+            sourceType=SOURCE_TYPE_OFFICIAL,
+            score=50,
+        ),
+        CompanySearchResult(
+            title="Samsung Electronics Investor Relations",
+            url="https://www.samsung.com/global/ir/",
+            description="annual report and investor relations",
+            sourceType=SOURCE_TYPE_IR,
+            score=40,
+        ),
+    ]
+
+    ranked = _rank_and_dedupe_results("삼성전자", results)
+
+    assert [item.url for item in ranked] == [
+        "https://www.samsung.com/sec/about-us/company-info/",
+        "https://www.samsung.com/global/ir/",
+    ]
 
 
 def test_generate_company_context_draft_returns_fallback_without_brave_key(monkeypatch):
