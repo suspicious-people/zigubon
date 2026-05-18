@@ -16,6 +16,29 @@ import type {
 } from "@/features/issue/types";
 import { USE_BFF_PROXY } from "@/lib/constants";
 
+type CountryIssueFeedRequestOptions = {
+  dedupe?: boolean;
+};
+
+const inFlightCountryIssueFeedByKey = new Map<
+  string,
+  Promise<CountryIssueFeed>
+>();
+
+function buildCountryIssueFeedRequestKey(
+  countryCode: string,
+  query?: CountryIssueFeedQuery,
+) {
+  const normalizedCountryCode = countryCode.trim().toUpperCase();
+  const pipelineRunId =
+    query?.pipelineRunId === null || query?.pipelineRunId === undefined
+      ? ""
+      : String(query.pipelineRunId).trim();
+  const asOf = query?.asOf?.trim() ?? "";
+
+  return `${normalizedCountryCode}:run=${pipelineRunId}:asOf=${asOf}`;
+}
+
 export function getIssueDetail(issueId: string) {
   return USE_BFF_PROXY
     ? getIssueDetailFromServer(issueId)
@@ -25,18 +48,43 @@ export function getIssueDetail(issueId: string) {
 export async function getCountryIssueFeed(
   countryCode: string,
   query?: CountryIssueFeedQuery,
+  options: CountryIssueFeedRequestOptions = {},
 ): Promise<CountryIssueFeed> {
-  const response = USE_BFF_PROXY
-    ? await getCountryIssueFeedFromServer(countryCode, query)
-    : await getCountryIssueFeedFromApi(countryCode, query);
+  const requestKey = buildCountryIssueFeedRequestKey(countryCode, query);
+  const shouldDedupe = options.dedupe !== false;
+  const inFlightRequest = inFlightCountryIssueFeedByKey.get(requestKey);
 
-  if (!response.success || !response.data) {
-    throw new Error(
-      response.error?.message ?? "국가별 이슈 피드를 불러오지 못했습니다.",
+  if (shouldDedupe && inFlightRequest) {
+    return inFlightRequest;
+  }
+
+  const request = (async () => {
+    const response = USE_BFF_PROXY
+      ? await getCountryIssueFeedFromServer(countryCode, query)
+      : await getCountryIssueFeedFromApi(countryCode, query);
+
+    if (!response.success || !response.data) {
+      throw new Error(
+        response.error?.message ?? "국가별 이슈 피드를 불러오지 못했습니다.",
+      );
+    }
+
+    return response.data;
+  })();
+
+  if (shouldDedupe) {
+    inFlightCountryIssueFeedByKey.set(requestKey, request);
+    void request.then(
+      () => {
+        inFlightCountryIssueFeedByKey.delete(requestKey);
+      },
+      () => {
+        inFlightCountryIssueFeedByKey.delete(requestKey);
+      },
     );
   }
 
-  return response.data;
+  return request;
 }
 
 export async function getPipelineRunTimeline(

@@ -233,6 +233,9 @@ export function useGlobeIssueModel({
     useState(false);
   const isMountedRef = useRef(true);
   const requestedCountryCodeSetRef = useRef(new Set<string>());
+  const latestCountryIssueRequestKeyByIsoRef = useRef(
+    new Map<string, string>(),
+  );
   const requestedDetailIssueIdSetRef = useRef(new Set<string>());
   const completedRelatedCountriesKeySetRef = useRef(new Set<string>());
   const completedSummaryEnsureKeySetRef = useRef(new Set<string>());
@@ -287,7 +290,6 @@ export function useGlobeIssueModel({
         countryIssueByIso,
         countryIssueFetchedAtByIso,
         countryIssueQueryKeyByIso,
-        countryIssueRequestStatusByIso,
         markCountryIssueError,
         markCountryIssueLoading,
         setCountryIssueData,
@@ -316,14 +318,11 @@ export function useGlobeIssueModel({
         return;
       }
 
-      if (
-        !options?.force &&
-        countryIssueRequestStatusByIso[normalizedCountryCode] === "loading"
-      ) {
-        return;
-      }
-
       requestedCountryCodeSetRef.current.add(requestKey);
+      latestCountryIssueRequestKeyByIsoRef.current.set(
+        normalizedCountryCode,
+        requestKey,
+      );
       markCountryIssueLoading(normalizedCountryCode);
 
       getCountryIssueFeed(
@@ -331,8 +330,17 @@ export function useGlobeIssueModel({
         normalizedPipelineRunId
           ? { pipelineRunId: normalizedPipelineRunId }
           : { asOf: selectedDateTimeIso },
+        { dedupe: !options?.force },
       )
         .then((feed) => {
+          if (
+            latestCountryIssueRequestKeyByIsoRef.current.get(
+              normalizedCountryCode,
+            ) !== requestKey
+          ) {
+            return;
+          }
+
           setCountryIssueData(
             normalizedCountryCode,
             mapCountryIssueFeedToCountryIssueData(feed),
@@ -341,6 +349,14 @@ export function useGlobeIssueModel({
           );
         })
         .catch((error) => {
+          if (
+            latestCountryIssueRequestKeyByIsoRef.current.get(
+              normalizedCountryCode,
+            ) !== requestKey
+          ) {
+            return;
+          }
+
           const apiError = parseApiError(error);
           const isNotFound =
             apiError.code === "COUNTRY_NOT_FOUND" ||

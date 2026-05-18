@@ -90,15 +90,34 @@ export function useChatbotCountryCatalog(selectedDateTimeIso: string | null) {
 
     Promise.allSettled(
       baseCountryCatalog.map(async (country) => {
+        const normalizedCountryId = country.countryId.toUpperCase();
+        const queryKey = buildIssueCatalogQueryKey(
+          normalizedCountryId,
+          selectedDateTimeIso,
+        );
+        const {
+          countryIssueByIso: latestCountryIssueByIso,
+          countryIssueQueryKeyByIso: latestCountryIssueQueryKeyByIso,
+        } = useIssueStore.getState();
+        const cachedCountryIssue = latestCountryIssueByIso[normalizedCountryId];
+
+        if (
+          cachedCountryIssue &&
+          latestCountryIssueQueryKeyByIso[normalizedCountryId] === queryKey
+        ) {
+          return {
+            countryId: country.countryId,
+            queryKey,
+            issues: cachedCountryIssue.issues,
+          };
+        }
+
         const feed = await getCountryIssueFeed(country.countryId, {
           asOf: selectedDateTimeIso,
         });
         return {
           countryId: country.countryId,
-          queryKey: buildIssueCatalogQueryKey(
-            country.countryId,
-            selectedDateTimeIso,
-          ),
+          queryKey,
           issues: mapCountryIssueFeedToCountryIssueData(feed).issues,
         };
       }),
