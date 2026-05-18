@@ -381,7 +381,7 @@ function PersonaNameStep({
           value={value}
           onChange={(event) => onChange(event.target.value)}
           maxLength={PERSONA_NAME_MAX_LENGTH + 1}
-          placeholder="예: 김태선, 태선"
+          placeholder="예: 김싸피, 서미영"
           className="mt-2 h-12 w-full rounded-2xl border border-cyan-100/28 bg-slate-950/42 px-4 text-base font-semibold text-white outline-none placeholder:text-cyan-50/30 focus:border-cyan-100/70"
         />
       </label>

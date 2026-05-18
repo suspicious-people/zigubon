@@ -11,17 +11,41 @@ import { useAuthStore } from "@/store/auth-store";
 import { isSignupModalActive, useUiStore } from "@/store/ui-store";
 
 export default function MainPage() {
+  const authStatus = useAuthStore((state) => state.authStatus);
   const signupStep = useAuthStore((state) => state.signupStep);
   const activeModal = useUiStore((state) => state.activeModal);
   const onboardingModalOpen = useUiStore((state) => state.onboardingModalOpen);
   const onboardingModalView = useUiStore((state) => state.onboardingModalView);
+  const openLoginModal = useUiStore((state) => state.openLoginModal);
   const openSignupStepModal = useUiStore((state) => state.openSignupStepModal);
   const openOnboardingModal = useUiStore((state) => state.openOnboardingModal);
   const closeOnboardingModal = useUiStore(
     (state) => state.closeOnboardingModal,
   );
   const isSignupModalOpen = isSignupModalActive(activeModal);
-  const isBlockingModalOpen = onboardingModalOpen || isSignupModalOpen;
+  const shouldRenderOnboardingModal =
+    onboardingModalOpen &&
+    (onboardingModalView !== "profiles" || authStatus === "member");
+  const isBlockingModalOpen = shouldRenderOnboardingModal || isSignupModalOpen;
+
+  useEffect(() => {
+    if (!onboardingModalOpen || onboardingModalView !== "profiles") {
+      return;
+    }
+
+    if (authStatus === "member") {
+      return;
+    }
+
+    closeOnboardingModal();
+    openLoginModal();
+  }, [
+    authStatus,
+    closeOnboardingModal,
+    onboardingModalOpen,
+    onboardingModalView,
+    openLoginModal,
+  ]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -56,7 +80,7 @@ export default function MainPage() {
         <MainChatbotPanel />
         <InfoModalHost />
       </div>
-      {onboardingModalOpen ? (
+      {shouldRenderOnboardingModal ? (
         <OnboardingPreviewExperience
           mode="modal"
           initialView={onboardingModalView}

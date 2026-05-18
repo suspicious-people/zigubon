@@ -94,6 +94,7 @@ type UiState = {
   setSpeechAnswerEnabled: (enabled: boolean) => void;
   setChatbotSpeechVoice: (voice: string) => void;
   setChatbotSpeechVolume: (volume: number) => void;
+  hydrateClientPreferences: () => void;
   requestSpeechAnswerPreview: () => void;
   setChatbotPanelOpen: (open: boolean) => void;
   openOnboardingModal: (view?: OnboardingModalView) => void;
@@ -227,9 +228,14 @@ function readChatbotSpeechVolumePreference() {
     return CHATBOT_TTS_DEFAULT_VOLUME;
   }
 
-  const storedValue = Number(
-    window.localStorage.getItem(CHATBOT_SPEECH_VOLUME_STORAGE_KEY),
+  const storedRawValue = window.localStorage.getItem(
+    CHATBOT_SPEECH_VOLUME_STORAGE_KEY,
   );
+  if (storedRawValue === null) {
+    return CHATBOT_TTS_DEFAULT_VOLUME;
+  }
+
+  const storedValue = Number(storedRawValue);
   if (Number.isNaN(storedValue)) {
     return CHATBOT_TTS_DEFAULT_VOLUME;
   }
@@ -297,9 +303,9 @@ export const useUiStore = create<UiState>((set) => ({
   activeModal: "none",
   infoModal: initialInfoModal,
   voiceModeEnabled: false,
-  speechAnswerEnabled: readSpeechAnswerPreference(),
-  chatbotSpeechVoice: readChatbotSpeechVoicePreference(),
-  chatbotSpeechVolume: readChatbotSpeechVolumePreference(),
+  speechAnswerEnabled: false,
+  chatbotSpeechVoice: CHATBOT_TTS_DEFAULT_VOICE,
+  chatbotSpeechVolume: CHATBOT_TTS_DEFAULT_VOLUME,
   speechAnswerPreviewRequestId: 0,
   chatbotPanelOpen: false,
   onboardingModalOpen: false,
@@ -335,6 +341,12 @@ export const useUiStore = create<UiState>((set) => ({
     writeChatbotSpeechVolumePreference(normalizedVolume);
     set({ chatbotSpeechVolume: normalizedVolume });
   },
+  hydrateClientPreferences: () =>
+    set({
+      speechAnswerEnabled: readSpeechAnswerPreference(),
+      chatbotSpeechVoice: readChatbotSpeechVoicePreference(),
+      chatbotSpeechVolume: readChatbotSpeechVolumePreference(),
+    }),
   requestSpeechAnswerPreview: () =>
     set((state) => ({
       speechAnswerPreviewRequestId: state.speechAnswerPreviewRequestId + 1,

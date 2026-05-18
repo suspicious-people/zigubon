@@ -327,10 +327,14 @@ export default function FloatingAuthControls() {
     if (infoModal.open && infoModal.type === "personalized_issues") {
       return "personalized-issues";
     }
-    if (onboardingModalOpen && onboardingModalView === "profiles") {
+    if (
+      isLoggedIn &&
+      onboardingModalOpen &&
+      onboardingModalView === "profiles"
+    ) {
       return "profile-settings";
     }
-    if (activeModal === "mypage") {
+    if (isLoggedIn && activeModal === "mypage") {
       return "profile-settings";
     }
     return null;

@@ -20,7 +20,6 @@ type SubmitChatRequest = (request: ChatbotRequest) => Promise<void>;
 type UseChatbotVoiceBridgeParams = {
   onWakeCommand?: () => Promise<void>;
   speechAnswerEnabled: boolean;
-  speechAnswerPreviewRequestId: number;
   forceSpeakChatbotReply: (text: string | null | undefined) => Promise<void>;
   setChatbotPanelOpen: (open: boolean) => void;
   setVoiceModeEnabled: (enabled: boolean) => void;
@@ -55,7 +54,6 @@ async function hasGrantedMicrophonePermission() {
 export function useChatbotVoiceBridge({
   onWakeCommand,
   speechAnswerEnabled,
-  speechAnswerPreviewRequestId,
   forceSpeakChatbotReply,
   setChatbotPanelOpen,
   setVoiceModeEnabled,
@@ -66,7 +64,6 @@ export function useChatbotVoiceBridge({
   voiceModeEnabled,
 }: UseChatbotVoiceBridgeParams) {
   const handledVoiceTranscriptVersionRef = useRef(0);
-  const handledSpeechPreviewRequestIdRef = useRef(0);
   const isSpeechPlaybackActiveRef = useRef(false);
   const lastVoiceCommandRef = useRef<{
     action: "close" | "wake";
@@ -106,22 +103,24 @@ export function useChatbotVoiceBridge({
   );
 
   const acknowledgeWakeCommand = useEffectEvent(async () => {
-    await pauseListeningForSpeech();
-    await delay(220);
+    if (speechAnswerEnabled) {
+      await pauseListeningForSpeech();
+      await delay(220);
+    }
 
     if (!onWakeCommand) {
-      completeVoiceTurn();
+      completeVoiceTurn({ restartDelayMs: 0 });
       return;
     }
 
-    isSpeechPlaybackActiveRef.current = true;
+    isSpeechPlaybackActiveRef.current = speechAnswerEnabled;
     try {
       await onWakeCommand();
     } finally {
       isSpeechPlaybackActiveRef.current = false;
     }
 
-    completeVoiceTurn();
+    completeVoiceTurn({ restartDelayMs: speechAnswerEnabled ? 120 : 0 });
   });
 
   const startVoiceMode = useCallback(async () => {
@@ -328,51 +327,6 @@ export function useChatbotVoiceBridge({
       stopChatbotSpeech();
     }
   }, [pauseListeningForSpeech, status, stopChatbotSpeech]);
-
-  useEffect(() => {
-    if (
-      !speechAnswerEnabled ||
-      speechAnswerPreviewRequestId === 0 ||
-      speechAnswerPreviewRequestId === handledSpeechPreviewRequestIdRef.current
-    ) {
-      return;
-    }
-
-    handledSpeechPreviewRequestIdRef.current = speechAnswerPreviewRequestId;
-    let isCancelled = false;
-
-    const playSpeechAnswerPreview = async () => {
-      if (isVoiceMode) {
-        await pauseListeningForSpeech();
-        await delay(VOICE_TTS_START_DELAY_MS);
-      }
-
-      if (isCancelled) {
-        return;
-      }
-
-      await speakWithPlaybackTracking("음성 답변이 켜졌습니다.", {
-        force: true,
-      });
-
-      if (!isCancelled && isVoiceMode) {
-        completeVoiceTurn();
-      }
-    };
-
-    void playSpeechAnswerPreview();
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [
-    completeVoiceTurn,
-    isVoiceMode,
-    pauseListeningForSpeech,
-    speakWithPlaybackTracking,
-    speechAnswerEnabled,
-    speechAnswerPreviewRequestId,
-  ]);
 
   return {
     completeVoiceTurn,

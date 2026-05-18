@@ -209,14 +209,14 @@ class PersonaServiceTest {
         List.of(new SignupOnboardingRequest.SelectedOptionRequest(interestCode, "AI 산업")),
         List.of(),
         "PERSON",
-        "김태선",
+        "김싸피",
         null
       )
     );
 
     OnboardingResponse onboarding = personaService.getDefaultOnboarding(userId);
     assertThat(onboarding.perspectiveType()).isEqualTo("PERSON");
-    assertThat(onboarding.name()).isEqualTo("김태선");
+    assertThat(onboarding.name()).isEqualTo("김싸피");
     assertThat(onboarding.userProfile().careerStatus()).isEqualTo("EMPLOYED");
 
     PersonaResponse persona = personaService
@@ -225,7 +225,7 @@ class PersonaServiceTest {
       .filter(PersonaResponse::isDefault)
       .findFirst()
       .orElseThrow();
-    assertThat(persona.name()).isEqualTo("김태선");
+    assertThat(persona.name()).isEqualTo("김싸피");
     assertThat(persona.perspectiveType()).isEqualTo("PERSON");
   }
 

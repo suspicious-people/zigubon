@@ -13,7 +13,7 @@ const baseProfile: SignupProfile = {
   interestTopicCodes: ["INTEREST_TECH_AI"],
   assetTopicCodes: [],
   perspectiveType: "PERSON",
-  personaName: "김태선",
+  personaName: "김싸피",
   companyName: "",
   companyContext: "",
   companyKeywords: {
@@ -32,7 +32,7 @@ describe("buildSignupOnboardingPayload", () => {
 
     expect(payload).toMatchObject({
       perspectiveType: "PERSON",
-      personaName: "김태선",
+      personaName: "김싸피",
       userProfile: {
         careerStatus: "EMPLOYED",
         explanationLevel: "GENERAL",

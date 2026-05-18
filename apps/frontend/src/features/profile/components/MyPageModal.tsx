@@ -15,7 +15,7 @@ import {
   Unlink,
   UserRoundCog,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -41,6 +41,7 @@ import {
   modalAccentIconBadgeClassName,
   modalSurfaceMutedClassName,
 } from "@/components/ui/overlay/modal-styles";
+import { useAuthStore } from "@/store/auth-store";
 
 type MyPageModalProps = {
   open: boolean;
@@ -102,9 +103,15 @@ function resolveNickname(nickname: string | null | undefined) {
 }
 
 export function MyPageModal({ open, onOpenChange }: MyPageModalProps) {
-  const { profile, loading, error, unlinkProvider } = useProfileSummary(open);
-  const { settings, loading: onboardingLoading } = useOnboardingSettings(open);
+  const isLoggedIn = useAuthStore((state) => state.isLoggedIn);
+  const { profile, loading, error, unlinkProvider } = useProfileSummary(
+    open && isLoggedIn,
+  );
+  const { settings, loading: onboardingLoading } = useOnboardingSettings(
+    open && isLoggedIn,
+  );
   const openOnboardingModal = useUiStore((state) => state.openOnboardingModal);
+  const openLoginModal = useUiStore((state) => state.openLoginModal);
   const [busyProvider, setBusyProvider] = useState<SocialProviderKey | null>(
     null,
   );
@@ -148,6 +155,19 @@ export function MyPageModal({ open, onOpenChange }: MyPageModalProps) {
     onOpenChange(false);
     window.setTimeout(() => openOnboardingModal(), 0);
   };
+
+  useEffect(() => {
+    if (!open || isLoggedIn) {
+      return;
+    }
+
+    onOpenChange(false);
+    openLoginModal();
+  }, [isLoggedIn, onOpenChange, open, openLoginModal]);
+
+  if (open && !isLoggedIn) {
+    return null;
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

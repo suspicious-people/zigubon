@@ -2,6 +2,7 @@
 
 import { Mic, Volume2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { useEffect } from "react";
 import {
   Tooltip,
   TooltipContent,
@@ -77,6 +78,9 @@ export default function BoniModeToggles() {
   const isRightPanelOpen = useUiStore((state) => state.rightPanel.open);
   const voiceModeEnabled = useUiStore((state) => state.voiceModeEnabled);
   const setVoiceModeEnabled = useUiStore((state) => state.setVoiceModeEnabled);
+  const hydrateClientPreferences = useUiStore(
+    (state) => state.hydrateClientPreferences,
+  );
   const speechAnswerEnabled = useUiStore((state) => state.speechAnswerEnabled);
   const setSpeechAnswerEnabled = useUiStore(
     (state) => state.setSpeechAnswerEnabled,
@@ -84,6 +88,10 @@ export default function BoniModeToggles() {
   const requestSpeechAnswerPreview = useUiStore(
     (state) => state.requestSpeechAnswerPreview,
   );
+
+  useEffect(() => {
+    hydrateClientPreferences();
+  }, [hydrateClientPreferences]);
 
   const handleSpeechAnswerToggle = () => {
     const nextEnabled = !speechAnswerEnabled;

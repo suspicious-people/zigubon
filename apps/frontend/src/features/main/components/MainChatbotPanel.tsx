@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent,
+} from "react";
 import { Minus, Sparkles, Trash2 } from "lucide-react";
 import { MoonButtonOrb3D } from "@/components/common/MoonButtonOrb3D";
 import { parseChatIntentWithAi } from "@/features/main/components/chatbot/ai/chatbot.ai.api";
@@ -73,6 +80,7 @@ const CHATBOT_SESSION_SCHEMA_VERSION = 2;
 const CHATBOT_SESSION_STORAGE_KEY = `earth:main-chatbot-session:v${CHATBOT_SESSION_SCHEMA_VERSION}`;
 const CHATBOT_SESSION_MAX_AGE_MS = 30 * 60 * 1000;
 const CHATBOT_SESSION_MESSAGE_LIMIT = 50;
+const SPEECH_PREVIEW_TIMEOUT_MS = 8000;
 const MINIMIZED_CHATBOT_SIZE = 32;
 const CHATBOT_PANEL_WIDTH = 384;
 const COUNTRY_PERSPECTIVE_TYPING_TEXT =
@@ -410,6 +418,7 @@ export function MainChatbotPanel() {
   const moonButtonDragStateRef = useRef<MoonButtonDragState | null>(null);
   const suppressNextMoonClickRef = useRef(false);
   const pendingBotMessageIdRef = useRef<string | null>(null);
+  const handledSpeechPreviewRequestIdRef = useRef(0);
   const submitChatRequestRef = useRef<
     (request: ChatbotRequest) => Promise<void>
   >(async () => {});
@@ -453,13 +462,12 @@ export function MainChatbotPanel() {
     );
 
     setMessages((current) => [...current, botMessage]);
-    await forceSpeakChatbotReply(botMessage.speechText);
+    await speakChatbotReply(botMessage.speechText);
   };
   const voiceBridge = useChatbotVoiceBridge({
     forceSpeakChatbotReply,
     onWakeCommand: handleVoiceWakeCommand,
     speechAnswerEnabled,
-    speechAnswerPreviewRequestId,
     setChatbotPanelOpen,
     setVoiceModeEnabled,
     speakChatbotReply,
@@ -468,6 +476,49 @@ export function MainChatbotPanel() {
     voiceTranscriptCountryAliases,
     voiceModeEnabled,
   });
+
+  const playSpeechAnswerPreview = useEffectEvent(async () => {
+    const previewText = "음성 답변을 켰어요.";
+    const botMessage = createMessage("bot", previewText, undefined, {
+      speechText: previewText,
+    });
+
+    setMessages((current) => [...current, botMessage]);
+
+    if (voiceBridge.isVoiceMode) {
+      await voiceBridge.pauseListeningForSpeech();
+      await delay(voiceBridge.voiceTtsStartDelayMs);
+    }
+
+    try {
+      await Promise.race([
+        voiceBridge.speakWithPlaybackTracking(botMessage.speechText),
+        delay(SPEECH_PREVIEW_TIMEOUT_MS),
+      ]);
+    } finally {
+      if (voiceBridge.isVoiceMode) {
+        stopChatbotSpeech();
+        voiceBridge.completeVoiceTurn({ restartDelayMs: 120 });
+      }
+    }
+  });
+
+  useEffect(() => {
+    if (
+      !speechAnswerEnabled ||
+      speechAnswerPreviewRequestId === 0 ||
+      speechAnswerPreviewRequestId === handledSpeechPreviewRequestIdRef.current
+    ) {
+      return;
+    }
+
+    handledSpeechPreviewRequestIdRef.current = speechAnswerPreviewRequestId;
+    void playSpeechAnswerPreview();
+  }, [
+    playSpeechAnswerPreview,
+    speechAnswerEnabled,
+    speechAnswerPreviewRequestId,
+  ]);
 
   useEffect(() => {
     const storedSession = loadStoredChatbotSession();

@@ -83,6 +83,7 @@ import { useUiStore } from "@/store/ui-store";
 
 const Globe = dynamic(() => import("react-globe.gl"), { ssr: false });
 const HIGH_RES_TEXTURE_FADE_MS = 700;
+const GOOGLE_MAPS_SCRIPT_ID = "google-maps-js-sdk";
 
 function createSolidTexture(red: number, green: number, blue: number) {
   const texture = new THREE.DataTexture(
@@ -469,6 +470,35 @@ export function GlobeVisualizationView({
     [clearMapMarker],
   );
 
+  const disposeGoogleMap = useCallback(() => {
+    if (zoomListenerRef.current) {
+      zoomListenerRef.current.remove();
+      zoomListenerRef.current = null;
+    }
+    clearMapMarker();
+    googleMapRef.current = null;
+    setMapZoom(null);
+    mapContainerRef.current?.replaceChildren();
+  }, [clearMapMarker]);
+
+  const preloadGoogleMapsScript = useCallback(() => {
+    if (typeof window === "undefined" || !mapsApiKey || window.google?.maps) {
+      return;
+    }
+
+    const existingScript = document.getElementById(GOOGLE_MAPS_SCRIPT_ID);
+    if (existingScript) return;
+
+    const script = document.createElement("script");
+    script.id = GOOGLE_MAPS_SCRIPT_ID;
+    script.async = true;
+    script.defer = true;
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${mapsApiKey}&v=weekly&loading=async`;
+    script.onerror = () =>
+      setMapError("Google Maps 스크립트를 불러오지 못했습니다.");
+    document.head.appendChild(script);
+  }, [mapsApiKey]);
+
   const ensureGoogleMapConstructors = useCallback(async () => {
     const mapsApi = window.google?.maps;
     if (!mapsApi) return false;
@@ -609,7 +639,35 @@ export function GlobeVisualizationView({
   }, [blankNightTexture, globeMaterial, transparentDayTexture]);
 
   useEffect(() => {
+    if (!canUseMapView || !isLoaded || !mapsApiKey) return;
+
+    const idleWindow = window as Window & {
+      requestIdleCallback?: (
+        callback: () => void,
+        options?: { timeout: number },
+      ) => number;
+      cancelIdleCallback?: (handle: number) => void;
+    };
+
+    const idleHandle = idleWindow.requestIdleCallback?.(
+      () => preloadGoogleMapsScript(),
+      { timeout: 2500 },
+    );
+
+    if (idleHandle !== undefined) {
+      return () => idleWindow.cancelIdleCallback?.(idleHandle);
+    }
+
+    const timeoutId = window.setTimeout(preloadGoogleMapsScript, 1200);
+    return () => window.clearTimeout(timeoutId);
+  }, [canUseMapView, isLoaded, mapsApiKey, preloadGoogleMapsScript]);
+
+  useEffect(() => {
     if (!canUseMapView || !isLoaded || typeof window === "undefined") return;
+    if (!isMapView) {
+      disposeGoogleMap();
+      return;
+    }
     if (!mapsApiKey) {
       setMapError(
         "NEXT_PUBLIC_GOOGLE_MAPS_API_KEY가 없어 2D 지도를 불러올 수 없습니다.",
@@ -715,38 +773,33 @@ export function GlobeVisualizationView({
         return;
       }
 
-      const scriptId = "google-maps-js-sdk";
       const existingScript = document.getElementById(
-        scriptId,
+        GOOGLE_MAPS_SCRIPT_ID,
       ) as HTMLScriptElement | null;
       if (existingScript) {
         waitForGoogleMapsAndInit();
         return;
       }
 
-      const script = document.createElement("script");
-      script.id = scriptId;
-      script.async = true;
-      script.defer = true;
-      script.src = `https://maps.googleapis.com/maps/api/js?key=${mapsApiKey}&v=weekly&loading=async`;
-      script.onload = () => {
-        waitForGoogleMapsAndInit();
-      };
-      script.onerror = () =>
-        setMapError("Google Maps 스크립트를 불러오지 못했습니다.");
-      document.head.appendChild(script);
+      preloadGoogleMapsScript();
+      waitForGoogleMapsAndInit();
     };
 
     loadScriptAndInit();
 
     return () => {
       cancelled = true;
-      if (zoomListenerRef.current) {
-        zoomListenerRef.current.remove();
-        zoomListenerRef.current = null;
-      }
+      disposeGoogleMap();
     };
-  }, [canUseMapView, ensureGoogleMapConstructors, isLoaded, mapsApiKey]);
+  }, [
+    canUseMapView,
+    disposeGoogleMap,
+    ensureGoogleMapConstructors,
+    isLoaded,
+    isMapView,
+    mapsApiKey,
+    preloadGoogleMapsScript,
+  ]);
 
   useEffect(() => {
     const map = googleMapRef.current;
@@ -1235,12 +1288,12 @@ export function GlobeVisualizationView({
               />
             </div>
           )}
-          {isLoaded && (
+          {isLoaded && isMapView && (
             <div
               className="absolute inset-0 bg-background"
               style={{
-                opacity: isMapView ? 1 : 0,
-                pointerEvents: isMapView ? "auto" : "none",
+                opacity: 1,
+                pointerEvents: "auto",
                 transition: "opacity 220ms ease",
               }}
             >

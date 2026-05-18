@@ -5,7 +5,7 @@ export type ChatbotTtsVoiceOption = {
 };
 
 export const CHATBOT_TTS_DEFAULT_VOICE = "voice_1";
-export const CHATBOT_TTS_DEFAULT_VOLUME = 0.85;
+export const CHATBOT_TTS_DEFAULT_VOLUME = 1;
 
 export const CHATBOT_TTS_VOICE_OPTIONS: ChatbotTtsVoiceOption[] = [
   {

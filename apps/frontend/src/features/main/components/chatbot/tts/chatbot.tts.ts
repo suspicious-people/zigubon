@@ -183,7 +183,7 @@ class OpenAiSpeechAdapter implements SpeechAdapter {
       this.activeAudio = audio;
       this.activeObjectUrl = objectUrl;
 
-      await new Promise<void>((resolve) => {
+      await new Promise<void>((resolve, reject) => {
         const finish = () => {
           if (this.activeAudio !== audio) {
             resolve();
@@ -194,11 +194,23 @@ class OpenAiSpeechAdapter implements SpeechAdapter {
           this.cleanupActivePlayback({ resolvePromise: false });
           resolve();
         };
+        const fail = (error?: unknown) => {
+          if (this.activeAudio !== audio) {
+            resolve();
+            return;
+          }
+
+          reject(
+            error instanceof Error
+              ? error
+              : new Error("AI speech playback failed"),
+          );
+        };
 
         this.activeResolve = resolve;
         audio.onended = finish;
-        audio.onerror = finish;
-        void audio.play().catch(finish);
+        audio.onerror = () => fail();
+        void audio.play().catch(fail);
       });
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") {
