@@ -40,7 +40,7 @@ type UseGlobeFocusHandlersParams = {
   subIssueListFocusAltitude: number;
   getIssueFocusAltitude: (country: CountryFeature | null) => number;
   getSubIssueFocusAltitude: (country: CountryFeature | null) => number;
-  getUiBiasedLng: (lng: number, altitude: number) => number;
+  getUiBiasedLng: (lat: number, lng: number, altitude: number) => number;
   getSubIssueBiasedLng: (lat: number, lng: number, altitude: number) => number;
   getPrimaryRing: (feature: CountryFeature) => number[][];
   getInteriorPointFromRing: (ring: number[][]) => { lat: number; lng: number };
@@ -105,7 +105,11 @@ export function useGlobeFocusHandlers({
       const targetAltitude = defaultIssueId
         ? countryTop10FocusAltitude
         : countryClickFocusAltitude;
-      const targetLng = getUiBiasedLng(targetCenter.lng, targetAltitude);
+      const targetLng = getUiBiasedLng(
+        targetCenter.lat,
+        targetCenter.lng,
+        targetAltitude,
+      );
       focusOnCoordinates(targetCenter.lat, targetLng, targetAltitude, 900);
     },
     [
@@ -142,7 +146,7 @@ export function useGlobeFocusHandlers({
         );
         focusOnCoordinates(
           center.lat,
-          getUiBiasedLng(center.lng, targetAltitude),
+          getUiBiasedLng(center.lat, center.lng, targetAltitude),
           targetAltitude,
           820,
         );
@@ -161,7 +165,7 @@ export function useGlobeFocusHandlers({
           );
           focusOnCoordinates(
             center.lat,
-            getUiBiasedLng(center.lng, targetAltitude),
+            getUiBiasedLng(center.lat, center.lng, targetAltitude),
             targetAltitude,
             820,
           );
@@ -179,7 +183,7 @@ export function useGlobeFocusHandlers({
         );
         focusOnCoordinates(
           targetLabel.lat,
-          getUiBiasedLng(targetLabel.lng, targetAltitude),
+          getUiBiasedLng(targetLabel.lat, targetLabel.lng, targetAltitude),
           targetAltitude,
           820,
         );
@@ -193,7 +197,7 @@ export function useGlobeFocusHandlers({
       );
       focusOnCoordinates(
         center.lat,
-        getUiBiasedLng(center.lng, targetAltitude),
+        getUiBiasedLng(center.lat, center.lng, targetAltitude),
         targetAltitude,
         820,
       );

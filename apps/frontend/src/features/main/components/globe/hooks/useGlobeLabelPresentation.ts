@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type {
   CountryOutlinePath,
+  GlobePathPoint,
   IssueData,
   LabelData,
 } from "@/features/main/components/globe/lib/globe.types";
@@ -12,6 +13,8 @@ import {
   SUB_ISSUE_ZOOM_THRESHOLD,
 } from "@/features/main/components/globe/lib/globeVisualization.config";
 
+const SUB_ISSUE_LINK_LABEL_EDGE_RATIO = 0.5;
+
 type UseGlobeLabelPresentationParams = {
   displayLabels: LabelData[];
   isSubIssueZoomLevel: boolean;
@@ -19,6 +22,37 @@ type UseGlobeLabelPresentationParams = {
   selectedIssueId: string | null;
   zoomAltitude: number;
 };
+
+function normalizeLongitude(value: number) {
+  if (!Number.isFinite(value)) return 0;
+  return ((((value + 180) % 360) + 360) % 360) - 180;
+}
+
+function getShortestLongitudeDelta(from: number, to: number) {
+  const delta = normalizeLongitude(to) - normalizeLongitude(from);
+  if (delta > 180) return delta - 360;
+  if (delta < -180) return delta + 360;
+  return delta;
+}
+
+function getSubIssueLinkEdgePoint(
+  previousPoint: GlobePathPoint | undefined,
+  label: LabelData,
+): GlobePathPoint {
+  if (!previousPoint) return [label.lat, label.lng];
+
+  const [previousLat, previousLng] = previousPoint;
+  const lat =
+    previousLat +
+    (label.lat - previousLat) * SUB_ISSUE_LINK_LABEL_EDGE_RATIO;
+  const lng = normalizeLongitude(
+    previousLng +
+      getShortestLongitudeDelta(previousLng, label.lng) *
+        SUB_ISSUE_LINK_LABEL_EDGE_RATIO,
+  );
+
+  return [lat, lng];
+}
 
 export function useGlobeLabelPresentation({
   displayLabels,
@@ -90,15 +124,22 @@ export function useGlobeLabelPresentation({
           label.kind === "subIssue" &&
           label.issueId === activeIssueLabel.issueId,
       )
-      .map((label) => ({
-        id: `sub-link-${activeIssueLabel.id}-${label.id}`,
-        kind: "subIssueLink" as const,
-        points: [
-          [activeIssueLabel.lat, activeIssueLabel.lng],
-          ...("connectorPoints" in label ? (label.connectorPoints ?? []) : []),
-          [label.lat, label.lng],
-        ],
-      }));
+      .map((label) => {
+        const connectorPoints = label.connectorPoints ?? [];
+        const previousPoint =
+          connectorPoints[connectorPoints.length - 1] ??
+          ([activeIssueLabel.lat, activeIssueLabel.lng] as GlobePathPoint);
+
+        return {
+          id: `sub-link-${activeIssueLabel.id}-${label.id}`,
+          kind: "subIssueLink" as const,
+          points: [
+            [activeIssueLabel.lat, activeIssueLabel.lng],
+            ...connectorPoints,
+            getSubIssueLinkEdgePoint(previousPoint, label),
+          ],
+        };
+      });
   }, [displayLabels, isSubIssueZoomLevel, selectedIssue?.id, selectedIssueId]);
 
   const countryTopIssueCalloutPaths = useMemo<CountryOutlinePath[]>(

@@ -66,6 +66,7 @@ import { searchPlacesByText } from "@/features/main/place-search.api";
 import { useUiStore } from "@/store/ui-store";
 
 type SubIssueViewMode = "zoom" | "drilldown" | null;
+const COUNTRY_ISSUE_RIGHT_ROTATION_BIAS = 0.42;
 const SUB_ISSUE_RIGHT_ROTATION_BIAS = 1.2;
 const INITIAL_GLOBE_VIEW: { lat: number; lng: number } = { lat: 35, lng: 150 };
 
@@ -635,7 +636,12 @@ export default function GlobeVisualization({
     [focusOnCoordinates, selectedPlace, viewCenter],
   );
   const getUiBiasedLng = useCallback(
-    (lng: number, _altitude: number) => lng,
+    (lat: number, lng: number, altitude: number) =>
+      normalizeLongitude(
+        lng -
+          calculateLngOffsetForRightPanel(lat, altitude) *
+            COUNTRY_ISSUE_RIGHT_ROTATION_BIAS,
+      ),
     [],
   );
   const getSubIssueBiasedLng = useCallback(
@@ -658,7 +664,11 @@ export default function GlobeVisualization({
           ? getInteriorPointFromRing(getPrimaryRing(country))
           : (targetLabel ?? getPolygonCenter(country));
       const targetAltitude = COUNTRY_TOP10_FOCUS_ALTITUDE;
-      const targetLng = getUiBiasedLng(targetCenter.lng, targetAltitude);
+      const targetLng = getUiBiasedLng(
+        targetCenter.lat,
+        targetCenter.lng,
+        targetAltitude,
+      );
       focusOnCoordinates(targetCenter.lat, targetLng, targetAltitude, duration);
     },
     [
@@ -1043,7 +1053,11 @@ export default function GlobeVisualization({
           ? getInteriorPointFromRing(getPrimaryRing(country))
           : (targetLabel ?? getPolygonCenter(country));
       const targetAltitude = COUNTRY_SEARCH_FOCUS_ALTITUDE;
-      const targetLng = getUiBiasedLng(targetCenter.lng, targetAltitude);
+      const targetLng = getUiBiasedLng(
+        targetCenter.lat,
+        targetCenter.lng,
+        targetAltitude,
+      );
       focusOnCoordinates(targetCenter.lat, targetLng, targetAltitude, 900);
     },
     [

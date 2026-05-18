@@ -188,6 +188,7 @@ export function GlobeMiddleIssueList({
     showBackButton: boolean,
   ) => {
     const displaySubIssues = sortSummaryReadyItemsForPanel(issue.subIssues);
+    const displayRank = issueDisplayRankById.get(issue.id);
 
     return (
       <>
@@ -206,10 +207,16 @@ export function GlobeMiddleIssueList({
         >
           <ArrowLeft className="h-3.5 w-3.5" />
         </button>
-        <div className="relative z-10 px-1">
-          <p className="min-w-0 text-balance text-lg font-semibold leading-7 text-cyan-50 drop-shadow-[0_0_14px_rgba(103,232,249,0.35)]">
-            {issue.title}
-          </p>
+        <div className="relative z-10 w-fit max-w-full px-1">
+          <div className="relative min-w-[240px] max-w-[min(420px,calc(100vw-40px))] border-l border-cyan-100/18 bg-[linear-gradient(90deg,rgba(19,34,43,0.62)_0%,rgba(35,48,51,0.38)_48%,rgba(9,18,29,0.08)_100%)] px-5 pb-3 pt-2 shadow-[0_18px_42px_rgba(0,0,0,0.34)] backdrop-blur-[7px]">
+            <span className="inline-flex max-w-full items-center rounded-full border border-cyan-100/44 px-2.5 py-0.5 text-xs font-extrabold leading-none text-cyan-50/90 shadow-[0_0_10px_rgba(186,230,253,0.16)]">
+              <span className="truncate">TOP {displayRank ?? "-"}</span>
+            </span>
+            <p className="mt-2 max-w-full truncate text-lg font-extrabold leading-tight text-white drop-shadow-[0_3px_4px_rgba(0,0,0,0.78)]">
+              {issue.title}
+            </p>
+            <div className="mt-3 h-px w-full bg-gradient-to-r from-cyan-100/90 via-cyan-200/60 to-transparent shadow-[0_0_12px_rgba(103,232,249,0.3)]" />
+          </div>
         </div>
         <div
           ref={floatingListRef}
@@ -246,36 +253,32 @@ export function GlobeMiddleIssueList({
                     requestCenterFloatingSubIssue(subIssue.id);
                     onSubIssueSelect(subIssue.id);
                   }}
-                  className={`group relative flex w-full items-center gap-3 px-1 py-1 text-left transition-all duration-200 ${
-                    isActive ? "z-10" : "hover:z-10"
-                  }`}
+                  className={`group relative flex w-full items-center gap-3 px-1 py-1 text-left transition-all duration-200 ${isActive ? "z-10" : "hover:z-10"
+                    }`}
                   style={{
                     transform: `translateX(${arcOffset + activeOffset}px) scale(${arcScale})`,
                     transformOrigin: "left center",
                   }}
                 >
                   <span
-                    className={`h-px w-8 shrink-0 bg-gradient-to-r from-transparent transition-opacity ${
-                      isActive
-                        ? "via-cyan-100/90 to-cyan-100/10 opacity-100"
-                        : "via-cyan-100/35 to-cyan-100/5 opacity-70 group-hover:opacity-100"
-                    }`}
+                    className={`h-px w-8 shrink-0 bg-gradient-to-r from-transparent transition-opacity ${isActive
+                        ? "via-[rgba(107,251,254,0.96)] to-[rgba(107,251,254,0.14)] opacity-100"
+                        : "via-[rgba(107,251,254,0.38)] to-[rgba(107,251,254,0.06)] opacity-70 group-hover:opacity-100"
+                      }`}
                   />
                   <span
-                    className={`min-w-0 flex-1 truncate text-base leading-6 transition-all ${
-                      isActive
-                        ? "font-semibold text-cyan-50 drop-shadow-[0_0_16px_rgba(103,232,249,0.48)]"
+                    className={`min-w-0 flex-1 truncate text-base leading-6 transition-all ${isActive
+                        ? "font-semibold text-cyan-50 [text-shadow:0_0_42px_rgba(103,232,249,0.68),0_0_72px_rgba(103,232,249,0.34)]"
                         : "text-cyan-50/76 drop-shadow-[0_0_10px_rgba(103,232,249,0.16)] group-hover:text-cyan-50 group-hover:drop-shadow-[0_0_14px_rgba(103,232,249,0.34)]"
-                    }`}
+                      }`}
                   >
                     {subIssue.title}
                   </span>
                   <span
-                    className={`h-px w-4 shrink-0 bg-gradient-to-r from-cyan-100/5 to-transparent transition-opacity ${
-                      isActive
+                    className={`h-px w-4 shrink-0 bg-gradient-to-r from-[rgba(107,251,254,0.08)] to-transparent transition-opacity ${isActive
                         ? "opacity-90"
                         : "opacity-35 group-hover:opacity-70"
-                    }`}
+                      }`}
                   />
                 </button>
               );
@@ -288,9 +291,8 @@ export function GlobeMiddleIssueList({
 
   return (
     <div
-      className={`absolute top-1/2 -translate-y-1/2 z-30 p-6 lg:flex flex-col gap-6 pointer-events-none ${
-        shouldShowSubIssueList ? "" : "w-[320px]"
-      }`}
+      className={`absolute top-1/2 -translate-y-1/2 z-30 p-6 lg:flex flex-col gap-6 pointer-events-none ${shouldShowSubIssueList ? "" : "w-[320px]"
+        }`}
       style={{
         right: shouldShowSubIssueList
           ? subIssueListRightCss
@@ -333,28 +335,25 @@ export function GlobeMiddleIssueList({
                   key={issue.id}
                   type="button"
                   onClick={() => openIssueSubIssueList(issue.id)}
-                  className={`group w-full rounded-lg border px-3 py-2 text-left transition-all ${
-                    isActive
-                      ? "border-cyan-300/55 bg-cyan-500/10"
-                      : "border-white/15 bg-white/5 hover:translate-x-1 hover:border-white/30 hover:bg-white/[0.07]"
-                  }`}
+                  className={`group w-full rounded-lg border px-3 py-2 text-left transition-all ${isActive
+                    ? "border-cyan-300/55 bg-cyan-500/10"
+                    : "border-white/15 bg-white/5 hover:translate-x-1 hover:border-white/30 hover:bg-white/[0.07]"
+                    }`}
                 >
                   <div className="flex w-full items-start gap-3">
                     <span
-                      className={`mt-[1px] h-5 w-5 shrink-0 rounded-full border text-center text-[11px] leading-[18px] ${
-                        isActive
-                          ? "border-cyan-300 bg-cyan-500/20 text-cyan-100"
-                          : "border-white/30 bg-white/10 text-white/80 group-hover:border-white/45 group-hover:text-white"
-                      }`}
+                      className={`mt-[1px] h-5 w-5 shrink-0 rounded-full border text-center text-[11px] leading-[18px] ${isActive
+                        ? "border-cyan-300 bg-cyan-500/20 text-cyan-100"
+                        : "border-white/30 bg-white/10 text-white/80 group-hover:border-white/45 group-hover:text-white"
+                        }`}
                     >
                       {displayRank}
                     </span>
                     <span
-                      className={`text-sm leading-5 ${
-                        isActive
-                          ? "font-semibold text-cyan-100"
-                          : "text-white/85 group-hover:text-white"
-                      }`}
+                      className={`text-sm leading-5 ${isActive
+                        ? "font-semibold text-cyan-100"
+                        : "text-white/85 group-hover:text-white"
+                        }`}
                     >
                       {issue.title}
                     </span>

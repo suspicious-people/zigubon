@@ -124,12 +124,16 @@ export const createCountryLabelElement = (label: LabelData) => {
     "box-shadow 180ms ease, border-color 180ms ease, background-color 180ms ease, color 180ms ease, opacity 180ms ease";
   el.style.backdropFilter = isCountryTopIssue
     ? "blur(7px)"
-    : "blur(9px) saturate(1.18)";
+    : isSubIssue
+      ? "none"
+      : "blur(9px) saturate(1.18)";
   (
     el.style as CSSStyleDeclaration & { WebkitBackdropFilter?: string }
   ).WebkitBackdropFilter = isCountryTopIssue
       ? "blur(7px)"
-      : "blur(9px) saturate(1.18)";
+      : isSubIssue
+        ? "none"
+        : "blur(9px) saturate(1.18)";
 
   const applyVisualState = (hovered: boolean) => {
     const emphasis = hovered || isHovered;
@@ -144,15 +148,32 @@ export const createCountryLabelElement = (label: LabelData) => {
     } else if (isSubIssue) {
       const fillAlpha = 0.18 + rankWeight * 0.09;
       const borderAlpha = 0.22 + rankWeight * 0.24;
-      el.style.background = `rgba(72, 82, 82, ${fillAlpha + 0.1})`;
+      const glowAlpha = 0.28;
+      el.style.background = `linear-gradient(105deg, rgba(15, 23, 42, 0.24) 0%, rgba(165, 243, 252, ${
+        0.34 + rankWeight * 0.12
+      }) 52%, rgba(125, 211, 252, ${0.18 + rankWeight * 0.08}) 100%)`;
       el.style.border = `1px solid rgba(244, 255, 242, ${borderAlpha})`;
-      el.style.boxShadow = "0 4px 10px rgba(0,0,0,0.16)";
+      el.style.boxShadow = [
+        "0 4px 10px rgba(0,0,0,0.16)",
+        `0 0 ${scalePx(8)} rgba(244, 255, 242, ${glowAlpha})`,
+        `0 0 ${scalePx(14)} rgba(255, 255, 255, ${
+          glowAlpha * 0.32
+        })`,
+        "inset 0 0 8px rgba(244, 255, 242, 0.12)",
+      ].join(", ");
     } else if (isIssue) {
       const fillAlpha = 0.18 + rankWeight * 0.08;
       const borderAlpha = 0.32 + rankWeight * 0.24;
       el.style.background = `rgba(72, 82, 82, ${fillAlpha + 0.04})`;
       el.style.border = "1px solid transparent";
-      el.style.boxShadow = "0 4px 10px rgba(0,0,0,0.16)";
+      el.style.boxShadow = isActive
+        ? [
+            "0 4px 10px rgba(0,0,0,0.16)",
+            `0 0 ${scalePx(10)} rgba(107, 251, 254, 0.72)`,
+            `0 0 ${scalePx(22)} rgba(107, 251, 254, 0.42)`,
+            `0 0 ${scalePx(34)} rgba(107, 251, 254, 0.22)`,
+          ].join(", ")
+        : "0 4px 10px rgba(0,0,0,0.16)";
     } else {
       const fillAlpha = 0.18 + rankWeight * 0.09;
       const borderAlpha = 0.22 + rankWeight * 0.24;
@@ -232,12 +253,12 @@ export const createCountryLabelElement = (label: LabelData) => {
     const marker = document.createElement("span");
     const title = document.createElement("span");
 
-    marker.style.width = scalePx(4.5);
-    marker.style.height = scalePx(4.5);
+    marker.style.width = scalePx(3);
+    marker.style.height = scalePx(3);
     marker.style.flex = "0 0 auto";
     marker.style.borderRadius = "9999px";
-    marker.style.background = "rgba(149, 247, 255, 0.94)";
-    marker.style.boxShadow = `0 0 ${scalePx(7)} rgba(72, 229, 255, 0.42)`;
+    marker.style.background = "rgba(165, 243, 252, 0.8)";
+    marker.style.boxShadow = `0 0 ${scalePx(5)} rgba(125, 211, 252, 0.55)`;
 
     title.textContent = label.issueTitle;
     title.style.display = "inline-block";
@@ -360,7 +381,7 @@ export const createCountryLabelElement = (label: LabelData) => {
     title.style.position = "relative";
     title.style.zIndex = "1";
 
-    const issueBorderAlpha = 0.18 + rankWeight * 0.2;
+    const issueBorderAlpha = 0.32 + rankWeight * 0.28;
     labelRing.style.position = "absolute";
     labelRing.style.inset = "0";
     labelRing.style.borderRadius = "inherit";
@@ -368,7 +389,9 @@ export const createCountryLabelElement = (label: LabelData) => {
     labelRing.style.boxSizing = "border-box";
     labelRing.style.pointerEvents = "none";
     labelRing.style.zIndex = "0";
-    labelRing.style.background = `linear-gradient(90deg, rgba(244, 255, 242, ${issueBorderAlpha}) 0%, rgba(244, 255, 242, ${issueBorderAlpha}) 56%, rgba(122, 232, 255, 0.22) 72%, rgba(99, 213, 255, 0.19) 86%, rgba(139, 132, 255, 0.14) 100%)`;
+    labelRing.style.background = isActive
+      ? "linear-gradient(90deg, rgba(223, 254, 255, 0.94) 0%, rgba(107, 251, 254, 1) 45%, rgba(72, 229, 255, 0.94) 78%, rgba(35, 172, 255, 0.84) 100%)"
+      : `linear-gradient(90deg, rgba(244, 255, 242, ${issueBorderAlpha}) 0%, rgba(244, 255, 242, ${issueBorderAlpha}) 56%, rgba(122, 232, 255, 0.22) 72%, rgba(99, 213, 255, 0.19) 86%, rgba(139, 132, 255, 0.14) 100%)`;
     labelRing.style.mask =
       "linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0)";
     (
@@ -414,7 +437,9 @@ export const createCountryLabelElement = (label: LabelData) => {
 
   el.style.color = isCountryTopIssue
     ? "rgba(224, 247, 255, 0.95)"
-    : "rgba(248, 252, 245, 0.97)";
+    : isSubIssue
+      ? "rgb(255, 255, 255)"
+      : "rgba(248, 252, 245, 0.97)";
   el.style.pointerEvents = isInteractive ? "auto" : "none";
   el.style.cursor = isInteractive ? "pointer" : "default";
   el.style.textShadow = isCountryTopIssue

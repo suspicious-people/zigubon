@@ -57,7 +57,7 @@ type UseGlobeLabelsParams = {
   ) => void;
   getSubIssueFocusAltitude: (country: CountryFeature | null) => number;
   getSubIssueBiasedLng: (lat: number, lng: number, altitude: number) => number;
-  getUiBiasedLng: (lng: number, altitude: number) => number;
+  getUiBiasedLng: (lat: number, lng: number, altitude: number) => number;
   getLabelPointAlongArc: (
     center: { lng: number; lat: number },
     arc: number[][],
@@ -651,7 +651,7 @@ export function useGlobeLabels({
           setSelectedSubIssueId(null);
           focusOnCoordinates(
             anchor.lat,
-            getUiBiasedLng(anchor.lng, subIssueDrillDownAltitude),
+            getUiBiasedLng(anchor.lat, anchor.lng, subIssueDrillDownAltitude),
             subIssueDrillDownAltitude,
             900,
           );
@@ -710,7 +710,11 @@ export function useGlobeLabels({
             setSelectedSubIssueId(null);
             focusOnCoordinates(
               countryCenter.lat,
-              getUiBiasedLng(countryCenter.lng, COUNTRY_TOP10_FOCUS_ALTITUDE),
+              getUiBiasedLng(
+                countryCenter.lat,
+                countryCenter.lng,
+                COUNTRY_TOP10_FOCUS_ALTITUDE,
+              ),
               COUNTRY_TOP10_FOCUS_ALTITUDE,
               760,
             );
@@ -740,7 +744,11 @@ export function useGlobeLabels({
           setSelectedSubIssueId(null);
           focusOnCoordinates(
             focusPoint.lat,
-            getUiBiasedLng(focusPoint.lng, subIssueDrillDownAltitude),
+            getUiBiasedLng(
+              focusPoint.lat,
+              focusPoint.lng,
+              subIssueDrillDownAltitude,
+            ),
             subIssueDrillDownAltitude,
             900,
           );
@@ -892,7 +900,11 @@ export function useGlobeLabels({
             setZoomAnchorIssueId(targetIssueId);
             focusOnCoordinates(
               countryCenter.lat,
-              getUiBiasedLng(countryCenter.lng, COUNTRY_TOP10_FOCUS_ALTITUDE),
+              getUiBiasedLng(
+                countryCenter.lat,
+                countryCenter.lng,
+                COUNTRY_TOP10_FOCUS_ALTITUDE,
+              ),
               COUNTRY_TOP10_FOCUS_ALTITUDE,
               820,
             );
