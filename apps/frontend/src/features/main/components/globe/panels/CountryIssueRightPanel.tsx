@@ -25,6 +25,7 @@ import { fetchPersonalizedIssueSummary } from "@/features/issue/api.client";
 import { fetchIssueRelatedVideos } from "@/features/main/components/chatbot/ai/chatbot.qa.api";
 import type { ChatRelatedVideo } from "@/features/main/components/chatbot/core/chatbot.types";
 import { parseBackgroundKnowledge } from "@/features/main/components/globe/lib/backgroundKnowledgePresentation";
+import { getIssueFreshnessMeta } from "@/features/main/components/globe/lib/issueFreshness";
 import type {
   CountryIssueFeedStatus,
   IssueData,
@@ -488,6 +489,10 @@ export default function CountryIssueRightPanel({
   const selectedIssueTitle = selectedSubIssue
     ? selectedSubIssue.title
     : (selectedIssue?.title ?? "");
+  const selectedFreshnessMeta = getIssueFreshnessMeta(
+    selectedSubIssue ?? selectedIssue ?? {},
+    selectedDateTimeIso,
+  );
   const summaryPreview = useMemo(
     () => getSummaryPreview(issueSummary),
     [issueSummary],
@@ -949,7 +954,7 @@ export default function CountryIssueRightPanel({
 
   return (
     <aside
-      className="absolute bottom-6 right-6 top-6 z-40 hidden flex-col overflow-hidden rounded-[1.5rem] border border-indigo-200/15 bg-card/75 p-5 shadow-[0_24px_70px_rgba(2,6,23,0.36)] ring-1 ring-white/5 backdrop-blur-xl lg:flex"
+      className="absolute bottom-6 right-6 top-6 z-40 hidden flex-col overflow-hidden rounded-[1.5rem] border border-indigo-200/15 bg-[rgb(15_23_42/0.92)] p-5 shadow-[0_24px_70px_rgba(2,6,23,0.36)] ring-1 ring-white/5 lg:flex"
       style={{ width: surfaceWidth.rightInspector }}
       onClick={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}
@@ -1216,9 +1221,25 @@ export default function CountryIssueRightPanel({
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <div className={panelSectionClassName}>
             <p className={sectionLabelClassName}>1. 이슈 설명 요약</p>
-            <h4 className="mt-2 text-lg font-semibold leading-7 text-foreground">
-              {selectedSubIssue ? selectedSubIssue.title : selectedIssue.title}
-            </h4>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <h4 className="min-w-0 flex-[0_1_auto] text-lg font-semibold leading-7 text-foreground">
+                {selectedSubIssue
+                  ? selectedSubIssue.title
+                  : selectedIssue.title}
+              </h4>
+              {selectedFreshnessMeta.label ? (
+                <span
+                  title={selectedFreshnessMeta.title ?? undefined}
+                  className={`inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-[11px] font-bold leading-none ${
+                    selectedFreshnessMeta.isNew
+                      ? "border-teal-200/55 bg-teal-300/12 text-teal-100 shadow-[0_0_16px_rgba(94,234,212,0.18)] tracking-[0.08em]"
+                      : "border-indigo-100/18 bg-background/25 text-muted-foreground"
+                  }`}
+                >
+                  {selectedFreshnessMeta.label}
+                </span>
+              ) : null}
+            </div>
             <div className="mt-4 space-y-4">
               {summaryViewState === "display" ? (
                 <>
@@ -1721,7 +1742,7 @@ export default function CountryIssueRightPanel({
                         side="bottom"
                         sideOffset={8}
                         collisionPadding={12}
-                        className="w-64 max-h-72 rounded-xl border-cyan-100/20 bg-slate-950/95 p-1.5 shadow-[0_22px_52px_rgba(2,6,23,0.45)] backdrop-blur-md"
+                        className="w-64 max-h-72 rounded-xl border-cyan-100/20 bg-slate-950/98 p-1.5 shadow-[0_22px_52px_rgba(2,6,23,0.45)]"
                       >
                         {personas.length === 0 ? (
                           <div className="px-3 py-2.5 text-sm font-semibold text-muted-foreground">
@@ -1799,7 +1820,7 @@ export default function CountryIssueRightPanel({
                   <div className="h-3 w-3/4 rounded bg-white/10" />
                 </div>
                 <div className="absolute inset-0 flex flex-col items-center justify-center gap-2">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-card/80 backdrop-blur-sm">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-[rgb(15_23_42/0.9)]">
                     <Lock className="h-4 w-4 text-white/70" />
                   </div>
                   <p className="text-xs font-semibold text-white/80">

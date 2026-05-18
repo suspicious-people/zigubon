@@ -5,6 +5,7 @@ import type {
   LabelData,
   StarData,
 } from "@/features/main/components/globe/lib/globe.types";
+import { getIssueFreshnessMeta } from "@/features/main/components/globe/lib/issueFreshness";
 
 export const createSeededStars = (count: number, seed: number): StarData[] => {
   let state = seed;
@@ -101,6 +102,27 @@ const stripTopRankPrefix = (value: string) =>
     .replace(/^\s*(?:top\s*1|top1|no\.?\s*1|#\s*1|1위)\s*[:：.\-–—|]?\s*/i, "")
     .trim();
 
+const pulsedNewIssueLabelKeys = new Set<string>();
+
+const ensureNewIssuePulseKeyframes = () => {
+  if (document.getElementById("globe-new-issue-pulse-style")) return;
+
+  const style = document.createElement("style");
+  style.id = "globe-new-issue-pulse-style";
+  style.textContent = `
+@keyframes globe-new-issue-pulse {
+  0% {
+    opacity: 0.72;
+    transform: translateZ(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateZ(0) scale(1.035);
+  }
+}`;
+  document.head.append(style);
+};
+
 export const createCountryLabelElement = (label: LabelData) => {
   const el = document.createElement("div") as GlobeInteractiveLabelElement;
   const isCountryTopIssue = label.kind === "countryTopIssue";
@@ -109,6 +131,13 @@ export const createCountryLabelElement = (label: LabelData) => {
   const isInteractive = Boolean(label.onClick);
   const isActive = Boolean(label.isActive);
   const isHovered = Boolean(label.isHovered);
+  const freshnessMeta = getIssueFreshnessMeta(label, label.referenceTimeIso);
+  const shouldShowNewRing =
+    freshnessMeta.isNew && (isIssue || isSubIssue || isCountryTopIssue);
+  const newIssuePulseKey =
+    label.subIssueId ?? label.issueId ?? `${label.kind ?? "label"}:${label.id}`;
+  const shouldPulseNewRing =
+    shouldShowNewRing && !pulsedNewIssueLabelKeys.has(newIssuePulseKey);
   const rankWeight = Math.max(0, Math.min(1, label.rankWeight ?? 0.5));
   const maxVisualScale = isSubIssue ? 2.28 : 1.72;
   const visualScale = Math.min(
@@ -122,18 +151,38 @@ export const createCountryLabelElement = (label: LabelData) => {
   el.style.willChange = "transform, box-shadow, border-color, background-color";
   el.style.transition =
     "box-shadow 180ms ease, border-color 180ms ease, background-color 180ms ease, color 180ms ease, opacity 180ms ease";
-  el.style.backdropFilter = isCountryTopIssue
-    ? "blur(7px)"
-    : isSubIssue
-      ? "none"
-      : "blur(9px) saturate(1.18)";
-  (
-    el.style as CSSStyleDeclaration & { WebkitBackdropFilter?: string }
-  ).WebkitBackdropFilter = isCountryTopIssue
-      ? "blur(7px)"
-      : isSubIssue
-        ? "none"
-        : "blur(9px) saturate(1.18)";
+
+  if (shouldShowNewRing) {
+    const newRing = document.createElement("span");
+    newRing.setAttribute("aria-hidden", "true");
+    newRing.style.position = "absolute";
+    newRing.style.inset = isSubIssue ? scalePx(-4.1) : scalePx(-5.2);
+    newRing.style.borderRadius = scalePx(isSubIssue ? 999 : 14);
+    newRing.style.border = "1.25px solid rgba(84, 255, 218, 0.92)";
+    newRing.style.boxShadow =
+      "0 0 0 1px rgba(84, 255, 218, 0.08), 0 0 7px rgba(84, 255, 218, 0.12)";
+    newRing.style.pointerEvents = "none";
+    newRing.style.zIndex = "0";
+    el.append(newRing);
+
+    if (shouldPulseNewRing) {
+      ensureNewIssuePulseKeyframes();
+      pulsedNewIssueLabelKeys.add(newIssuePulseKey);
+
+      const pulseRing = document.createElement("span");
+      pulseRing.setAttribute("aria-hidden", "true");
+      pulseRing.style.position = "absolute";
+      pulseRing.style.inset = isSubIssue ? scalePx(-5.2) : scalePx(-6.4);
+      pulseRing.style.borderRadius = scalePx(isSubIssue ? 999 : 16);
+      pulseRing.style.border = "1px solid rgba(84, 255, 218, 0.62)";
+      pulseRing.style.pointerEvents = "none";
+      pulseRing.style.zIndex = "0";
+      pulseRing.style.willChange = "opacity, transform";
+      pulseRing.style.transform = "translateZ(0)";
+      pulseRing.style.animation = "globe-new-issue-pulse 820ms ease-out 1";
+      el.append(pulseRing);
+    }
+  }
 
   const applyVisualState = (hovered: boolean) => {
     const emphasis = hovered || isHovered;
@@ -141,12 +190,11 @@ export const createCountryLabelElement = (label: LabelData) => {
 
     if (isCountryTopIssue) {
       el.style.background =
-        "linear-gradient(90deg, rgba(19, 34, 43, 0.62) 0%, rgba(35, 48, 51, 0.38) 48%, rgba(9, 18, 29, 0.08) 100%)";
+        "linear-gradient(90deg, rgba(19, 34, 43, 0.88) 0%, rgba(35, 48, 51, 0.74) 48%, rgba(9, 18, 29, 0.42) 100%)";
       el.style.border = "none";
       el.style.boxShadow =
         "0 12px 26px rgba(0, 0, 0, 0.28), 0 0 12px rgba(92, 220, 255, 0.08)";
     } else if (isSubIssue) {
-      const fillAlpha = 0.18 + rankWeight * 0.09;
       const borderAlpha = 0.22 + rankWeight * 0.24;
       const glowAlpha = 0.28;
       el.style.background = `linear-gradient(105deg, rgba(15, 23, 42, 0.24) 0%, rgba(165, 243, 252, ${
@@ -156,22 +204,18 @@ export const createCountryLabelElement = (label: LabelData) => {
       el.style.boxShadow = [
         "0 4px 10px rgba(0,0,0,0.16)",
         `0 0 ${scalePx(8)} rgba(244, 255, 242, ${glowAlpha})`,
-        `0 0 ${scalePx(14)} rgba(255, 255, 255, ${
-          glowAlpha * 0.32
-        })`,
+        `0 0 ${scalePx(14)} rgba(255, 255, 255, ${glowAlpha * 0.32})`,
         "inset 0 0 8px rgba(244, 255, 242, 0.12)",
       ].join(", ");
     } else if (isIssue) {
-      const fillAlpha = 0.18 + rankWeight * 0.08;
-      const borderAlpha = 0.32 + rankWeight * 0.24;
+      const fillAlpha = 0.76 + rankWeight * 0.08;
       el.style.background = `rgba(72, 82, 82, ${fillAlpha + 0.04})`;
       el.style.border = "1px solid transparent";
       el.style.boxShadow = isActive
         ? [
-            "0 4px 10px rgba(0,0,0,0.16)",
-            `0 0 ${scalePx(10)} rgba(107, 251, 254, 0.72)`,
-            `0 0 ${scalePx(22)} rgba(107, 251, 254, 0.42)`,
-            `0 0 ${scalePx(34)} rgba(107, 251, 254, 0.22)`,
+            "0 4px 10px rgba(0,0,0,0.18)",
+            `0 0 0 ${scalePx(2)} rgba(226, 244, 255, 0.92)`,
+            `0 0 ${scalePx(12)} rgba(147, 197, 253, 0.42)`,
           ].join(", ")
         : "0 4px 10px rgba(0,0,0,0.16)";
     } else {
@@ -390,7 +434,7 @@ export const createCountryLabelElement = (label: LabelData) => {
     labelRing.style.pointerEvents = "none";
     labelRing.style.zIndex = "0";
     labelRing.style.background = isActive
-      ? "linear-gradient(90deg, rgba(223, 254, 255, 0.94) 0%, rgba(107, 251, 254, 1) 45%, rgba(72, 229, 255, 0.94) 78%, rgba(35, 172, 255, 0.84) 100%)"
+      ? "linear-gradient(90deg, rgba(248, 252, 255, 0.98) 0%, rgba(191, 219, 254, 0.96) 48%, rgba(147, 197, 253, 0.92) 100%)"
       : `linear-gradient(90deg, rgba(244, 255, 242, ${issueBorderAlpha}) 0%, rgba(244, 255, 242, ${issueBorderAlpha}) 56%, rgba(122, 232, 255, 0.22) 72%, rgba(99, 213, 255, 0.19) 86%, rgba(139, 132, 255, 0.14) 100%)`;
     labelRing.style.mask =
       "linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0)";
@@ -433,6 +477,10 @@ export const createCountryLabelElement = (label: LabelData) => {
     el.style.fontWeight = "800";
     el.style.letterSpacing = "0";
     el.style.padding = `${scalePx(5)} ${scalePx(13)}`;
+  }
+
+  if (shouldShowNewRing) {
+    el.style.overflow = "visible";
   }
 
   el.style.color = isCountryTopIssue

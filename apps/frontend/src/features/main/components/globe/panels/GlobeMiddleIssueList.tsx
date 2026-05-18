@@ -11,6 +11,7 @@ import type {
   CountryIssueData,
   IssueData,
 } from "@/features/main/components/globe/lib/globe.types";
+import { getIssueFreshnessMeta } from "@/features/main/components/globe/lib/issueFreshness";
 import { sortSummaryReadyItemsForPanel } from "@/features/main/components/globe/lib/summaryPresentation";
 
 type GlobeMiddleIssueListProps = {
@@ -38,6 +39,33 @@ function getIssueFeedStatusTitle(status: CountryIssueFeedStatus | undefined) {
 
 function getIssueFeedStatusMessage(status: CountryIssueFeedStatus | undefined) {
   return status?.message ?? "지금은 이 국가에 대해 보여드릴 이슈가 없습니다.";
+}
+
+function IssueFreshnessBadge({
+  item,
+  referenceIso,
+}: {
+  item: {
+    firstDetectedAt?: string | null;
+    lastDetectedAt?: string | null;
+  };
+  referenceIso?: string | null;
+}) {
+  const meta = getIssueFreshnessMeta(item, referenceIso);
+  if (!meta.label) return null;
+
+  return (
+    <span
+      title={meta.title ?? undefined}
+      className={`inline-flex shrink-0 items-center rounded-full border px-1.5 py-0.5 text-[9px] font-extrabold leading-none tracking-[0.08em] ${
+        meta.isNew
+          ? "border-teal-200/50 bg-teal-300/12 text-teal-100 shadow-[0_0_14px_rgba(94,234,212,0.16)]"
+          : "border-white/15 bg-white/[0.06] text-white/55"
+      }`}
+    >
+      {meta.label}
+    </span>
+  );
 }
 
 export function GlobeMiddleIssueList({
@@ -90,8 +118,8 @@ export function GlobeMiddleIssueList({
   );
   const shouldShowSubIssueList = Boolean(selectedSubIssueId && activeIssue);
   const subIssueListRightCss = `calc(${rightPanelWidthCss} - 24px)`;
-  const subIssueListWidthCss =
-    `min(456px, calc(100vw - ${subIssueListRightCss} - 32px))`;
+  const subIssueListWidthCss = `min(456px, calc(100vw - ${subIssueListRightCss} - 32px))`;
+  const referenceIso = selectedCountryIssue.pipelineRun?.runAt ?? null;
 
   const requestCenterFloatingSubIssue = useCallback((subIssueId: string) => {
     const container = floatingListRef.current;
@@ -208,7 +236,7 @@ export function GlobeMiddleIssueList({
           <ArrowLeft className="h-3.5 w-3.5" />
         </button>
         <div className="relative z-10 w-fit max-w-full px-1">
-          <div className="relative min-w-[240px] max-w-[min(420px,calc(100vw-40px))] border-l border-cyan-100/18 bg-[linear-gradient(90deg,rgba(19,34,43,0.62)_0%,rgba(35,48,51,0.38)_48%,rgba(9,18,29,0.08)_100%)] px-5 pb-3 pt-2 shadow-[0_18px_42px_rgba(0,0,0,0.34)] backdrop-blur-[7px]">
+          <div className="relative min-w-[240px] max-w-[min(420px,calc(100vw-40px))] border-l border-cyan-100/18 bg-[linear-gradient(90deg,rgba(19,34,43,0.88)_0%,rgba(35,48,51,0.72)_48%,rgba(9,18,29,0.42)_100%)] px-5 pb-3 pt-2 shadow-[0_18px_42px_rgba(0,0,0,0.34)]">
             <span className="inline-flex max-w-full items-center rounded-full border border-cyan-100/44 px-2.5 py-0.5 text-xs font-extrabold leading-none text-cyan-50/90 shadow-[0_0_10px_rgba(186,230,253,0.16)]">
               <span className="truncate">TOP {displayRank ?? "-"}</span>
             </span>
@@ -253,32 +281,40 @@ export function GlobeMiddleIssueList({
                     requestCenterFloatingSubIssue(subIssue.id);
                     onSubIssueSelect(subIssue.id);
                   }}
-                  className={`group relative flex w-full items-center gap-3 px-1 py-1 text-left transition-all duration-200 ${isActive ? "z-10" : "hover:z-10"
-                    }`}
+                  className={`group relative flex w-full items-center gap-2 px-1 py-1 text-left transition-all duration-200 ${
+                    isActive ? "z-10" : "hover:z-10"
+                  }`}
                   style={{
                     transform: `translateX(${arcOffset + activeOffset}px) scale(${arcScale})`,
                     transformOrigin: "left center",
                   }}
                 >
                   <span
-                    className={`h-px w-8 shrink-0 bg-gradient-to-r from-transparent transition-opacity ${isActive
+                    className={`h-px w-8 shrink-0 bg-gradient-to-r from-transparent transition-opacity ${
+                      isActive
                         ? "via-[rgba(107,251,254,0.96)] to-[rgba(107,251,254,0.14)] opacity-100"
                         : "via-[rgba(107,251,254,0.38)] to-[rgba(107,251,254,0.06)] opacity-70 group-hover:opacity-100"
-                      }`}
+                    }`}
                   />
                   <span
-                    className={`min-w-0 flex-1 truncate text-base leading-6 transition-all ${isActive
+                    className={`min-w-0 flex-1 truncate text-base leading-6 transition-all ${
+                      isActive
                         ? "font-semibold text-cyan-50 [text-shadow:0_0_42px_rgba(103,232,249,0.68),0_0_72px_rgba(103,232,249,0.34)]"
                         : "text-cyan-50/76 drop-shadow-[0_0_10px_rgba(103,232,249,0.16)] group-hover:text-cyan-50 group-hover:drop-shadow-[0_0_14px_rgba(103,232,249,0.34)]"
-                      }`}
+                    }`}
                   >
                     {subIssue.title}
                   </span>
+                  <IssueFreshnessBadge
+                    item={subIssue}
+                    referenceIso={referenceIso}
+                  />
                   <span
-                    className={`h-px w-4 shrink-0 bg-gradient-to-r from-[rgba(107,251,254,0.08)] to-transparent transition-opacity ${isActive
+                    className={`h-px w-4 shrink-0 bg-gradient-to-r from-[rgba(107,251,254,0.08)] to-transparent transition-opacity ${
+                      isActive
                         ? "opacity-90"
                         : "opacity-35 group-hover:opacity-70"
-                      }`}
+                    }`}
                   />
                 </button>
               );
@@ -291,8 +327,9 @@ export function GlobeMiddleIssueList({
 
   return (
     <div
-      className={`absolute top-1/2 -translate-y-1/2 z-30 p-6 lg:flex flex-col gap-6 pointer-events-none ${shouldShowSubIssueList ? "" : "w-[320px]"
-        }`}
+      className={`absolute top-1/2 -translate-y-1/2 z-30 p-6 lg:flex flex-col gap-6 pointer-events-none ${
+        shouldShowSubIssueList ? "" : "w-[320px]"
+      }`}
       style={{
         right: shouldShowSubIssueList
           ? subIssueListRightCss
@@ -311,7 +348,7 @@ export function GlobeMiddleIssueList({
           renderFloatingSubIssueList(activeIssue, true)
         ) : (
           <>
-            <div className="rounded-xl border border-sky-200/20 bg-slate-950/35 px-3 py-2 backdrop-blur">
+            <div className="rounded-xl border border-sky-200/20 bg-[rgb(15_23_42/0.82)] px-3 py-2">
               <p className="text-[11px] uppercase tracking-[0.14em] text-sky-100/70">
                 Top 10 메인 이슈
               </p>
@@ -335,28 +372,37 @@ export function GlobeMiddleIssueList({
                   key={issue.id}
                   type="button"
                   onClick={() => openIssueSubIssueList(issue.id)}
-                  className={`group w-full rounded-lg border px-3 py-2 text-left transition-all ${isActive
-                    ? "border-cyan-300/55 bg-cyan-500/10"
-                    : "border-white/15 bg-white/5 hover:translate-x-1 hover:border-white/30 hover:bg-white/[0.07]"
-                    }`}
+                  className={`group w-full rounded-lg border px-3 py-2 text-left transition-all ${
+                    isActive
+                      ? "border-cyan-300/55 bg-cyan-500/10"
+                      : "border-white/15 bg-white/5 hover:translate-x-1 hover:border-white/30 hover:bg-white/[0.07]"
+                  }`}
                 >
                   <div className="flex w-full items-start gap-3">
                     <span
-                      className={`mt-[1px] h-5 w-5 shrink-0 rounded-full border text-center text-[11px] leading-[18px] ${isActive
-                        ? "border-cyan-300 bg-cyan-500/20 text-cyan-100"
-                        : "border-white/30 bg-white/10 text-white/80 group-hover:border-white/45 group-hover:text-white"
-                        }`}
+                      className={`mt-[1px] h-5 w-5 shrink-0 rounded-full border text-center text-[11px] leading-[18px] ${
+                        isActive
+                          ? "border-cyan-300 bg-cyan-500/20 text-cyan-100"
+                          : "border-white/30 bg-white/10 text-white/80 group-hover:border-white/45 group-hover:text-white"
+                      }`}
                     >
                       {displayRank}
                     </span>
-                    <span
-                      className={`text-sm leading-5 ${isActive
-                        ? "font-semibold text-cyan-100"
-                        : "text-white/85 group-hover:text-white"
+                    <span className="min-w-0 flex-[0_1_auto]">
+                      <span
+                        className={`block text-sm leading-5 ${
+                          isActive
+                            ? "font-semibold text-cyan-100"
+                            : "text-white/85 group-hover:text-white"
                         }`}
-                    >
-                      {issue.title}
+                      >
+                        {issue.title}
+                      </span>
                     </span>
+                    <IssueFreshnessBadge
+                      item={issue}
+                      referenceIso={referenceIso}
+                    />
                   </div>
                 </button>
               );

@@ -260,6 +260,8 @@ public class CountryIssueFeedRepository {
       SELECT
         issues.id,
         issues.title_ko,
+        issues.first_detected_at,
+        issues.last_detected_at,
         CASE
           WHEN issue_summaries.status = 'READY'
            AND issue_summaries.prompt_version = :promptVersion
@@ -314,6 +316,8 @@ public class CountryIssueFeedRepository {
       (rs, rowNum) -> new IssueRow(
         rs.getObject("id", UUID.class),
         rs.getString(COLUMN_TITLE_KO),
+        getOffsetDateTime(rs, "first_detected_at"),
+        getOffsetDateTime(rs, "last_detected_at"),
         rs.getString(COLUMN_SUMMARY_KO),
         rs.getString(COLUMN_BACKGROUND_KO),
         rs.getBigDecimal(COLUMN_HOT_SCORE),
@@ -341,6 +345,8 @@ public class CountryIssueFeedRepository {
         child_issues.id,
         child_issues.parent_id AS issue_id,
         child_issues.title_ko,
+        child_issues.first_detected_at,
+        child_issues.last_detected_at,
         CASE
           WHEN issue_summaries.status = 'READY'
            AND issue_summaries.prompt_version = :promptVersion
@@ -383,6 +389,8 @@ public class CountryIssueFeedRepository {
         rs.getObject("id", UUID.class),
         rs.getObject("issue_id", UUID.class),
         rs.getString(COLUMN_TITLE_KO),
+        getOffsetDateTime(rs, "first_detected_at"),
+        getOffsetDateTime(rs, "last_detected_at"),
         rs.getString(COLUMN_SUMMARY_KO),
         rs.getString(COLUMN_BACKGROUND_KO),
         rs.getBigDecimal(COLUMN_HOT_SCORE),
@@ -1390,6 +1398,8 @@ public class CountryIssueFeedRepository {
   public record IssueRow(
     UUID id,
     String title,
+    OffsetDateTime firstDetectedAt,
+    OffsetDateTime lastDetectedAt,
     String summary,
     String background,
     BigDecimal hotScore,
@@ -1417,6 +1427,73 @@ public class CountryIssueFeedRepository {
       this(
         id,
         title,
+        null,
+        null,
+        summary,
+        background,
+        hotScore,
+        summaryStatus,
+        promptVersion,
+        "NORMAL",
+        failureReason,
+        failureDetail,
+        sourceArticleCount,
+        usedArticleCount
+      );
+    }
+
+    public IssueRow(
+      UUID id,
+      String title,
+      String summary,
+      String background,
+      BigDecimal hotScore,
+      String summaryStatus,
+      String promptVersion,
+      String summaryFallbackType,
+      String failureReason,
+      String failureDetail,
+      int sourceArticleCount,
+      int usedArticleCount
+    ) {
+      this(
+        id,
+        title,
+        null,
+        null,
+        summary,
+        background,
+        hotScore,
+        summaryStatus,
+        promptVersion,
+        summaryFallbackType,
+        failureReason,
+        failureDetail,
+        sourceArticleCount,
+        usedArticleCount
+      );
+    }
+
+    public IssueRow(
+      UUID id,
+      String title,
+      OffsetDateTime firstDetectedAt,
+      OffsetDateTime lastDetectedAt,
+      String summary,
+      String background,
+      BigDecimal hotScore,
+      String summaryStatus,
+      String promptVersion,
+      String failureReason,
+      String failureDetail,
+      int sourceArticleCount,
+      int usedArticleCount
+    ) {
+      this(
+        id,
+        title,
+        firstDetectedAt,
+        lastDetectedAt,
         summary,
         background,
         hotScore,
@@ -1435,6 +1512,8 @@ public class CountryIssueFeedRepository {
     UUID id,
     UUID issueId,
     String title,
+    OffsetDateTime firstDetectedAt,
+    OffsetDateTime lastDetectedAt,
     String summary,
     String background,
     BigDecimal hotScore,
@@ -1464,6 +1543,77 @@ public class CountryIssueFeedRepository {
         id,
         issueId,
         title,
+        null,
+        null,
+        summary,
+        background,
+        hotScore,
+        summaryStatus,
+        promptVersion,
+        "NORMAL",
+        failureReason,
+        failureDetail,
+        sourceArticleCount,
+        usedArticleCount
+      );
+    }
+
+    public SubIssueRow(
+      UUID id,
+      UUID issueId,
+      String title,
+      String summary,
+      String background,
+      BigDecimal hotScore,
+      String summaryStatus,
+      String promptVersion,
+      String summaryFallbackType,
+      String failureReason,
+      String failureDetail,
+      int sourceArticleCount,
+      int usedArticleCount
+    ) {
+      this(
+        id,
+        issueId,
+        title,
+        null,
+        null,
+        summary,
+        background,
+        hotScore,
+        summaryStatus,
+        promptVersion,
+        summaryFallbackType,
+        failureReason,
+        failureDetail,
+        sourceArticleCount,
+        usedArticleCount
+      );
+    }
+
+    public SubIssueRow(
+      UUID id,
+      UUID issueId,
+      String title,
+      OffsetDateTime firstDetectedAt,
+      OffsetDateTime lastDetectedAt,
+      String summary,
+      String background,
+      BigDecimal hotScore,
+      String summaryStatus,
+      String promptVersion,
+      String failureReason,
+      String failureDetail,
+      int sourceArticleCount,
+      int usedArticleCount
+    ) {
+      this(
+        id,
+        issueId,
+        title,
+        firstDetectedAt,
+        lastDetectedAt,
         summary,
         background,
         hotScore,

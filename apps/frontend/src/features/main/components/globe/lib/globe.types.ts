@@ -32,6 +32,9 @@ export interface LabelData {
   visualScale?: number;
   rankWeight?: number;
   displayRank?: number;
+  firstDetectedAt?: string | null;
+  lastDetectedAt?: string | null;
+  referenceTimeIso?: string | null;
   connectorPoints?: GlobePathPoint[];
   isActive?: boolean;
   isHovered?: boolean;
@@ -71,6 +74,8 @@ export interface SubIssueData {
   detail: string;
   summary?: string;
   background?: string;
+  firstDetectedAt?: string | null;
+  lastDetectedAt?: string | null;
   summaryStatus?: IssueSummaryStatusData | null;
   hotScore?: number;
   relatedCountries?: RelatedCountryData[];
@@ -84,6 +89,8 @@ export interface IssueData {
   title: string;
   summary: string;
   background?: string;
+  firstDetectedAt?: string | null;
+  lastDetectedAt?: string | null;
   summaryStatus?: IssueSummaryStatusData | null;
   hotScore?: number;
   relatedCountries?: RelatedCountryData[];

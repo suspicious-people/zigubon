@@ -354,11 +354,15 @@ export function useGlobeLabels({
       issueId: issue.id,
       rankWeight,
       displayRank: index + 1,
+      firstDetectedAt: issue.firstDetectedAt ?? null,
+      lastDetectedAt: issue.lastDetectedAt ?? null,
+      referenceTimeIso: selectedCountryIssue?.pipelineRun?.runAt ?? null,
     }));
   }, [
     isCountryIssueVisible,
     isKoreaSegmentationActive,
     selectedCountry,
+    selectedCountryIssue?.pipelineRun?.runAt,
     topIssueAnchors,
   ]);
 
@@ -535,6 +539,9 @@ export function useGlobeLabels({
           issueId: issue.id,
           subIssueId: subIssue.id,
           rankWeight: Math.max(issueRankWeight * 0.72, subIssueRankWeight),
+          firstDetectedAt: subIssue.firstDetectedAt ?? null,
+          lastDetectedAt: subIssue.lastDetectedAt ?? null,
+          referenceTimeIso: selectedCountryIssue.pipelineRun?.runAt ?? null,
           connectorPoints: [
             [stemLat, stemLng],
             [elbowLat, elbowLng],
@@ -605,6 +612,9 @@ export function useGlobeLabels({
           kind: "subIssue" as const,
           issueId,
           subIssueId,
+          firstDetectedAt: subIssue?.firstDetectedAt ?? null,
+          lastDetectedAt: subIssue?.lastDetectedAt ?? null,
+          referenceTimeIso: selectedCountryIssue?.pipelineRun?.runAt ?? null,
           isActive: selectedSubIssueId === subIssueId,
           onClick: () => {
             if (!subIssueId || !issueId) return;
@@ -643,6 +653,9 @@ export function useGlobeLabels({
         iso: region.properties.ISO_A3,
         kind: "issue" as const,
         issueId,
+        firstDetectedAt: issue?.firstDetectedAt ?? null,
+        lastDetectedAt: issue?.lastDetectedAt ?? null,
+        referenceTimeIso: selectedCountryIssue?.pipelineRun?.runAt ?? null,
         isActive: selectedIssueId === issueId,
         onClick: () => {
           if (!issueId) return;
@@ -860,7 +873,9 @@ export function useGlobeLabels({
     return labelCalloutItems.map(
       ({ countryIssue, countryName, label, topIssue }) => {
         const pipelineRunKey =
-          countryIssue.pipelineRun?.id ?? countryIssue.pipelineRun?.runAt ?? "latest";
+          countryIssue.pipelineRun?.id ??
+          countryIssue.pipelineRun?.runAt ??
+          "latest";
         const callout =
           resolvedCalloutsByIso.get(label.iso) ??
           getCountryTopIssueCalloutPosition(
@@ -886,6 +901,9 @@ export function useGlobeLabels({
           countryName,
           topIssueTitle: topIssue.title,
           altitude: COUNTRY_TOP_ISSUE_LABEL_ALTITUDE,
+          firstDetectedAt: topIssue.firstDetectedAt ?? null,
+          lastDetectedAt: topIssue.lastDetectedAt ?? null,
+          referenceTimeIso: countryIssue.pipelineRun?.runAt ?? null,
           connectorPoints: callout.connectorPoints,
           kind: "countryTopIssue" as const,
           onClick: () => {

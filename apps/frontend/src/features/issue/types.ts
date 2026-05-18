@@ -66,6 +66,8 @@ export type SubIssueFeedItem = {
   title: string;
   summary: string | null;
   background: string | null;
+  firstDetectedAt?: string | null;
+  lastDetectedAt?: string | null;
   summaryStatus?: IssueSummaryStatus | null;
   hotScore: number;
   relatedCountries?: RelatedCountryItem[];
@@ -77,6 +79,8 @@ export type IssueFeedItem = {
   title: string;
   summary: string | null;
   background: string | null;
+  firstDetectedAt?: string | null;
+  lastDetectedAt?: string | null;
   summaryStatus?: IssueSummaryStatus | null;
   hotScore: number;
   relatedCountries?: RelatedCountryItem[];
@@ -157,13 +161,13 @@ export type PipelineRunTimelineQuery = {
   to?: string | null;
 };
 
-export type PipelineRunTimelineApiResponse =
-  ApiResponse<PipelineRunTimeline>;
+export type PipelineRunTimelineApiResponse = ApiResponse<PipelineRunTimeline>;
 
 export type IssueSummaryGenerationApiResponse =
   ApiResponse<IssueSummaryGeneration>;
 export type PersonalizedIssueSummaryApiResponse =
   ApiResponse<PersonalizedIssueSummary>;
-export type IssueRelatedCountriesApiResponse =
-  ApiResponse<RelatedCountryItem[]>;
+export type IssueRelatedCountriesApiResponse = ApiResponse<
+  RelatedCountryItem[]
+>;
 export type IssueDetailEnsureApiResponse = ApiResponse<IssueDetailEnsure>;

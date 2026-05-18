@@ -111,6 +111,8 @@ function mapSubIssueFeedItem(subIssue: SubIssueFeedItem): SubIssueData {
     title: subIssue.title,
     detail: summary,
     summary,
+    firstDetectedAt: subIssue.firstDetectedAt ?? null,
+    lastDetectedAt: subIssue.lastDetectedAt ?? null,
     summaryStatus: subIssue.summaryStatus ?? null,
     hotScore: subIssue.hotScore,
     relatedCountries: (subIssue.relatedCountries ?? []).map(
@@ -128,6 +130,8 @@ function mapIssueFeedItem(issue: IssueFeedItem): IssueData {
     background: isDisplayableSummaryStatus(issue.summaryStatus)
       ? issue.background?.trim() || undefined
       : undefined,
+    firstDetectedAt: issue.firstDetectedAt ?? null,
+    lastDetectedAt: issue.lastDetectedAt ?? null,
     summaryStatus: issue.summaryStatus ?? null,
     hotScore: issue.hotScore,
     relatedCountries: (issue.relatedCountries ?? []).map(mapRelatedCountryItem),
