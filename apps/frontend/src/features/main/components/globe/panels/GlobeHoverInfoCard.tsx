@@ -17,9 +17,9 @@ export function GlobeHoverInfoCard({
 
   const kindStyle =
     kind === "subIssue"
-      ? "bg-[linear-gradient(90deg,rgba(9,41,57,0.88)_0%,rgba(7,23,40,0.72)_68%,rgba(7,23,40,0)_100%)]"
+      ? "bg-[linear-gradient(90deg,rgba(9,41,57,0.96)_0%,rgba(7,23,40,0.9)_68%,rgba(7,23,40,0.58)_100%)]"
       : kind === "issue"
-        ? "bg-[linear-gradient(90deg,rgba(24,48,76,0.86)_0%,rgba(10,24,43,0.7)_68%,rgba(10,24,43,0)_100%)]"
+        ? "bg-[linear-gradient(90deg,rgba(24,48,76,0.95)_0%,rgba(10,24,43,0.88)_68%,rgba(10,24,43,0.56)_100%)]"
         : "bg-transparent";
   const normalizedCountryIso2 =
     countryIso2 && /^[a-z]{2}$/i.test(countryIso2)
@@ -27,19 +27,24 @@ export function GlobeHoverInfoCard({
       : null;
   const flagImageUrl =
     kind === "country" && normalizedCountryIso2
-      ? `/api/flags/${normalizedCountryIso2}.png`
+      ? `/api/flags/${normalizedCountryIso2}.png?size=icon`
       : null;
 
   return (
     <div
-      className={`absolute right-5 top-24 z-40 aspect-[3/2] w-[clamp(188px,13vw,220px)] overflow-hidden rounded-[1.25rem] p-4 shadow-2xl backdrop-blur-md transition-all duration-200 ${kindStyle}`}
+      className={`absolute right-5 top-24 z-40 aspect-[3/2] w-[clamp(188px,13vw,220px)] overflow-hidden rounded-[1.25rem] p-4 shadow-2xl transition-all duration-200 ${kindStyle}`}
     >
       {flagImageUrl && (
-        <img
+        <div
           aria-hidden="true"
-          alt=""
-          className="absolute inset-0 h-full w-full -translate-x-2 object-contain opacity-34 [mask-image:linear-gradient(90deg,transparent_0%,rgba(0,0,0,0.45)_12%,black_26%,black_74%,rgba(0,0,0,0.45)_88%,transparent_100%)]"
-          src={flagImageUrl}
+          className="absolute inset-0 -translate-x-2 bg-contain bg-center bg-no-repeat opacity-34"
+          style={{
+            backgroundImage: `url(${flagImageUrl})`,
+            maskImage:
+              "linear-gradient(90deg,transparent 0%,rgba(0,0,0,0.45) 12%,black 26%,black 74%,rgba(0,0,0,0.45) 88%,transparent 100%)",
+            WebkitMaskImage:
+              "linear-gradient(90deg,transparent 0%,rgba(0,0,0,0.45) 12%,black 26%,black 74%,rgba(0,0,0,0.45) 88%,transparent 100%)",
+          }}
         />
       )}
       {flagImageUrl && (

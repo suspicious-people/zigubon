@@ -166,6 +166,16 @@ export const CHATBOT_SPEECH_VOICE_STORAGE_KEY = "earth:chatbot-speech-voice:v1";
 export const CHATBOT_SPEECH_VOLUME_STORAGE_KEY =
   "earth:chatbot-speech-volume:v1";
 
+function schedulePreferenceWrite(write: () => void) {
+  if (typeof window === "undefined") {
+    return;
+  }
+
+  window.requestAnimationFrame(() => {
+    window.setTimeout(write, 0);
+  });
+}
+
 export function readVoiceWakeStandbyPreference() {
   if (typeof window === "undefined") {
     return false;
@@ -179,10 +189,12 @@ function writeVoiceWakeStandbyPreference(enabled: boolean) {
     return;
   }
 
-  window.localStorage.setItem(
-    VOICE_WAKE_STANDBY_STORAGE_KEY,
-    enabled ? "true" : "false",
-  );
+  schedulePreferenceWrite(() => {
+    window.localStorage.setItem(
+      VOICE_WAKE_STANDBY_STORAGE_KEY,
+      enabled ? "true" : "false",
+    );
+  });
 }
 
 function readSpeechAnswerPreference() {
@@ -200,10 +212,12 @@ function writeSpeechAnswerPreference(enabled: boolean) {
     return;
   }
 
-  window.localStorage.setItem(
-    CHATBOT_SPEECH_ANSWER_STORAGE_KEY,
-    enabled ? "true" : "false",
-  );
+  schedulePreferenceWrite(() => {
+    window.localStorage.setItem(
+      CHATBOT_SPEECH_ANSWER_STORAGE_KEY,
+      enabled ? "true" : "false",
+    );
+  });
 }
 
 function readChatbotSpeechVoicePreference() {
@@ -222,7 +236,9 @@ function writeChatbotSpeechVoicePreference(voice: string) {
     return;
   }
 
-  window.localStorage.setItem(CHATBOT_SPEECH_VOICE_STORAGE_KEY, voice);
+  schedulePreferenceWrite(() => {
+    window.localStorage.setItem(CHATBOT_SPEECH_VOICE_STORAGE_KEY, voice);
+  });
 }
 
 function readChatbotSpeechVolumePreference() {
@@ -250,10 +266,12 @@ function writeChatbotSpeechVolumePreference(volume: number) {
     return;
   }
 
-  window.localStorage.setItem(
-    CHATBOT_SPEECH_VOLUME_STORAGE_KEY,
-    String(Math.min(1, Math.max(0, volume))),
-  );
+  schedulePreferenceWrite(() => {
+    window.localStorage.setItem(
+      CHATBOT_SPEECH_VOLUME_STORAGE_KEY,
+      String(Math.min(1, Math.max(0, volume))),
+    );
+  });
 }
 
 const toSignupModal = (step: SignupStep): ActiveModal => {

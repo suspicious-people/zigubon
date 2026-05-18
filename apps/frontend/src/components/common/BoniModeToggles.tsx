@@ -2,7 +2,7 @@
 
 import { Mic, Volume2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { useEffect } from "react";
+import { memo, useCallback, useEffect } from "react";
 import {
   Tooltip,
   TooltipContent,
@@ -74,6 +74,8 @@ function BoniModeButton({
   );
 }
 
+const MemoizedBoniModeButton = memo(BoniModeButton);
+
 export default function BoniModeToggles() {
   const issuePanelVisible = useUiStore((state) => state.issuePanelVisible);
   const voiceModeEnabled = useUiStore((state) => state.voiceModeEnabled);
@@ -93,14 +95,18 @@ export default function BoniModeToggles() {
     hydrateClientPreferences();
   }, [hydrateClientPreferences]);
 
-  const handleSpeechAnswerToggle = () => {
+  const handleVoiceModeToggle = useCallback(() => {
+    setVoiceModeEnabled(!voiceModeEnabled);
+  }, [setVoiceModeEnabled, voiceModeEnabled]);
+
+  const handleSpeechAnswerToggle = useCallback(() => {
     const nextEnabled = !speechAnswerEnabled;
     setSpeechAnswerEnabled(nextEnabled);
 
     if (nextEnabled) {
-      requestSpeechAnswerPreview();
+      window.setTimeout(requestSpeechAnswerPreview, 160);
     }
-  };
+  }, [requestSpeechAnswerPreview, setSpeechAnswerEnabled, speechAnswerEnabled]);
 
   return (
     <div
@@ -109,16 +115,16 @@ export default function BoniModeToggles() {
         issuePanelVisible && "pointer-events-none opacity-0",
       )}
     >
-      <BoniModeButton
+      <MemoizedBoniModeButton
         active={voiceModeEnabled}
         icon={Mic}
         label="보니 불러서 켜기"
         onStatus="호출 모드 ON"
         offStatus="호출 모드 OFF"
         tooltip="언제든지 하이 보니! 로 보니를 불러보세요!"
-        onClick={() => setVoiceModeEnabled(!voiceModeEnabled)}
+        onClick={handleVoiceModeToggle}
       />
-      <BoniModeButton
+      <MemoizedBoniModeButton
         active={speechAnswerEnabled}
         icon={Volume2}
         label="보니 목소리로 듣기"
