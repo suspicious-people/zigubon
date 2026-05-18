@@ -14,8 +14,7 @@ export const GLOBE_NIGHT_TEXTURE_HIGH_RES_URL =
   "/textures/earth-night-8192x4096.png";
 export const GLOBE_BUMP_TEXTURE_URL =
   "//unpkg.com/three-globe/example/img/earth-topology.png";
-export const GLOBE_BACKGROUND_URL =
-  "//unpkg.com/three-globe/example/img/night-sky.png";
+export const GLOBE_BACKGROUND_URL = "/textures/night-sky.png";
 
 export const SUN_SPRITE_URL = "/images/sun.png";
 export const SUN_DISTANCE_ALTITUDE = 22;

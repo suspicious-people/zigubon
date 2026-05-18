@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import BoniModeToggles from "@/components/common/BoniModeToggles";
 import FloatingAuthControls from "@/components/common/FloatingAuthControls";
+import { LandingOverlay } from "@/features/landing/components/LandingOverlay";
 import { InfoModalHost } from "@/features/main/components/modals/InfoModalHost";
 import { MainChatbotPanel } from "@/features/main/components/MainChatbotPanel";
 import { OnboardingPreviewExperience } from "@/features/onboarding/components/OnboardingPreviewExperience";
@@ -10,8 +12,18 @@ import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth-store";
 import { isSignupModalActive, useUiStore } from "@/store/ui-store";
 
-export default function MainPage() {
+const LANDING_UI_SETTLE_DELAY_MS = 360;
+
+function MainPageContent() {
   const authStatus = useAuthStore((state) => state.authStatus);
+  const searchParams = useSearchParams();
+  const hasLandingParam = searchParams.get("landing") === "1";
+  const landingSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const [isLandingOverlayOpen, setIsLandingOverlayOpen] =
+    useState(hasLandingParam);
+  const [isLandingSettling, setIsLandingSettling] = useState(hasLandingParam);
   const signupStep = useAuthStore((state) => state.signupStep);
   const activeModal = useUiStore((state) => state.activeModal);
   const onboardingModalOpen = useUiStore((state) => state.onboardingModalOpen);
@@ -26,7 +38,11 @@ export default function MainPage() {
   const shouldRenderOnboardingModal =
     onboardingModalOpen &&
     (onboardingModalView !== "profiles" || authStatus === "member");
-  const isBlockingModalOpen = shouldRenderOnboardingModal || isSignupModalOpen;
+  const isBlockingModalOpen =
+    isLandingOverlayOpen ||
+    isLandingSettling ||
+    shouldRenderOnboardingModal ||
+    isSignupModalOpen;
 
   useEffect(() => {
     if (!onboardingModalOpen || onboardingModalView !== "profiles") {
@@ -46,6 +62,35 @@ export default function MainPage() {
     onboardingModalView,
     openLoginModal,
   ]);
+
+  const finishLandingOverlay = useCallback(() => {
+    setIsLandingOverlayOpen(false);
+    setIsLandingSettling(true);
+
+    if (landingSettleTimerRef.current) {
+      clearTimeout(landingSettleTimerRef.current);
+    }
+
+    landingSettleTimerRef.current = setTimeout(() => {
+      setIsLandingSettling(false);
+      landingSettleTimerRef.current = null;
+    }, LANDING_UI_SETTLE_DELAY_MS);
+  }, []);
+
+  useEffect(() => {
+    if (!hasLandingParam) return;
+
+    setIsLandingOverlayOpen(true);
+    setIsLandingSettling(true);
+  }, [hasLandingParam]);
+
+  useEffect(() => {
+    return () => {
+      if (landingSettleTimerRef.current) {
+        clearTimeout(landingSettleTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -87,6 +132,19 @@ export default function MainPage() {
           onRequestClose={closeOnboardingModal}
         />
       ) : null}
+      {isLandingOverlayOpen ? (
+        <LandingOverlay onFinished={finishLandingOverlay} />
+      ) : null}
     </div>
+  );
+}
+
+export default function MainPage() {
+  return (
+    <Suspense
+      fallback={<div className="pointer-events-none relative h-full" />}
+    >
+      <MainPageContent />
+    </Suspense>
   );
 }

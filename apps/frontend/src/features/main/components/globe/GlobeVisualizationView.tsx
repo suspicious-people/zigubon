@@ -47,6 +47,10 @@ import {
   SUN_SPRITE_URL,
   TERMINATOR_SMOOTHNESS,
 } from "@/features/main/components/globe/lib/globe-view.constants";
+import {
+  LANDING_APPROACH_DURATION_MS,
+  LANDING_VIEW_READY_EVENT,
+} from "@/features/landing/lib/landing.constants";
 import type {
   GoogleMapCenter,
   GoogleMapConstructor,
@@ -62,7 +66,6 @@ import {
   disposeSunGroup,
   getSubsolarCoordinates,
 } from "@/features/main/components/globe/lib/globe-view.sun";
-import { STAR_FIELD } from "@/features/main/components/globe/lib/globe.helpers";
 import type {
   CountryFeature,
   CountryIssueData,
@@ -84,6 +87,10 @@ import { useUiStore } from "@/store/ui-store";
 const Globe = dynamic(() => import("react-globe.gl"), { ssr: false });
 const HIGH_RES_TEXTURE_FADE_MS = 700;
 const GOOGLE_MAPS_SCRIPT_ID = "google-maps-js-sdk";
+
+type LandingReadyWindow = Window & {
+  __zigubonLandingViewReady?: boolean;
+};
 
 function createSolidTexture(red: number, green: number, blue: number) {
   const texture = new THREE.DataTexture(
@@ -122,6 +129,9 @@ function formatLocalDateTimeIso(date: Date) {
 
 type GlobeVisualizationViewProps = {
   isLanding: boolean;
+  landingVariant: "default" | "home";
+  landingApproachActive: boolean;
+  landingEntryActive: boolean;
   hoverD: RenderPolygonFeature | null;
   hoverCountryIso2: string | null;
   hoverLayer: "country" | "issue" | "subIssue";
@@ -196,6 +206,9 @@ type GlobeVisualizationViewProps = {
 
 export function GlobeVisualizationView({
   isLanding,
+  landingVariant,
+  landingApproachActive,
+  landingEntryActive,
   hoverD,
   hoverCountryIso2,
   hoverLayer,
@@ -320,6 +333,23 @@ export function GlobeVisualizationView({
   const blankNightTexture = useMemo(() => createSolidTexture(0, 0, 0), []);
   const mapsApiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
   const solarTime = selectedDate;
+  const isHomeLanding = isLanding && landingVariant === "home";
+  const mainGlobeTransform = `translate3d(-${totalGlobeShiftPx}px, 0, 0)`;
+  const globeStageTransform =
+    isLanding && !isHomeLanding ? "translateY(45vh)" : mainGlobeTransform;
+  const globeStageTransition = landingEntryActive
+    ? "transform 220ms ease-out"
+    : isHomeLanding && landingApproachActive
+      ? `transform ${LANDING_APPROACH_DURATION_MS}ms cubic-bezier(0.2, 0, 0.18, 1)`
+      : "transform 0.85s cubic-bezier(0.22, 1, 0.36, 1)";
+
+  useEffect(() => {
+    if (!isHomeLanding || !isGlobeReady) return;
+
+    const readyWindow = window as LandingReadyWindow;
+    readyWindow.__zigubonLandingViewReady = true;
+    readyWindow.dispatchEvent(new Event(LANDING_VIEW_READY_EVENT));
+  }, [isGlobeReady, isHomeLanding]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1015,71 +1045,73 @@ export function GlobeVisualizationView({
         // The preview texture is enough to keep the globe usable.
       });
 
-    void textureLoader
-      .loadAsync(SUN_SPRITE_URL)
-      .then((sunTexture) => {
-        if (isDisposed) {
-          sunTexture.dispose();
-          return;
-        }
+    if (!isHomeLanding) {
+      void textureLoader
+        .loadAsync(SUN_SPRITE_URL)
+        .then((sunTexture) => {
+          if (isDisposed) {
+            sunTexture.dispose();
+            return;
+          }
 
-        sunTexture.colorSpace = THREE.SRGBColorSpace;
-        const glowTexture = createSunGlowTexture();
+          sunTexture.colorSpace = THREE.SRGBColorSpace;
+          const glowTexture = createSunGlowTexture();
 
-        const globeRadius = globe.getGlobeRadius();
-        const sunGroup = new THREE.Group();
-        sunGroup.userData.sunTexture = sunTexture;
-        sunGroup.userData.glowTexture = glowTexture;
+          const globeRadius = globe.getGlobeRadius();
+          const sunGroup = new THREE.Group();
+          sunGroup.userData.sunTexture = sunTexture;
+          sunGroup.userData.glowTexture = glowTexture;
 
-        const outerGlow = new THREE.Sprite(
-          new THREE.SpriteMaterial({
-            map: glowTexture ?? sunTexture,
-            color: new THREE.Color("#ffae3d"),
-            transparent: true,
-            opacity: 0.26,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-          }),
-        );
-        outerGlow.scale.set(globeRadius * 2.9, globeRadius * 2.9, 1);
-        outerGlow.raycast = () => {};
+          const outerGlow = new THREE.Sprite(
+            new THREE.SpriteMaterial({
+              map: glowTexture ?? sunTexture,
+              color: new THREE.Color("#ffae3d"),
+              transparent: true,
+              opacity: 0.26,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            }),
+          );
+          outerGlow.scale.set(globeRadius * 2.9, globeRadius * 2.9, 1);
+          outerGlow.raycast = () => {};
 
-        const innerGlow = new THREE.Sprite(
-          new THREE.SpriteMaterial({
-            map: glowTexture ?? sunTexture,
-            color: new THREE.Color("#ffd978"),
-            transparent: true,
-            opacity: 0.38,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-          }),
-        );
-        innerGlow.scale.set(globeRadius * 1.46, globeRadius * 1.46, 1);
-        innerGlow.raycast = () => {};
+          const innerGlow = new THREE.Sprite(
+            new THREE.SpriteMaterial({
+              map: glowTexture ?? sunTexture,
+              color: new THREE.Color("#ffd978"),
+              transparent: true,
+              opacity: 0.38,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            }),
+          );
+          innerGlow.scale.set(globeRadius * 1.46, globeRadius * 1.46, 1);
+          innerGlow.raycast = () => {};
 
-        const core = new THREE.Sprite(
-          new THREE.SpriteMaterial({
-            map: sunTexture,
-            color: new THREE.Color("#fff9ee"),
-            transparent: true,
-            opacity: 0.98,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-          }),
-        );
-        core.scale.set(globeRadius * 0.68, globeRadius * 0.68, 1);
-        core.raycast = () => {};
+          const core = new THREE.Sprite(
+            new THREE.SpriteMaterial({
+              map: sunTexture,
+              color: new THREE.Color("#fff9ee"),
+              transparent: true,
+              opacity: 0.98,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            }),
+          );
+          core.scale.set(globeRadius * 0.68, globeRadius * 0.68, 1);
+          core.raycast = () => {};
 
-        sunGroup.add(outerGlow);
-        sunGroup.add(innerGlow);
-        sunGroup.add(core);
-        globe.scene().add(sunGroup);
-        sunGroupRef.current = sunGroup;
-        syncSunState(solarTimeRef.current);
-      })
-      .catch(() => {
-        // The sun is decorative and should fail silently if its sprite is unavailable.
-      });
+          sunGroup.add(outerGlow);
+          sunGroup.add(innerGlow);
+          sunGroup.add(core);
+          globe.scene().add(sunGroup);
+          sunGroupRef.current = sunGroup;
+          syncSunState(solarTimeRef.current);
+        })
+        .catch(() => {
+          // The sun is decorative and should fail silently if its sprite is unavailable.
+        });
+    }
 
     return () => {
       isDisposed = true;
@@ -1118,6 +1150,7 @@ export function GlobeVisualizationView({
     blankNightTexture,
     globeMaterial,
     globeRef,
+    isHomeLanding,
     isGlobeReady,
     syncSunState,
     transparentDayTexture,
@@ -1131,36 +1164,15 @@ export function GlobeVisualizationView({
     <div
       className={`relative w-full ${isLanding ? "h-full bg-transparent" : "h-screen bg-background"} overflow-hidden`}
     >
-      {!isLanding && (
-        <div
-          className="absolute inset-0 pointer-events-none"
-          style={{
-            background:
-              "radial-gradient(ellipse at center, #1a2535 0%, #0a0f18 100%)",
-          }}
-        />
-      )}
-
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        {STAR_FIELD.map((star, i) => (
-          <div
-            key={i}
-            className="absolute bg-white rounded-full"
-            style={{
-              left: star.left,
-              top: star.top,
-              opacity: star.opacity,
-              width: `${star.size}px`,
-              height: `${star.size}px`,
-              boxShadow:
-                star.size > 1
-                  ? `0 0 ${star.size * 2}px ${star.size}px rgba(255, 255, 255, 0.4)`
-                  : "none",
-            }}
-          />
-        ))}
-      </div>
-
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          backgroundImage: `url(${GLOBE_BACKGROUND_URL})`,
+          backgroundPosition: "center",
+          backgroundSize: "cover",
+        }}
+      />
       <GlobeHoverInfoCard
         visible={!isLanding && Boolean(hoverD)}
         kind={hoverLayer}
@@ -1222,10 +1234,8 @@ export function GlobeVisualizationView({
           style={{
             width: `${globeCanvasWidth}px`,
             willChange: "transform",
-            transition: "transform 0.85s cubic-bezier(0.22, 1, 0.36, 1)",
-            transform: isLanding
-              ? "translateY(45vh)"
-              : `translate3d(-${totalGlobeShiftPx}px, 0, 0)`,
+            transition: globeStageTransition,
+            transform: globeStageTransform,
           }}
         >
           {!isLoaded && (
@@ -1250,9 +1260,7 @@ export function GlobeVisualizationView({
                 bumpImageUrl={GLOBE_BUMP_TEXTURE_URL}
                 globeMaterial={globeMaterial}
                 onGlobeReady={() => setIsGlobeReady(true)}
-                backgroundImageUrl={
-                  isLanding ? undefined : GLOBE_BACKGROUND_URL
-                }
+                backgroundImageUrl={GLOBE_BACKGROUND_URL}
                 backgroundColor="rgba(0,0,0,0)"
                 polygonsData={displayPolygons}
                 polygonCapColor={getPolygonCapColor}

@@ -62,6 +62,10 @@ import { useGlobePolygons } from "@/features/main/components/globe/hooks/useGlob
 import { useGlobeStagePointer } from "@/features/main/components/globe/hooks/useGlobeStagePointer";
 import { useGlobeViewportSize } from "@/features/main/components/globe/hooks/useGlobeViewportSize";
 import { useKoreaIssueRegions } from "@/features/main/components/globe/hooks/useKoreaIssueRegions";
+import {
+  LANDING_APPROACH_DURATION_MS,
+  LANDING_ENTRY_STORAGE_KEY,
+} from "@/features/landing/lib/landing.constants";
 import { searchPlacesByText } from "@/features/main/place-search.api";
 import { useUiStore } from "@/store/ui-store";
 
@@ -69,6 +73,83 @@ type SubIssueViewMode = "zoom" | "drilldown" | null;
 const COUNTRY_ISSUE_RIGHT_ROTATION_BIAS = 0.42;
 const SUB_ISSUE_RIGHT_ROTATION_BIAS = 1.2;
 const INITIAL_GLOBE_VIEW: { lat: number; lng: number } = { lat: 35, lng: 150 };
+type LandingVariant = "default" | "home";
+
+type GlobeVisualizationProps = {
+  isLanding?: boolean;
+  landingVariant?: LandingVariant;
+  landingApproachActive?: boolean;
+};
+
+const LANDING_HOME_INITIAL_VIEW = { lat: 18, lng: -128, altitude: 129 };
+const LANDING_HOME_READY_VIEW = { lat: 22, lng: -138, altitude: 114 };
+const LANDING_HOME_APPROACH_VIEW = { lat: 22, lng: 342, altitude: 1.7 };
+const LANDING_ENTRY_MAX_AGE_MS = 6000;
+
+function getLandingEntryPending() {
+  if (typeof window === "undefined") return false;
+
+  const startedAt = Number(
+    window.sessionStorage.getItem(LANDING_ENTRY_STORAGE_KEY),
+  );
+  return (
+    Number.isFinite(startedAt) &&
+    Date.now() - startedAt < LANDING_ENTRY_MAX_AGE_MS
+  );
+}
+
+function getLandingViewCenter(view: { lat: number; lng: number }) {
+  return {
+    lat: view.lat,
+    lng: normalizeLongitude(view.lng),
+  };
+}
+
+type LandingCameraView = {
+  lat: number;
+  lng: number;
+  altitude: number;
+};
+
+function clampProgress(progress: number) {
+  return Math.min(1, Math.max(0, progress));
+}
+
+function smoothStep(progress: number) {
+  const clampedProgress = clampProgress(progress);
+  return clampedProgress * clampedProgress * (3 - 2 * clampedProgress);
+}
+
+function interpolateLandingView(
+  fromView: LandingCameraView,
+  toView: LandingCameraView,
+  progress: number,
+): LandingCameraView {
+  const clampedProgress = clampProgress(progress);
+  return {
+    lat: fromView.lat + (toView.lat - fromView.lat) * clampedProgress,
+    lng: fromView.lng + (toView.lng - fromView.lng) * clampedProgress,
+    altitude:
+      fromView.altitude +
+      (toView.altitude - fromView.altitude) * clampedProgress,
+  };
+}
+
+function getShortestOrbitLngDelta(startLng: number, targetLng: number) {
+  const normalizedStartLng = normalizeLongitude(startLng);
+  const normalizedTargetLng = normalizeLongitude(targetLng);
+  let delta = normalizedTargetLng - normalizedStartLng;
+
+  while (delta > 180) {
+    delta -= 360;
+  }
+
+  while (delta < -180) {
+    delta += 360;
+  }
+
+  return delta;
+}
 
 const koreanRegionNames =
   typeof Intl !== "undefined" && "DisplayNames" in Intl
@@ -77,7 +158,9 @@ const koreanRegionNames =
 
 export default function GlobeVisualization({
   isLanding = false,
-}: { isLanding?: boolean } = {}) {
+  landingVariant = "default",
+  landingApproachActive = false,
+}: GlobeVisualizationProps = {}) {
   const globeEl = useRef<GlobeMethods | undefined>(undefined);
   const globeStageRef = useRef<HTMLDivElement | null>(null);
   const relatedCountryCodesRef = useRef<Set<string>>(new Set());
@@ -87,9 +170,14 @@ export default function GlobeVisualization({
   const subIssuePathTransitionTimerRef = useRef<ReturnType<
     typeof setTimeout
   > | null>(null);
+  const landingHomeIntroTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const landingApproachAnimationFrameRef = useRef<number | null>(null);
   const modalIssueFocusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
+  const isLandingApproachAnimatingRef = useRef(false);
   const lastLayerClickAtRef = useRef(0);
   const pendingLocalSubIssueSelectionRef = useRef<string | null>(null);
   const isLabelButtonHoveringRef = useRef(false);
@@ -174,6 +262,10 @@ export default function GlobeVisualization({
   const closeRightPanel = useUiStore((state) => state.closeRightPanel);
   const previousRightPanelRef = useRef(rightPanel);
   const isDesktopViewport = viewportSize.width >= 1024;
+  const isHomeLanding = isLanding && landingVariant === "home";
+  const [isLandingEntryActive, setIsLandingEntryActive] = useState(() =>
+    getLandingEntryPending(),
+  );
   suppressCenterCountryAutoSelectRef.current =
     isFocusTransitioning ||
     requestedIssuePanelCountryId !== null ||
@@ -310,9 +402,19 @@ export default function GlobeVisualization({
     const interval = setInterval(() => {
       const globe = globeEl.current as GlobeController;
       if (globe && globe.controls && globe.controls()) {
+        const shouldUseLandingEntry = !isLanding && getLandingEntryPending();
+
+        if (shouldUseLandingEntry && typeof window !== "undefined") {
+          window.sessionStorage.removeItem(LANDING_ENTRY_STORAGE_KEY);
+          setIsLandingEntryActive(true);
+        }
+
         if (isLanding) {
           globe.controls().autoRotate = true;
-          globe.controls().autoRotateSpeed = 2.5;
+          globe.controls().autoRotateSpeed = isHomeLanding ? 1.15 : 2.5;
+        } else if (shouldUseLandingEntry) {
+          globe.controls().autoRotate = false;
+          globe.controls().autoRotateSpeed = 0;
         } else {
           const initialSpeed = getAutoRotateSpeedByAltitude(2.0);
           globe.controls().autoRotate = initialSpeed > 0;
@@ -329,11 +431,30 @@ export default function GlobeVisualization({
           globe.controls().enableRotate = true;
         }
 
-        const targetAltitude = isLanding ? 1.5 : 2.0;
-        globe.pointOfView(
-          { ...INITIAL_GLOBE_VIEW, altitude: targetAltitude },
-          1200,
-        );
+        const targetView = isHomeLanding
+          ? LANDING_HOME_READY_VIEW
+          : shouldUseLandingEntry
+            ? LANDING_HOME_APPROACH_VIEW
+            : { ...INITIAL_GLOBE_VIEW, altitude: isLanding ? 1.5 : 2.0 };
+
+        if (isHomeLanding) {
+          globe.pointOfView(LANDING_HOME_INITIAL_VIEW, 0);
+          if (landingHomeIntroTimerRef.current) {
+            clearTimeout(landingHomeIntroTimerRef.current);
+          }
+          landingHomeIntroTimerRef.current = setTimeout(() => {
+            const currentGlobe = globeEl.current as GlobeController | undefined;
+            currentGlobe?.pointOfView(LANDING_HOME_READY_VIEW, 1400);
+            landingHomeIntroTimerRef.current = null;
+          }, 120);
+        } else if (shouldUseLandingEntry) {
+          globe.pointOfView(LANDING_HOME_APPROACH_VIEW, 0);
+          setViewCenter(getLandingViewCenter(LANDING_HOME_APPROACH_VIEW));
+        } else {
+          globe.pointOfView(targetView, 1200);
+        }
+
+        const targetAltitude = targetView.altitude;
         previousZoomAltitudeRef.current = targetAltitude;
         setZoomAltitude(targetAltitude);
 
@@ -342,7 +463,103 @@ export default function GlobeVisualization({
     }, 100);
 
     return () => clearInterval(interval);
-  }, [isLoaded, isLanding]);
+  }, [getAutoRotateSpeedByAltitude, isHomeLanding, isLanding, isLoaded]);
+
+  useEffect(() => {
+    if (!isLandingEntryActive || isLanding) return;
+
+    const globe = globeEl.current as GlobeController | undefined;
+    const controls = globe?.controls?.();
+    if (controls) {
+      controls.autoRotate = false;
+      controls.autoRotateSpeed = 0;
+    }
+
+    const timer = setTimeout(() => {
+      setIsLandingEntryActive(false);
+      applyAutoRotateByAltitude(previousZoomAltitudeRef.current);
+    }, 900);
+
+    return () => clearTimeout(timer);
+  }, [applyAutoRotateByAltitude, isLanding, isLandingEntryActive]);
+
+  useEffect(() => {
+    if (!isHomeLanding || !landingApproachActive || !isLoaded) return;
+    const globe = globeEl.current as GlobeController | undefined;
+    if (!globe?.controls) return;
+
+    if (landingApproachAnimationFrameRef.current !== null) {
+      window.cancelAnimationFrame(landingApproachAnimationFrameRef.current);
+      landingApproachAnimationFrameRef.current = null;
+    }
+    if (landingHomeIntroTimerRef.current) {
+      clearTimeout(landingHomeIntroTimerRef.current);
+      landingHomeIntroTimerRef.current = null;
+    }
+
+    const controls = globe.controls();
+    controls.autoRotate = false;
+    controls.autoRotateSpeed = 0;
+    controls.enableZoom = false;
+    controls.enablePan = false;
+    controls.enableRotate = false;
+
+    isLandingApproachAnimatingRef.current = true;
+    const startedAt = performance.now();
+    const currentView = globe.pointOfView();
+    const startView: LandingCameraView = {
+      lat: currentView.lat ?? LANDING_HOME_READY_VIEW.lat,
+      lng: currentView.lng ?? LANDING_HOME_READY_VIEW.lng,
+      altitude: currentView.altitude ?? LANDING_HOME_READY_VIEW.altitude,
+    };
+    const targetLngDelta = getShortestOrbitLngDelta(
+      startView.lng,
+      LANDING_HOME_APPROACH_VIEW.lng,
+    );
+    const approachTargetView: LandingCameraView = {
+      lat: LANDING_HOME_APPROACH_VIEW.lat,
+      lng: startView.lng + targetLngDelta,
+      altitude: LANDING_HOME_APPROACH_VIEW.altitude,
+    };
+
+    const animateApproach = (now: number) => {
+      const progress = Math.min(
+        1,
+        (now - startedAt) / LANDING_APPROACH_DURATION_MS,
+      );
+      const nextView = interpolateLandingView(
+        startView,
+        approachTargetView,
+        smoothStep(progress),
+      );
+
+      globe.pointOfView(nextView, 0);
+
+      if (progress < 1) {
+        landingApproachAnimationFrameRef.current =
+          window.requestAnimationFrame(animateApproach);
+        return;
+      }
+
+      globe.pointOfView(LANDING_HOME_APPROACH_VIEW, 0);
+      previousZoomAltitudeRef.current = LANDING_HOME_APPROACH_VIEW.altitude;
+      setZoomAltitude(LANDING_HOME_APPROACH_VIEW.altitude);
+      setViewCenter(getLandingViewCenter(LANDING_HOME_APPROACH_VIEW));
+      landingApproachAnimationFrameRef.current = null;
+      isLandingApproachAnimatingRef.current = false;
+    };
+
+    landingApproachAnimationFrameRef.current =
+      window.requestAnimationFrame(animateApproach);
+
+    return () => {
+      if (landingApproachAnimationFrameRef.current !== null) {
+        window.cancelAnimationFrame(landingApproachAnimationFrameRef.current);
+        landingApproachAnimationFrameRef.current = null;
+      }
+      isLandingApproachAnimatingRef.current = false;
+    };
+  }, [isHomeLanding, isLoaded, landingApproachActive]);
 
   useEffect(() => {
     return () => {
@@ -352,6 +569,14 @@ export default function GlobeVisualization({
       if (subIssuePathTransitionTimerRef.current) {
         clearTimeout(subIssuePathTransitionTimerRef.current);
       }
+      if (landingHomeIntroTimerRef.current) {
+        clearTimeout(landingHomeIntroTimerRef.current);
+      }
+      if (landingApproachAnimationFrameRef.current !== null) {
+        window.cancelAnimationFrame(landingApproachAnimationFrameRef.current);
+        landingApproachAnimationFrameRef.current = null;
+      }
+      isLandingApproachAnimatingRef.current = false;
       if (modalIssueFocusTimerRef.current) {
         clearTimeout(modalIssueFocusTimerRef.current);
       }
@@ -477,6 +702,8 @@ export default function GlobeVisualization({
 
   const handleZoom = useCallback(
     (pov: { lat: number; lng: number; altitude: number }) => {
+      if (isLandingApproachAnimatingRef.current) return;
+
       if (mapDisplayMode === "map") {
         applyAutoRotateByAltitude(pov.altitude);
         return;
@@ -1392,11 +1619,12 @@ export default function GlobeVisualization({
     selectedCountry,
     selectedSubIssueId,
   ]);
+  const shouldUseMainLayoutForHomeLanding = isHomeLanding;
   const { globeCanvasWidth, rightPanelWidthCss, totalGlobeShiftPx } =
     useGlobeLayoutMetrics({
       isDesktopViewport,
       isIssuePanelOpen,
-      isLanding,
+      isLanding: isLanding && !shouldUseMainLayoutForHomeLanding,
       panelSelectedSubIssueId,
       viewportWidth: viewportSize.width,
     });
@@ -1404,6 +1632,9 @@ export default function GlobeVisualization({
   return (
     <GlobeVisualizationView
       isLanding={isLanding}
+      landingVariant={landingVariant}
+      landingApproachActive={landingApproachActive}
+      landingEntryActive={isLandingEntryActive}
       hoverD={hoverD}
       hoverCountryIso2={hoverCountryIso2}
       hoverLayer={hoverLayer}
