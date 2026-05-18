@@ -1,5 +1,10 @@
 package zigubon.backend.global.config;
 
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import javax.sql.DataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -7,6 +12,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.flyway.FlywayMigrationStrategy;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 @Configuration
@@ -14,6 +20,9 @@ public class DatabaseInitConfig {
 
   private static final Logger log = LoggerFactory.getLogger(DatabaseInitConfig.class);
   private static final String SCHEMA = "public";
+  private static final String SEED_SQL_LOCATION =
+    "db/seed/zigubon_seed_without_users.sql";
+  private static final String SEED_SQL_SEPARATOR = "@@";
 
   @Bean
   @ConditionalOnProperty(
@@ -35,12 +44,14 @@ public class DatabaseInitConfig {
       );
 
       flyway.migrate();
+      int seededIssueCount = loadSeedDataWhenIssuesEmpty(jdbcTemplate);
       int normalizedArticleTitleCount = normalizeArticleTitleTranslationStatuses(
         jdbcTemplate
       );
 
       log.info(
-        "Database init completed without development data loading, normalizedArticleTitles={}",
+        "Database init completed, seededIssues={}, normalizedArticleTitles={}",
+        seededIssueCount,
         normalizedArticleTitleCount
       );
     };
@@ -57,6 +68,71 @@ public class DatabaseInitConfig {
       """,
       Integer.class,
       SCHEMA
+    );
+  }
+
+  private int loadSeedDataWhenIssuesEmpty(JdbcTemplate jdbcTemplate) {
+    int issueCount = countRows(jdbcTemplate, "issues");
+    if (issueCount > 0) {
+      log.info("Seed data loading skipped, issueCount={}", issueCount);
+      return 0;
+    }
+
+    log.info(
+      "Seed data loading started, issueCount={}, resource={}",
+      issueCount,
+      SEED_SQL_LOCATION
+    );
+
+    executeSeedSqlScript(jdbcTemplate);
+
+    int seededIssueCount = countRows(jdbcTemplate, "issues");
+    log.info("Seed data loading completed, seededIssues={}", seededIssueCount);
+    return seededIssueCount;
+  }
+
+  private void executeSeedSqlScript(JdbcTemplate jdbcTemplate) {
+    ClassPathResource resource = new ClassPathResource(SEED_SQL_LOCATION);
+    StringBuilder statement = new StringBuilder();
+
+    try (
+      BufferedReader reader = new BufferedReader(
+        new InputStreamReader(resource.getInputStream(), StandardCharsets.UTF_8)
+      )
+    ) {
+      String line;
+      while ((line = reader.readLine()) != null) {
+        if (SEED_SQL_SEPARATOR.equals(line.trim())) {
+          executeSeedStatement(jdbcTemplate, statement);
+          statement.setLength(0);
+        } else {
+          statement.append(line).append('\n');
+        }
+      }
+      executeSeedStatement(jdbcTemplate, statement);
+    } catch (IOException exception) {
+      throw new UncheckedIOException(
+        "Failed to read seed SQL resource: " + SEED_SQL_LOCATION,
+        exception
+      );
+    }
+  }
+
+  private void executeSeedStatement(
+    JdbcTemplate jdbcTemplate,
+    StringBuilder statement
+  ) {
+    String sql = statement.toString().trim();
+    if (sql.isEmpty()) {
+      return;
+    }
+    jdbcTemplate.execute(sql);
+  }
+
+  private int countRows(JdbcTemplate jdbcTemplate, String tableName) {
+    return jdbcTemplate.queryForObject(
+      "SELECT COUNT(*) FROM " + tableName,
+      Integer.class
     );
   }
 
