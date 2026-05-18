@@ -851,6 +851,8 @@ export function useGlobeLabels({
 
     return labelCalloutItems.map(
       ({ countryIssue, countryName, label, topIssue }) => {
+        const pipelineRunKey =
+          countryIssue.pipelineRun?.id ?? countryIssue.pipelineRun?.runAt ?? "latest";
         const callout =
           resolvedCalloutsByIso.get(label.iso) ??
           getCountryTopIssueCalloutPosition(
@@ -869,6 +871,7 @@ export function useGlobeLabels({
 
         return {
           ...label,
+          id: `${label.iso}-top-${pipelineRunKey}-${topIssue.id}`,
           lat: callout.lat,
           lng: callout.lng,
           issueTitle: topIssue.title,

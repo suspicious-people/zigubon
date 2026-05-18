@@ -201,7 +201,7 @@ export function GlobeDateNavigator({
 
     return visibleHourItems.map(({ item, hourOffset }) => {
       const angle =
-        Math.PI * (0.5 + (hourOffset / HOUR_ARC_HALF_RANGE) * 0.39);
+        Math.PI * (0.5 - (hourOffset / HOUR_ARC_HALF_RANGE) * 0.39);
       const x = centerX + radiusX * Math.cos(angle);
       const y = centerY + radiusY * Math.sin(angle);
       const distanceFromCenter = Math.abs(hourOffset);
