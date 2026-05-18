@@ -143,12 +143,17 @@ public class CountryIssueFeedRepository {
     OffsetDateTime to
   ) {
     String sql = """
-      SELECT id, run_at
+      SELECT pipeline_runs.id, pipeline_runs.run_at
       FROM pipeline_runs
-      WHERE run_at >= CAST(:from AS TIMESTAMPTZ)
-        AND run_at <= CAST(:to AS TIMESTAMPTZ)
-        AND status = 'COMPLETED'
-      ORDER BY run_at ASC
+      WHERE pipeline_runs.run_at >= CAST(:from AS TIMESTAMPTZ)
+        AND pipeline_runs.run_at <= CAST(:to AS TIMESTAMPTZ)
+        AND pipeline_runs.status = 'COMPLETED'
+        AND EXISTS (
+          SELECT 1
+          FROM pipeline_run_top_issues
+          WHERE pipeline_run_top_issues.pipeline_run_id = pipeline_runs.id
+        )
+      ORDER BY pipeline_runs.run_at ASC
       """;
 
     return jdbcTemplate.query(
@@ -163,13 +168,16 @@ public class CountryIssueFeedRepository {
   ) {
     String sql = """
       WITH displayable_runs AS (
-        SELECT issues.pipeline_run_id, COUNT(*) AS valid_root_count
-        FROM issues
-        WHERE issues.representative_country_id = :countryId
+        SELECT
+          pipeline_run_top_issues.pipeline_run_id,
+          COUNT(*) AS valid_root_count
+        FROM pipeline_run_top_issues
+        JOIN issues ON issues.id = pipeline_run_top_issues.issue_id
+        WHERE pipeline_run_top_issues.country_id = :countryId
           AND issues.issue_type = 'ROOT'
           AND NULLIF(BTRIM(issues.title_ko), '') IS NOT NULL
           AND BTRIM(issues.title_ko) <> :placeholderTitle
-        GROUP BY issues.pipeline_run_id
+        GROUP BY pipeline_run_top_issues.pipeline_run_id
       )
       SELECT pipeline_runs.id, pipeline_runs.run_at
       FROM pipeline_runs
@@ -203,13 +211,16 @@ public class CountryIssueFeedRepository {
   ) {
     String sql = """
       WITH displayable_runs AS (
-        SELECT issues.pipeline_run_id, COUNT(*) AS valid_root_count
-        FROM issues
-        WHERE issues.representative_country_id = :countryId
+        SELECT
+          pipeline_run_top_issues.pipeline_run_id,
+          COUNT(*) AS valid_root_count
+        FROM pipeline_run_top_issues
+        JOIN issues ON issues.id = pipeline_run_top_issues.issue_id
+        WHERE pipeline_run_top_issues.country_id = :countryId
           AND issues.issue_type = 'ROOT'
           AND NULLIF(BTRIM(issues.title_ko), '') IS NOT NULL
           AND BTRIM(issues.title_ko) <> :placeholderTitle
-        GROUP BY issues.pipeline_run_id
+        GROUP BY pipeline_run_top_issues.pipeline_run_id
       )
       SELECT pipeline_runs.id, pipeline_runs.run_at
       FROM pipeline_runs
@@ -259,7 +270,7 @@ public class CountryIssueFeedRepository {
            AND issue_summaries.prompt_version = :promptVersion
           THEN issue_summaries.background_ko
         END AS background_ko,
-        issues.hot_score,
+        COALESCE(pipeline_run_top_issues.hot_score, issues.hot_score) AS hot_score,
         COALESCE(issue_summaries.status, 'PENDING') AS summary_status,
         issue_summaries.prompt_version,
         COALESCE(issue_summaries.fallback_type, 'NORMAL') AS summary_fallback_type,
@@ -275,15 +286,16 @@ public class CountryIssueFeedRepository {
           FROM issue_summary_articles
           WHERE issue_summary_articles.issue_id = issues.id
         ) AS used_article_count
-      FROM issues
+      FROM pipeline_run_top_issues
+      JOIN issues ON issues.id = pipeline_run_top_issues.issue_id
       LEFT JOIN issue_summaries
         ON issue_summaries.issue_id = issues.id
-      WHERE issues.representative_country_id = :countryId
-        AND issues.pipeline_run_id = :pipelineRunId
+      WHERE pipeline_run_top_issues.country_id = :countryId
+        AND pipeline_run_top_issues.pipeline_run_id = :pipelineRunId
         AND issues.issue_type = 'ROOT'
         AND NULLIF(BTRIM(issues.title_ko), '') IS NOT NULL
         AND BTRIM(issues.title_ko) <> :placeholderTitle
-      ORDER BY issues.hot_score DESC
+      ORDER BY pipeline_run_top_issues.rank ASC
       LIMIT 10
       """;
 
@@ -390,31 +402,19 @@ public class CountryIssueFeedRepository {
     int rootLimitPerCountry
   ) {
     String sql = """
-      WITH ranked_roots AS (
+      WITH display_roots AS (
         SELECT
           issues.id,
           issues.issue_type,
           issues.title_ko,
-          issues.representative_country_id,
-          issues.hot_score,
-          ROW_NUMBER() OVER (
-            PARTITION BY issues.representative_country_id
-            ORDER BY issues.hot_score DESC
-          ) AS country_rank
-        FROM issues
-        WHERE issues.pipeline_run_id = :pipelineRunId
+          pipeline_run_top_issues.country_id AS representative_country_id,
+          COALESCE(pipeline_run_top_issues.hot_score, issues.hot_score) AS hot_score,
+          pipeline_run_top_issues.rank AS country_rank
+        FROM pipeline_run_top_issues
+        JOIN issues ON issues.id = pipeline_run_top_issues.issue_id
+        WHERE pipeline_run_top_issues.pipeline_run_id = :pipelineRunId
           AND issues.issue_type = 'ROOT'
-      ),
-      display_roots AS (
-        SELECT
-          id,
-          issue_type,
-          title_ko,
-          representative_country_id,
-          hot_score,
-          country_rank
-        FROM ranked_roots
-        WHERE country_rank <= :rootLimitPerCountry
+          AND pipeline_run_top_issues.rank <= :rootLimitPerCountry
       ),
       summary_candidates AS (
         SELECT

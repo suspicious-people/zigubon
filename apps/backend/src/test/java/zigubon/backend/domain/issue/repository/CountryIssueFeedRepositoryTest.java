@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -22,6 +23,159 @@ import org.springframework.jdbc.core.namedparam.SqlParameterSource;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueSummarySourceArticleRow;
 
 class CountryIssueFeedRepositoryTest {
+
+  @Test
+  @SuppressWarnings({ "rawtypes", "unchecked" })
+  void findCompletedPipelineRunsBetweenReturnsOnlyRunsWithTopIssueSnapshots() {
+    NamedParameterJdbcTemplate jdbcTemplate = mock(
+      NamedParameterJdbcTemplate.class
+    );
+    CountryIssueFeedRepository repository = new CountryIssueFeedRepository(
+      jdbcTemplate,
+      false,
+      false,
+      2,
+      7,
+      120
+    );
+
+    when(jdbcTemplate.query(anyString(), any(Map.class), any(RowMapper.class)))
+      .thenReturn(List.of());
+
+    repository.findCompletedPipelineRunsBetween(
+      OffsetDateTime.parse("2026-05-18T00:00:00+09:00"),
+      OffsetDateTime.parse("2026-05-18T23:00:00+09:00")
+    );
+
+    ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+    verify(jdbcTemplate)
+      .query(sqlCaptor.capture(), any(Map.class), any(RowMapper.class));
+
+    assertThat(sqlCaptor.getValue())
+      .contains("FROM pipeline_runs")
+      .contains("FROM pipeline_run_top_issues")
+      .contains(
+        "pipeline_run_top_issues.pipeline_run_id = pipeline_runs.id"
+      );
+  }
+
+  @Test
+  @SuppressWarnings({ "rawtypes", "unchecked" })
+  void findTopIssuesUsesPipelineRunTopIssueSnapshotOrder() {
+    NamedParameterJdbcTemplate jdbcTemplate = mock(
+      NamedParameterJdbcTemplate.class
+    );
+    CountryIssueFeedRepository repository = new CountryIssueFeedRepository(
+      jdbcTemplate,
+      false,
+      false,
+      2,
+      7,
+      120
+    );
+
+    when(jdbcTemplate.query(anyString(), any(Map.class), any(RowMapper.class)))
+      .thenReturn(List.of());
+
+    repository.findTopIssues(3L, 9L, "news-summary-v6");
+
+    ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+    verify(jdbcTemplate)
+      .query(sqlCaptor.capture(), any(Map.class), any(RowMapper.class));
+
+    assertThat(sqlCaptor.getValue())
+      .contains("FROM pipeline_run_top_issues")
+      .contains("JOIN issues ON issues.id = pipeline_run_top_issues.issue_id")
+      .contains("pipeline_run_top_issues.country_id = :countryId")
+      .contains("pipeline_run_top_issues.pipeline_run_id = :pipelineRunId")
+      .contains(
+        "COALESCE(pipeline_run_top_issues.hot_score, issues.hot_score) AS hot_score"
+      )
+      .contains("ORDER BY pipeline_run_top_issues.rank ASC")
+      .doesNotContain("AND issues.pipeline_run_id = :pipelineRunId");
+  }
+
+  @Test
+  @SuppressWarnings({ "rawtypes", "unchecked" })
+  void findLatestDisplayablePipelineRunForCountryCountsSnapshotRows() {
+    NamedParameterJdbcTemplate jdbcTemplate = mock(
+      NamedParameterJdbcTemplate.class
+    );
+    CountryIssueFeedRepository repository = new CountryIssueFeedRepository(
+      jdbcTemplate,
+      false,
+      false,
+      2,
+      7,
+      120
+    );
+
+    when(jdbcTemplate.query(anyString(), any(Map.class), any(RowMapper.class)))
+      .thenReturn(List.of());
+
+    repository.findLatestDisplayablePipelineRunForCountry(3L);
+
+    ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+    verify(jdbcTemplate)
+      .query(sqlCaptor.capture(), any(Map.class), any(RowMapper.class));
+
+    assertThat(sqlCaptor.getValue())
+      .contains("FROM pipeline_run_top_issues")
+      .contains("JOIN issues ON issues.id = pipeline_run_top_issues.issue_id")
+      .contains("pipeline_run_top_issues.country_id = :countryId")
+      .contains(
+        "GROUP BY pipeline_run_top_issues.pipeline_run_id"
+      )
+      .doesNotContain("GROUP BY issues.pipeline_run_id");
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void findDisplayIssueSummaryCandidatesUsesSnapshotRanksForRootSelection() {
+    NamedParameterJdbcTemplate jdbcTemplate = mock(
+      NamedParameterJdbcTemplate.class
+    );
+    CountryIssueFeedRepository repository = new CountryIssueFeedRepository(
+      jdbcTemplate,
+      false,
+      false,
+      2,
+      7,
+      120
+    );
+
+    when(
+      jdbcTemplate.query(
+        anyString(),
+        any(SqlParameterSource.class),
+        any(RowMapper.class)
+      )
+    )
+      .thenReturn(List.of());
+
+    repository.findDisplayIssueSummaryCandidates(9L, 10);
+
+    ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+    ArgumentCaptor<SqlParameterSource> paramsCaptor = ArgumentCaptor.forClass(
+      SqlParameterSource.class
+    );
+    verify(jdbcTemplate)
+      .query(
+        sqlCaptor.capture(),
+        paramsCaptor.capture(),
+        any(RowMapper.class)
+      );
+
+    assertThat(sqlCaptor.getValue())
+      .contains("FROM pipeline_run_top_issues")
+      .contains("pipeline_run_top_issues.pipeline_run_id = :pipelineRunId")
+      .contains("pipeline_run_top_issues.rank <= :rootLimitPerCountry")
+      .contains("pipeline_run_top_issues.rank AS country_rank")
+      .doesNotContain("ROW_NUMBER() OVER");
+    assertThat(paramsCaptor.getValue().getValue("pipelineRunId")).isEqualTo(9L);
+    assertThat(paramsCaptor.getValue().getValue("rootLimitPerCountry"))
+      .isEqualTo(10);
+  }
 
   @Test
   @SuppressWarnings("unchecked")
