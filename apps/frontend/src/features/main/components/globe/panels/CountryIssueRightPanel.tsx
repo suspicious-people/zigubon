@@ -1,4 +1,4 @@
-import {
+﻿import {
   ArrowLeft,
   Check,
   ChevronDown,
@@ -289,13 +289,6 @@ function getPersonaDisplayName(persona: PersonaProfile | null) {
   return persona?.name.trim() || "현재 프로필";
 }
 
-function getPersonaHeadingSuffix(persona: PersonaProfile | null) {
-  if (!persona) return "기준 개인화 설명";
-  return persona.perspectiveType === "COMPANY"
-    ? "관점에서 보는 영향"
-    : "기준 개인화 설명";
-}
-
 function getPersonaMenuTypeLabel(persona: PersonaProfile) {
   return persona.perspectiveType === "COMPANY" ? "기업 관점" : "개인 관점";
 }
@@ -407,23 +400,10 @@ function requestPendingArticleTitleTranslations(
     });
 }
 
-function FoldedCornerHint() {
-  return (
-    <span
-      aria-hidden="true"
-      className="pointer-events-none absolute right-0 top-0 h-16 w-16 overflow-hidden rounded-tr-xl"
-    >
-      <span className="absolute right-0 top-0 h-16 w-16 rounded-tr-xl bg-[linear-gradient(135deg,transparent_0%,transparent_43%,rgba(2,6,23,0.18)_44%,transparent_58%)]" />
-      <span className="absolute right-0 top-0 h-16 w-16 rounded-tr-xl bg-[linear-gradient(135deg,rgba(226,232,240,0.26)_0%,rgba(148,163,184,0.18)_38%,rgba(30,41,59,0.34)_68%,rgba(15,23,42,0.02)_100%)] shadow-[-10px_12px_24px_rgba(2,6,23,0.36),inset_-1px_1px_0_rgba(255,255,255,0.18)] ring-1 ring-white/10 transition-transform duration-300 [clip-path:polygon(100%_0,100%_100%,0_0)] group-hover:scale-105" />
-      <span className="absolute right-0 top-14 h-px w-24 origin-right -rotate-45 bg-gradient-to-l from-white/28 via-white/10 to-transparent" />
-    </span>
-  );
-}
-
 function StageBadge({ label }: { label: string }) {
   return (
-    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-cyan-100/18 bg-white/[0.08] px-2.5 py-0.5 text-[10px] font-semibold text-cyan-50/80 shadow-[0_8px_18px_rgba(2,6,23,0.24)]">
-      <span className="h-1.5 w-1.5 rounded-full bg-cyan-200/80 shadow-[0_0_10px_rgba(125,211,252,0.55)]" />
+    <span className="inline-flex shrink-0 items-center gap-2 rounded-full border border-cyan-100/24 bg-white/[0.09] px-3.5 py-1 text-xs font-bold text-cyan-50/88 shadow-[0_10px_22px_rgba(2,6,23,0.28)]">
+      <span className="h-2 w-2 rounded-full bg-cyan-200/85 shadow-[0_0_12px_rgba(125,211,252,0.65)]" />
       {label}
     </span>
   );
@@ -688,7 +668,7 @@ export default function CountryIssueRightPanel({
   const panelSectionClassName =
     "rounded-[1.15rem] bg-white/[0.04] p-5 shadow-[0_16px_40px_rgba(2,6,23,0.12)]";
   const sectionLabelClassName =
-    "text-accent text-xs font-semibold uppercase tracking-[0.16em]";
+    "text-cyan-50 text-sm font-bold uppercase tracking-[0.14em]";
   const actionButtonClassName =
     "border-border/80 bg-background/20 text-foreground shadow-none transition-colors hover:bg-background/35 hover:text-foreground";
   const stateBoxClassName =
@@ -1220,7 +1200,6 @@ export default function CountryIssueRightPanel({
       ) : (
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <div className={panelSectionClassName}>
-            <p className={sectionLabelClassName}>1. 이슈 설명 요약</p>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <h4 className="min-w-0 flex-[0_1_auto] text-lg font-semibold leading-7 text-foreground">
                 {selectedSubIssue
@@ -1245,8 +1224,8 @@ export default function CountryIssueRightPanel({
                 <>
                   <div className="space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-xs font-semibold text-cyan-100/85">
-                        <Newspaper className="h-3.5 w-3.5" />
+                      <div className="flex items-center gap-2 text-sm font-bold text-cyan-50">
+                        <Newspaper className="h-4 w-4" />
                         {isSummaryDetailOpen ? "전체 요약" : "핵심 요약"}
                       </div>
                       {summaryPreview.hasMore ? (
@@ -1417,7 +1396,7 @@ export default function CountryIssueRightPanel({
           {!selectedSubIssue && (
             <div className={panelSectionClassName}>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className={sectionLabelClassName}>2. 배경지식</p>
+                <p className={sectionLabelClassName}>배경지식</p>
               </div>
               {backgroundKnowledgeBlocks.length === 0 ? (
                 <div className={inlineLoadingBoxClassName}>
@@ -1466,13 +1445,16 @@ export default function CountryIssueRightPanel({
                             } group w-full`}
                           >
                             <span
-                              className={`${flipFrontSurfaceClassName} flex items-center gap-3.5 pr-16`}
+                              className={`${flipFrontSurfaceClassName} flex items-center gap-4 pr-5`}
                             >
                               <StageBadge label={stageLabel} />
+                              <span
+                                aria-hidden="true"
+                                className="h-px w-10 shrink-0 bg-gradient-to-r from-cyan-100/55 via-cyan-100/28 to-transparent"
+                              />
                               <span className="min-w-0 flex-1 text-sm font-semibold text-foreground line-clamp-2">
                                 {blockTitle}
                               </span>
-                              <FoldedCornerHint />
                             </span>
                           </button>
                           <button
@@ -1515,8 +1497,8 @@ export default function CountryIssueRightPanel({
               <div className="flex flex-wrap items-center gap-2">
                 <p className={sectionLabelClassName}>
                   {selectedSubIssue
-                    ? "2. 국가 간 연관관계"
-                    : "3. 이슈와 연관 국가"}
+                    ? "국가 간 연관관계"
+                    : "이슈와 연관 국가"}
                 </p>
                 {relatedCountries.length > 0 ? (
                   <span className="rounded-full border border-border/70 bg-background/25 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
@@ -1581,7 +1563,7 @@ export default function CountryIssueRightPanel({
                           } group w-full`}
                         >
                           <span
-                            className={`${flipFrontSurfaceClassName} flex items-center gap-2 pr-16`}
+                            className={`${flipFrontSurfaceClassName} flex items-center gap-2 pr-5`}
                           >
                             {flagIconUrl ? (
                               <img
@@ -1598,7 +1580,6 @@ export default function CountryIssueRightPanel({
                             <span className="min-w-0 flex-1 text-sm font-semibold text-foreground">
                               {country.name}
                             </span>
-                            <FoldedCornerHint />
                           </span>
                         </button>
                         <div
@@ -1712,7 +1693,7 @@ export default function CountryIssueRightPanel({
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1 space-y-2">
                 <p className={sectionLabelClassName}>
-                  {selectedSubIssue ? "3. 개인화 설명" : "4. 개인화 설명"}
+                  맞춤 분석
                 </p>
                 {isLoggedIn ? (
                   <h3 className="text-base font-bold leading-snug text-foreground sm:text-lg">
@@ -1790,14 +1771,9 @@ export default function CountryIssueRightPanel({
                           프로필 관리
                         </DropdownMenuItem>
                       </DropdownMenuContent>
-                    </DropdownMenu>{" "}
-                    <span>{getPersonaHeadingSuffix(selectedPersona)}</span>
+                    </DropdownMenu>
                   </h3>
-                ) : (
-                  <h3 className="text-base font-bold leading-snug text-foreground sm:text-lg">
-                    프로필 기준 개인화 설명
-                  </h3>
-                )}
+                ) : null}
               </div>
             </div>
             {personalizedSummaryState.status === "ready" &&
