@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
-import LandingPingStatus from "@/components/landing-ping-status";
 
 export default function HomePage() {
   const router = useRouter();
@@ -23,11 +22,6 @@ export default function HomePage() {
 
   return (
     <>
-      {/* 상태 표시 (서버 연동 상태 등) - 우측 상단으로 이동 */}
-      <div className="absolute top-6 right-6 z-30 pointer-events-auto">
-        <LandingPingStatus />
-      </div>
-
       {/* 메인 히어로 컨텐츠 */}
       <div className="relative z-10 flex flex-col items-center justify-start pt-[20vh] md:pt-[15vh] w-full h-full pointer-events-none">
         <h2 className="text-white/90 font-bold tracking-[0.3em] font-sans text-lg md:text-2xl mb-1 text-center drop-shadow-md">

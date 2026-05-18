@@ -17,8 +17,6 @@ from app.api.personalization import router as personalization_router
 from app.api.summaries import router as summaries_router
 from app.core.config import settings
 from app.clustering.embedder import warm_up_embedding_model
-from app.db.postgres import get_postgres_dsn
-from app.db.redis import get_redis_dsn
 from app.jobs.collect_articles import run as collect_run
 from app.clustering.clustering_service import run_clustering_pipeline
 
@@ -112,19 +110,6 @@ logger.info(
     settings.log_level.upper(),
     ",".join(settings.cors_origins) or "*",
 )
-
-
-@app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok", "service": settings.app_name}
-
-
-@app.get("/health/dependencies")
-def health_dependencies() -> dict[str, str]:
-    return {
-        "postgres": get_postgres_dsn(),
-        "redis": get_redis_dsn(),
-    }
 
 
 class PromptRequest(BaseModel):

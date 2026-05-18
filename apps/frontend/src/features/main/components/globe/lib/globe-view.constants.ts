@@ -4,8 +4,14 @@ export const MAP_GLOBE_CENTER_ENTRY_ZOOM = 6;
 export const MAP_PLACE_ENTRY_ZOOM = 14;
 export const MAP_LAYER_TYPE = "hybrid";
 
-export const GLOBE_DAY_TEXTURE_URL = "/textures/earth-topo-bathy-5400x2700.png";
-export const GLOBE_NIGHT_TEXTURE_URL = "/textures/earth-night-8192x4096.png";
+export const GLOBE_DAY_TEXTURE_PREVIEW_URL =
+  "/textures/earth-topo-bathy-thumb-1024x512.webp";
+export const GLOBE_DAY_TEXTURE_HIGH_RES_URL =
+  "/textures/earth-topo-bathy-5400x2700.png";
+export const GLOBE_NIGHT_TEXTURE_PREVIEW_URL =
+  "/textures/earth-night-thumb-1024x512.webp";
+export const GLOBE_NIGHT_TEXTURE_HIGH_RES_URL =
+  "/textures/earth-night-8192x4096.png";
 export const GLOBE_BUMP_TEXTURE_URL =
   "//unpkg.com/three-globe/example/img/earth-topology.png";
 export const GLOBE_BACKGROUND_URL =

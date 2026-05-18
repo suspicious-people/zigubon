@@ -33,8 +33,10 @@ import {
   EARTH_SURFACE_SPECULAR_COLOR,
   GLOBE_BACKGROUND_URL,
   GLOBE_BUMP_TEXTURE_URL,
-  GLOBE_DAY_TEXTURE_URL,
-  GLOBE_NIGHT_TEXTURE_URL,
+  GLOBE_DAY_TEXTURE_HIGH_RES_URL,
+  GLOBE_DAY_TEXTURE_PREVIEW_URL,
+  GLOBE_NIGHT_TEXTURE_HIGH_RES_URL,
+  GLOBE_NIGHT_TEXTURE_PREVIEW_URL,
   MAP_GLOBE_CENTER_ENTRY_ZOOM,
   MAP_LAYER_TYPE,
   MAP_PLACE_ENTRY_ZOOM,
@@ -80,6 +82,20 @@ import type { PipelineRun } from "@/features/issue/types";
 import { useUiStore } from "@/store/ui-store";
 
 const Globe = dynamic(() => import("react-globe.gl"), { ssr: false });
+const HIGH_RES_TEXTURE_FADE_MS = 700;
+
+function createSolidTexture(red: number, green: number, blue: number) {
+  const texture = new THREE.DataTexture(
+    new Uint8Array([red, green, blue, 255]),
+    1,
+    1,
+    THREE.RGBAFormat,
+  );
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+
+  return texture;
+}
 
 function formatLocalDateIso(date: Date) {
   const year = date.getFullYear();
@@ -288,9 +304,19 @@ export function GlobeVisualizationView({
   const solarTimeRef = useRef(new Date());
   const globeShaderRef = useRef<THREE.Shader | null>(null);
   const nightTextureRef = useRef<THREE.Texture | null>(null);
+  const highNightTextureRef = useRef<THREE.Texture | null>(null);
+  const highDayTextureRef = useRef<THREE.Texture | null>(null);
+  const isHighNightTextureAppliedRef = useRef(false);
+  const dayTextureFadeFrameRef = useRef<number | null>(null);
+  const nightTextureFadeFrameRef = useRef<number | null>(null);
   const sunGroupRef = useRef<THREE.Group | null>(null);
   const directionalLightRef = useRef<THREE.DirectionalLight | null>(null);
   const sunDirectionRef = useRef(new THREE.Vector3(1, 0, 0));
+  const transparentDayTexture = useMemo(
+    () => createSolidTexture(255, 255, 255),
+    [],
+  );
+  const blankNightTexture = useMemo(() => createSolidTexture(0, 0, 0), []);
   const mapsApiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
   const solarTime = selectedDate;
 
@@ -341,10 +367,20 @@ export function GlobeVisualizationView({
       bumpScale: 7,
     });
 
-    material.customProgramCacheKey = () => "earth-day-night-mix-v1";
+    material.customProgramCacheKey = () => "earth-day-night-mix-v2";
     material.onBeforeCompile = (shader: THREE.Shader) => {
       globeShaderRef.current = shader;
-      shader.uniforms.nightTexture = { value: nightTextureRef.current };
+      shader.uniforms.highDayTexture = {
+        value: highDayTextureRef.current ?? transparentDayTexture,
+      };
+      shader.uniforms.dayTextureMix = { value: 0 };
+      shader.uniforms.nightTexture = {
+        value: nightTextureRef.current ?? blankNightTexture,
+      };
+      shader.uniforms.highNightTexture = {
+        value: highNightTextureRef.current ?? blankNightTexture,
+      };
+      shader.uniforms.nightTextureMix = { value: 0 };
       shader.uniforms.sunDirection = { value: sunDirectionRef.current };
       shader.uniforms.terminatorSmoothness = {
         value: TERMINATOR_SMOOTHNESS,
@@ -364,7 +400,11 @@ export function GlobeVisualizationView({
       );
 
       shader.fragmentShader = `
+        uniform sampler2D highDayTexture;
+        uniform float dayTextureMix;
         uniform sampler2D nightTexture;
+        uniform sampler2D highNightTexture;
+        uniform float nightTextureMix;
         uniform vec3 sunDirection;
         uniform float terminatorSmoothness;
         uniform float nightLightIntensity;
@@ -380,18 +420,26 @@ export function GlobeVisualizationView({
             terminatorSmoothness,
             sunFacing
           );
+          vec3 highDayColor = texture2D(highDayTexture, vGlobeUv).rgb;
+          diffuseColor.rgb = mix(diffuseColor.rgb, highDayColor, dayTextureMix);
           diffuseColor.rgb *= mix(0.12, 1.0, dayMix);`,
         )
         .replace(
           "#include <emissivemap_fragment>",
           `#include <emissivemap_fragment>
-          vec3 nightLights = texture2D(nightTexture, vGlobeUv).rgb;
+          vec3 previewNightLights = texture2D(nightTexture, vGlobeUv).rgb;
+          vec3 highNightLights = texture2D(highNightTexture, vGlobeUv).rgb;
+          vec3 nightLights = mix(
+            previewNightLights,
+            highNightLights,
+            nightTextureMix
+          );
           totalEmissiveRadiance += nightLights * (1.0 - dayMix) * nightLightIntensity;`,
         );
     };
 
     return material;
-  }, []);
+  }, [blankNightTexture, transparentDayTexture]);
   const clearMapMarker = useCallback(() => {
     const marker = googleMarkerRef.current;
     if (!marker) return;
@@ -548,9 +596,17 @@ export function GlobeVisualizationView({
 
   useEffect(() => {
     return () => {
+      if (dayTextureFadeFrameRef.current !== null) {
+        window.cancelAnimationFrame(dayTextureFadeFrameRef.current);
+      }
+      if (nightTextureFadeFrameRef.current !== null) {
+        window.cancelAnimationFrame(nightTextureFadeFrameRef.current);
+      }
       globeMaterial.dispose();
+      transparentDayTexture.dispose();
+      blankNightTexture.dispose();
     };
-  }, [globeMaterial]);
+  }, [blankNightTexture, globeMaterial, transparentDayTexture]);
 
   useEffect(() => {
     if (!canUseMapView || !isLoaded || typeof window === "undefined") return;
@@ -776,20 +832,86 @@ export function GlobeVisualizationView({
 
     let isDisposed = false;
     const textureLoader = new THREE.TextureLoader();
+    const configureTexture = (texture: THREE.Texture) => {
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.anisotropy = globe.renderer().capabilities.getMaxAnisotropy();
+      texture.needsUpdate = true;
+    };
+    const animateShaderMix = (
+      uniformName: "dayTextureMix" | "nightTextureMix",
+      frameRef: MutableRefObject<number | null>,
+      onComplete: () => void,
+    ) => {
+      if (frameRef.current !== null) {
+        window.cancelAnimationFrame(frameRef.current);
+      }
+
+      const startedAt = performance.now();
+      const step = (now: number) => {
+        if (isDisposed) return;
+
+        const progress = Math.min(
+          1,
+          (now - startedAt) / HIGH_RES_TEXTURE_FADE_MS,
+        );
+        const easedProgress = 1 - Math.pow(1 - progress, 3);
+        if (globeShaderRef.current) {
+          globeShaderRef.current.uniforms[uniformName].value = easedProgress;
+        }
+
+        if (progress < 1) {
+          frameRef.current = window.requestAnimationFrame(step);
+          return;
+        }
+
+        frameRef.current = null;
+        onComplete();
+      };
+
+      frameRef.current = window.requestAnimationFrame(step);
+    };
 
     void textureLoader
-      .loadAsync(GLOBE_NIGHT_TEXTURE_URL)
-      .then((nightTexture) => {
+      .loadAsync(GLOBE_DAY_TEXTURE_HIGH_RES_URL)
+      .then((dayTexture) => {
         if (isDisposed) {
+          dayTexture.dispose();
+          return;
+        }
+
+        configureTexture(dayTexture);
+        highDayTextureRef.current = dayTexture;
+
+        if (globeShaderRef.current) {
+          globeShaderRef.current.uniforms.highDayTexture.value = dayTexture;
+          animateShaderMix("dayTextureMix", dayTextureFadeFrameRef, () => {
+            globeMaterial.map = dayTexture;
+            dayTexture.needsUpdate = true;
+
+            if (globeShaderRef.current) {
+              globeShaderRef.current.uniforms.highDayTexture.value =
+                transparentDayTexture;
+              globeShaderRef.current.uniforms.dayTextureMix.value = 0;
+            }
+          });
+          return;
+        }
+
+        globeMaterial.map = dayTexture;
+      })
+      .catch(() => {
+        // The preview texture is enough to keep the globe usable.
+      });
+
+    void textureLoader
+      .loadAsync(GLOBE_NIGHT_TEXTURE_PREVIEW_URL)
+      .then((nightTexture) => {
+        if (isDisposed || isHighNightTextureAppliedRef.current) {
           nightTexture.dispose();
           return;
         }
 
-        nightTexture.colorSpace = THREE.SRGBColorSpace;
-        nightTexture.anisotropy = globe
-          .renderer()
-          .capabilities.getMaxAnisotropy();
-        nightTexture.needsUpdate = true;
+        configureTexture(nightTexture);
         nightTextureRef.current = nightTexture;
 
         if (globeShaderRef.current) {
@@ -797,7 +919,47 @@ export function GlobeVisualizationView({
         }
       })
       .catch(() => {
-        // TIFF or oversized textures should not prevent the globe from rendering.
+        // Night lights are decorative and should not block the globe.
+      });
+
+    void textureLoader
+      .loadAsync(GLOBE_NIGHT_TEXTURE_HIGH_RES_URL)
+      .then((nightTexture) => {
+        if (isDisposed) {
+          nightTexture.dispose();
+          return;
+        }
+
+        configureTexture(nightTexture);
+        highNightTextureRef.current = nightTexture;
+
+        if (globeShaderRef.current) {
+          globeShaderRef.current.uniforms.highNightTexture.value = nightTexture;
+          animateShaderMix("nightTextureMix", nightTextureFadeFrameRef, () => {
+            const previewTexture = nightTextureRef.current;
+            isHighNightTextureAppliedRef.current = true;
+            nightTextureRef.current = nightTexture;
+            highNightTextureRef.current = null;
+
+            if (
+              previewTexture &&
+              previewTexture !== nightTexture &&
+              previewTexture !== blankNightTexture
+            ) {
+              previewTexture.dispose();
+            }
+
+            if (globeShaderRef.current) {
+              globeShaderRef.current.uniforms.nightTexture.value = nightTexture;
+              globeShaderRef.current.uniforms.highNightTexture.value =
+                blankNightTexture;
+              globeShaderRef.current.uniforms.nightTextureMix.value = 0;
+            }
+          });
+        }
+      })
+      .catch(() => {
+        // The preview texture is enough to keep the globe usable.
       });
 
     void textureLoader
@@ -868,6 +1030,14 @@ export function GlobeVisualizationView({
 
     return () => {
       isDisposed = true;
+      if (dayTextureFadeFrameRef.current !== null) {
+        window.cancelAnimationFrame(dayTextureFadeFrameRef.current);
+        dayTextureFadeFrameRef.current = null;
+      }
+      if (nightTextureFadeFrameRef.current !== null) {
+        window.cancelAnimationFrame(nightTextureFadeFrameRef.current);
+        nightTextureFadeFrameRef.current = null;
+      }
       globeShaderRef.current = null;
       directionalLightRef.current = null;
 
@@ -881,8 +1051,24 @@ export function GlobeVisualizationView({
         nightTextureRef.current.dispose();
         nightTextureRef.current = null;
       }
+      isHighNightTextureAppliedRef.current = false;
+      if (highNightTextureRef.current) {
+        highNightTextureRef.current.dispose();
+        highNightTextureRef.current = null;
+      }
+      if (highDayTextureRef.current) {
+        highDayTextureRef.current.dispose();
+        highDayTextureRef.current = null;
+      }
     };
-  }, [globeRef, isGlobeReady, syncSunState]);
+  }, [
+    blankNightTexture,
+    globeMaterial,
+    globeRef,
+    isGlobeReady,
+    syncSunState,
+    transparentDayTexture,
+  ]);
 
   useEffect(() => {
     syncSunState(solarTime);
@@ -1007,7 +1193,7 @@ export function GlobeVisualizationView({
                 width={globeCanvasWidth}
                 height={viewportHeight}
                 ref={globeRef}
-                globeImageUrl={GLOBE_DAY_TEXTURE_URL}
+                globeImageUrl={GLOBE_DAY_TEXTURE_PREVIEW_URL}
                 bumpImageUrl={GLOBE_BUMP_TEXTURE_URL}
                 globeMaterial={globeMaterial}
                 onGlobeReady={() => setIsGlobeReady(true)}

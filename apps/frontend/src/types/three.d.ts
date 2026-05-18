@@ -1,5 +1,6 @@
 declare module "three" {
   export const AdditiveBlending: number;
+  export const RGBAFormat: number;
   export const SRGBColorSpace: string;
 
   export namespace MathUtils {
@@ -23,6 +24,15 @@ declare module "three" {
     anisotropy: number;
     needsUpdate: boolean;
     dispose(): void;
+  }
+
+  export class DataTexture extends Texture {
+    constructor(
+      data: Uint8Array,
+      width: number,
+      height: number,
+      format?: number,
+    );
   }
 
   export class TextureLoader {
@@ -75,6 +85,7 @@ declare module "three" {
   }
 
   export class MeshPhongMaterial extends Material {
+    map?: Texture | null;
     constructor(parameters?: Record<string, unknown>);
     customProgramCacheKey?: () => string;
     onBeforeCompile?: (shader: Shader) => void;

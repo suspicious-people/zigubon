@@ -42,16 +42,8 @@
 run-dev.cmd
 ```
 
-3. 헬스 체크:
-
-```cmd
-curl http://localhost:8000/health
-```
-
 ## API
 
-- `GET /health`
-- `GET /health/dependencies`
 - `GET /issues`
 - `POST /summaries`
 - `POST /summaries/news`

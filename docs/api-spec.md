@@ -7,7 +7,7 @@
 | 구분         | 기본 주소                       | 설명                                                               |
 | ------------ | ------------------------------- | ------------------------------------------------------------------ |
 | Frontend BFF | `http://localhost:3000/api/bff` | Next.js Route Handler. 브라우저가 호출하는 1차 API 계층            |
-| Backend API  | `http://localhost:8080/api`     | Spring Boot. 인증, 날씨, 이슈 피드, 챗봇, AI 게이트웨이, 헬스 체크 |
+| Backend API  | `http://localhost:8080/api`     | Spring Boot. 인증, 날씨, 이슈 피드, 챗봇, AI 게이트웨이            |
 | AI Service   | `http://localhost:8000`         | FastAPI. 챗봇 의도 분석, TTS, 요약/추천 내부 서비스                |
 
 ## 2. 공통 규칙
@@ -56,35 +56,7 @@ AI 관련 API는 아래 헤더를 선택적으로 전달한다.
 
 ## 3. Backend API
 
-### 3.1 Ping
-
-#### GET `/api/ping`
-
-Backend 헬스 체크.
-
-응답 `data`:
-
-| 필드        | 타입   | 설명        |
-| ----------- | ------ | ----------- |
-| `message`   | string | 상태 메시지 |
-| `timestamp` | string | 서버 시간   |
-
-#### GET `/api/ping/ai`
-
-Backend에서 AI Service 연결 상태를 확인한다.
-
-응답 `data`:
-
-| 필드         | 타입        | 설명                             |
-| ------------ | ----------- | -------------------------------- |
-| `reachable`  | boolean     | AI Service 도달 가능 여부        |
-| `httpStatus` | number/null | AI Service HTTP 상태 코드        |
-| `aiStatus`   | string/null | AI Service `/health`의 `status`  |
-| `aiService`  | string/null | AI Service `/health`의 `service` |
-| `detail`     | string/null | 실패 상세                        |
-| `checkedAt`  | string      | 확인 시각                        |
-
-### 3.2 Auth
+### 3.1 Auth
 
 #### GET `/api/auth/social/{provider}/start`
 
@@ -780,33 +752,7 @@ Intent 값:
 
 AI Service는 Backend 내부 호출용 성격이 강하다. FastAPI 기본 문서 URL은 `/docs`, OpenAPI JSON은 `/openapi.json`이다.
 
-### 4.1 Health
-
-#### GET `/health`
-
-응답:
-
-```json
-{
-  "status": "ok",
-  "service": "ai-service"
-}
-```
-
-#### GET `/health/dependencies`
-
-Postgres/Redis DSN 문자열을 반환한다.
-
-응답:
-
-```json
-{
-  "postgres": "postgresql://...",
-  "redis": "redis://..."
-}
-```
-
-### 4.2 Personas
+### 4.1 Personas
 
 #### POST `/personas/company-context/draft`
 
@@ -1586,8 +1532,6 @@ Query:
 
 | Method | Frontend BFF                           | Backend 대상                       |
 | ------ | -------------------------------------- | ---------------------------------- |
-| GET    | `/api/bff/ping`                        | `/api/ping`                        |
-| GET    | `/api/bff/ping/ai`                     | `/api/ping/ai`                     |
 | GET    | `/api/bff/auth/me`                     | `/api/auth/me`                     |
 | POST   | `/api/bff/auth/refresh`                | `/api/auth/refresh`                |
 | POST   | `/api/bff/auth/logout`                 | `/api/auth/logout`                 |
