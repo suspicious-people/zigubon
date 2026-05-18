@@ -74,6 +74,7 @@ function BoniModeButton({
 }
 
 export default function BoniModeToggles() {
+  const isRightPanelOpen = useUiStore((state) => state.rightPanel.open);
   const voiceModeEnabled = useUiStore((state) => state.voiceModeEnabled);
   const setVoiceModeEnabled = useUiStore((state) => state.setVoiceModeEnabled);
   const speechAnswerEnabled = useUiStore((state) => state.speechAnswerEnabled);
@@ -94,7 +95,12 @@ export default function BoniModeToggles() {
   };
 
   return (
-    <div className="pointer-events-auto fixed right-4 top-4 z-[46] flex max-w-[calc(100vw-2rem)] flex-wrap justify-end gap-2">
+    <div
+      className={cn(
+        "pointer-events-auto fixed right-4 top-4 z-30 flex max-w-[calc(100vw-2rem)] flex-wrap justify-end gap-2 transition-opacity duration-150",
+        isRightPanelOpen && "pointer-events-none opacity-0",
+      )}
+    >
       <BoniModeButton
         active={voiceModeEnabled}
         icon={Mic}

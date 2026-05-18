@@ -34,7 +34,6 @@ import type {
 import {
   buildSummaryKeywordBadges,
   getSummaryPreview,
-  getSummaryTypeLabel,
   isDisplayableSummaryText,
 } from "@/features/main/components/globe/lib/summaryPresentation";
 import ArticleCard from "@/features/article/components/ArticleCard";
@@ -310,37 +309,6 @@ function getPersonaMetaLabel(persona: PersonaProfile | null) {
     .join(" · ");
 }
 
-function getSummaryBadgeClassName(
-  summaryStatus: IssueSummaryStatusData | null | undefined,
-) {
-  const status = summaryStatus?.status?.toUpperCase() ?? null;
-  const fallbackType = summaryStatus?.fallbackType?.toUpperCase() ?? null;
-  const baseClassName =
-    "rounded-full border px-2.5 py-1 text-[11px] font-semibold";
-
-  if (fallbackType === "EMPTY_FALLBACK") {
-    return `${baseClassName} border-amber-200/30 bg-amber-300/10 text-amber-100`;
-  }
-
-  if (status === "READY" && fallbackType === "EXTRACTIVE_FALLBACK") {
-    return `${baseClassName} border-sky-200/30 bg-sky-300/10 text-sky-100`;
-  }
-
-  if (status === "READY") {
-    return `${baseClassName} border-emerald-200/30 bg-emerald-300/10 text-emerald-100`;
-  }
-
-  if (status === "PENDING" || status === "PROCESSING") {
-    return `${baseClassName} border-cyan-200/30 bg-cyan-300/10 text-cyan-100`;
-  }
-
-  if (status === "FAILED") {
-    return `${baseClassName} border-rose-200/30 bg-rose-300/10 text-rose-100`;
-  }
-
-  return `${baseClassName} border-indigo-200/30 bg-indigo-300/10 text-indigo-100`;
-}
-
 function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -534,7 +502,6 @@ export default function CountryIssueRightPanel({
     selectedSummaryStatus,
     hasDisplayableSummary,
   );
-  const summaryTypeLabel = getSummaryTypeLabel(selectedSummaryStatus);
   const summaryStateMessage = getSummaryStateMessage(
     summaryViewState,
     summaryGenerationState,
@@ -734,16 +701,16 @@ export default function CountryIssueRightPanel({
     "absolute inset-x-0 top-0 rounded-xl border border-indigo-200/15 bg-background/18 px-3.5 py-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] [backface-visibility:hidden]";
   const summaryFlipBackFaceClassName =
     "absolute inset-x-0 top-0 rounded-xl border border-indigo-200/15 bg-background/20 px-3.5 py-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] [backface-visibility:hidden] [transform:rotateY(180deg)]";
-  const flipInteractiveFaceClassName =
-    "absolute inset-0 overflow-hidden rounded-xl border border-indigo-200/15 bg-background/18 px-3.5 py-3 shadow-[0_14px_32px_rgba(2,6,23,0.22),inset_0_1px_0_rgba(255,255,255,0.04)] [backface-visibility:hidden]";
   const flipInteractiveBackFaceClassName =
     "absolute inset-0 overflow-hidden rounded-xl border border-indigo-200/15 bg-background/20 px-3.5 py-3 shadow-[0_14px_32px_rgba(2,6,23,0.24),inset_0_1px_0_rgba(255,255,255,0.04)] [backface-visibility:hidden] [transform:rotateY(180deg)]";
-  const flipInteractiveRelativeFaceClassName =
-    "relative col-start-1 row-start-1 overflow-hidden rounded-xl border border-indigo-200/15 bg-background/18 px-3.5 py-3 shadow-[0_14px_32px_rgba(2,6,23,0.22),inset_0_1px_0_rgba(255,255,255,0.04)] [backface-visibility:hidden]";
   const flipInteractiveRelativeBackFaceClassName =
     "relative col-start-1 row-start-1 overflow-hidden rounded-xl border border-indigo-200/15 bg-background/20 px-3.5 py-3 shadow-[0_14px_32px_rgba(2,6,23,0.24),inset_0_1px_0_rgba(255,255,255,0.04)] [backface-visibility:hidden] [transform:rotateY(180deg)]";
+  const flipFrontHitAreaClassName =
+    "rounded-xl text-left [backface-visibility:hidden]";
+  const flipFrontSurfaceClassName =
+    "pointer-events-none absolute inset-0 overflow-hidden rounded-xl border border-indigo-200/15 bg-background/18 px-3.5 py-3 shadow-[0_14px_32px_rgba(2,6,23,0.22),inset_0_1px_0_rgba(255,255,255,0.04)] transition-[background-color,border-color,box-shadow,transform] duration-300 group-hover:border-cyan-100/25 group-hover:bg-background/30 group-hover:shadow-[0_24px_54px_rgba(2,6,23,0.46),0_0_0_1px_rgba(125,211,252,0.10),inset_0_1px_0_rgba(255,255,255,0.08)] group-hover:[transform:translateY(-3px)_rotateY(-9deg)_scale(1.012)] motion-reduce:transition-none motion-reduce:group-hover:transform-none";
   const flipBackHoverClassName =
-    "cursor-pointer transition-[background-color,border-color,box-shadow,transform] duration-300 hover:border-cyan-100/25 hover:bg-background/30 hover:shadow-[0_22px_48px_rgba(2,6,23,0.42),0_0_0_1px_rgba(125,211,252,0.10)] hover:[transform:rotateY(168deg)_translateY(-3px)_scale(1.015)] active:[transform:rotateY(180deg)_scale(0.995)]";
+    "cursor-pointer transition-[background-color,border-color,box-shadow] duration-300 hover:border-cyan-100/25 hover:bg-background/30 hover:shadow-[0_22px_48px_rgba(2,6,23,0.42),0_0_0_1px_rgba(125,211,252,0.10)]";
   const normalizedCountryIso2 =
     countryIso2 && /^[a-z]{2}$/i.test(countryIso2)
       ? countryIso2.toLowerCase()
@@ -1253,19 +1220,6 @@ export default function CountryIssueRightPanel({
               {selectedSubIssue ? selectedSubIssue.title : selectedIssue.title}
             </h4>
             <div className="mt-4 space-y-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className={getSummaryBadgeClassName(selectedSummaryStatus)}
-                >
-                  {summaryTypeLabel}
-                </span>
-                {selectedSummaryStatus?.status ? (
-                  <span className="rounded-full border border-border/60 bg-background/20 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
-                    {selectedSummaryStatus.status}
-                  </span>
-                ) : null}
-              </div>
-
               {summaryViewState === "display" ? (
                 <>
                   <div className="space-y-3">
@@ -1484,17 +1438,21 @@ export default function CountryIssueRightPanel({
                             }
                             aria-expanded={isFlipped}
                             tabIndex={isFlipped ? -1 : 0}
-                            className={`${flipInteractiveFaceClassName} ${
+                            className={`absolute inset-0 ${flipFrontHitAreaClassName} ${
                               isFlipped
-                                ? "pointer-events-none"
-                                : "pointer-events-auto"
-                            } group flex w-full items-center gap-3.5 pr-16 text-left transition-[background-color,box-shadow,transform] duration-300 hover:bg-background/25 hover:[transform:translateY(-2px)_rotateY(-6deg)] hover:shadow-[0_18px_38px_rgba(2,6,23,0.30)]`}
+                                ? "pointer-events-none z-0"
+                                : "pointer-events-auto z-10"
+                            } group w-full`}
                           >
-                            <StageBadge label={stageLabel} />
-                            <span className="min-w-0 flex-1 text-sm font-semibold text-foreground line-clamp-2">
-                              {blockTitle}
+                            <span
+                              className={`${flipFrontSurfaceClassName} flex items-center gap-3.5 pr-16`}
+                            >
+                              <StageBadge label={stageLabel} />
+                              <span className="min-w-0 flex-1 text-sm font-semibold text-foreground line-clamp-2">
+                                {blockTitle}
+                              </span>
+                              <FoldedCornerHint />
                             </span>
-                            <FoldedCornerHint />
                           </button>
                           <button
                             type="button"
@@ -1507,9 +1465,9 @@ export default function CountryIssueRightPanel({
                             tabIndex={isFlipped ? 0 : -1}
                             className={`${flipInteractiveBackFaceClassName} ${
                               isFlipped
-                                ? "pointer-events-auto"
-                                : "pointer-events-none"
-                            } ${flipBackHoverClassName} w-full text-left`}
+                                ? "pointer-events-auto z-10"
+                                : "pointer-events-none z-0"
+                            } ${flipBackHoverClassName} flex w-full flex-col items-start justify-start text-left`}
                           >
                             <div className="space-y-2">
                               <StageBadge label={stageLabel} />
@@ -1517,7 +1475,7 @@ export default function CountryIssueRightPanel({
                                 {blockTitle}
                               </span>
                             </div>
-                            <p className="themed-scrollbar mt-2 max-h-24 overflow-y-auto pr-1 text-sm leading-relaxed text-muted-foreground">
+                            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
                               {block.body.trim() ||
                                 "상세 배경지식을 정리하고 있습니다."}
                             </p>
@@ -1593,30 +1551,34 @@ export default function CountryIssueRightPanel({
                           tabIndex={isFlipped ? -1 : 0}
                           className={`${
                             isFlipped
-                              ? flipInteractiveFaceClassName
-                              : flipInteractiveRelativeFaceClassName
+                              ? `absolute inset-0 ${flipFrontHitAreaClassName}`
+                              : `relative col-start-1 row-start-1 ${flipFrontHitAreaClassName}`
                           } ${
                             isFlipped
-                              ? "pointer-events-none"
-                              : "pointer-events-auto min-h-[68px]"
-                          } group flex w-full items-center gap-2 pr-16 text-left transition-[background-color,box-shadow,transform] duration-300 hover:bg-background/25 hover:[transform:translateY(-2px)_rotateY(-6deg)] hover:shadow-[0_18px_38px_rgba(2,6,23,0.30)]`}
+                              ? "pointer-events-none z-0"
+                              : "pointer-events-auto z-10 min-h-[68px]"
+                          } group w-full`}
                         >
-                          {flagIconUrl ? (
-                            <img
-                              alt=""
-                              aria-hidden="true"
-                              className="h-4 w-5 shrink-0 rounded-[2px] object-cover ring-1 ring-white/15"
-                              draggable={false}
-                              src={flagIconUrl}
-                              onError={(event) => {
-                                event.currentTarget.style.display = "none";
-                              }}
-                            />
-                          ) : null}
-                          <span className="min-w-0 flex-1 text-sm font-semibold text-foreground">
-                            {country.name}
+                          <span
+                            className={`${flipFrontSurfaceClassName} flex items-center gap-2 pr-16`}
+                          >
+                            {flagIconUrl ? (
+                              <img
+                                alt=""
+                                aria-hidden="true"
+                                className="h-4 w-5 shrink-0 rounded-[2px] object-cover ring-1 ring-white/15"
+                                draggable={false}
+                                src={flagIconUrl}
+                                onError={(event) => {
+                                  event.currentTarget.style.display = "none";
+                                }}
+                              />
+                            ) : null}
+                            <span className="min-w-0 flex-1 text-sm font-semibold text-foreground">
+                              {country.name}
+                            </span>
+                            <FoldedCornerHint />
                           </span>
-                          <FoldedCornerHint />
                         </button>
                         <div
                           id={detailId}
@@ -1644,9 +1606,9 @@ export default function CountryIssueRightPanel({
                               : flipInteractiveBackFaceClassName
                           } ${
                             isFlipped
-                              ? "pointer-events-auto"
-                              : "pointer-events-none"
-                          } ${flipBackHoverClassName} group flex flex-col`}
+                              ? "pointer-events-auto z-10"
+                              : "pointer-events-none z-0"
+                          } ${flipBackHoverClassName} group flex flex-col items-start justify-start`}
                         >
                           <button
                             type="button"
