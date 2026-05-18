@@ -303,6 +303,9 @@ export default function FloatingAuthControls() {
   const setChatbotSpeechVolume = useUiStore(
     (state) => state.setChatbotSpeechVolume,
   );
+  const hydrateClientPreferences = useUiStore(
+    (state) => state.hydrateClientPreferences,
+  );
   const requestSpeechAnswerPreview = useUiStore(
     (state) => state.requestSpeechAnswerPreview,
   );
@@ -341,6 +344,10 @@ export default function FloatingAuthControls() {
   })();
 
   useEffect(() => {
+    hydrateClientPreferences();
+  }, [hydrateClientPreferences]);
+
+  useEffect(() => {
     let cancelled = false;
 
     const loadVoiceSettings = async () => {
@@ -353,12 +360,12 @@ export default function FloatingAuthControls() {
         if (settings.voices.length > 0) {
           setVoiceOptions(settings.voices);
         }
-        if (settings.selectedVoiceKey) {
+        if (isLoggedIn && settings.selectedVoiceKey) {
           setChatbotSpeechVoice(settings.selectedVoiceKey);
         }
         setVoiceSettingsStatus("");
       } catch {
-        if (!cancelled) {
+        if (!cancelled && isLoggedIn) {
           setVoiceSettingsStatus("기본 설정 사용 중");
         }
       }
@@ -440,7 +447,7 @@ export default function FloatingAuthControls() {
 
   const handleVoiceChange = async (voiceKey: string) => {
     setChatbotSpeechVoice(voiceKey);
-    setVoiceSettingsStatus(isLoggedIn ? "저장 중" : "현재 기기에 저장됨");
+    setVoiceSettingsStatus(isLoggedIn ? "저장 중" : "");
 
     if (!isLoggedIn) {
       return;
@@ -456,7 +463,7 @@ export default function FloatingAuthControls() {
       }
       setVoiceSettingsStatus("저장됨");
     } catch {
-      setVoiceSettingsStatus("저장 실패");
+      setVoiceSettingsStatus("");
     }
   };
 

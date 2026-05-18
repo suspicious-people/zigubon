@@ -64,6 +64,7 @@ export function useChatbotVoiceBridge({
   voiceModeEnabled,
 }: UseChatbotVoiceBridgeParams) {
   const handledVoiceTranscriptVersionRef = useRef(0);
+  const hasAttemptedWakeStandbyRestoreRef = useRef(false);
   const isSpeechPlaybackActiveRef = useRef(false);
   const lastVoiceCommandRef = useRef<{
     action: "close" | "wake";
@@ -194,7 +195,9 @@ export function useChatbotVoiceBridge({
           resumeActiveMode();
           playVoiceModeSound("/sounds/voice-on.mp3", 0.75);
           void acknowledgeWakeCommand();
-          console.info("[voice][wake-check] wake command toggled voice mode on");
+          console.info(
+            "[voice][wake-check] wake command toggled voice mode on",
+          );
           return;
         }
 
@@ -250,6 +253,12 @@ export function useChatbotVoiceBridge({
     let isCancelled = false;
 
     const restoreWakeStandby = async () => {
+      if (hasAttemptedWakeStandbyRestoreRef.current) {
+        return;
+      }
+
+      hasAttemptedWakeStandbyRestoreRef.current = true;
+
       if (voiceModeEnabled || !readVoiceWakeStandbyPreference()) {
         return;
       }
@@ -303,6 +312,12 @@ export function useChatbotVoiceBridge({
     stopChatbotSpeech,
     voiceModeEnabled,
   ]);
+
+  useEffect(() => {
+    if (!isVoiceMode || transcriptVersion === 0) {
+      handledVoiceTranscriptVersionRef.current = 0;
+    }
+  }, [isVoiceMode, transcriptVersion]);
 
   useEffect(() => {
     if (

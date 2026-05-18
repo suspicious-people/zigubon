@@ -180,7 +180,7 @@ describe("detectChatIntent", () => {
     expect(intent.type).toBe("CAPABILITY_HELP");
   });
 
-  it.each([["하이"], ["하이 보니"]])(
+  it.each([["하이"], ["하이 보니"], ["하이 빅스비"]])(
     "인사 응답은 사용 가능한 기능 카드를 함께 제공한다: %s",
     (input) => {
       const intent = detectChatIntent(input, createOptions());
@@ -208,7 +208,6 @@ describe("detectChatIntent", () => {
     ["동전을 부를 수 있으면 여기"],
     ["내가 내가 돌려 줘야 되는데"],
     ["난 나보다 돈 버는 돈 잘 버는 사람 돼서 왔어"],
-    ["하이 빅스비"],
     ["헤이 시리"],
     ["오케이 구글"],
   ])("잡담성 음성 오인식 문장은 UNKNOWN으로 둔다: %s", (input) => {
@@ -217,7 +216,7 @@ describe("detectChatIntent", () => {
     expect(intent.type).toBe("UNKNOWN");
   });
 
-  it.each([["하이 빅스비"], ["헤이 시리"], ["오케이 구글"]])(
+  it.each([["헤이 시리"], ["오케이 구글"]])(
     "다른 음성비서 호출어는 이전 날씨 문맥에서도 날씨 follow-up으로 보지 않는다: %s",
     (input) => {
       const intent = detectChatIntent(
@@ -293,6 +292,7 @@ describe("detectChatIntent", () => {
     ["도쿄 내일 날씨 알려줘", "WEATHER"],
     ["뉴욕 비 와?", "WEATHER"],
     ["하이 보니", "CAPABILITY_HELP"],
+    ["하이 빅스비", "CAPABILITY_HELP"],
     ["바이 보니", "CAPABILITY_HELP"],
     ["음성모드 켜줘", "ENABLE_VOICE_MODE"],
     ["음성답변 켜줘", "ENABLE_SPEECH_ANSWER"],

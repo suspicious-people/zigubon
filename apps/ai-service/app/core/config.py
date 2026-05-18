@@ -57,7 +57,7 @@ class Settings:
     openai_tts_cache_dir: str = os.getenv("OPENAI_TTS_CACHE_DIR", ".tts-cache")
     openai_tts_cache_version: str = os.getenv(
         "TTS_CACHE_VERSION",
-        os.getenv("OPENAI_TTS_CACHE_VERSION", "v2"),
+        os.getenv("OPENAI_TTS_CACHE_VERSION", "v5"),
     )
     elevenlabs_base_url: str = os.getenv(
         "ELEVENLABS_BASE_URL",
@@ -84,6 +84,7 @@ class Settings:
         os.getenv("ELEVENLABS_SIMILARITY_BOOST")
     )
     elevenlabs_style: float | None = _optional_float(os.getenv("ELEVENLABS_STYLE"))
+    elevenlabs_speed: float | None = _optional_float(os.getenv("ELEVENLABS_SPEED"))
     elevenlabs_use_speaker_boost: bool = (
         os.getenv("ELEVENLABS_USE_SPEAKER_BOOST", "false").lower() == "true"
     )

@@ -34,6 +34,18 @@ describe("voice command aliases", () => {
     expect(isVoiceWakeCommand(closeCommand)).toBe(false);
   });
 
+  it("하이 빅스비도 보니 호출어로 처리한다", () => {
+    const wakeCommand = normalizeVoiceCommand("하이 빅스비");
+
+    expect(isVoiceWakeCommand(wakeCommand)).toBe(true);
+    expect(isVoiceCloseCommand(wakeCommand)).toBe(false);
+    expect(
+      toVoiceCommandDisplayTranscript("하이 빅스비", {
+        isStandbyMode: true,
+      }),
+    ).toBe("하이 보니");
+  });
+
   it("바이오니아 음성 오인식은 바이 보니 종료 명령으로 처리한다", () => {
     const closeCommand = normalizeVoiceCommand("바이오니아");
 
@@ -86,8 +98,8 @@ describe("voice command aliases", () => {
   });
 
   it("이슈 문맥의 연락해 음성 오인식은 요약해로 보정한다", () => {
-    expect(
-      normalizeVoiceChatTranscript("이번 이슈 연락해 주면 안 돼"),
-    ).toBe("이번 이슈 요약해 주면 안 돼");
+    expect(normalizeVoiceChatTranscript("이번 이슈 연락해 주면 안 돼")).toBe(
+      "이번 이슈 요약해 주면 안 돼",
+    );
   });
 });

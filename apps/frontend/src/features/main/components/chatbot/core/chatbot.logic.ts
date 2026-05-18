@@ -125,9 +125,9 @@ const CAPABILITY_HELP_DETAILS: Record<
   },
   "음성 호출": {
     guideText:
-      "음성 호출은 대기 상태에서 '하이 보니'로 듣기 모드를 켜고, 듣기 모드가 켜진 뒤 '바이 보니'로 호출 대기 상태에 돌아가는 방식입니다. 호출어는 버튼이나 텍스트 입력이 아니라 마이크가 켜진 상태에서 직접 말해야 합니다.",
+      "음성 호출은 대기 상태에서 '하이 보니' 또는 '하이 빅스비'로 듣기 모드를 켜고, 듣기 모드가 켜진 뒤 '바이 보니'로 호출 대기 상태에 돌아가는 방식입니다. 호출어는 버튼이나 텍스트 입력이 아니라 마이크가 켜진 상태에서 직접 말해야 합니다.",
     speechText:
-      "음성 호출은 하이 보니로 듣기 모드를 켜고, 듣기 모드에서 바이 보니로 호출 대기에 돌아갈 수 있어요.",
+      "음성 호출은 하이 보니나 하이 빅스비로 듣기 모드를 켜고, 듣기 모드에서 바이 보니로 호출 대기에 돌아갈 수 있어요.",
   },
 };
 
@@ -189,7 +189,9 @@ function getFocusedCapabilityTitle(input: string) {
       ? "맞춤 이슈"
       : /날씨|기온|온도/.test(normalizedInput)
         ? "날씨"
-        : /음성|호출|호출어|하이보니|바이보니|마이크/.test(normalizedInput)
+        : /음성|호출|호출어|하이보니|하이빅스비|바이보니|마이크/.test(
+              normalizedInput,
+            )
           ? "음성 호출"
           : /화면|조작|지도|지구본|글로브|2d|3d/.test(normalizedInput)
             ? "화면 조작"
@@ -476,7 +478,7 @@ function buildCapabilityCommandHelpReply(
 }
 
 function isWakeGreetingInput(input: string) {
-  return /^하이\s*보니[\s.!?~]*$/i.test(input.trim());
+  return /^하이\s*(보니|빅스비)[\s.!?~]*$/i.test(input.trim());
 }
 
 function buildGreetingCapabilityReply(): Pick<

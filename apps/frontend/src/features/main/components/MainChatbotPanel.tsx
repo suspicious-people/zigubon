@@ -142,8 +142,8 @@ function logChatbotTiming(
 ) {
   const formattedDetails = details
     ? Object.entries(details)
-        .map(([key, value]) => `${key}=${String(value)}`)
-        .join(" ")
+      .map(([key, value]) => `${key}=${String(value)}`)
+      .join(" ")
     : "";
   console.info(
     `[chatbot][frontend][${traceId}] ${stage}${formattedDetails ? ` ${formattedDetails}` : ""}`,
@@ -421,7 +421,7 @@ export function MainChatbotPanel() {
   const handledSpeechPreviewRequestIdRef = useRef(0);
   const submitChatRequestRef = useRef<
     (request: ChatbotRequest) => Promise<void>
-  >(async () => {});
+  >(async () => { });
   const {
     forceSpeak: forceSpeakChatbotReply,
     speak: speakChatbotReply,
@@ -445,7 +445,7 @@ export function MainChatbotPanel() {
     const wakeExampleText = "여기에서 뭘 할 수 있어?";
     const wakeText = `네, 듣고 있어요. 질문을 말씀해 주세요.\n\nEX) ${wakeExampleText}`;
     const wakeSpeechText =
-      "네, 듣고 있어요. 질문을 말씀해 주세요. 예를 들어, 여기에서 뭘 할 수 있어? 라고 물어볼 수 있어요.";
+      "네, 듣고 있어요. 질문을 말씀해 주세요. 예를 들어, 여기에서 뭘 할 수 있어 라고 물어볼 수 있어요.";
     const botMessage = createMessage(
       "bot",
       wakeText,
@@ -478,7 +478,7 @@ export function MainChatbotPanel() {
   });
 
   const playSpeechAnswerPreview = useEffectEvent(async () => {
-    const previewText = "음성 답변을 켰어요.";
+    const previewText = "음성 답변을 켰습니다.";
     const botMessage = createMessage("bot", previewText, undefined, {
       speechText: previewText,
     });
@@ -1056,11 +1056,11 @@ export function MainChatbotPanel() {
         await appendBotReply(result.botReply, mode, {
           afterMessageAppend: result.relatedVideoPlayback
             ? (messageToOpen) => {
-                requestRelatedVideoPlayback({
-                  messageId: messageToOpen.id,
-                  ...result.relatedVideoPlayback,
-                });
-              }
+              requestRelatedVideoPlayback({
+                messageId: messageToOpen.id,
+                ...result.relatedVideoPlayback,
+              });
+            }
             : undefined,
           forceSpeech: result.forceSpeech || shouldForceClearSpeechFeedback,
           resetMessagesBeforeAppend: result.resetMessagesBeforeAppend,

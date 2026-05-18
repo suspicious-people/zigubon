@@ -45,6 +45,9 @@ public class TtsVoicePreferenceService {
     Long voiceOptionId = findActiveVoiceOptionId(normalizedVoiceKey).orElseThrow(() ->
       badRequest("지원하지 않는 음성입니다.")
     );
+    if (!existsUser(userId)) {
+      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Login required.");
+    }
 
     jdbcTemplate.update(
       """
@@ -168,6 +171,26 @@ public class TtsVoicePreferenceService {
     } catch (EmptyResultDataAccessException exception) {
       return Optional.empty();
     }
+  }
+
+  private boolean existsUser(UUID userId) {
+    if (userId == null) {
+      return false;
+    }
+
+    Boolean exists = jdbcTemplate.queryForObject(
+      """
+        SELECT EXISTS (
+          SELECT 1
+          FROM users
+          WHERE id = :userId
+            AND status = 'ACTIVE'
+        )
+        """,
+      Map.of(USER_ID_PARAM, userId),
+      Boolean.class
+    );
+    return Boolean.TRUE.equals(exists);
   }
 
   private Optional<String> findProviderVoiceIdByVoiceKey(String voiceKey) {

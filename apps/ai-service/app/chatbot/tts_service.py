@@ -275,6 +275,8 @@ def _build_elevenlabs_voice_settings() -> dict[str, object]:
         voice_settings["similarity_boost"] = settings.elevenlabs_similarity_boost
     if settings.elevenlabs_style is not None:
         voice_settings["style"] = settings.elevenlabs_style
+    if settings.elevenlabs_speed is not None:
+        voice_settings["speed"] = settings.elevenlabs_speed
     if settings.elevenlabs_use_speaker_boost:
         voice_settings["use_speaker_boost"] = True
     return voice_settings

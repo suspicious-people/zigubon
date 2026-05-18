@@ -69,7 +69,7 @@ app:
     long-timeout-millis: ${APP_AI_LONG_TIMEOUT_MILLIS:60000}
     tts:
       cache-enabled: ${APP_AI_TTS_CACHE_ENABLED:true}
-      cache-version: ${TTS_CACHE_VERSION:${APP_AI_TTS_CACHE_VERSION:v2}}
+      cache-version: ${TTS_CACHE_VERSION:${APP_AI_TTS_CACHE_VERSION:v5}}
   issue-summary:
     prompt-version: ${APP_ISSUE_SUMMARY_PROMPT_VERSION:news-summary-v10}
     vector-expansion:

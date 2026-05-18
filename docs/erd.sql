@@ -124,13 +124,130 @@ CREATE TABLE user_interest_topics ( -- 사용자의 일반 관심 토픽 매핑 
 
 CREATE TABLE user_onboarding_embeddings ( -- 사용자 온보딩 답변 기반 개인화 임베딩 캐시 테이블
     user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, -- 사용자 PK이자 FK
-    embedding VECTOR(384) NOT NULL, -- 온보딩 프로필 텍스트 임베딩
+    embedding VECTOR(1024), -- 온보딩 프로필 텍스트 임베딩, 재생성 전에는 NULL 가능
     embedding_text TEXT NOT NULL, -- 임베딩 생성에 사용한 정규화 텍스트
     embedding_hash CHAR(64) NOT NULL, -- 임베딩 입력 변경 감지용 해시
     embedding_version VARCHAR(50) NOT NULL, -- 임베딩 생성 로직/프롬프트 버전
     embedding_model VARCHAR(100) NOT NULL, -- 임베딩 모델명
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 임베딩 생성 시각
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW() -- 임베딩 마지막 갱신 시각
+);
+
+CREATE TABLE user_personas ( -- 사용자별 개인/회사 관점 페르소나 테이블
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(), -- 페르소나 PK
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, -- 페르소나 소유 사용자
+    name VARCHAR(80) NOT NULL, -- 페르소나 이름
+    perspective_type VARCHAR(20) NOT NULL
+        CHECK (perspective_type IN ('PERSON', 'COMPANY')), -- 페르소나 유형: 개인/회사
+    explanation_level VARCHAR(20) NOT NULL DEFAULT 'GENERAL'
+        CHECK (explanation_level IN ('EASY', 'GENERAL')), -- 설명 난이도
+    is_default BOOLEAN NOT NULL DEFAULT FALSE, -- 사용자 기본 페르소나 여부
+    is_active BOOLEAN NOT NULL DEFAULT TRUE, -- 사용 가능 여부
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 페르소나 생성 시각
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 페르소나 마지막 수정 시각
+    UNIQUE (user_id, name) -- 사용자별 같은 이름 페르소나 중복 방지
+);
+
+CREATE TABLE person_persona_profiles ( -- 개인 관점 페르소나 상세 프로필 테이블
+    persona_id UUID PRIMARY KEY REFERENCES user_personas(id) ON DELETE CASCADE, -- 페르소나 PK이자 FK
+    age_group VARCHAR(20)
+        CHECK (age_group IN ('TEENS', '20S', '30S', '40S', '50S', '60S_PLUS')), -- 연령대
+    career_status VARCHAR(30) NOT NULL CHECK (
+        career_status IN (
+            'STUDENT', -- 학생
+            'JOB_SEEKER', -- 취업준비생
+            'EMPLOYED', -- 직장인
+            'FREELANCER', -- 프리랜서
+            'SELF_EMPLOYED', -- 자영업자
+            'STARTUP_PREPARING', -- 창업 준비 중
+            'STARTUP_EMPLOYEE', -- 스타트업 종사자
+            'UNEMPLOYED', -- 무직
+            'ON_LEAVE', -- 휴직
+            'CAREER_TRANSITION', -- 이직/커리어 전환 준비 중
+            'CAREGIVING_HOMEMAKER', -- 돌봄/가사 중심 상태
+            'RETIRED', -- 은퇴
+            'OTHER' -- 기타
+        )
+    ), -- 현재 커리어 상태
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 개인 프로필 생성 시각
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW() -- 개인 프로필 마지막 수정 시각
+);
+
+CREATE TABLE company_persona_profiles ( -- 회사 관점 페르소나 상세 프로필 테이블
+    persona_id UUID PRIMARY KEY REFERENCES user_personas(id) ON DELETE CASCADE, -- 페르소나 PK이자 FK
+    company_context TEXT NOT NULL, -- 사용자가 입력한 회사/서비스 맥락
+    context_hash CHAR(64) NOT NULL, -- 회사 맥락 변경 감지용 해시
+    extracted_keywords TEXT[], -- AI가 추출한 키워드 문자열 목록
+    extracted_context JSONB, -- AI가 구조화한 회사 맥락
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 회사 프로필 생성 시각
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW() -- 회사 프로필 마지막 수정 시각
+);
+
+CREATE TABLE persona_job_categories ( -- 페르소나와 직업/산업군 카테고리 매핑 테이블
+    persona_id UUID NOT NULL REFERENCES user_personas(id) ON DELETE CASCADE, -- 연결 페르소나
+    job_category_id BIGINT NOT NULL REFERENCES job_categories(id) ON DELETE CASCADE, -- 연결 직업/산업군 카테고리
+    weight NUMERIC(5, 2) NOT NULL DEFAULT 1.0, -- 페르소나 내 카테고리 가중치
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 매핑 생성 시각
+    PRIMARY KEY (persona_id, job_category_id) -- 페르소나별 동일 카테고리 중복 방지
+);
+
+CREATE TABLE persona_asset_topics ( -- 페르소나와 자산 토픽 매핑 테이블
+    persona_id UUID NOT NULL REFERENCES user_personas(id) ON DELETE CASCADE, -- 연결 페르소나
+    topic_id BIGINT NOT NULL REFERENCES topics(id) ON DELETE CASCADE, -- 연결 자산 토픽
+    weight NUMERIC(5, 2) NOT NULL DEFAULT 1.0, -- 페르소나 내 토픽 가중치
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 매핑 생성 시각
+    PRIMARY KEY (persona_id, topic_id) -- 페르소나별 동일 자산 토픽 중복 방지
+);
+
+CREATE TABLE persona_interest_topics ( -- 페르소나와 관심 토픽 매핑 테이블
+    persona_id UUID NOT NULL REFERENCES user_personas(id) ON DELETE CASCADE, -- 연결 페르소나
+    topic_id BIGINT NOT NULL REFERENCES topics(id) ON DELETE CASCADE, -- 연결 관심 토픽
+    weight NUMERIC(5, 2) NOT NULL DEFAULT 1.0, -- 페르소나 내 토픽 가중치
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 매핑 생성 시각
+    PRIMARY KEY (persona_id, topic_id) -- 페르소나별 동일 관심 토픽 중복 방지
+);
+
+CREATE TABLE persona_embeddings ( -- 페르소나 기반 개인화 임베딩 캐시 테이블
+    persona_id UUID PRIMARY KEY REFERENCES user_personas(id) ON DELETE CASCADE, -- 페르소나 PK이자 FK
+    embedding VECTOR(1024), -- 페르소나 텍스트 임베딩, 재생성 전에는 NULL 가능
+    embedding_text TEXT NOT NULL, -- 임베딩 생성에 사용한 정규화 텍스트
+    embedding_hash CHAR(64) NOT NULL, -- 임베딩 입력 변경 감지용 해시
+    embedding_version VARCHAR(50) NOT NULL, -- 임베딩 생성 로직/프롬프트 버전
+    embedding_model VARCHAR(100) NOT NULL, -- 임베딩 모델명
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 임베딩 생성 시각
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW() -- 임베딩 마지막 갱신 시각
+);
+
+CREATE TABLE company_keywords ( -- 회사 페르소나 분석용 회사 키워드 마스터 테이블
+    id BIGSERIAL PRIMARY KEY, -- 회사 키워드 PK
+    category VARCHAR(40) NOT NULL CHECK (
+        category IN (
+            'INDUSTRY',
+            'BUSINESS_MODEL',
+            'CUSTOMER',
+            'SENSITIVE_ISSUE',
+            'RISK',
+            'OPPORTUNITY'
+        )
+    ), -- 회사 키워드 분류
+    code VARCHAR(80) NOT NULL, -- 키워드 안정 식별자
+    name_ko VARCHAR(120) NOT NULL, -- 사용자에게 표시할 한글 키워드명
+    sort_order INTEGER NOT NULL DEFAULT 0, -- 화면 노출 순서
+    is_active BOOLEAN NOT NULL DEFAULT TRUE, -- 사용 가능 여부
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 키워드 생성 시각
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 키워드 마지막 수정 시각
+    UNIQUE (category, code), -- 분류별 코드 중복 방지
+    UNIQUE (category, name_ko) -- 분류별 한글명 중복 방지
+);
+
+CREATE TABLE persona_company_keywords ( -- 회사 페르소나와 회사 키워드 매핑 테이블
+    persona_id UUID NOT NULL REFERENCES user_personas(id) ON DELETE CASCADE, -- 연결 페르소나
+    company_keyword_id BIGINT NOT NULL REFERENCES company_keywords(id) ON DELETE CASCADE, -- 연결 회사 키워드
+    weight NUMERIC(5, 2) NOT NULL DEFAULT 1.0, -- 페르소나 내 키워드 가중치
+    source VARCHAR(20) NOT NULL DEFAULT 'AI'
+        CHECK (source IN ('AI', 'MANUAL', 'SYSTEM')), -- 키워드 부여 출처
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 매핑 생성 시각
+    PRIMARY KEY (persona_id, company_keyword_id) -- 페르소나별 동일 회사 키워드 중복 방지
 );
 
 /* =========================================================
@@ -169,7 +286,7 @@ CREATE TABLE issues ( -- 상위 이슈와 서브이슈를 함께 저장하는 �
     representative_country_id BIGINT REFERENCES countries(id) ON DELETE SET NULL, -- 대표 국가, 국가 필터/노출용
     hot_score NUMERIC(10, 4) NOT NULL DEFAULT 0, -- 이슈 화제성 점수
     article_count INT NOT NULL DEFAULT 0, -- 연결된 기사 수 캐시
-    embedding VECTOR(384), -- 이슈 임베딩 벡터, 사용하는 모델 차원에 맞춰 조정 필요
+    embedding VECTOR(1024), -- 이슈 임베딩 벡터
     pipeline_run_id BIGINT, -- 이 이슈가 생성/갱신된 뉴스 수집 파이프라인 실행
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 이슈 생성 시각
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 이슈 마지막 수정 시각
@@ -220,7 +337,7 @@ CREATE TABLE articles ( -- 수집된 기사 원문과 처리 상태를 저장하
     thumbnail_url TEXT, -- 기사 대표 이미지 URL
     published_at TIMESTAMPTZ, -- 기사 발행 시각
     collected_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 우리 시스템이 기사를 수집한 시각
-    embedding VECTOR(384), -- 기사 임베딩 벡터, 사용하는 임베딩 모델 차원에 맞춰 조정 필요
+    embedding VECTOR(1024), -- 기사 임베딩 벡터
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 기사 레코드 생성 시각
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 기사 레코드 마지막 수정 시각
     CONSTRAINT chk_articles_title_translation_status
@@ -233,8 +350,20 @@ CREATE TABLE issue_articles ( -- 이슈와 기사를 N:M으로 연결하는 매�
     issue_id UUID NOT NULL REFERENCES issues(id) ON DELETE CASCADE, -- 연결 이슈
     article_id UUID NOT NULL REFERENCES articles(id) ON DELETE CASCADE, -- 연결 기사
     cluster_score NUMERIC(10, 4) NOT NULL DEFAULT 1.0, -- 해당 이슈 중심점과의 유사도
+    pipeline_run_id BIGINT REFERENCES pipeline_runs(id), -- 기사가 해당 이슈에 배정된 파이프라인 실행
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 매핑 생성 시각
     PRIMARY KEY (issue_id, article_id) -- 이슈-기사 중복 연결 방지
+);
+
+CREATE TABLE pipeline_run_top_issues ( -- 파이프라인 실행별 국가 Top 이슈 스냅샷 테이블
+    id BIGSERIAL PRIMARY KEY, -- 스냅샷 PK
+    pipeline_run_id BIGINT NOT NULL REFERENCES pipeline_runs(id), -- 스냅샷 대상 파이프라인 실행
+    issue_id UUID NOT NULL REFERENCES issues(id), -- 스냅샷에 포함된 이슈
+    country_id BIGINT NOT NULL REFERENCES countries(id), -- 국가별 Top 이슈 조회 기준 국가
+    rank INT NOT NULL, -- 해당 파이프라인/국가 내 이슈 순위
+    hot_score NUMERIC, -- 스냅샷 시점의 이슈 화제성 점수
+    article_count INT, -- 스냅샷 시점의 기사 수
+    UNIQUE (pipeline_run_id, issue_id) -- 같은 실행에서 동일 이슈 중복 스냅샷 방지
 );
 
 CREATE TABLE article_countries ( -- 기사와 관련 국가를 연결하는 매핑 테이블
@@ -297,9 +426,37 @@ CREATE TABLE personalized_issue_summaries ( -- 사용자 온보딩 정보 기반
         UNIQUE (issue_id, onboarding_hash, prompt_version) -- 같은 이슈/온보딩/프롬프트 버전 중복 방지
 );
 
+CREATE TABLE persona_issue_summaries ( -- 페르소나 기준 개인화 이슈 요약 캐시 테이블
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(), -- 페르소나 이슈 요약 PK
+    persona_id UUID NOT NULL REFERENCES user_personas(id) ON DELETE CASCADE, -- 요약 대상 페르소나
+    issue_id UUID NOT NULL REFERENCES issues(id) ON DELETE CASCADE, -- 요약 대상 이슈
+    persona_snapshot_hash CHAR(64) NOT NULL, -- 요약 생성 시점의 페르소나 스냅샷 해시
+    content TEXT NOT NULL, -- 페르소나 관점으로 생성된 요약 내용
+    prompt_version VARCHAR(50) NOT NULL DEFAULT 'persona_v1', -- 요약 생성 프롬프트 버전
+    model VARCHAR(100), -- 요약 생성에 사용한 AI 모델명
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 요약 생성 시각
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 요약 마지막 수정 시각
+    CONSTRAINT ux_persona_issue_summaries_persona_issue_snapshot_prompt
+        UNIQUE (persona_id, issue_id, persona_snapshot_hash, prompt_version) -- 같은 페르소나/이슈/스냅샷/프롬프트 중복 방지
+);
+
 /* =========================================================
    3. Runtime cache tables
    ========================================================= */
+
+CREATE TABLE issue_country_perspective_cache ( -- 특정 국가 관점 이슈 질의응답 캐시 테이블
+    issue_id UUID NOT NULL REFERENCES issues(id) ON DELETE CASCADE, -- 캐시 대상 이슈
+    target_country_code VARCHAR(10) NOT NULL, -- 관점 국가 코드
+    target_country_name VARCHAR(100) NOT NULL, -- 관점 국가명
+    answer_text TEXT NOT NULL, -- 생성된 답변 본문
+    speech_text TEXT, -- 음성 출력용 답변 본문
+    sources JSONB NOT NULL DEFAULT '[]'::jsonb, -- 답변 근거 소스 목록
+    source VARCHAR(100) NOT NULL, -- 캐시 생성 출처/전략
+    query TEXT, -- 캐시 생성에 사용한 사용자 질의
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 캐시 생성 시각
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 캐시 마지막 갱신 시각
+    PRIMARY KEY (issue_id, target_country_code) -- 이슈와 관점 국가별 캐시 중복 방지
+);
 
 CREATE TABLE weather_location_aliases ( -- 날씨 조회용 지역명 별칭 캐시 테이블
     id BIGSERIAL PRIMARY KEY, -- 지역 별칭 캐시 PK
@@ -385,6 +542,28 @@ CREATE UNIQUE INDEX ux_topics_code
     ON topics (code)
     WHERE code IS NOT NULL; -- 토픽 코드 중복 방지, NULL 기존 데이터 허용
 
+CREATE UNIQUE INDEX ux_user_personas_default
+    ON user_personas (user_id)
+    WHERE is_default = TRUE; -- 사용자별 기본 페르소나는 하나만 허용
+
+CREATE INDEX idx_persona_job_categories_job_category_id
+    ON persona_job_categories (job_category_id, persona_id); -- 직업/산업군 기준 페르소나 조회 최적화
+
+CREATE INDEX idx_persona_interest_topics_topic_id
+    ON persona_interest_topics (topic_id, persona_id); -- 관심 토픽 기준 페르소나 조회 최적화
+
+CREATE INDEX idx_persona_asset_topics_topic_id
+    ON persona_asset_topics (topic_id, persona_id); -- 자산 토픽 기준 페르소나 조회 최적화
+
+CREATE INDEX idx_persona_issue_summaries_issue_id
+    ON persona_issue_summaries (issue_id); -- 이슈 기준 페르소나 요약 조회 최적화
+
+CREATE INDEX idx_company_keywords_category_active
+    ON company_keywords (category, is_active, sort_order); -- 회사 키워드 분류/활성/정렬 조회 최적화
+
+CREATE INDEX idx_persona_company_keywords_keyword_id
+    ON persona_company_keywords (company_keyword_id, persona_id); -- 회사 키워드 기준 페르소나 조회 최적화
+
 CREATE INDEX idx_news_sources_home_country_id
     ON news_sources (home_country_id); -- 국가 기준 뉴스 출처 조회 최적화
 
@@ -418,6 +597,15 @@ CREATE INDEX idx_issue_articles_score
 CREATE INDEX idx_issue_articles_article_id
     ON issue_articles (article_id); -- 특정 기사가 속한 이슈 목록 조회 최적화
 
+CREATE INDEX idx_prti_pipeline_run_id
+    ON pipeline_run_top_issues (pipeline_run_id); -- 파이프라인 실행 기준 Top 이슈 스냅샷 조회 최적화
+
+CREATE INDEX idx_prti_issue_id
+    ON pipeline_run_top_issues (issue_id); -- 이슈 기준 Top 이슈 스냅샷 조회 최적화
+
+CREATE INDEX idx_prti_country_run_rank
+    ON pipeline_run_top_issues (country_id, pipeline_run_id, rank); -- 국가/실행/순위 기준 Top 이슈 조회 최적화
+
 CREATE INDEX idx_articles_published_at
     ON articles (published_at DESC); -- 최신 기사 정렬/조회 최적화
 
@@ -445,6 +633,9 @@ CREATE INDEX idx_issue_summary_articles_article_id
 
 CREATE INDEX idx_pipeline_runs_run_at
     ON pipeline_runs (run_at DESC); -- 최신 완료 배치 조회 최적화
+
+CREATE INDEX ix_issue_country_perspective_cache_updated_at
+    ON issue_country_perspective_cache (updated_at DESC); -- 오래된 국가 관점 캐시 정리/조회 최적화
 
 CREATE UNIQUE INDEX ux_weather_location_alias_unique
     ON weather_location_aliases (normalized_alias, latitude, longitude); -- 동일 정규화 별칭과 좌표 조합 중복 방지

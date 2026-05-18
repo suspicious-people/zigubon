@@ -62,7 +62,7 @@ const WEATHER_LOCATION_STOPWORDS = new Set([
 ]);
 
 const OTHER_ASSISTANT_WAKE_REGEX =
-  /^(하이|헤이|헬로|오케이|hey|hi|hello|ok)\s*(빅스비|시리|구글|알렉사|bixby|siri|google|alexa)(?:\s|$|[?!.,~])/i;
+  /^(하이|헤이|헬로|오케이|hey|hi|hello|ok)\s*(시리|구글|알렉사|siri|google|alexa)(?:\s|$|[?!.,~])/i;
 
 function isOtherAssistantWakeInput(input: string) {
   return OTHER_ASSISTANT_WAKE_REGEX.test(input.trim());
@@ -78,9 +78,7 @@ export function isWeatherLocationFollowUpRequest(input: string) {
     return true;
   }
 
-  return /(은|는|이|가|도|쪽|지역|위치|곳)\s*[?!.,~]*$/.test(
-    trimmedInput,
-  );
+  return /(은|는|이|가|도|쪽|지역|위치|곳)\s*[?!.,~]*$/.test(trimmedInput);
 }
 
 function extractQuotedText(input: string) {

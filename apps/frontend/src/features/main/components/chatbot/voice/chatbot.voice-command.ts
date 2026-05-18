@@ -20,6 +20,8 @@ const VOICE_WAKE_PHRASES = [
   "보니야",
 ];
 
+const VOICE_WAKE_EXACT_PHRASES = ["하이빅스비", "하이빅스비야"];
+
 const VOICE_CLOSE_PHRASES = [
   "굿바이보니",
   "굿바이본이",
@@ -41,8 +43,7 @@ const VOICE_CLOSE_PHRASES = [
 const VOICE_CONTEXTUAL_COMMAND_ALIASES = ["아이보리"];
 const VOICE_ISSUE_TYPO_REGEX =
   /(^|[^가-힣])이\s*수(?=\s*(?:좀\s*)?(?:알려|보여|열어|목록|브리핑|현황|소식|뉴스|요약|배경|관련|설명|\d+\s*번|[일이삼사오육칠팔구십한두세네넷다섯여섯일곱여덟아홉열]\s*번|$|[?!.,~]))/g;
-const VOICE_ISSUE_SUMMARY_TYPO_REGEX =
-  /((?:이슈|문제|항목).{0,14})연락\s*해/g;
+const VOICE_ISSUE_SUMMARY_TYPO_REGEX = /((?:이슈|문제|항목).{0,14})연락\s*해/g;
 const KOREAN_ORDINAL_PATTERN =
   "[일이삼사오육칠팔구십한두세네넷다섯여섯일곱여덟아홉열]+";
 
@@ -176,11 +177,18 @@ export function isVoiceWakeCommand(normalizedInput: string) {
     return false;
   }
 
+  if (matchesExactVoicePhrase(normalizedInput, VOICE_WAKE_EXACT_PHRASES)) {
+    return true;
+  }
+
   return matchesVoicePhrase(normalizedInput, VOICE_WAKE_PHRASES, 2);
 }
 
 export function isVoiceCloseCommand(normalizedInput: string) {
-  if (matchesExactVoicePhrase(normalizedInput, VOICE_WAKE_PHRASES)) {
+  if (
+    matchesExactVoicePhrase(normalizedInput, VOICE_WAKE_PHRASES) ||
+    matchesExactVoicePhrase(normalizedInput, VOICE_WAKE_EXACT_PHRASES)
+  ) {
     return false;
   }
 
