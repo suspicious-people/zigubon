@@ -114,10 +114,8 @@ const CAPABILITY_HELP_DETAILS: Record<
       "국가별 이슈는 나라 이름과 이슈 번호를 말해 열고, 요약이나 배경, 관련 영상을 이어서 볼 수 있어요.",
   },
   "맞춤 이슈": {
-    guideText:
-      "맞춤 이슈는 내 관심사와 가까운 이슈를 빠르게 여는 기능입니다.",
-    speechText:
-      "맞춤 이슈는 나에게 중요한 이슈 보여줘처럼 말하면 됩니다.",
+    guideText: "맞춤 이슈는 내 관심사와 가까운 이슈를 빠르게 여는 기능입니다.",
+    speechText: "맞춤 이슈는 나에게 중요한 이슈 보여줘처럼 말하면 됩니다.",
   },
   날씨: {
     guideText:
@@ -149,6 +147,24 @@ function createInfoModalAction(
 export const INFO_MODAL_ACTIONS: ChatAction[] = [
   createInfoModalAction("맞춤 이슈 보기", "personalized_issues"),
   createInfoModalAction("날씨 확인", "weather"),
+];
+
+const BOT_STATUS_ACTIONS: ChatAction[] = [
+  {
+    kind: "follow-up-intent",
+    label: "일본 이슈 보기",
+    inputText: "일본 이슈 알려줘",
+  },
+  {
+    kind: "follow-up-intent",
+    label: "서울 날씨 보기",
+    inputText: "서울 날씨 어때?",
+  },
+  {
+    kind: "follow-up-intent",
+    label: "사용법 보기",
+    inputText: "뭐 할 수 있어?",
+  },
 ];
 
 export const INFO_MODAL_LABELS: Record<InfoModalType, string> = {
@@ -484,6 +500,10 @@ export function summarizeIntent(intent: ChatIntent) {
     return "자기소개";
   }
 
+  if (intent.type === "BOT_STATUS") {
+    return "상태 확인";
+  }
+
   if (intent.type === "GREETING") {
     return "인사";
   }
@@ -691,6 +711,15 @@ export function buildModalReply(
     };
   }
 
+  if (intent.type === "BOT_STATUS") {
+    return {
+      text: "사용자님의 질문을 기다리고 있어요.\n\n국가별 이슈, 맞춤 이슈, 날씨, 화면 조작을 도와드릴 수 있어요. 궁금한 나라나 도시를 말해 주면 바로 찾아볼게요.",
+      speechText:
+        "사용자님의 질문을 기다리고 있어요. 국가별 이슈, 맞춤 이슈, 날씨, 화면 조작을 도와드릴 수 있습니다.",
+      actions: BOT_STATUS_ACTIONS,
+    };
+  }
+
   if (intent.type === "GREETING") {
     return buildGreetingCapabilityReply();
   }
@@ -855,8 +884,7 @@ export function buildModalReply(
 
   return {
     text: "요청을 정확히 이해하지 못했어요.\n\n대신 지금 사용할 수 있는 명령어 목록을 보여드릴게요. 분류를 선택하면 바로 실행 가능한 문장들을 볼 수 있어요.",
-    speechText:
-      "현재는 맞춤 이슈, 국가별 이슈, 날씨 요청을 안내할 수 있어요.",
+    speechText: "현재는 맞춤 이슈, 국가별 이슈, 날씨 요청을 안내할 수 있어요.",
     exampleCards: CAPABILITY_EXAMPLE_CARDS,
   };
 }

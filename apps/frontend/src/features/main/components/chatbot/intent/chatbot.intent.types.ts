@@ -5,6 +5,7 @@ import type {
 
 export type IntentType =
   | "BOT_IDENTITY"
+  | "BOT_STATUS"
   | "CAPABILITY_HELP"
   | "GREETING"
   | "THANKS"
@@ -66,6 +67,10 @@ export type PersonalIssueIntent = BaseIntent & {
 
 export type BotIdentityIntent = BaseIntent & {
   type: "BOT_IDENTITY";
+};
+
+export type BotStatusIntent = BaseIntent & {
+  type: "BOT_STATUS";
 };
 
 export type CapabilityHelpIntent = BaseIntent & {
@@ -238,6 +243,7 @@ export type UnknownIntent = BaseIntent & {
 
 export type ChatIntent =
   | BotIdentityIntent
+  | BotStatusIntent
   | CapabilityHelpIntent
   | GreetingIntent
   | ThanksIntent

@@ -67,6 +67,7 @@ import { useUiStore } from "@/store/ui-store";
 
 type SubIssueViewMode = "zoom" | "drilldown" | null;
 const SUB_ISSUE_RIGHT_ROTATION_BIAS = 1.2;
+const INITIAL_GLOBE_VIEW: { lat: number; lng: number } = { lat: 35, lng: 150 };
 
 const koreanRegionNames =
   typeof Intl !== "undefined" && "DisplayNames" in Intl
@@ -118,7 +119,7 @@ export default function GlobeVisualization({
     useState(0);
   const [isLoaded, setIsLoaded] = useState(false);
   const [zoomAltitude, setZoomAltitude] = useState(2.0);
-  const [viewCenter, setViewCenter] = useState({ lat: 25, lng: 0 });
+  const [viewCenter, setViewCenter] = useState(INITIAL_GLOBE_VIEW);
   const [countryQuery, setCountryQuery] = useState("");
   const [placeQuery, setPlaceQuery] = useState("");
   const [placeResults, setPlaceResults] = useState<PlaceSearchResult[]>([]);
@@ -320,7 +321,10 @@ export default function GlobeVisualization({
         }
 
         const targetAltitude = isLanding ? 1.5 : 2.0;
-        globe.pointOfView({ lat: 25, lng: 0, altitude: targetAltitude }, 1200);
+        globe.pointOfView(
+          { ...INITIAL_GLOBE_VIEW, altitude: targetAltitude },
+          1200,
+        );
         previousZoomAltitudeRef.current = targetAltitude;
         setZoomAltitude(targetAltitude);
 
@@ -550,7 +554,12 @@ export default function GlobeVisualization({
     setSelectedPlaceId(null);
     setHoverD(null);
     closeRightPanel();
-    focusOnCoordinates(25, 0, 2.0, 900);
+    focusOnCoordinates(
+      INITIAL_GLOBE_VIEW.lat,
+      INITIAL_GLOBE_VIEW.lng,
+      2.0,
+      900,
+    );
   }, [closeRightPanel, focusOnCoordinates]);
 
   useEffect(() => {
@@ -662,7 +671,9 @@ export default function GlobeVisualization({
   );
 
   const modelSelectedIssueId =
-    rightPanel.open && rightPanel.issueId ? rightPanel.issueId : selectedIssueId;
+    rightPanel.open && rightPanel.issueId
+      ? rightPanel.issueId
+      : selectedIssueId;
   const modelSelectedSubIssueId =
     rightPanel.open && rightPanel.subIssueId
       ? rightPanel.subIssueId

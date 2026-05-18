@@ -4,15 +4,9 @@ import {
   Brain,
   LoaderCircle,
   Mic,
-  MicOff,
   ShieldAlert,
   TriangleAlert,
-  X,
 } from "lucide-react";
-import {
-  chatControlButtonClassName,
-  chatSurfaceClassName,
-} from "@/features/main/components/chatbot/chatbot-panel-styles";
 import { cn } from "@/lib/utils";
 import { toVoiceCommandDisplayTranscript } from "@/features/main/components/chatbot/voice/chatbot.voice-command";
 import type { VoiceAgentStatus } from "@/features/main/components/chatbot/voice/useVoiceConversation";
@@ -29,77 +23,76 @@ type VoiceConversationPanelProps = {
 
 type StatusMeta = {
   label: string;
-  icon: typeof Mic;
+  icon: typeof Mic | typeof Brain | typeof LoaderCircle | typeof ShieldAlert;
   className: string;
 };
 
 const STATUS_META: Record<VoiceAgentStatus, StatusMeta> = {
   IDLE: {
-    label: "음성 모드 꺼짐",
-    icon: MicOff,
-    className: "border-white/14 bg-muted/42 text-card-foreground/75",
+    label: "인식 대기",
+    icon: Mic,
+    className: "border-white/14 bg-white/10 text-white/80",
   },
   REQUESTING_PERMISSION: {
     label: "권한 요청 중",
     icon: LoaderCircle,
-    className: "border-amber-300/32 bg-amber-300/12 text-amber-50",
+    className: "border-amber-200/35 bg-amber-300/14 text-amber-50",
   },
   STANDBY: {
-    label: "호출 대기",
-    icon: MicOff,
-    className: "border-primary/30 bg-primary/12 text-primary",
+    label: "인식한 메시지",
+    icon: Mic,
+    className: "border-cyan-200/35 bg-cyan-300/14 text-cyan-50",
   },
   WAITING: {
-    label: "대기 중",
+    label: "인식 대기",
     icon: Mic,
-    className: "border-primary/30 bg-primary/12 text-primary",
+    className: "border-cyan-200/35 bg-cyan-300/14 text-cyan-50",
   },
   LISTENING: {
-    label: "듣는 중",
+    label: "인식한 메시지",
     icon: Mic,
-    className: "border-emerald-300/32 bg-emerald-400/13 text-emerald-50",
+    className: "border-emerald-200/35 bg-emerald-300/14 text-emerald-50",
   },
   PROCESSING_TRANSCRIPT: {
-    label: "처리 중",
+    label: "인식한 메시지",
     icon: Brain,
-    className: "border-amber-300/32 bg-amber-300/12 text-amber-50",
+    className: "border-cyan-200/35 bg-cyan-300/14 text-cyan-50",
   },
   TRANSCRIPT_READY: {
-    label: "준비 완료",
+    label: "인식한 메시지",
     icon: LoaderCircle,
-    className: "border-primary/30 bg-primary/12 text-primary",
+    className: "border-cyan-200/35 bg-cyan-300/14 text-cyan-50",
   },
   FAILED: {
-    label: "인식 실패",
+    label: "인식한 메시지",
     icon: TriangleAlert,
-    className: "border-rose-300/32 bg-rose-400/12 text-rose-50",
+    className: "border-rose-200/35 bg-rose-300/14 text-rose-50",
   },
   PERMISSION_DENIED: {
     label: "권한 필요",
     icon: ShieldAlert,
-    className: "border-orange-300/32 bg-orange-400/12 text-orange-50",
+    className: "border-orange-200/35 bg-orange-300/14 text-orange-50",
   },
   UNSUPPORTED: {
     label: "미지원",
-    icon: MicOff,
-    className: "border-white/14 bg-muted/42 text-card-foreground/75",
+    icon: TriangleAlert,
+    className: "border-white/14 bg-white/10 text-white/80",
   },
   STOPPING: {
-    label: "종료 중",
-    icon: X,
-    className: "border-white/14 bg-muted/42 text-card-foreground/75",
+    label: "인식 종료",
+    icon: Mic,
+    className: "border-white/14 bg-white/10 text-white/80",
   },
 };
 
-function getCaption({
+function getDisplayTranscript({
   errorMessage,
   interimTranscript,
-  isVoiceMode,
   status,
   transcript,
 }: Pick<
   VoiceConversationPanelProps,
-  "errorMessage" | "interimTranscript" | "isVoiceMode" | "status" | "transcript"
+  "errorMessage" | "interimTranscript" | "status" | "transcript"
 >) {
   const isStandbyStatus = status === "STANDBY";
   const displayInterimTranscript = interimTranscript
@@ -114,11 +107,7 @@ function getCaption({
     : "";
 
   if (status === "STANDBY") {
-    if (displayTranscript !== transcript) {
-      return displayTranscript;
-    }
-
-    return "'하이 보니'라고 말하면 듣기 모드가 켜집니다.";
+    return displayTranscript;
   }
 
   if (errorMessage) {
@@ -133,85 +122,112 @@ function getCaption({
     return displayTranscript;
   }
 
-  if (isVoiceMode) {
-    return "질문을 말씀해 주세요. '바이 보니'라고 말하면 호출 대기로 돌아갑니다.";
+  return "";
+}
+
+function shouldShowVoiceBar({
+  errorMessage,
+  interimTranscript,
+  status,
+  transcript,
+}: Pick<
+  VoiceConversationPanelProps,
+  "errorMessage" | "interimTranscript" | "status" | "transcript"
+>) {
+  if (interimTranscript.trim() || transcript.trim()) {
+    return true;
   }
 
-  return "버튼을 누르면 음성 대화를 시작합니다.";
+  if (status === "STANDBY" && !errorMessage) {
+    return true;
+  }
+
+  return (
+    status === "LISTENING" ||
+    status === "PROCESSING_TRANSCRIPT" ||
+    status === "TRANSCRIPT_READY"
+  );
 }
 
 export function VoiceConversationPanel({
   errorMessage,
   interimTranscript,
-  isVoiceMode,
-  onExit,
-  onStart,
   status,
   transcript,
 }: VoiceConversationPanelProps) {
+  if (
+    !shouldShowVoiceBar({
+      errorMessage,
+      interimTranscript,
+      status,
+      transcript,
+    })
+  ) {
+    return null;
+  }
+
   const meta = STATUS_META[status];
   const Icon = meta.icon;
-  const caption = getCaption({
+  const displayTranscript = getDisplayTranscript({
     errorMessage,
     interimTranscript,
-    isVoiceMode,
     status,
     transcript,
   });
+  const isStandbyHint =
+    status === "STANDBY" &&
+    !errorMessage &&
+    !interimTranscript.trim() &&
+    !transcript.trim();
+  const message = isStandbyHint
+    ? "언제든지 '하이 보니!'로 보니를 불러보세요."
+    : displayTranscript ||
+      (status === "LISTENING" ? "말씀을 인식하는 중..." : "");
+  const label = isStandbyHint ? "보니 불러서 켜짐" : meta.label;
 
   return (
     <div
       className={cn(
-        chatSurfaceClassName,
-        "pointer-events-auto fixed right-4 bottom-[7.5rem] z-50 flex max-w-[15.5rem] items-center gap-2 rounded-full px-2.5 py-2 sm:right-6 sm:bottom-[7.5rem] sm:max-w-[34rem] lg:right-[600px]",
+        "pointer-events-none fixed right-1/2 bottom-6 z-50 flex translate-x-1/2 items-center rounded-full border border-white/14 text-white shadow-[0_18px_50px_rgba(2,6,23,0.42),inset_0_1px_0_rgba(255,255,255,0.10)] backdrop-blur-xl sm:bottom-8",
+        isStandbyHint
+          ? "w-[min(calc(100vw-2rem),30rem)] gap-2.5 bg-slate-950/44 px-3 py-2"
+          : "w-[min(calc(100vw-2rem),42rem)] gap-3 bg-slate-950/58 px-3.5 py-2.5 sm:px-4",
       )}
+      role="status"
+      aria-live="polite"
     >
-      <button
-        type="button"
-        onClick={isVoiceMode ? onExit : onStart}
+      <span
         className={cn(
-          "flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition-colors",
+          "flex shrink-0 items-center justify-center rounded-full border shadow-[inset_0_1px_0_rgba(255,255,255,0.10)]",
+          isStandbyHint ? "h-8 w-8" : "h-10 w-10",
           meta.className,
           status === "LISTENING" && "animate-pulse",
         )}
-        aria-label={isVoiceMode ? "음성 대화 종료" : "음성 대화 시작"}
+        aria-hidden="true"
       >
         <Icon
           className={cn(
-            "h-5 w-5",
+            isStandbyHint ? "h-4 w-4" : "h-5 w-5",
             (status === "REQUESTING_PERMISSION" ||
               status === "TRANSCRIPT_READY") &&
               "animate-spin",
           )}
         />
-      </button>
+      </span>
 
-      <div className="min-w-0 pr-1 sm:pr-2">
-        <div className="flex items-center gap-2">
-          <span
-            className={cn(
-              "inline-flex shrink-0 rounded-full border px-2.5 py-1 text-xs font-semibold",
-              meta.className,
-            )}
-          >
-            {meta.label}
-          </span>
-          {isVoiceMode ? (
-            <button
-              type="button"
-              onClick={onExit}
-              className={cn(
-                "hidden h-7 w-7 shrink-0 items-center justify-center sm:flex",
-                chatControlButtonClassName,
-              )}
-              aria-label="음성 대화 종료"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          ) : null}
+      <div className="min-w-0 flex-1">
+        <div className="text-[11px] font-semibold text-cyan-100/78">
+          {label}
         </div>
-        <p className="mt-1 max-w-[9.5rem] truncate text-sm font-medium text-card-foreground/88 sm:max-w-[26rem]">
-          {caption}
+        <p
+          className={cn(
+            "truncate font-semibold text-white/92",
+            isStandbyHint
+              ? "mt-0 text-xs sm:text-sm"
+              : "mt-0.5 text-sm sm:text-base",
+          )}
+        >
+          {message}
         </p>
       </div>
     </div>

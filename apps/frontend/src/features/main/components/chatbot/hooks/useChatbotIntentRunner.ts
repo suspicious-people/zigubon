@@ -825,6 +825,7 @@ export function useChatbotIntentRunner(options: UseChatbotIntentRunnerOptions) {
       handled =
         intent.type === "GREETING" ||
         intent.type === "BOT_IDENTITY" ||
+        intent.type === "BOT_STATUS" ||
         intent.type === "CAPABILITY_HELP" ||
         intent.type === "THANKS" ||
         intent.type === "PERSONAL_ISSUE" ||

@@ -176,12 +176,20 @@ function dedupeNearbyWeatherLocations(locations: WeatherLocation[]) {
   const uniqueLocations: WeatherLocation[] = [];
 
   locations.forEach((location) => {
-    const duplicate = uniqueLocations.some(
-      (candidate) =>
-        normalizeWeatherText(formatWeatherLocationLabel(candidate)) ===
+    const locationIdentityKey = getWeatherLocationIdentityKey(location);
+    const duplicate = uniqueLocations.some((candidate) => {
+      const candidateIdentityKey = getWeatherLocationIdentityKey(candidate);
+      const hasSameDisplayIdentity =
+        Boolean(locationIdentityKey) &&
+        locationIdentityKey === candidateIdentityKey;
+
+      return (
+        hasSameDisplayIdentity ||
+        (normalizeWeatherText(formatWeatherLocationLabel(candidate)) ===
           normalizeWeatherText(formatWeatherLocationLabel(location)) &&
-        getDistanceKm(candidate, location) <= 0.2,
-    );
+          getDistanceKm(candidate, location) <= 0.2)
+      );
+    });
 
     if (!duplicate) {
       uniqueLocations.push(location);
@@ -189,6 +197,18 @@ function dedupeNearbyWeatherLocations(locations: WeatherLocation[]) {
   });
 
   return uniqueLocations;
+}
+
+function getWeatherLocationIdentityKey(location: WeatherLocation) {
+  const name = normalizeWeatherText(formatWeatherLocationLabel(location));
+  const country = normalizeWeatherText(location.country);
+  const timezone = normalizeWeatherText(location.timezone);
+
+  if (!name || (!country && !timezone)) {
+    return null;
+  }
+
+  return [name, country, timezone].join("|");
 }
 
 function isSameWeatherSearchCluster(

@@ -1,6 +1,7 @@
 import type { ChatIntent } from "@/features/main/components/chatbot/intent/chatbot.intent.types";
 import {
   BOT_IDENTITY_REGEX,
+  BOT_STATUS_REGEX,
   CAPABILITY_HELP_REGEX,
   CLEAR_CHAT_MESSAGES_REGEX,
   CLOSE_CHATBOT_PANEL_REGEX,
@@ -32,6 +33,7 @@ type CommandIntent = Extract<
   {
     type:
       | "BOT_IDENTITY"
+      | "BOT_STATUS"
       | "CAPABILITY_HELP"
       | "GREETING"
       | "THANKS"
@@ -118,6 +120,13 @@ export function detectCommandIntent(input: string): CommandIntent | null {
   if (BOT_IDENTITY_REGEX.test(trimmedInput)) {
     return {
       type: "BOT_IDENTITY",
+      rawInput: trimmedInput,
+    };
+  }
+
+  if (BOT_STATUS_REGEX.test(trimmedInput)) {
+    return {
+      type: "BOT_STATUS",
       rawInput: trimmedInput,
     };
   }

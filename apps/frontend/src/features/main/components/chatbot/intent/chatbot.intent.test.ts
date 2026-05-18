@@ -132,6 +132,23 @@ describe("detectChatIntent", () => {
     expect(intent.type).toBe("CAPABILITY_HELP");
   });
 
+  it.each([["뭐 해?"], ["뭐하고 있어"], ["보니 지금 뭐 하는 중이야?"]])(
+    "보니 상태 질문은 상태 답변으로 분류한다: %s",
+    (input) => {
+      const intent = detectChatIntent(input, createOptions());
+      const reply = buildModalReply(intent);
+
+      expect(intent.type).toBe("BOT_STATUS");
+      expect(reply.text).toContain("질문을 기다리고 있어요");
+      expect(reply.text).toContain("도와드릴 수 있어요");
+      expect(reply.actions?.map((action) => action.label)).toEqual([
+        "일본 이슈 보기",
+        "서울 날씨 보기",
+        "사용법 보기",
+      ]);
+    },
+  );
+
   it("다른 기능을 묻는 후속 질문은 사용 가능 기능 안내로 분류한다", () => {
     const intent = detectChatIntent("다른 건 뭐 있어", createOptions());
 
@@ -158,10 +175,7 @@ describe("detectChatIntent", () => {
   });
 
   it("시동어 응답의 예시 질문은 명령어 도움말로 분류한다", () => {
-    const intent = detectChatIntent(
-      "여기에서 뭘 할 수 있어?",
-      createOptions(),
-    );
+    const intent = detectChatIntent("여기에서 뭘 할 수 있어?", createOptions());
 
     expect(intent.type).toBe("CAPABILITY_HELP");
   });

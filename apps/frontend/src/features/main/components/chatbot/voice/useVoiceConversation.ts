@@ -182,10 +182,7 @@ export function useVoiceConversation() {
         return;
       }
 
-      if (
-        isRecognitionRunningRef.current ||
-        isRecognitionStartingRef.current
-      ) {
+      if (isRecognitionRunningRef.current || isRecognitionStartingRef.current) {
         scheduleListeningRestart(RESTART_DELAY_MS);
         return;
       }
@@ -431,7 +428,7 @@ export function useVoiceConversation() {
       updateStatus("FAILED");
       setErrorMessage(
         hasInterimResultRef.current
-          ? "인식된 음성을 transcript로 확정하지 못했어요. 다시 한 번 말씀해 주세요."
+          ? "말씀하신 내용을 끝까지 인식하지 못했어요. 다시 한 번 말씀해 주세요."
           : "음성이 감지되지 않았어요. 조금 더 또렷하게 다시 말씀해 주세요.",
       );
       scheduleListeningRestart(FAILURE_RECOVERY_DELAY_MS);
