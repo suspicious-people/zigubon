@@ -87,6 +87,7 @@ type UiState = {
   currentTimeFocusRequestId: number;
   personaPreferenceVersion: number;
   mapDisplayMode: MapDisplayMode;
+  issuePanelVisible: boolean;
   rightPanel: RightPanelState;
   mapViewContext: MapViewContext;
   setActiveModal: (modal: ActiveModal) => void;
@@ -119,6 +120,7 @@ type UiState = {
   requestCurrentTimeFocus: () => void;
   notifyPersonaPreferenceChanged: () => void;
   setMapDisplayMode: (mode: MapDisplayMode) => void;
+  setIssuePanelVisible: (visible: boolean) => void;
   openLoginModal: () => void;
   openMyPageModal: () => void;
   openSignupStepModal: (step: SignupStep) => void;
@@ -321,6 +323,7 @@ export const useUiStore = create<UiState>((set) => ({
   currentTimeFocusRequestId: 0,
   personaPreferenceVersion: 0,
   mapDisplayMode: "globe",
+  issuePanelVisible: false,
   rightPanel: initialRightPanel,
   mapViewContext: initialMapViewContext,
   setActiveModal: (modal) => set({ activeModal: modal }),
@@ -479,6 +482,14 @@ export const useUiStore = create<UiState>((set) => ({
       return {
         mapDisplayMode: mode,
       };
+    }),
+  setIssuePanelVisible: (visible) =>
+    set((state) => {
+      if (state.issuePanelVisible === visible) {
+        return state;
+      }
+
+      return { issuePanelVisible: visible };
     }),
   openLoginModal: () => set({ activeModal: "login" }),
   openMyPageModal: () => set({ activeModal: "mypage" }),

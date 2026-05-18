@@ -162,6 +162,9 @@ export default function GlobeVisualization({
   const setRightPanelCountry = useUiStore(
     (state) => state.setRightPanelCountry,
   );
+  const setIssuePanelVisible = useUiStore(
+    (state) => state.setIssuePanelVisible,
+  );
   const setMapViewContext = useUiStore((state) => state.setMapViewContext);
   const openIssueRightPanel = useUiStore((state) => state.openIssueRightPanel);
   const openSubIssueRightPanel = useUiStore(
@@ -1302,6 +1305,17 @@ export default function GlobeVisualization({
       (rightPanel.open || shouldShowCountryIssueStatusPanel) &&
       !shouldHideIssuePanelByZoom,
   );
+
+  useEffect(() => {
+    setIssuePanelVisible(isIssuePanelOpen);
+  }, [isIssuePanelOpen, setIssuePanelVisible]);
+
+  useEffect(() => {
+    return () => {
+      setIssuePanelVisible(false);
+    };
+  }, [setIssuePanelVisible]);
+
   const requestedPanelIssueId = rightPanel.issueId ?? selectedIssueId;
   const panelSelectedIssueId = selectedCountryIssue?.issues.some(
     (issue) => issue.id === requestedPanelIssueId,

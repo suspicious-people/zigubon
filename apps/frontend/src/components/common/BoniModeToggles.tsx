@@ -75,7 +75,7 @@ function BoniModeButton({
 }
 
 export default function BoniModeToggles() {
-  const isRightPanelOpen = useUiStore((state) => state.rightPanel.open);
+  const issuePanelVisible = useUiStore((state) => state.issuePanelVisible);
   const voiceModeEnabled = useUiStore((state) => state.voiceModeEnabled);
   const setVoiceModeEnabled = useUiStore((state) => state.setVoiceModeEnabled);
   const hydrateClientPreferences = useUiStore(
@@ -106,7 +106,7 @@ export default function BoniModeToggles() {
     <div
       className={cn(
         "pointer-events-auto fixed right-4 top-4 z-30 flex max-w-[calc(100vw-2rem)] flex-wrap justify-end gap-2 transition-opacity duration-150",
-        isRightPanelOpen && "pointer-events-none opacity-0",
+        issuePanelVisible && "pointer-events-none opacity-0",
       )}
     >
       <BoniModeButton
