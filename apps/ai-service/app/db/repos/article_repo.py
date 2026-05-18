@@ -151,6 +151,48 @@ def get_raw_articles_for_clustering(conn):
     return articles_data
 
 
+def get_new_articles_for_incremental(conn):
+    """
+    증분 클러스터링용: issue_articles에 아직 매핑되지 않은 최근 48시간 기사 반환.
+    """
+    query = """
+        SELECT a.id,
+               a.original_title,
+               a.original_content,
+               a.url,
+               a.category,
+               a.published_at,
+               a.collected_at,
+               a.source_id,
+               a.original_language,
+               a.embedding,
+               ns.name AS source_name
+        FROM articles a
+        LEFT JOIN news_sources ns ON a.source_id = ns.id
+        WHERE a.collected_at >= NOW() - INTERVAL '48 hours'
+          AND NOT EXISTS (
+              SELECT 1 FROM issue_articles ia WHERE ia.article_id = a.id
+          )
+        ORDER BY a.published_at DESC
+    """
+    with conn.cursor() as cur:
+        cur.execute(query)
+        rows = cur.fetchall()
+
+    articles_data = [
+        {
+            "id": row[0], "title": row[1], "content": row[2], "url": row[3],
+            "category": row[4], "published_at": row[5], "collected_at": row[6],
+            "source_id": row[7], "lang": row[8], "embedding": row[9],
+            "source_name": row[10] or "",
+        }
+        for row in rows
+    ]
+    cached = sum(1 for d in articles_data if d["embedding"] is not None)
+    logger.info("[article_repo] 증분용 미처리 기사 %d건 (임베딩 캐시: %d건)", len(articles_data), cached)
+    return articles_data
+
+
 def save_article_embeddings_by_url(articles: list, embeddings) -> int:
     """URL 기준으로 embedding IS NULL인 기사만 임베딩 저장."""
     if not articles:

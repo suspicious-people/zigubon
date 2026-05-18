@@ -540,3 +540,156 @@ def save_hac_dendrogram(
     except Exception as e:
         logger.error("[hac-vis] 덴드로그램 생성 실패 (%s): %s", country_name, e)
         return None
+
+
+def visualize_incremental_only(
+    incremental_clusters: list[dict],
+    country_name: str,
+    run_id: int | None = None,
+    run_dir: str | None = None,
+    active_issues: list[dict] | None = None,
+) -> str | None:
+    """
+    신규 HAC 없이 지속 이슈에만 기사가 배정된 run용 시각화.
+    - incremental_clusters 있음: ROOT 이슈별 새 기사 UMAP 산점도
+    - incremental_clusters 없음 + active_issues 있음: 활성 이슈 상태 테이블
+    """
+    if not incremental_clusters and not active_issues:
+        return None
+    try:
+        folder_name = run_dir or datetime.now().strftime("%Y%m%d_%H%M")
+        reports_dir = os.path.join(_REPORTS_BASE, folder_name)
+        os.makedirs(reports_dir, exist_ok=True)
+        run_label = f"run #{run_id}" if run_id else ""
+
+        # incremental_clusters가 없으면 활성 이슈 상태 테이블만 생성
+        if not incremental_clusters:
+            rows_html = ""
+            for i, iss in enumerate(active_issues or [], 1):
+                title = iss.get("title") or "—"
+                article_count = iss.get("article_count", 0)
+                first_detected = str(iss.get("first_detected_at") or "—")
+                rows_html += (
+                    f"<tr><td style='color:#888'>{i}</td>"
+                    f"<td>{title[:60]}</td>"
+                    f"<td style='text-align:center'>{article_count}</td>"
+                    f"<td style='color:#888;font-size:12px'>{first_detected[:19]}</td></tr>"
+                )
+            full_html = f"""<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>{country_name} 지속 이슈 현황</title>
+  <style>
+    body {{ font-family: 'Segoe UI', sans-serif; margin: 0; padding: 24px; background: #f5f5f5; }}
+    h1 {{ margin: 0 0 4px; font-size: 22px; color: #111; }}
+    .sub {{ margin: 0 0 18px; font-size: 13px; color: #888; }}
+    .info-box {{ background: #fff; border: 1px solid #e0e0e0; border-radius: 8px; padding: 18px 24px; margin-bottom: 18px; }}
+    .info-box h2 {{ margin: 0 0 8px; font-size: 14px; color: #333; }}
+    table {{ width: 100%; border-collapse: collapse; background: #fff; border-radius: 8px; overflow: hidden; border: 1px solid #e0e0e0; }}
+    th {{ background: #f0f4ff; color: #333; padding: 10px 14px; text-align: left; font-size: 13px; }}
+    td {{ padding: 9px 14px; font-size: 13px; border-top: 1px solid #f0f0f0; }}
+    tr:hover td {{ background: #fafafa; }}
+  </style>
+</head>
+<body>
+  <h1>📋 {country_name} — 지속 이슈 현황</h1>
+  <p class="sub">{run_label} · 이번 run 신규 기사 배정 없음 · 기존 활성 이슈 목록</p>
+  <div class="info-box">
+    <h2>ℹ️ 이번 run 상태</h2>
+    <p style="margin:0;font-size:13px;color:#555">새로 수집된 기사가 있었지만 기존 ROOT 이슈 배정 임계값에 미달하여
+    어느 이슈에도 배정되지 않았고, 미배정 기사 수가 10건 미만이어서 신규 HAC도 실행되지 않았습니다.
+    아래는 현재 활성 중인 이슈 목록입니다 (7일 이내 감지).</p>
+  </div>
+  <table>
+    <thead><tr><th>#</th><th>이슈 제목</th><th>누적 기사 수</th><th>최초 감지일</th></tr></thead>
+    <tbody>{rows_html}</tbody>
+  </table>
+</body>
+</html>"""
+            path = os.path.join(reports_dir, f"{country_name}.html")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(full_html)
+            logger.info("[visualizer] %s 지속 이슈 현황 페이지 저장: %s", country_name, path)
+            return path
+
+        all_arts, all_embs, all_topics, topic_titles = [], [], [], {}
+        for tid, ic in enumerate(incremental_clusters):
+            arts = ic.get("arts", [])
+            embs = ic.get("embs")
+            if embs is None or len(arts) == 0:
+                continue
+            topic_titles[tid] = ic.get("title", f"이슈 {tid + 1}")
+            for j, art in enumerate(arts):
+                all_arts.append(art)
+                all_embs.append(embs[j])
+                all_topics.append(tid)
+
+        if not all_arts:
+            return None
+
+        embs_arr = np.stack(all_embs)
+        embs_2d = _compute_2d_umap(embs_arr)
+
+        fig = _build_scatter_fig(
+            all_arts, embs_2d, all_topics, topic_titles,
+            f"{country_name} — 지속 이슈 기사 배정 현황 (신규 HAC 없음)",
+            height=620,
+        )
+        click_js = """
+document.querySelectorAll('.plotly-graph-div').forEach(function(el) {
+  el.on('plotly_click', function(data) {
+    var url = data.points[0].customdata && data.points[0].customdata[0];
+    if (url) window.open(url, '_blank');
+  });
+});
+"""
+        chart_html = fig.to_html(full_html=False, post_script=click_js)
+
+        full_html = f"""<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>{country_name} 지속 이슈 배정 현황</title>
+  <style>
+    body {{ font-family: 'Segoe UI', sans-serif; margin: 0; padding: 24px; background: #f5f5f5; }}
+    h1 {{ margin: 0 0 4px; font-size: 22px; color: #111; }}
+    .sub {{ margin: 0 0 18px; font-size: 13px; color: #888; }}
+    .guide {{
+      background: #fff; border: 1px solid #e0e0e0; border-radius: 8px;
+      padding: 14px 20px; margin-bottom: 18px;
+    }}
+    .guide h2 {{ margin: 0 0 8px; font-size: 14px; color: #333; }}
+    .guide ul {{ margin: 0; padding-left: 18px; color: #555; font-size: 13px; line-height: 1.9; }}
+    .chart-box {{ background: #fff; border: 1px solid #e0e0e0; border-radius: 8px; padding: 8px; }}
+    .tag {{ display:inline-block; padding:1px 8px; border-radius:4px; font-size:12px; font-weight:bold; margin-right:4px; }}
+    .tag-inc {{ background:#d1fae5; color:#065f46; }}
+  </style>
+</head>
+<body>
+  <h1>🔄 {country_name} — 지속 이슈 배정 현황</h1>
+  <p class="sub">{run_label} · 이번 run에서 신규 HAC 없음 · 기존 이슈에 새 기사 배정만 발생</p>
+
+  <div class="guide">
+    <h2>📊 시각화 읽는 법</h2>
+    <ul>
+      <li><b>각 점</b>은 이번 run에서 기존 ROOT 이슈에 새로 배정된 기사 한 건.</li>
+      <li><b>색깔</b> = 배정된 <span class="tag tag-inc">지속 이슈</span>. 거리가 가까울수록 내용이 비슷한 기사.</li>
+      <li><b>hover</b> → 제목·출처 확인 / <b>점 클릭</b> → 원문 이동</li>
+      <li>덴드로그램은 HAC 클러스터링이 실행될 때만 생성됩니다 (이번 run은 미배정 기사 부족으로 HAC 미실행).</li>
+    </ul>
+  </div>
+
+  <div class="chart-box">{chart_html}</div>
+</body>
+</html>"""
+
+        path = os.path.join(reports_dir, f"{country_name}.html")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(full_html)
+        logger.info("[visualizer] %s 지속 이슈 배정 현황 시각화 저장: %s", country_name, path)
+        return path
+
+    except Exception as e:
+        logger.error("[visualizer] 지속 이슈 시각화 실패 (%s): %s", country_name, e)
+        return None

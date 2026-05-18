@@ -22,6 +22,7 @@ def generate_labeling_tool(
     run_id: int | None = None,
     run_dir: str | None = None,
     second_data: list[dict] | None = None,
+    incremental_clusters: list[dict] | None = None,
 ) -> Path:
     folder_name = run_dir or datetime.now().strftime("%Y%m%d_%H%M")
     out_dir = _REPORTS_BASE / folder_name
@@ -56,12 +57,20 @@ def generate_labeling_tool(
     # second_data[i] = {topic_id, original_count, arts, sub_topics, sub_topic_titles, embs, ...}
     root_cluster_info: dict[int, dict] = {}  # topic_id → {subs, all_indices}
     gnews_embs: dict[int, np.ndarray] = {}   # new_idx → embedding (centroid_sim 계산용)
+    topic_hot_score: dict[int, dict] = {}   # topic_id → {hot_score, total, new} (신규 이슈)
 
     if second_data:
         for rd in second_data:
             topic_id = rd.get("topic_id")
             if topic_id is None:
                 continue
+            hs = rd.get("hot_score")
+            if hs is not None:
+                topic_hot_score[int(topic_id)] = {
+                    "hot_score": float(hs),
+                    "total": rd.get("hot_score_total", 0),
+                    "new": rd.get("hot_score_new", 0),
+                }
             rd_arts = rd.get("arts", [])
             rd_embs = rd.get("embs")
             original_count = rd.get("original_count", len(rd_arts))
@@ -173,8 +182,100 @@ def generate_labeling_tool(
             "count": len(cluster_indices[-1]),
             "indices": cluster_indices[-1],
             "is_root": False,
+            "is_incremental": False,
             "subs": [],
         })
+
+    # hot_score 추가 + 비노이즈 항목 hot_score 내림차순 정렬
+    for c in cluster_list:
+        hs_data = topic_hot_score.get(c["id"], {}) if c["id"] != -1 else {}
+        c["hot_score"] = hs_data.get("hot_score", 0.0) if c["id"] != -1 else -1.0
+        c["hot_score_total"] = hs_data.get("total", 0)
+        c["hot_score_new"] = hs_data.get("new", 0)
+    noise_cls = [c for c in cluster_list if c["id"] == -1]
+    non_noise = [c for c in cluster_list if c["id"] != -1]
+    non_noise.sort(key=lambda c: c["hot_score"], reverse=True)
+    cluster_list = non_noise + noise_cls
+
+    # ── 증분 배정 클러스터 (기존 이슈에 추가된 기사) ─────────────────────
+    incremental_list = []
+    if incremental_clusters:
+        for ic in incremental_clusters:
+            ic_arts = ic["arts"]
+            ic_embs = ic["embs"]
+            ic_indices = []
+
+            # 전체 기사 → articles_data 추가, art_id → new_idx 매핑
+            art_id_to_inc_idx: dict[str, int] = {}
+            for j, art in enumerate(ic_arts):
+                new_idx = len(articles_data)
+                pub = getattr(art, "published_at", None)
+                art_id = str(getattr(art, "id", new_idx) or new_idx)
+                articles_data.append({
+                    "idx": new_idx,
+                    "id": art_id,
+                    "title": getattr(art, "title", "") or "",
+                    "content": getattr(art, "content", "") or "",
+                    "url": getattr(art, "url", "") or "",
+                    "source": getattr(art, "source_name", "") or "",
+                    "category": getattr(art, "category", "") or "",
+                    "published_at": str(pub)[:16] if pub else "",
+                    "cluster": -4,
+                    "root_topic_id": None,
+                    "sub_cluster": None,
+                    "is_gnews": False,
+                    "is_incremental": True,
+                    "centroid_sim": None,
+                })
+                if ic_embs is not None and j < len(ic_embs):
+                    gnews_embs[new_idx] = ic_embs[j]
+                ic_indices.append(new_idx)
+                art_id_to_inc_idx[art_id] = new_idx
+
+            # SUB 그룹 처리 — clustering_service에서 넘어온 inc_subs 활용
+            inc_sub_list = []
+            for sub in ic.get("subs", []):
+                sub_indices = []
+                for sub_art in sub.get("arts", []):
+                    sub_art_id = str(getattr(sub_art, "id", None) or "")
+                    if sub_art_id in art_id_to_inc_idx:
+                        sub_indices.append(art_id_to_inc_idx[sub_art_id])
+                if sub_indices:
+                    inc_sub_list.append({
+                        "id": f"inc_{len(incremental_list)}_s{len(inc_sub_list)}",
+                        "label": sub.get("title", f"서브 {len(inc_sub_list) + 1}"),
+                        "count": len(sub_indices),
+                        "indices": sub_indices,
+                    })
+
+            incremental_list.append({
+                "id": f"inc_{len(incremental_list)}",
+                "label": ic["title"],
+                "count": len(ic_indices),
+                "indices": ic_indices,
+                "is_root": bool(inc_sub_list),
+                "is_incremental": True,
+                "first_detected_at": ic.get("first_detected_at"),
+                "hot_score": ic.get("hot_score", 0.0),
+                "hot_score_total": ic.get("hot_score_total", 0),
+                "hot_score_new": ic.get("hot_score_new", 0),
+                "subs": inc_sub_list,
+            })
+
+    # incremental_list hot_score 정렬
+    incremental_list.sort(key=lambda c: c.get("hot_score", 0), reverse=True)
+
+    # 신규 + 지속 이슈 합산 TOP 10 랭킹
+    all_ranked = sorted(
+        [(c.get("hot_score", 0), "c", i) for i, c in enumerate(cluster_list) if c.get("id") != -1] +
+        [(c.get("hot_score", 0), "inc", i) for i, c in enumerate(incremental_list)],
+        key=lambda x: x[0], reverse=True,
+    )
+    for rank, (_, kind, idx) in enumerate(all_ranked[:10], 1):
+        if kind == "c":
+            cluster_list[idx]["top_rank"] = rank
+        else:
+            incremental_list[idx]["top_rank"] = rank
 
     # ── centroid 유사도 계산 및 정렬 ──────────────────────────────────────
     # articles_data 원본 기사는 enumerate 순서대로 idx=i로 추가되므로
@@ -237,6 +338,7 @@ def generate_labeling_tool(
         total=total,
         articles_json=_safe_json(articles_data),
         cluster_list_json=_safe_json(cluster_list),
+        incremental_list_json=_safe_json(incremental_list),
         storage_key=storage_key,
         silhouette=silhouette,
     )
@@ -289,6 +391,7 @@ def _render_html(
     total: int,
     articles_json: str,
     cluster_list_json: str,
+    incremental_list_json: str,
     storage_key: str,
     silhouette: float | None = None,
 ) -> str:
@@ -414,6 +517,52 @@ body {{ font-family: 'Segoe UI', sans-serif; background: #f0f2f7; color: #1e2340
 .ai-meta {{ font-size: 0.68rem; color: #9098c0; margin-top: 3px; }}
 .ai-badge {{
   flex-shrink: 0; font-size: 0.75rem; width: 22px; text-align: center; padding-top: 2px;
+}}
+/* ── 증분 배정 클러스터 (기존 이슈에 추가된 기사) ── */
+.ci-incremental {{
+  background: #f0faf4;
+  border-left-color: #22c55e;
+  border-bottom-color: #d1fae5;
+}}
+.ci-incremental:hover {{ background: #e0f5e9; border-left-color: #16a34a; }}
+.ci-incremental.active {{ background: #d1fae5; border-left-color: #15803d; }}
+.ci-incremental .ci-label {{ font-weight: 700; color: #14532d; font-size: 0.81rem; }}
+.ci-incremental.active .ci-label {{ color: #052e16; }}
+.ci-incremental .ci-badge {{ background: #bbf7d0; color: #15803d; }}
+/* 증분 추가 태그 */
+.incremental-tag {{
+  display: inline-block; font-size: 0.6rem; font-weight: 700; padding: 1px 5px;
+  background: #bbf7d0; color: #15803d; border-radius: 3px; margin-right: 4px;
+}}
+/* 신규 배지 */
+.new-badge {{
+  display: inline-block; font-size: 0.58rem; font-weight: 800; padding: 1px 5px;
+  background: #dbeafe; color: #1e40af; border-radius: 3px; margin-right: 5px;
+  vertical-align: middle; letter-spacing: .03em;
+}}
+/* TOP 순위 배지 */
+.top-badge {{
+  display: inline-block; font-size: 0.58rem; font-weight: 800; padding: 1px 5px;
+  background: #fbbf24; color: #7a3800; border-radius: 3px; margin-right: 5px;
+  vertical-align: middle; letter-spacing: .03em;
+}}
+/* Hot Score 배지 */
+.hs-badge {{
+  flex-shrink: 0; font-size: 0.62rem; font-weight: 700; padding: 2px 6px;
+  border-radius: 10px; background: #fff3e0; color: #e65100; white-space: nowrap;
+  cursor: help;
+}}
+/* 지속 시간 배지 */
+.dur-badge {{
+  display: inline-block; font-size: 0.58rem; font-weight: 700; padding: 1px 5px;
+  background: #d1fae5; color: #065f46; border-radius: 3px; margin-left: 5px;
+  vertical-align: middle;
+}}
+/* 섹션 구분 헤더 */
+.cluster-section-hd {{
+  padding: 6px 14px; font-size: 0.67rem; font-weight: 700; color: #6b7280;
+  text-transform: uppercase; letter-spacing: .06em;
+  background: #f3f4f6; border-bottom: 1px solid #e5e7eb;
 }}
 /* 추가 수집 태그 */
 .gnews-tag {{
@@ -549,6 +698,47 @@ body {{ font-family: 'Segoe UI', sans-serif; background: #f0f2f7; color: #1e2340
 .sil-score.g {{ color: #00916a; }} .sil-score.m {{ color: #c07000; }} .sil-score.b {{ color: #c02010; }}
 .sil-label {{ font-size: 0.78rem; color: #6070a0; line-height: 1.5; }}
 #modal-close {{ margin-top: 14px; padding: 8px 22px; background: #2a5fc8; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-size: 0.82rem; flex-shrink: 0; }}
+
+/* ── 가이드 패널 ── */
+#guide-panel {{
+  display: none; flex-shrink: 0; background: #f8f9ff;
+  border-bottom: 2px solid #c7d0f0; padding: 14px 20px;
+  overflow-y: auto; max-height: 340px;
+}}
+.guide-grid {{
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px;
+}}
+.guide-card {{
+  background: #fff; border: 1px solid #dde1f5; border-radius: 8px;
+  padding: 11px 14px;
+}}
+.guide-card h3 {{
+  font-size: 0.72rem; font-weight: 800; color: #4a5ac0; letter-spacing: .05em;
+  text-transform: uppercase; margin-bottom: 8px; padding-bottom: 5px;
+  border-bottom: 1px solid #eaecf4;
+}}
+.guide-row {{
+  display: flex; align-items: flex-start; gap: 7px; margin-bottom: 6px;
+}}
+.guide-row:last-child {{ margin-bottom: 0; }}
+.guide-sample {{
+  flex-shrink: 0; margin-top: 1px;
+}}
+.guide-desc {{
+  font-size: 0.73rem; color: #4a5270; line-height: 1.45;
+}}
+.guide-desc b {{ color: #1e2340; }}
+.guide-formula {{
+  font-size: 0.7rem; background: #f0f2fa; border-radius: 5px;
+  padding: 6px 10px; color: #3a4280; line-height: 1.7; margin-top: 6px;
+  font-family: monospace;
+}}
+.g-swatch {{
+  display: inline-block; width: 12px; height: 12px; border-radius: 3px;
+  flex-shrink: 0; margin-top: 2px;
+}}
+#btn-guide {{ background: #e8eaf8; color: #4a5ac0; }}
+#btn-guide:hover {{ background: #d8dcf5; }}
 </style>
 </head>
 <body>
@@ -558,14 +748,79 @@ body {{ font-family: 'Segoe UI', sans-serif; background: #f0f2f7; color: #1e2340
     <div id="prog-bg"><div id="prog-fill"></div></div>
     <div id="prog-text">0 / {total} 라벨링 완료</div>
   </div>
+  <button class="hbtn" id="btn-guide" onclick="toggleGuide()">📖 화면 가이드</button>
   <button class="hbtn" id="btn-export" onclick="exportJSON()">⬇ JSON 내보내기</button>
   <button class="hbtn" id="btn-metrics" onclick="showMetrics()">📊 결과 분석</button>
+</div>
+
+<!-- 가이드 패널 (접기/펼치기) -->
+<div id="guide-panel">
+  <div class="guide-grid">
+
+    <!-- 배지 범례 -->
+    <div class="guide-card">
+      <h3>배지 의미</h3>
+      <div class="guide-row">
+        <span class="guide-sample"><span class="top-badge">TOP 3</span></span>
+        <div class="guide-desc"><b>전체 순위</b> — 신규+지속 이슈를 hot_score로 합산 정렬했을 때의 순위. 실제 서비스에 노출되는 TOP 10 후보.</div>
+      </div>
+      <div class="guide-row">
+        <span class="guide-sample"><span class="new-badge">신규</span></span>
+        <div class="guide-desc"><b>이번 run 신규 생성</b> — 미배정 기사가 10건 이상 쌓여 HAC 클러스터링으로 새로 만들어진 이슈. GNews 보강 기사 포함.</div>
+      </div>
+      <div class="guide-row">
+        <span class="guide-sample"><span class="dur-badge">3일 지속</span></span>
+        <div class="guide-desc"><b>지속 이슈</b> — 기존 ROOT 이슈에 이번 run 새 기사가 배정됨. 처음 탐지된 시점부터 경과 시간 표시.</div>
+      </div>
+      <div class="guide-row">
+        <span class="guide-sample"><span class="hs-badge">🔥17.6</span></span>
+        <div class="guide-desc"><b>hot_score</b> — 이슈 인기도 점수. 숫자에 마우스를 올리면 계산식 확인 가능.</div>
+      </div>
+    </div>
+
+    <!-- 클러스터 유형 -->
+    <div class="guide-card">
+      <h3>클러스터 유형</h3>
+      <div class="guide-row">
+        <span class="g-swatch" style="background:#9b72f5"></span>
+        <div class="guide-desc"><b>보라색 — ROOT 신규 이슈</b><br>이번 run HAC로 생성. ▸ 클릭하면 SUB(세부 이슈) 펼침. 기사 수 배지 = 총 기사 수.</div>
+      </div>
+      <div class="guide-row">
+        <span class="g-swatch" style="background:#22c55e"></span>
+        <div class="guide-desc"><b>초록색 — 지속 이슈</b><br>7일 내 활성 ROOT에 이번 run 새 기사가 추가 배정됨. 배지 +N건 = 이번 run 추가 기사 수.</div>
+      </div>
+      <div class="guide-row">
+        <span class="g-swatch" style="background:#cfc8f5"></span>
+        <div class="guide-desc"><b>연보라 들여쓰기 — SUB 세부 이슈</b><br>ROOT 내부를 같은 관점·보도 각도로 나눈 세부 군집. cosine 유사도 ≥ 0.65 기준.</div>
+      </div>
+      <div class="guide-row">
+        <span class="g-swatch" style="background:#d1d5db; opacity:0.6"></span>
+        <div class="guide-desc"><b>흐릿한 항목 — 노이즈</b><br>기사 수 부족 등으로 이슈 미배정. 서비스에 노출되지 않음.</div>
+      </div>
+    </div>
+
+    <!-- hot_score & 이슈 생명주기 -->
+    <div class="guide-card">
+      <h3>hot_score 공식 & 생명주기</h3>
+      <div class="guide-formula">
+신규 이슈 &nbsp;→ hot = 전체 기사 수<br>
+지속 이슈 &nbsp;→ hot = 0.63 × 누적 + 0.37 × 신규<br>
+새 기사 없음 → hot = 0.63 × 누적 (자동 감쇄)
+      </div>
+      <div class="guide-desc" style="margin-top:8px">
+        <b>TOP 10 선정</b> — 매 run 종료 시 최근 7일 내 활성 이슈를 hot_score 순 정렬 → 상위 10개 스냅샷 저장.<br><br>
+        <b>이슈 소멸</b> — 7일 동안 새 기사가 없으면 자동으로 후보에서 제외. 별도 close 없이 순위에서 자연스럽게 밀려남.<br><br>
+        <b>배정 기준</b> — ROOT cosine 유사도: ko·ja ≥ 0.80 / en ≥ 0.70 / ar ≥ 0.75. SUB ≥ 0.75.
+      </div>
+    </div>
+
+  </div>
 </div>
 
 <div id="main">
   <!-- 왼쪽: 클러스터 목록 -->
   <div id="col-cluster">
-    <div class="col-hd">클러스터 (▸ = 2차 클러스터 있음)</div>
+    <div class="col-hd">이슈 목록 — hot_score 순 (▸ = SUB 세부 이슈 있음)</div>
     <div id="cluster-items"></div>
   </div>
 
@@ -814,9 +1069,10 @@ body {{ font-family: 'Segoe UI', sans-serif; background: #f0f2f7; color: #1e2340
 </div>
 
 <script>
-const ARTICLES     = {articles_json};
-const CLUSTER_LIST = {cluster_list_json};
-const STORAGE_KEY  = '{storage_key}';
+const ARTICLES          = {articles_json};
+const CLUSTER_LIST      = {cluster_list_json};
+const INCREMENTAL_LIST  = {incremental_list_json};
+const STORAGE_KEY       = '{storage_key}';
 const TOTAL        = {total};
 const SILHOUETTE   = {silhouette_json};
 
@@ -848,50 +1104,190 @@ function curIndices() {{
 }})();
 
 // ── 클러스터 목록 렌더링 ──
+var curIncrementalIdx = null;  // INCREMENTAL_LIST 선택 인덱스
+var curIncrementalSubIdx = null;  // INCREMENTAL_LIST SUB 선택 인덱스
+var expandedInc = {{}};  // INCREMENTAL_LIST 확장 상태
+
 function renderClusterList() {{
   var el = document.getElementById('cluster-items');
   el.innerHTML = '';
-  CLUSTER_LIST.forEach(function(c, ci) {{
-    var labeled = c.indices.filter(function(i) {{ return !!labels[i]; }}).length;
-    var isActive = ci === curClusterIdx && curSubIdx === null;
-    var hasGnews = c.indices.some(function(i) {{ return ARTICLES[i] && ARTICLES[i].is_gnews; }});
-    var div = document.createElement('div');
-    div.className = 'ci' + (c.is_root ? ' ci-root' : '') + (isActive ? ' active' : '');
-    var hasSubs = c.is_root && c.subs && c.subs.length > 0;
-    var toggleHtml = hasSubs
-      ? '<button class="ci-toggle" onclick="event.stopPropagation();toggleRoot(' + ci + ')">' + (expanded[ci] ? '▾' : '▸') + '</button>'
-      : '<span class="ci-spacer"></span>';
-    div.innerHTML =
-      toggleHtml +
-      '<div class="ci-label">' + esc(c.label) + '</div>' +
-      '<div class="ci-prog">' + labeled + '/' + c.count + '</div>' +
-      '<div class="ci-badge' + (hasGnews ? ' has-gnews' : '') + '">' + c.count + '</div>';
-    div.onclick = function() {{ selectCluster(ci); }};
-    el.appendChild(div);
 
-    // SUB 클러스터 항목 (expanded일 때만)
-    if (c.is_root && expanded[ci] && c.subs) {{
-      c.subs.forEach(function(sub, si) {{
-        var isActiveSub = ci === curClusterIdx && curSubIdx === si;
-        var subLab = sub.indices.filter(function(i) {{ return !!labels[i]; }}).length;
-        var subDiv = document.createElement('div');
-        subDiv.className = 'ci ci-sub' + (isActiveSub ? ' active' : '');
-        subDiv.onclick = function() {{ selectSub(ci, si); }};
-        var subHasGnews = sub.indices.some(function(i) {{ return ARTICLES[i] && ARTICLES[i].is_gnews; }});
-        subDiv.innerHTML =
-          '<span class="ci-spacer"></span>' +
-          '<div class="ci-label">↳ ' + esc(sub.label) + '</div>' +
-          '<div class="ci-prog">' + subLab + '/' + sub.count + '</div>' +
-          '<div class="ci-badge' + (subHasGnews ? ' has-gnews' : '') + '">' + sub.count + '</div>';
-        el.appendChild(subDiv);
-      }});
+  // 신규 + 지속 이슈 통합 → hot_score 내림차순 정렬
+  var unified = [];
+  CLUSTER_LIST.forEach(function(c, ci) {{
+    if (c.id === -1) return; // 노이즈는 맨 아래 별도 처리
+    unified.push({{ type: 'new', ci: ci, c: c, hs: c.hot_score || 0 }});
+  }});
+  INCREMENTAL_LIST.forEach(function(c, ii) {{
+    unified.push({{ type: 'inc', ii: ii, c: c, hs: c.hot_score || 0 }});
+  }});
+  unified.sort(function(a, b) {{ return b.hs - a.hs; }});
+
+  unified.forEach(function(item) {{
+    var c = item.c;
+
+    if (item.type === 'new') {{
+      // ── 신규 이슈 (이번 run HAC 생성) ──
+      var ci = item.ci;
+      var labeled = c.indices.filter(function(i) {{ return !!labels[i]; }}).length;
+      var isActive = curIncrementalIdx === null && ci === curClusterIdx && curSubIdx === null;
+      var hasGnews = c.indices.some(function(i) {{ return ARTICLES[i] && ARTICLES[i].is_gnews; }});
+      var div = document.createElement('div');
+      div.className = 'ci' + (c.is_root ? ' ci-root' : '') + (isActive ? ' active' : '');
+      var hasSubs = c.is_root && c.subs && c.subs.length > 0;
+      var toggleHtml = hasSubs
+        ? '<button class="ci-toggle" onclick="event.stopPropagation();toggleRoot(' + ci + ')">' + (expanded[ci] ? '▾' : '▸') + '</button>'
+        : '<span class="ci-spacer"></span>';
+      var rankBadge = c.top_rank ? '<span class="top-badge">TOP ' + c.top_rank + '</span>' : '';
+      var typeBadge = '<span class="new-badge">신규</span>';
+      var hsBadge = '';
+      if (c.hot_score !== undefined && c.hot_score !== null && c.hot_score >= 0) {{
+        var hsFormula = (c.hot_score_new === c.hot_score_total)
+          ? '신규 이슈: 전체 ' + c.hot_score_total + '건'
+          : '0.63×' + c.hot_score_total + ' + 0.37×' + c.hot_score_new + ' = ' + c.hot_score.toFixed(1);
+        hsBadge = '<span class="hs-badge" title="hot_score 계산\\n' + hsFormula + '">🔥' + c.hot_score.toFixed(1) + '</span>';
+      }}
+      div.innerHTML =
+        toggleHtml +
+        '<div class="ci-label">' + rankBadge + typeBadge + esc(c.label) + '</div>' +
+        '<div class="ci-prog">' + labeled + '/' + c.count + '</div>' +
+        hsBadge +
+        '<div class="ci-badge' + (hasGnews ? ' has-gnews' : '') + '">' + c.count + '</div>';
+      div.onclick = function() {{ selectCluster(ci); }};
+      el.appendChild(div);
+
+      // SUB 클러스터 (expanded일 때만)
+      if (c.is_root && expanded[ci] && c.subs) {{
+        c.subs.forEach(function(sub, si) {{
+          var isActiveSub = curIncrementalIdx === null && ci === curClusterIdx && curSubIdx === si;
+          var subLab = sub.indices.filter(function(i) {{ return !!labels[i]; }}).length;
+          var subDiv = document.createElement('div');
+          subDiv.className = 'ci ci-sub' + (isActiveSub ? ' active' : '');
+          subDiv.onclick = function() {{ selectSub(ci, si); }};
+          var subHasGnews = sub.indices.some(function(i) {{ return ARTICLES[i] && ARTICLES[i].is_gnews; }});
+          subDiv.innerHTML =
+            '<span class="ci-spacer"></span>' +
+            '<div class="ci-label"><span class="new-badge">신규</span>↳ ' + esc(sub.label) + '</div>' +
+            '<div class="ci-prog">' + subLab + '/' + sub.count + '</div>' +
+            '<div class="ci-badge' + (subHasGnews ? ' has-gnews' : '') + '">' + sub.count + '</div>';
+          el.appendChild(subDiv);
+        }});
+      }}
+
+    }} else {{
+      // ── 지속 이슈 (기존 ROOT에 이번 run 새 기사 배정) ──
+      var ii = item.ii;
+      var isActive = curIncrementalIdx === ii && curIncrementalSubIdx === null;
+      var dur = fmtDuration(c.first_detected_at);
+      var hasSubs = c.subs && c.subs.length > 0;
+      var div = document.createElement('div');
+      div.className = 'ci ci-incremental' + (isActive ? ' active' : '');
+      var rankBadge = c.top_rank ? '<span class="top-badge">TOP ' + c.top_rank + '</span>' : '';
+      var typeBadge = '<span class="dur-badge">' + (dur || '지속 중') + '</span>';
+      var toggleHtml = hasSubs
+        ? '<button class="ci-toggle" style="color:#16a34a" onclick="event.stopPropagation();toggleIncRoot(' + ii + ')">' + (expandedInc[ii] ? '▾' : '▸') + '</button>'
+        : '<span class="ci-spacer"></span>';
+      var hsBadge = '';
+      if (c.hot_score !== undefined && c.hot_score !== null && c.hot_score >= 0) {{
+        var incFormula = '0.63×' + c.hot_score_total + ' + 0.37×' + c.hot_score_new + ' = ' + c.hot_score.toFixed(1);
+        hsBadge = '<span class="hs-badge" title="hot_score 계산\\n' + incFormula + '">🔥' + c.hot_score.toFixed(1) + '</span>';
+      }}
+      div.innerHTML =
+        toggleHtml +
+        '<div class="ci-label">' + rankBadge + typeBadge + esc(c.label) + '</div>' +
+        '<div class="ci-prog"></div>' +
+        hsBadge +
+        '<div class="ci-badge">+' + c.count + '</div>';
+      div.onclick = function() {{ selectIncremental(ii); }};
+      el.appendChild(div);
+
+      // SUB 항목 (expanded일 때만)
+      if (hasSubs && expandedInc[ii]) {{
+        c.subs.forEach(function(sub, si) {{
+          var isActiveSub = curIncrementalIdx === ii && curIncrementalSubIdx === si;
+          var subDiv = document.createElement('div');
+          subDiv.className = 'ci ci-sub ci-incremental' + (isActiveSub ? ' active' : '');
+          subDiv.style.paddingLeft = '14px';
+          subDiv.innerHTML =
+            '<span class="ci-spacer"></span>' +
+            '<div class="ci-label"><span class="dur-badge">서브</span>↳ ' + esc(sub.label) + '</div>' +
+            '<div class="ci-prog"></div>' +
+            '<div class="ci-badge">+' + sub.count + '</div>';
+          subDiv.onclick = function() {{ selectIncrementalSub(ii, si); }};
+          el.appendChild(subDiv);
+        }});
+      }}
     }}
   }});
+
+  // 노이즈 (미배정) — 맨 아래
+  var noiseItems = CLUSTER_LIST.filter(function(c) {{ return c.id === -1; }});
+  if (noiseItems.length > 0) {{
+    var noiseHd = document.createElement('div');
+    noiseHd.className = 'cluster-section-hd';
+    noiseHd.textContent = '미배정 (기사 수 부족 등)';
+    el.appendChild(noiseHd);
+    noiseItems.forEach(function(c) {{
+      var ci = CLUSTER_LIST.indexOf(c);
+      var isActive = curIncrementalIdx === null && ci === curClusterIdx && curSubIdx === null;
+      var labeled = c.indices.filter(function(i) {{ return !!labels[i]; }}).length;
+      var div = document.createElement('div');
+      div.className = 'ci' + (isActive ? ' active' : '');
+      div.style.opacity = '0.55';
+      div.innerHTML =
+        '<span class="ci-spacer"></span>' +
+        '<div class="ci-label">' + esc(c.label) + '</div>' +
+        '<div class="ci-prog">' + labeled + '/' + c.count + '</div>' +
+        '<div class="ci-badge">' + c.count + '</div>';
+      div.onclick = function() {{ selectCluster(ci); }};
+      el.appendChild(div);
+    }});
+  }}
+}}
+
+// ── 증분 클러스터 선택 ──
+function selectIncremental(ii) {{
+  curIncrementalIdx = ii;
+  curIncrementalSubIdx = null;
+  curClusterIdx = null;
+  curSubIdx = null;
+  curArticleIdx = null;
+  if (INCREMENTAL_LIST[ii].subs && INCREMENTAL_LIST[ii].subs.length > 0) {{
+    expandedInc[ii] = true;
+  }}
+  var c = INCREMENTAL_LIST[ii];
+  document.getElementById('art-hd').textContent = '[기존 이슈 추가] ' + c.label + ' (+' + c.count + '건)';
+  document.getElementById('article-empty').style.display = 'none';
+  document.getElementById('article-items').style.display = 'block';
+  renderArticleList(c.indices);
+  renderClusterList();
+}}
+
+// ── 지속 이슈 SUB 선택 ──
+function selectIncrementalSub(ii, si) {{
+  curIncrementalIdx = ii;
+  curIncrementalSubIdx = si;
+  curClusterIdx = null;
+  curSubIdx = null;
+  curArticleIdx = null;
+  var c = INCREMENTAL_LIST[ii];
+  var sub = c.subs[si];
+  document.getElementById('art-hd').textContent = '[지속 이슈 서브] ' + c.label + ' › ' + sub.label + ' (+' + sub.count + '건)';
+  document.getElementById('article-empty').style.display = 'none';
+  document.getElementById('article-items').style.display = 'block';
+  renderArticleList(sub.indices);
+  renderClusterList();
 }}
 
 // ── ROOT 토글 ──
 function toggleRoot(ci) {{
   expanded[ci] = !expanded[ci];
+  renderClusterList();
+}}
+
+// ── 지속 이슈 ROOT 토글 ──
+function toggleIncRoot(ii) {{
+  expandedInc[ii] = !expandedInc[ii];
   renderClusterList();
 }}
 
@@ -941,7 +1337,7 @@ function renderArticleList(indices) {{
     div.className = 'ai' + (artIdx === curArticleIdx ? ' active' : '');
     div.id = 'ai-' + artIdx;
     div.onclick = function() {{ selectArticle(artIdx); }};
-    var gTag = art.is_gnews ? '<span class="gnews-tag">추가 수집</span>' : '';
+    var gTag = art.is_gnews ? '<span class="gnews-tag">추가 수집</span>' : (art.is_incremental ? '<span class="incremental-tag">기존 이슈 추가</span>' : '');
     var displaySource = art.is_gnews ? 'GNews' : (art.source || '');
     var simHtml = '';
     if (art.centroid_sim !== null && art.centroid_sim !== undefined) {{
@@ -1092,6 +1488,16 @@ function loadLabels() {{
 }}
 function saveLabels() {{
   localStorage.setItem(STORAGE_KEY, JSON.stringify(labels));
+}}
+
+// ── 가이드 패널 토글 ──
+function toggleGuide() {{
+  var p = document.getElementById('guide-panel');
+  var btn = document.getElementById('btn-guide');
+  var isOpen = p.style.display === 'block';
+  p.style.display = isOpen ? 'none' : 'block';
+  btn.textContent = isOpen ? '📖 화면 가이드' : '✕ 가이드 닫기';
+  btn.style.background = isOpen ? '' : '#c7d0f0';
 }}
 
 // ── JSON 내보내기 ──
@@ -1283,6 +1689,19 @@ function renderMetrics(stats) {{
 // ── 유틸 ──
 function esc(s) {{
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}}
+
+function fmtDuration(isoStr) {{
+  if (!isoStr) return '';
+  var then = new Date(isoStr);
+  var now = new Date();
+  var diffMs = now - then;
+  if (diffMs < 0) return '';
+  var diffH = Math.floor(diffMs / 3600000);
+  if (diffH < 1) return '방금 감지';
+  if (diffH < 24) return diffH + '시간째 지속';
+  var diffD = Math.floor(diffH / 24);
+  return diffD + '일째 지속';
 }}
 
 // ── 키보드 단축키 ──

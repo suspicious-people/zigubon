@@ -1,5 +1,14 @@
+import json
 import logging
 from datetime import datetime, timezone
+
+import numpy as np
+
+
+def _parse_embedding(raw) -> np.ndarray:
+    if isinstance(raw, str):
+        return np.array(json.loads(raw), dtype=np.float32)
+    return np.array(raw, dtype=np.float32)
 
 logger = logging.getLogger("ai_service")
 
@@ -32,6 +41,150 @@ def create_issue(cur, pipeline_run_id, country_id, title, article_count):
         (title, country_id, article_count, pipeline_run_id)
     )
     return cur.fetchone()[0]
+
+
+def get_active_root_issues(cur, country_id: int, days: int = 7) -> list[dict]:
+    """증분 클러스터링용: 최근 days일 내 활성 ROOT 이슈 목록 (centroid embedding 포함).
+
+    반환 형식: [{"id": str, "embedding": np.ndarray, "article_count": int, "title": str}, ...]
+    """
+    cur.execute(
+        """
+        SELECT i.id, i.embedding, i.article_count, i.title_ko, i.first_detected_at
+        FROM issues i
+        WHERE i.issue_type = 'ROOT'
+          AND i.representative_country_id = %s
+          AND i.last_detected_at >= NOW() - make_interval(days => %s)
+          AND i.embedding IS NOT NULL
+        ORDER BY i.last_detected_at DESC
+        """,
+        (country_id, days),
+    )
+    rows = cur.fetchall()
+    return [
+        {
+            "id": str(r[0]),
+            "embedding": _parse_embedding(r[1]),
+            "article_count": r[2] or 1,
+            "title": r[3],
+            "first_detected_at": r[4].isoformat() if r[4] else None,
+        }
+        for r in rows
+    ]
+
+
+def get_sub_issues_for_root(cur, root_issue_id: str) -> list[dict]:
+    """증분 SUB 배정용: ROOT 이슈의 SUB 이슈 목록."""
+    cur.execute(
+        """
+        SELECT i.id, i.embedding, i.article_count, i.title_ko
+        FROM issues i
+        WHERE i.issue_type = 'SUB'
+          AND i.parent_id = %s
+          AND i.embedding IS NOT NULL
+        """,
+        (root_issue_id,),
+    )
+    return [
+        {
+            "id": str(r[0]),
+            "embedding": _parse_embedding(r[1]),
+            "article_count": r[2] or 1,
+            "title": r[3],
+        }
+        for r in cur.fetchall()
+    ]
+
+
+def update_sub_issue_after_increment(cur, sub_id: str, new_centroid: np.ndarray, new_article_count: int) -> None:
+    """증분 배정: SUB 이슈의 centroid, article_count 갱신."""
+    cur.execute(
+        """
+        UPDATE issues
+        SET embedding     = %s::vector,
+            article_count = %s
+        WHERE id = %s
+        """,
+        (new_centroid.tolist(), new_article_count, sub_id),
+    )
+
+
+def update_root_issue_after_increment(
+    cur,
+    issue_id: str,
+    new_centroid: np.ndarray,
+    new_article_count: int,
+    run_id: int,
+    hot_score: float,
+) -> None:
+    """증분 업데이트: ROOT 이슈의 centroid, article_count, hot_score, last_detected_at, pipeline_run_id 갱신."""
+    cur.execute(
+        """
+        UPDATE issues
+        SET embedding        = %s::vector,
+            article_count    = %s,
+            hot_score        = %s,
+            last_detected_at = NOW(),
+            pipeline_run_id  = %s
+        WHERE id = %s
+        """,
+        (new_centroid.tolist(), new_article_count, hot_score, run_id, issue_id),
+    )
+
+
+def bulk_decay_active_issues(cur, run_id: int, country_id: int) -> None:
+    """run 시작 시 모든 활성 이슈에 base hot_score(0.63 × 누적) + pipeline_run_id 선반영.
+    이번 run에서 새 기사 없어도 Top 10 후보로 유지되고, 이전 run 신규 가산(0.37×N)이 자동 감쇄됨."""
+    cur.execute(
+        """
+        UPDATE issues
+        SET hot_score      = 0.63 * article_count,
+            pipeline_run_id = %s
+        WHERE representative_country_id = %s
+          AND issue_type = 'ROOT'
+          AND last_detected_at >= NOW() - INTERVAL '7 days'
+          AND embedding IS NOT NULL
+        """,
+        (run_id, country_id),
+    )
+
+
+def refresh_top_issues_pipeline_run(cur, run_id: int, country_id: int) -> None:
+    """TOP 10 스냅샷에 포함된 이슈들의 pipeline_run_id를 현재 run으로 갱신.
+    백엔드 WHERE issues.pipeline_run_id = :run_id 조건에 항상 TOP 10이 잡히도록 보장."""
+    cur.execute(
+        """
+        UPDATE issues
+        SET pipeline_run_id = %s
+        WHERE id IN (
+            SELECT issue_id FROM pipeline_run_top_issues
+            WHERE pipeline_run_id = %s AND country_id = %s
+        )
+        """,
+        (run_id, run_id, country_id),
+    )
+
+
+def save_top_issues_snapshot(cur, run_id: int, country_id: int) -> None:
+    """매 run 종료 시 국가별 Top 10 이슈 스냅샷 저장."""
+    cur.execute(
+        """
+        INSERT INTO pipeline_run_top_issues (pipeline_run_id, issue_id, country_id, rank, hot_score, article_count)
+        SELECT %s, id, %s,
+               ROW_NUMBER() OVER (ORDER BY hot_score DESC),
+               hot_score,
+               article_count
+        FROM issues
+        WHERE representative_country_id = %s
+          AND issue_type = 'ROOT'
+          AND last_detected_at >= NOW() - INTERVAL '7 days'
+          AND NULLIF(BTRIM(title_ko), '') IS NOT NULL
+        ORDER BY hot_score DESC
+        LIMIT 10
+        ON CONFLICT (pipeline_run_id, issue_id) DO NOTHING
+        """,
+        (run_id, country_id, country_id),
+    )
 
 
 def update_pipeline_status(cur, run_id, total_articles):

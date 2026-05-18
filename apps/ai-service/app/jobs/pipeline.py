@@ -1,6 +1,10 @@
 """
-전체 파이프라인 job — 수집 → 1차/2차 클러스터링 순차 실행.
-pipeline_runs 레코드를 하나만 생성해서 전 과정을 단일 레코드로 관리한다.
+파이프라인 jobs.
+
+논문 방식: 2시간마다 수집 → 즉시 기존 이슈 배정 → others ≥ δsize(10)면 바로 HAC.
+- run_pipeline    : 스케줄러 + 수동 실행용 — 수집 → 배정 → δsize HAC
+- run_collect_job : 수집만 단독 실행 (수동 테스트용)
+- run_cluster_job : 클러스터링만 단독 실행 (수동 테스트용)
 """
 import asyncio
 import logging
@@ -26,7 +30,49 @@ def _fmt(seconds: float) -> str:
     return f"{m}분 {s}초"
 
 
+async def run_collect_job() -> None:
+    """수집 job — 2시간마다 실행. 기사 수집 + 임베딩 저장만 수행."""
+    logger.info("[collect-job] 수집 시작")
+    start = asyncio.get_event_loop().time()
+    try:
+        await collect_run()
+        logger.info("[collect-job] 완료 (%s)", _fmt(asyncio.get_event_loop().time() - start))
+    except Exception as e:
+        logger.error("[collect-job] 실패 (%s): %s", _fmt(asyncio.get_event_loop().time() - start), e)
+
+
+async def run_cluster_job() -> None:
+    """클러스터링 job — 6시간마다 실행. 증분 클러스터링만 수행."""
+    logger.info("[cluster-job] 클러스터링 시작")
+    start = asyncio.get_event_loop().time()
+
+    run_id = await asyncio.to_thread(create_pipeline_run)
+    logger.info("[cluster-job] pipeline_run_id=%d 생성", run_id)
+
+    try:
+        await run_clustering_pipeline(run_id=run_id)
+
+        summary_start = asyncio.get_event_loop().time()
+        summary_report = await asyncio.to_thread(generate_pipeline_summaries, run_id)
+        logger.info(
+            "[cluster-job] 요약 생성 완료 (%s) — total=%d generated=%d skipped=%d failed=%d",
+            _fmt(asyncio.get_event_loop().time() - summary_start),
+            summary_report.total,
+            summary_report.generated,
+            summary_report.skipped,
+            summary_report.failed,
+        )
+
+        total = await asyncio.to_thread(count_clustered_articles_for_run, run_id)
+        await asyncio.to_thread(complete_pipeline_run, run_id, total)
+        logger.info("[cluster-job] 완료 — pipeline_run_id=%d (%s)", run_id, _fmt(asyncio.get_event_loop().time() - start))
+    except Exception as e:
+        await asyncio.to_thread(fail_pipeline_run, run_id)
+        logger.error("[cluster-job] 실패 — pipeline_run_id=%d (%s): %s", run_id, _fmt(asyncio.get_event_loop().time() - start), e)
+
+
 async def run_pipeline() -> None:
+    """메인 job — 2시간마다 스케줄 실행. 수집 → 기존 이슈 배정 → others ≥ δsize(10)면 즉시 HAC."""
     logger.info("[pipeline] 전체 파이프라인 시작")
     pipeline_start = asyncio.get_event_loop().time()
 
@@ -42,16 +88,16 @@ async def run_pipeline() -> None:
         await run_clustering_pipeline(run_id=run_id)
         logger.info("[pipeline] 클러스터링 완료 (%s)", _fmt(asyncio.get_event_loop().time() - cluster_start))
 
-        summary_start = asyncio.get_event_loop().time()
-        summary_report = await asyncio.to_thread(generate_pipeline_summaries, run_id)
-        logger.info(
-            "[pipeline] 요약 생성 완료 (%s) — total=%d generated=%d skipped=%d failed=%d",
-            _fmt(asyncio.get_event_loop().time() - summary_start),
-            summary_report.total,
-            summary_report.generated,
-            summary_report.skipped,
-            summary_report.failed,
-        )
+        # summary_start = asyncio.get_event_loop().time()
+        # summary_report = await asyncio.to_thread(generate_pipeline_summaries, run_id)
+        # logger.info(
+        #     "[pipeline] 요약 생성 완료 (%s) — total=%d generated=%d skipped=%d failed=%d",
+        #     _fmt(asyncio.get_event_loop().time() - summary_start),
+        #     summary_report.total,
+        #     summary_report.generated,
+        #     summary_report.skipped,
+        #     summary_report.failed,
+        # )
 
         total = await asyncio.to_thread(count_clustered_articles_for_run, run_id)
         await asyncio.to_thread(complete_pipeline_run, run_id, total)

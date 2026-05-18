@@ -395,7 +395,6 @@ def _run_hac(
 def build_issue_clusters(articles_by_country: dict[str, list[Article]], embeddings_dict: dict[str, np.ndarray]) -> dict[str, dict]:
     from app.clustering.embedder import embed_documents
     output: dict[str, dict] = {}
-    final_summary = {}
 
     for country_code, articles in articles_by_country.items():
         if not articles: continue
@@ -423,25 +422,7 @@ def build_issue_clusters(articles_by_country: dict[str, list[Article]], embeddin
 
         output[country_code] = {"model": model, "topics": topics, "results": results, "hac_meta": hac_meta}
 
-        # 출력 확인용 데이터 정리
-        final_summary[country_name] = [f"{r.rank}위: {r.keywords} ({r.article_count}건)" for r in results]
-
-    print("\n" + "=" * 50)
-    print("🚀 국가별 핫 이슈 분석 결과 (Top 10)")
-    print("=" * 50)
-
-    max_len = max(len(v) for v in final_summary.values()) if final_summary else 0
-    for k in final_summary:
-        final_summary[k] += ["-"] * (max_len - len(final_summary[k]))
-
-    countries = list(final_summary.keys())
-    col_w = max((len(c) for c in countries), default=10) + 2
-    header = "  ".join(c.center(col_w) for c in countries)
-    print(header)
-    print("-" * len(header))
-    for row_i in range(max_len):
-        row = "  ".join(final_summary[c][row_i][:col_w].ljust(col_w) for c in countries)
-        print(row)
-    print("=" * 50 + "\n")
+        top_summary = ", ".join(f"{r.rank}위({r.article_count}건)" for r in results[:5])
+        logger.info("[hac] %s TOP5: %s (이름은 Gemini 단계에서 부여)", country_name, top_summary)
 
     return output
