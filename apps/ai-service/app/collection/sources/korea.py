@@ -56,7 +56,7 @@ async def _fetch_section(context, section_name: str, sid: str, target_count: int
         for link in unique_urls[:target_count]:
             try:
                 await page.goto(link, wait_until="domcontentloaded")
-                await page.wait_for_selector("span[data-date-time], #newsct_article", state="attached", timeout=10000)
+                await page.wait_for_selector("#newsct_article", timeout=10000)
 
                 detail_soup = BeautifulSoup(await page.content(), 'html.parser')
 

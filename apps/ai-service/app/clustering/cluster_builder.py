@@ -272,12 +272,12 @@ def _assign_noise_to_nearest(
 # 변환 공식: cosine_sim = 1 - threshold² / 2
 #   0.65 → cosine_sim ≈ 0.79  (같은 사건 다른 보도 수준)
 #   0.90 → cosine_sim ≈ 0.60  (같은 이슈/토픽 수준)
-#   0.80 → cosine_sim ≈ 0.68  (영어 — 0.85에서 완화, 유사 주제 분열 방지)
+#   0.75 → cosine_sim ≈ 0.72  (영어 — CNN 섹션 다양성 때문에 더 strict)
 #   0.85 → cosine_sim ≈ 0.64  (아랍어)
 _HAC_THRESHOLDS: dict[str, tuple[float, float]] = {
     "ko": (0.65, 0.90),
     "ja": (0.65, 0.90),
-    "en": (0.65, 0.80),
+    "en": (0.65, 0.75),  # root 0.75 → CNN 다양 섹션 ROOT 분리
     "ar": (0.65, 0.85),
 }
 _HAC_DEFAULT = (0.65, 0.90)

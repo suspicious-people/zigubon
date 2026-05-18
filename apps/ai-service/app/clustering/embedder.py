@@ -4,35 +4,43 @@ MRL(Matryoshka Representation Learning) 지원: truncate_dim=1024
 (pgvector HNSW 2000차원 제한 대응)
 """
 import logging
+import os
+
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
+os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
 
 import numpy as np
+import torch
 from sentence_transformers import SentenceTransformer
 
 logger = logging.getLogger("ai_service")
 
 EMBEDDING_MODEL_NAME = "Qwen/Qwen3-Embedding-0.6B"
 _EMBEDDING_DIM = 1024
-_MAX_SEQ_LENGTH = 512  # GPU 6GB 제한 대응
+_MAX_SEQ_LENGTH = 512
+_DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+_DEFAULT_BATCH_SIZE = 32 if _DEVICE == "cuda" else 8
 _model: SentenceTransformer | None = None
 
 
 def _get_model() -> SentenceTransformer:
     global _model
     if _model is None:
-        logger.info("[embedder] 모델 로딩 중 (최초 1회): %s", EMBEDDING_MODEL_NAME)
+        logger.info("[embedder] 모델 로딩 중 (최초 1회): %s  device=%s", EMBEDDING_MODEL_NAME, _DEVICE)
         _model = SentenceTransformer(
             EMBEDDING_MODEL_NAME,
+            device=_DEVICE,
             trust_remote_code=True,
             truncate_dim=_EMBEDDING_DIM,
         )
         _model.max_seq_length = _MAX_SEQ_LENGTH
-        logger.info("[embedder] 모델 로딩 완료 — dim: %d, max_seq_length: %d", _EMBEDDING_DIM, _MAX_SEQ_LENGTH)
+        logger.info("[embedder] 모델 로딩 완료 — dim: %d, max_seq_length: %d, device: %s", _EMBEDDING_DIM, _MAX_SEQ_LENGTH, _DEVICE)
     return _model
 
 
 def embed_documents(
     documents: list[str],
-    batch_size: int = 8,
+    batch_size: int = _DEFAULT_BATCH_SIZE,
     show_progress_bar: bool = True,
 ) -> np.ndarray:
     """

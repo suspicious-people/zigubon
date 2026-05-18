@@ -195,8 +195,8 @@ def build_sub_clusters(articles: list, embeddings: np.ndarray, max_clusters: int
     """
     ROOT 클러스터 내 SUB 클러스터링 — HAC average linkage, cosine distance.
 
-    threshold=0.35 (cosine_sim ≥ 0.65): ROOT(0.40)보다 타이트하게
-    같은 관점·보도 각도로 묶인 기사들만 SUB로 분리.
+    threshold=0.22 (cosine_sim ≥ 0.76): 관점이 뚜렷하게 달라야만 분리.
+    70건 이상 대형 ROOT에서 한 SUB에 몰리는 현상 방지.
     """
     all_indices = list(range(len(articles)))
 
@@ -205,7 +205,7 @@ def build_sub_clusters(articles: list, embeddings: np.ndarray, max_clusters: int
 
     dist_matrix = cosine_distances(embeddings)
     clustering_model = AgglomerativeClustering(
-        n_clusters=None, distance_threshold=0.35, metric='precomputed', linkage='average'
+        n_clusters=None, distance_threshold=0.22, metric='precomputed', linkage='average'
     )
     labels = clustering_model.fit_predict(dist_matrix)
 
@@ -499,7 +499,7 @@ async def run_clustering_pipeline(min_article_count: int = 10, run_id: int | Non
                     t = time.perf_counter()
                     logger.info("[6단계] [%s] 신규 이슈 이름 생성 (Gemini) — %d개", country_code, len(valid_issues_data))
                     batch_payload = [
-                        {"country": country_code, "titles": _top_titles_by_centroid(issue.article_indices, unassigned_arts, unassigned_embs, top_n=10)}
+                        {"country": COUNTRY_MAP.get(country_code, country_code), "titles": _top_titles_by_centroid(issue.article_indices, unassigned_arts, unassigned_embs, top_n=10)}
                         for issue in valid_issues_data
                     ]
                     summarized_titles = gemini.summarize_all_issues(batch_payload)
@@ -609,7 +609,7 @@ async def run_clustering_pipeline(min_article_count: int = 10, run_id: int | Non
                         sub_topic_titles_vis: dict[int, str] = {}
 
                         if sub_clusters:
-                            sub_payload = [{"country": country_code, "titles": _top_titles_by_centroid(indices, cur_arts, sub_content_embs, top_n=5)} for _, indices in sub_clusters.items()]
+                            sub_payload = [{"country": COUNTRY_MAP.get(country_code, country_code), "titles": _top_titles_by_centroid(indices, cur_arts, sub_content_embs, top_n=5)} for _, indices in sub_clusters.items()]
                             sub_titles_res = gemini.summarize_all_issues(sub_payload, root_title=final_title)
                             for s_idx, (sub_label, sub_indices) in enumerate(sub_clusters.items()):
                                 raw_sub = sub_titles_res[s_idx] if sub_titles_res and s_idx < len(sub_titles_res) else {}
