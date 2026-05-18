@@ -144,10 +144,57 @@
     z-index: 1;
   }
 
+  .planet-nav-hint {
+    width: 4.15rem;
+    height: 11rem;
+    filter: drop-shadow(
+      0 0 12px color-mix(in oklch, var(--primary) 22%, transparent)
+    );
+    opacity: 0.82;
+  }
+
+  .planet-nav-hint--hidden {
+    opacity: 0;
+    transform: translateY(-50%) translateX(-0.45rem) scale(0.92);
+    filter: blur(2px);
+  }
+
+  .planet-nav-hint-path {
+    fill: none;
+    stroke: color-mix(in oklch, var(--primary) 32%, transparent);
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .planet-nav-hint-dot {
+    fill: color-mix(in oklch, var(--primary) 74%, white 18%);
+    filter: drop-shadow(
+      0 0 8px color-mix(in oklch, var(--primary) 42%, transparent)
+    );
+  }
+
+  .planet-nav-hint-static {
+    fill: color-mix(in oklch, var(--primary) 64%, white 14%);
+    opacity: 0;
+  }
+
+  .planet-nav-floating-label {
+    filter: drop-shadow(0 2px 8px rgba(2, 6, 23, 0.72))
+      drop-shadow(0 0 16px rgba(14, 165, 233, 0.1));
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .summary-keyword-highlight::before {
       transform: scaleX(1);
       animation: none;
+    }
+
+    .planet-nav-hint-motion {
+      display: none;
+    }
+
+    .planet-nav-hint-static {
+      opacity: 0.78;
     }
   }
 

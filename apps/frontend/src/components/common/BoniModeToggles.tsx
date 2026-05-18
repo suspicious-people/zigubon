@@ -1,0 +1,118 @@
+"use client";
+
+import { Mic, Volume2 } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/overlay/tooltip";
+import { cn } from "@/lib/utils";
+import { useUiStore } from "@/store/ui-store";
+
+type BoniModeButtonProps = {
+  active: boolean;
+  icon: LucideIcon;
+  label: string;
+  offStatus: string;
+  onClick: () => void;
+  onStatus: string;
+  tooltip: string;
+};
+
+function BoniModeButton({
+  active,
+  icon: Icon,
+  label,
+  offStatus,
+  onClick,
+  onStatus,
+  tooltip,
+}: BoniModeButtonProps) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          aria-pressed={active}
+          onClick={onClick}
+          className={cn(
+            "inline-flex min-h-10 items-center gap-2 rounded-full border px-3 py-2 text-left text-xs font-semibold text-white/72 shadow-[0_14px_34px_rgba(2,8,23,0.22)] backdrop-blur-xl transition-colors hover:border-primary/30 hover:bg-white/[0.08] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35",
+            active
+              ? "border-primary/34 bg-primary/[0.11] text-white"
+              : "border-white/10 bg-card/54",
+          )}
+        >
+          <Icon
+            className={cn(
+              "h-4 w-4 shrink-0",
+              active ? "text-primary" : "text-white/54",
+            )}
+          />
+          <span className="hidden min-w-0 sm:block">
+            <span className="block leading-none">{label}</span>
+            <span
+              className={cn(
+                "mt-1 block text-[0.6875rem] leading-none",
+                active ? "text-primary/90" : "text-white/42",
+              )}
+            >
+              {active ? onStatus : offStatus}
+            </span>
+          </span>
+        </button>
+      </TooltipTrigger>
+      <TooltipContent
+        side="bottom"
+        sideOffset={8}
+        className="border border-primary/16 bg-card/95 text-white shadow-xl"
+      >
+        {tooltip}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+export default function BoniModeToggles() {
+  const voiceModeEnabled = useUiStore((state) => state.voiceModeEnabled);
+  const setVoiceModeEnabled = useUiStore((state) => state.setVoiceModeEnabled);
+  const speechAnswerEnabled = useUiStore((state) => state.speechAnswerEnabled);
+  const setSpeechAnswerEnabled = useUiStore(
+    (state) => state.setSpeechAnswerEnabled,
+  );
+  const requestSpeechAnswerPreview = useUiStore(
+    (state) => state.requestSpeechAnswerPreview,
+  );
+
+  const handleSpeechAnswerToggle = () => {
+    const nextEnabled = !speechAnswerEnabled;
+    setSpeechAnswerEnabled(nextEnabled);
+
+    if (nextEnabled) {
+      requestSpeechAnswerPreview();
+    }
+  };
+
+  return (
+    <div className="pointer-events-auto fixed right-4 top-4 z-[46] flex max-w-[calc(100vw-2rem)] flex-wrap justify-end gap-2">
+      <BoniModeButton
+        active={voiceModeEnabled}
+        icon={Mic}
+        label="보니 불러서 켜기"
+        onStatus="호출 모드 ON"
+        offStatus="호출 모드 OFF"
+        tooltip="언제든지 하이 보니! 로 보니를 불러보세요!"
+        onClick={() => setVoiceModeEnabled(!voiceModeEnabled)}
+      />
+      <BoniModeButton
+        active={speechAnswerEnabled}
+        icon={Volume2}
+        label="보니 목소리로 듣기"
+        onStatus="답변 모드 ON"
+        offStatus="답변 모드 OFF"
+        tooltip="보니의 목소리를 들어보세요!"
+        onClick={handleSpeechAnswerToggle}
+      />
+    </div>
+  );
+}

@@ -164,7 +164,7 @@ export const INITIAL_MESSAGES: ChatMessage[] = [
   {
     id: "chatbot-welcome",
     role: "bot",
-    text: "안녕하세요. 필요한 정보를 말로도 빠르게 찾아드릴게요.\n\n분류를 선택하면 바로 사용할 수 있는 명령어를 알려드릴게요.",
+    text: "글로벌 이슈 도우미: 보니!\n지구를 보면서 궁금한 점은 무엇이든 물어보세요\n\n분류를 선택하면 바로 사용할 수 있는 명령어를 알려드릴게요.",
     exampleCards: CAPABILITY_EXAMPLE_CARDS,
   },
 ];
@@ -546,9 +546,7 @@ export function summarizeIntent(intent: ChatIntent) {
 
   if (intent.type === "PLAY_RELATED_VIDEO") {
     const actionText =
-      intent.playbackMode === "close-modal"
-        ? "확대 닫기"
-        : "확대 재생";
+      intent.playbackMode === "close-modal" ? "확대 닫기" : "확대 재생";
     return intent.videoNumber
       ? `${intent.videoNumber}번 영상 ${actionText}`
       : `추천 영상 ${actionText}`;

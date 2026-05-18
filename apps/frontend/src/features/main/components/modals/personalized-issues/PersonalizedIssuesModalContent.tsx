@@ -85,6 +85,8 @@ export default function PersonalizedIssuesModalContent({
 }: PersonalizedIssuesModalContentProps) {
   const isLoggedIn = useAuthStore((state) => state.isLoggedIn);
   const openLoginModal = useUiStore((state) => state.openLoginModal);
+  const openOnboardingModal = useUiStore((state) => state.openOnboardingModal);
+  const closeInfoModal = useUiStore((state) => state.closeInfoModal);
   const personaPreferenceVersion = useUiStore(
     (state) => state.personaPreferenceVersion,
   );
@@ -138,6 +140,11 @@ export default function PersonalizedIssuesModalContent({
     }
   };
 
+  const handleOpenOnboardingSettings = () => {
+    closeInfoModal();
+    openOnboardingModal();
+  };
+
   if (!isLoggedIn) {
     return (
       <section className="space-y-4">
@@ -184,11 +191,20 @@ export default function PersonalizedIssuesModalContent({
               생성 기준일: {issueGeneratedDate ?? "-"}
             </p>
           </div>
-          <div className="text-right">
-            <p className="text-xs text-white/60">추천 이슈</p>
-            <p className="text-lg font-semibold text-white">
-              {issues.length}건
-            </p>
+          <div className="flex flex-wrap items-center justify-end gap-3 text-right">
+            <button
+              type="button"
+              onClick={handleOpenOnboardingSettings}
+              className="rounded-full border border-white/10 bg-white/[0.035] px-3 py-1.5 text-xs font-semibold text-white/56 transition-colors hover:border-primary/28 hover:bg-primary/[0.08] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35"
+            >
+              나와 맞지 않다고 느끼나요?
+            </button>
+            <div>
+              <p className="text-xs text-white/60">추천 이슈</p>
+              <p className="text-lg font-semibold text-white">
+                {issues.length}건
+              </p>
+            </div>
           </div>
         </div>
       </div>

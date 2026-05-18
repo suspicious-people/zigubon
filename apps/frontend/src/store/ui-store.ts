@@ -160,6 +160,8 @@ const initialMapViewContext: MapViewContext = {
 
 export const VOICE_WAKE_STANDBY_STORAGE_KEY =
   "earth:voice-wake-standby-enabled:v1";
+export const CHATBOT_SPEECH_ANSWER_STORAGE_KEY =
+  "earth:chatbot-speech-answer-enabled:v1";
 export const CHATBOT_SPEECH_VOICE_STORAGE_KEY = "earth:chatbot-speech-voice:v1";
 export const CHATBOT_SPEECH_VOLUME_STORAGE_KEY =
   "earth:chatbot-speech-volume:v1";
@@ -179,6 +181,27 @@ function writeVoiceWakeStandbyPreference(enabled: boolean) {
 
   window.localStorage.setItem(
     VOICE_WAKE_STANDBY_STORAGE_KEY,
+    enabled ? "true" : "false",
+  );
+}
+
+function readSpeechAnswerPreference() {
+  if (typeof window === "undefined") {
+    return false;
+  }
+
+  return (
+    window.localStorage.getItem(CHATBOT_SPEECH_ANSWER_STORAGE_KEY) === "true"
+  );
+}
+
+function writeSpeechAnswerPreference(enabled: boolean) {
+  if (typeof window === "undefined") {
+    return;
+  }
+
+  window.localStorage.setItem(
+    CHATBOT_SPEECH_ANSWER_STORAGE_KEY,
     enabled ? "true" : "false",
   );
 }
@@ -277,7 +300,7 @@ export const useUiStore = create<UiState>((set) => ({
   activeModal: "none",
   infoModal: initialInfoModal,
   voiceModeEnabled: false,
-  speechAnswerEnabled: false,
+  speechAnswerEnabled: readSpeechAnswerPreference(),
   chatbotSpeechVoice: readChatbotSpeechVoicePreference(),
   chatbotSpeechVolume: readChatbotSpeechVolumePreference(),
   speechAnswerPreviewRequestId: 0,
@@ -302,7 +325,10 @@ export const useUiStore = create<UiState>((set) => ({
     writeVoiceWakeStandbyPreference(enabled);
     set({ voiceModeEnabled: enabled });
   },
-  setSpeechAnswerEnabled: (enabled) => set({ speechAnswerEnabled: enabled }),
+  setSpeechAnswerEnabled: (enabled) => {
+    writeSpeechAnswerPreference(enabled);
+    set({ speechAnswerEnabled: enabled });
+  },
   setChatbotSpeechVoice: (voice) => {
     writeChatbotSpeechVoicePreference(voice);
     set({ chatbotSpeechVoice: voice });

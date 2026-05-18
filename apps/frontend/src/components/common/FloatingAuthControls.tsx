@@ -4,25 +4,17 @@ import { useEffect, useState, type ReactNode } from "react";
 import {
   Bell,
   ChevronRight,
-  CloudSun,
-  Compass,
-  Globe2,
   LogIn,
   LogOut,
-  Menu,
-  MessageCircleMore,
   Mic,
-  Newspaper,
   Play,
-  Settings,
   SlidersHorizontal,
-  Sparkles,
   Square,
   User,
-  UserRoundCog,
   Volume2,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { PlanetNavOrb3D } from "@/components/common/PlanetNavOrb3D";
 import { Switch } from "@/components/ui/form/switch";
 import {
   Dialog,
@@ -48,7 +40,12 @@ import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth-store";
 import { isSignupModalActive, useUiStore } from "@/store/ui-store";
 
-type MenuGroupKey = "summary" | "account" | "profile" | "voice" | "settings";
+type MenuGroupKey =
+  | "world-top-issues"
+  | "personalized-issues"
+  | "profile-settings"
+  | "other-settings";
+type PlanetKey = "mars" | "venus" | "saturn" | "jupiter";
 type SettingStatus =
   | "idle"
   | "requesting"
@@ -60,8 +57,9 @@ type MenuGroup = {
   key: MenuGroupKey;
   label: string;
   description: string;
-  icon: LucideIcon;
-  accentClassName: string;
+  planet: PlanetKey;
+  textureSrc: string;
+  ringImageSrc?: string;
 };
 
 type DetailPanelProps = {
@@ -89,46 +87,45 @@ type DetailToggleProps = {
 
 const MENU_GROUPS: MenuGroup[] = [
   {
-    key: "summary",
-    label: "요약",
-    description: "정보 브리핑",
-    icon: Sparkles,
-    accentClassName:
-      "border-cyan-200/35 bg-cyan-300/14 text-cyan-100 shadow-[0_0_30px_rgba(103,232,249,0.16)]",
+    key: "world-top-issues",
+    label: "세계 TOP 10 이슈",
+    description: "전 세계 주요 이슈",
+    planet: "mars",
+    textureSrc: "/textures/8k_mars.jpg",
   },
   {
-    key: "account",
-    label: "계정",
-    description: "로그인과 개인화",
-    icon: User,
-    accentClassName:
-      "border-violet-200/35 bg-violet-300/14 text-violet-100 shadow-[0_0_30px_rgba(196,181,253,0.16)]",
+    key: "personalized-issues",
+    label: "내 맞춤 이슈",
+    description: "관심사 기반 추천",
+    planet: "venus",
+    textureSrc: "/textures/8k_venus_surface.jpg",
   },
   {
-    key: "profile",
-    label: "프로필",
+    key: "profile-settings",
+    label: "프로필 설정",
     description: "페르소나 관리",
-    icon: UserRoundCog,
-    accentClassName:
-      "border-sky-200/35 bg-sky-300/14 text-sky-100 shadow-[0_0_30px_rgba(125,211,252,0.16)]",
+    planet: "saturn",
+    textureSrc: "/textures/8k_saturn.jpg",
+    ringImageSrc: "/textures/8k_saturn_ring_alpha.png",
   },
   {
-    key: "voice",
-    label: "도우미",
-    description: "말하기와 답변",
-    icon: Mic,
-    accentClassName:
-      "border-emerald-200/35 bg-emerald-300/14 text-emerald-100 shadow-[0_0_30px_rgba(110,231,183,0.16)]",
-  },
-  {
-    key: "settings",
-    label: "설정",
-    description: "권한과 알림",
-    icon: Settings,
-    accentClassName:
-      "border-amber-200/35 bg-amber-300/14 text-amber-100 shadow-[0_0_30px_rgba(252,211,77,0.16)]",
+    key: "other-settings",
+    label: "기타 설정",
+    description: "권한과 사운드",
+    planet: "jupiter",
+    textureSrc: "/textures/8k_jupiter.jpg",
   },
 ];
+
+const MENU_ARC_POINTS = [
+  { x: "0.85rem", y: "-10.2rem" },
+  { x: "3.15rem", y: "-3.45rem" },
+  { x: "3.15rem", y: "3.45rem" },
+  { x: "0.85rem", y: "10.2rem" },
+];
+
+const HINT_ARC_PATH = "M 3 8 C 54 36 54 140 3 168";
+const HINT_DOT_BEGIN_TIMES = ["0s", "-3s", "-6s"];
 
 const SETTING_STATUS_LABELS: Record<SettingStatus, string> = {
   idle: "",
@@ -143,18 +140,16 @@ function statusLabel(status: SettingStatus) {
 }
 
 function DetailPanel({ children, group }: DetailPanelProps) {
-  const Icon = group.icon;
-
   return (
-    <div className="absolute left-[5.65rem] top-1/2 w-[min(17.5rem,calc(100vw-6.5rem))] -translate-y-1/2 rounded-2xl border border-white/14 bg-[#071221]/88 p-3 text-white shadow-[0_24px_70px_rgba(2,8,23,0.46)] ring-1 ring-white/5 backdrop-blur-2xl">
-      <div className="mb-3 flex items-center gap-3 px-1">
-        <span
-          className={cn(
-            "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border",
-            group.accentClassName,
-          )}
-        >
-          <Icon className="h-4.5 w-4.5" />
+    <div className="absolute left-[5.9rem] top-1/2 w-[min(18rem,calc(100vw-6.75rem))] -translate-y-1/2 rounded-2xl border border-primary/18 bg-card/90 p-3 text-white shadow-[0_24px_70px_rgba(2,8,23,0.46)] ring-1 ring-white/5 backdrop-blur-2xl">
+      <div className="mb-3 flex items-center gap-2.5 px-1">
+        <span className="relative h-6 w-6 shrink-0">
+          <PlanetNavOrb3D
+            active
+            planet={group.planet}
+            ringTextureSrc={group.ringImageSrc}
+            textureSrc={group.textureSrc}
+          />
         </span>
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-white">
@@ -163,8 +158,25 @@ function DetailPanel({ children, group }: DetailPanelProps) {
           <p className="truncate text-xs text-white/50">{group.description}</p>
         </div>
       </div>
-      <div className="space-y-2">{children}</div>
+      <div className="space-y-3">{children}</div>
     </div>
+  );
+}
+
+function DetailSection({
+  children,
+  title,
+}: {
+  children: ReactNode;
+  title: string;
+}) {
+  return (
+    <section className="space-y-2">
+      <h3 className="px-1 text-[0.6875rem] font-bold uppercase tracking-[0.12em] text-primary/70">
+        {title}
+      </h3>
+      <div className="space-y-2">{children}</div>
+    </section>
   );
 }
 
@@ -241,7 +253,7 @@ function DetailToggle({
         className={cn(
           "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border",
           checked
-            ? "border-emerald-200/25 bg-emerald-300/14 text-emerald-100"
+            ? "border-primary/30 bg-primary/14 text-primary"
             : "border-white/12 bg-white/8 text-white/74",
         )}
       >
@@ -285,8 +297,9 @@ export default function FloatingAuthControls() {
   const startSignup = useAuthStore((state) => state.startSignup);
   const logout = useAuthStore((state) => state.logout);
   const activeModal = useUiStore((state) => state.activeModal);
-  const voiceModeEnabled = useUiStore((state) => state.voiceModeEnabled);
-  const setVoiceModeEnabled = useUiStore((state) => state.setVoiceModeEnabled);
+  const infoModal = useUiStore((state) => state.infoModal);
+  const onboardingModalOpen = useUiStore((state) => state.onboardingModalOpen);
+  const onboardingModalView = useUiStore((state) => state.onboardingModalView);
   const speechAnswerEnabled = useUiStore((state) => state.speechAnswerEnabled);
   const chatbotSpeechVoice = useUiStore((state) => state.chatbotSpeechVoice);
   const chatbotSpeechVolume = useUiStore((state) => state.chatbotSpeechVolume);
@@ -302,13 +315,10 @@ export default function FloatingAuthControls() {
   const requestSpeechAnswerPreview = useUiStore(
     (state) => state.requestSpeechAnswerPreview,
   );
-  const chatbotPanelOpen = useUiStore((state) => state.chatbotPanelOpen);
-  const toggleChatbotPanel = useUiStore((state) => state.toggleChatbotPanel);
   const openInfoModal = useUiStore((state) => state.openInfoModal);
   const openLoginModal = useUiStore((state) => state.openLoginModal);
   const openMyPageModal = useUiStore((state) => state.openMyPageModal);
   const openSignupStepModal = useUiStore((state) => state.openSignupStepModal);
-  const openOnboardingModal = useUiStore((state) => state.openOnboardingModal);
   const closeModal = useUiStore((state) => state.closeModal);
 
   const isLoginModalOpen = activeModal === "login";
@@ -320,6 +330,23 @@ export default function FloatingAuthControls() {
     voiceOptions.find((voice) => voice.id === chatbotSpeechVoice) ??
     voiceOptions[0] ??
     null;
+
+  const currentActiveMenuKey: MenuGroupKey | null = (() => {
+    if (activeGroup) return activeGroup;
+    if (infoModal.open && infoModal.type === "world_top_issues") {
+      return "world-top-issues";
+    }
+    if (infoModal.open && infoModal.type === "personalized_issues") {
+      return "personalized-issues";
+    }
+    if (onboardingModalOpen && onboardingModalView === "profiles") {
+      return "profile-settings";
+    }
+    if (activeModal === "mypage") {
+      return "profile-settings";
+    }
+    return null;
+  })();
 
   useEffect(() => {
     let cancelled = false;
@@ -460,7 +487,7 @@ export default function FloatingAuthControls() {
 
   const handleProfile = () => {
     if (isLoggedIn) {
-      openOnboardingModal("profiles");
+      openMyPageModal();
       return;
     }
 
@@ -504,49 +531,75 @@ export default function FloatingAuthControls() {
     setNotificationStatus(permission === "granted" ? "granted" : "denied");
   };
 
+  const handleMenuItemClick = (group: MenuGroup) => {
+    if (group.key === "world-top-issues") {
+      setActiveGroup(null);
+      openInfoModal("world_top_issues");
+      return;
+    }
+
+    if (group.key === "personalized-issues") {
+      setActiveGroup(null);
+      openInfoModal("personalized_issues");
+      return;
+    }
+
+    if (group.key === "profile-settings") {
+      setActiveGroup(null);
+      handleProfile();
+      return;
+    }
+
+    setActiveGroup((current) =>
+      current === "other-settings" ? null : "other-settings",
+    );
+  };
+
   const renderDetailPanel = () => {
-    if (!activeGroupMeta) {
+    if (!activeGroupMeta || activeGroup !== "other-settings") {
       return null;
     }
 
-    if (activeGroup === "summary") {
-      return (
-        <DetailPanel group={activeGroupMeta}>
+    return (
+      <DetailPanel group={activeGroupMeta}>
+        <DetailSection title="알림">
           <DetailAction
-            accent="primary"
-            icon={CloudSun}
-            label="날씨"
-            description="지역별 오늘 날씨"
-            onClick={runDetailAction(() => openInfoModal("weather"))}
+            icon={Bell}
+            label="알림 설정"
+            description="브라우저 알림 권한"
+            status={statusLabel(notificationStatus)}
+            onClick={handleNotificationSettings}
           />
-          <DetailAction
-            accent="primary"
-            icon={Globe2}
-            label="세계 Top 이슈"
-            description="글로벌 주요 이슈"
-            onClick={runDetailAction(() => openInfoModal("world_top_issues"))}
-          />
-          <DetailAction
-            accent="primary"
-            icon={Newspaper}
-            label="사용자 맞춤/요약"
-            description="관심사 기반 이슈"
-            onClick={runDetailAction(() =>
-              openInfoModal("personalized_issues"),
-            )}
-          />
-        </DetailPanel>
-      );
-    }
+        </DetailSection>
 
-    if (activeGroup === "account") {
-      return (
-        <DetailPanel group={activeGroupMeta}>
+        <DetailSection title="음성 및 사운드">
+          <DetailAction
+            icon={Mic}
+            label="마이크 설정"
+            description="브라우저 권한 확인"
+            status={statusLabel(microphoneStatus)}
+            onClick={handleMicrophoneSettings}
+          />
+          <DetailAction
+            icon={SlidersHorizontal}
+            label="사운드 설정"
+            description="보이스와 음량"
+            onClick={runDetailAction(() => setIsVoiceSettingsOpen(true))}
+          />
+        </DetailSection>
+
+        <DetailSection title="계정">
+          <DetailAction
+            icon={User}
+            label="계정 연동 현황"
+            description={isLoggedIn ? "소셜 계정 관리" : "로그인 필요"}
+            onClick={runDetailAction(handleMyPage)}
+          />
           {isLoggedIn ? (
             <DetailAction
               icon={LogOut}
               label="로그아웃"
-              description="현재 로그인됨"
+              description="현재 계정 종료"
               onClick={runDetailAction(handleLogout)}
             />
           ) : (
@@ -557,86 +610,25 @@ export default function FloatingAuthControls() {
               onClick={runDetailAction(openLoginModal)}
             />
           )}
-          <DetailAction
-            icon={User}
-            label="마이페이지"
-            description={isLoggedIn ? "개인화 상태" : "로그인 필요"}
-            onClick={runDetailAction(handleMyPage)}
-          />
-          <DetailAction
-            icon={Compass}
-            label="온보딩"
-            description="관심사 설정"
-            onClick={runDetailAction(openOnboardingModal)}
-          />
-        </DetailPanel>
-      );
-    }
+        </DetailSection>
 
-    if (activeGroup === "profile") {
-      return (
-        <DetailPanel group={activeGroupMeta}>
-          <DetailAction
-            icon={UserRoundCog}
-            label="프로필 관리"
-            description={isLoggedIn ? "개인/기업 페르소나" : "로그인 필요"}
-            onClick={runDetailAction(handleProfile)}
-          />
-        </DetailPanel>
-      );
-    }
-
-    if (activeGroup === "voice") {
-      return (
-        <DetailPanel group={activeGroupMeta}>
-          <DetailAction
-            icon={MessageCircleMore}
-            label={chatbotPanelOpen ? "도우미 닫기" : "도우미 열기"}
-            description="대화 패널"
-            onClick={runDetailAction(toggleChatbotPanel)}
-          />
+        <DetailSection title="보니">
           <DetailToggle
-            id="hover-voice-mode-toggle"
-            icon={Mic}
-            label="호출어 대기"
-            description="하이보니로 시작"
-            checked={voiceModeEnabled}
-            onCheckedChange={setVoiceModeEnabled}
-          />
-          <DetailToggle
-            id="hover-speech-answer-toggle"
+            id="floating-speech-answer-toggle"
             icon={Volume2}
             label="음성답변"
-            description="답변 읽기"
+            description="보니 답변 읽기"
             checked={speechAnswerEnabled}
             onCheckedChange={handleSpeechAnswerToggle}
           />
-        </DetailPanel>
-      );
-    }
-
-    return (
-      <DetailPanel group={activeGroupMeta}>
-        <DetailAction
-          icon={Volume2}
-          label="음성 설정"
-          description="보이스와 음량"
-          onClick={runDetailAction(() => setIsVoiceSettingsOpen(true))}
-        />
-        <DetailAction
-          icon={SlidersHorizontal}
-          label="마이크 설정"
-          description="브라우저 권한 확인"
-          status={statusLabel(microphoneStatus)}
-          onClick={handleMicrophoneSettings}
-        />
-        <DetailAction
-          icon={Bell}
-          label="알림설정"
-          description="브라우저 알림 권한"
-          status={statusLabel(notificationStatus)}
-          onClick={handleNotificationSettings}
-        />
+          <DetailAction
+            accent="primary"
+            icon={Volume2}
+            label="보니 목소리 고르기"
+            description="목소리와 음량 조정"
+            onClick={runDetailAction(() => setIsVoiceSettingsOpen(true))}
+          />
+        </DetailSection>
       </DetailPanel>
     );
   };
@@ -644,13 +636,13 @@ export default function FloatingAuthControls() {
   return (
     <>
       <aside
-        className="pointer-events-none fixed inset-y-0 left-0 z-[45] w-[min(25rem,100vw)] text-white"
-        aria-label="왼쪽 호버 메뉴"
+        className="pointer-events-none fixed inset-y-0 left-0 z-[45] w-[min(20rem,100vw)] text-white"
+        aria-label="왼쪽 행성 네비게이션"
       >
         <div
           className={cn(
-            "pointer-events-auto absolute left-0 top-1/2 h-[min(35rem,calc(100vh-2rem))] -translate-y-1/2 transition-[width] duration-200 ease-out",
-            isMenuVisible ? "w-[min(24.5rem,100vw)]" : "w-10 sm:w-11",
+            "pointer-events-auto absolute left-0 top-1/2 h-[min(32rem,calc(100vh-2rem))] -translate-y-1/2 transition-[width] duration-300 ease-out",
+            isMenuVisible ? "w-[min(19rem,100vw)]" : "w-[3.35rem]",
           )}
           onMouseEnter={() => setIsMenuVisible(true)}
           onMouseLeave={closeFloatingMenu}
@@ -668,79 +660,122 @@ export default function FloatingAuthControls() {
           <div
             aria-hidden="true"
             className={cn(
-              "pointer-events-none absolute left-0 top-1/2 h-[min(36rem,calc(100vh-3rem))] w-28 -translate-y-1/2 bg-gradient-to-r from-cyan-200/24 via-emerald-200/10 to-transparent opacity-0 blur-2xl transition-opacity duration-300",
-              isMenuVisible && "opacity-100",
+              "pointer-events-none absolute left-0 top-1/2 h-48 w-12 -translate-y-1/2 bg-gradient-to-r from-primary/10 via-primary/4 to-transparent opacity-35 blur-2xl transition-opacity duration-500",
+              isMenuVisible && "opacity-0",
             )}
           />
           <div
             aria-hidden="true"
             className={cn(
-              "pointer-events-none absolute left-2.5 top-1/2 flex -translate-y-1/2 items-center gap-1.5 transition-all duration-300 sm:left-3",
-              isMenuVisible
-                ? "-translate-x-3 opacity-0 blur-sm"
-                : "translate-x-0 opacity-[0.55] blur-0",
+              "planet-nav-hint pointer-events-none absolute left-0 top-1/2 -translate-y-1/2 transition-[opacity,transform,filter] duration-500",
+              isMenuVisible && "planet-nav-hint--hidden",
             )}
           >
-            <span
-              className={cn(
-                "h-[21rem] w-1 rounded-full bg-cyan-100/62 shadow-[0_0_22px_rgba(125,211,252,0.34)] transition-all duration-300",
-                isMenuVisible ? "scale-y-90" : "scale-y-100",
-              )}
-            />
-            <span
-              className={cn(
-                "flex h-8 w-8 items-center justify-center rounded-full border border-cyan-100/18 bg-[#071221]/48 text-cyan-50/46 shadow-[0_12px_30px_rgba(2,8,23,0.22)] backdrop-blur-xl transition-all duration-300",
-                isMenuVisible &&
-                  "translate-x-0.5 border-cyan-100/0 bg-[#0a1b31]/0 text-cyan-50/0 shadow-none",
-              )}
+            <svg
+              className="h-full w-full overflow-visible"
+              viewBox="0 0 64 176"
+              focusable="false"
             >
-              <Menu className="h-4 w-4" />
-            </span>
+              <path className="planet-nav-hint-path" d={HINT_ARC_PATH} />
+              <g className="planet-nav-hint-motion">
+                {HINT_DOT_BEGIN_TIMES.map((beginTime, index) => (
+                  <circle key={index} className="planet-nav-hint-dot" r="3.1">
+                    <animateMotion
+                      dur="9s"
+                      begin={beginTime}
+                      repeatCount="indefinite"
+                      path={HINT_ARC_PATH}
+                    />
+                  </circle>
+                ))}
+              </g>
+              <g className="planet-nav-hint-static">
+                <circle cx="3" cy="8" r="3.1" />
+                <circle cx="47" cy="88" r="3.1" />
+                <circle cx="3" cy="168" r="3.1" />
+              </g>
+            </svg>
           </div>
 
           <nav
-            className={cn(
-              "absolute left-3 top-1/2 flex -translate-y-1/2 flex-col gap-3 transition-all duration-300 ease-out sm:left-4",
-              isMenuVisible
-                ? "pointer-events-auto translate-x-0 opacity-100 blur-0"
-                : "pointer-events-none -translate-x-8 opacity-0 blur-sm",
-            )}
+            className="absolute inset-y-0 left-0 w-[18rem]"
             aria-label="대표 메뉴"
           >
             {MENU_GROUPS.map((group, index) => {
-              const Icon = group.icon;
-              const isActive = activeGroup === group.key;
+              const isActive = currentActiveMenuKey === group.key;
+              const arcPoint = MENU_ARC_POINTS[index];
 
               return (
                 <button
                   key={group.key}
                   type="button"
-                  onClick={() =>
-                    setActiveGroup((current) =>
-                      current === group.key ? null : group.key,
-                    )
-                  }
+                  onClick={() => handleMenuItemClick(group)}
                   className={cn(
-                    "group flex w-[4.25rem] flex-col items-center gap-1.5 rounded-2xl border bg-[#071221]/76 px-2 py-3 text-center shadow-[0_16px_46px_rgba(2,8,23,0.34)] backdrop-blur-2xl transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#0a1b31]/88 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200/35 sm:w-[4.75rem]",
-                    isActive
-                      ? "border-cyan-100/38 ring-1 ring-cyan-100/18"
-                      : "border-white/13",
+                    "group absolute flex h-[5.1rem] w-[16.25rem] -translate-y-1/2 items-center gap-2.5 border border-transparent bg-transparent px-0 py-0 text-left transition-[left,opacity,transform,filter] duration-500 ease-out focus-visible:outline-none",
+                    isMenuVisible
+                      ? "pointer-events-auto opacity-100 hover:brightness-110"
+                      : "pointer-events-none opacity-0",
+                    isActive && isMenuVisible && "text-white",
                   )}
                   style={{
+                    left: isMenuVisible ? arcPoint?.x : "-0.7rem",
+                    top: `calc(50% + ${arcPoint?.y ?? "0rem"})`,
                     transitionDelay: isMenuVisible ? `${index * 35}ms` : "0ms",
                   }}
-                  aria-expanded={isActive}
+                  aria-current={isActive ? "page" : undefined}
+                  aria-label={group.label}
+                  aria-expanded={
+                    group.key === "other-settings"
+                      ? activeGroup === "other-settings"
+                      : undefined
+                  }
                 >
                   <span
+                    aria-hidden="true"
                     className={cn(
-                      "flex h-10 w-10 items-center justify-center rounded-xl border transition-transform duration-200 group-hover:scale-105",
-                      group.accentClassName,
+                      "relative flex h-[2.4rem] w-[2.4rem] shrink-0 items-center justify-center rounded-full transition-[box-shadow,transform] duration-500 ease-out group-focus-visible:ring-2 group-focus-visible:ring-primary/35",
+                      isMenuVisible && isActive
+                        ? "scale-[1.08]"
+                        : isMenuVisible
+                          ? "scale-100 group-hover:scale-[1.04]"
+                          : "scale-95",
                     )}
                   >
-                    <Icon className="h-4.5 w-4.5" />
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "pointer-events-none absolute inset-[-0.7rem] rounded-full bg-[radial-gradient(circle,rgba(224,242,254,0.36),rgba(56,189,248,0.22)_38%,transparent_70%)] opacity-80 blur-lg transition-opacity duration-500",
+                        isActive
+                          ? "opacity-100"
+                          : "opacity-75 group-hover:opacity-95",
+                      )}
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-[-0.35rem] rounded-full border border-cyan-100/18 opacity-55 shadow-[0_0_22px_rgba(186,230,253,0.28)] transition-opacity duration-500 group-hover:opacity-80"
+                    />
+                    <PlanetNavOrb3D
+                      active={isActive}
+                      planet={group.planet}
+                      ringTextureSrc={group.ringImageSrc}
+                      textureSrc={group.textureSrc}
+                      visible={isMenuVisible}
+                    />
                   </span>
-                  <span className="text-xs font-semibold text-white/88">
-                    {group.label}
+                  <span
+                    className={cn(
+                      "planet-nav-floating-label min-w-0 px-1 py-1 transition-[opacity,transform,filter] duration-300 ease-out",
+                      isMenuVisible
+                        ? "translate-x-0 opacity-100 group-hover:translate-x-1"
+                        : "pointer-events-none -translate-x-3 opacity-0 shadow-none",
+                    )}
+                  >
+                    <span className="block truncate text-sm font-bold text-white/92">
+                      {group.label}
+                    </span>
+                    <span className="mt-1 block truncate text-xs text-white/48">
+                      {group.description}
+                    </span>
                   </span>
                 </button>
               );

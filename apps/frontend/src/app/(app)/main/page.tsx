@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import BoniModeToggles from "@/components/common/BoniModeToggles";
 import FloatingAuthControls from "@/components/common/FloatingAuthControls";
 import { InfoModalHost } from "@/features/main/components/modals/InfoModalHost";
 import { MainChatbotPanel } from "@/features/main/components/MainChatbotPanel";
@@ -50,6 +51,7 @@ export default function MainPage() {
           isBlockingModalOpen && "pointer-events-none opacity-0",
         )}
       >
+        <BoniModeToggles />
         <FloatingAuthControls />
         <MainChatbotPanel />
         <InfoModalHost />

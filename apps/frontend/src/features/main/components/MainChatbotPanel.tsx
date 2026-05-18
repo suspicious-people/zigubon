@@ -1,13 +1,8 @@
 "use client";
 
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type PointerEvent,
-} from "react";
-import { Globe2, Minus, Sparkles, Trash2, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { Minus, Sparkles, Trash2 } from "lucide-react";
+import { MoonButtonOrb3D } from "@/components/common/MoonButtonOrb3D";
 import { parseChatIntentWithAi } from "@/features/main/components/chatbot/ai/chatbot.ai.api";
 import {
   isIssueOverrideNeeded,
@@ -78,7 +73,7 @@ const CHATBOT_SESSION_SCHEMA_VERSION = 2;
 const CHATBOT_SESSION_STORAGE_KEY = `earth:main-chatbot-session:v${CHATBOT_SESSION_SCHEMA_VERSION}`;
 const CHATBOT_SESSION_MAX_AGE_MS = 30 * 60 * 1000;
 const CHATBOT_SESSION_MESSAGE_LIMIT = 50;
-const MINIMIZED_CHATBOT_SIZE = 64;
+const MINIMIZED_CHATBOT_SIZE = 32;
 const CHATBOT_PANEL_WIDTH = 384;
 const COUNTRY_PERSPECTIVE_TYPING_TEXT =
   "국가별 반응을 외부 기사로 검색하고 분석 중입니다. 20초 이상 걸릴 수 있어요.";
@@ -115,7 +110,7 @@ type StoredChatbotSession = {
   chatbotPanelOpen: boolean;
 };
 
-type MinimizedChatbotDragState = {
+type ChatbotPanelDragState = {
   pointerId: number;
   startX: number;
   startY: number;
@@ -124,7 +119,9 @@ type MinimizedChatbotDragState = {
   hasMoved: boolean;
 };
 
-type ChatbotPanelDragState = MinimizedChatbotDragState;
+type MoonButtonDragState = ChatbotPanelDragState & {
+  wasOpen: boolean;
+};
 
 function createChatbotTraceId() {
   return `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -149,6 +146,13 @@ function delay(ms: number) {
   return new Promise<void>((resolve) => {
     window.setTimeout(resolve, ms);
   });
+}
+
+function getInitialMoonButtonPosition() {
+  return {
+    x: 96,
+    y: 96,
+  };
 }
 
 function sanitizeStoredMessages(messages: ChatMessage[]) {
@@ -389,28 +393,28 @@ export function MainChatbotPanel() {
       requestId: 0,
     });
   const [chatbotSessionReady, setChatbotSessionReady] = useState(false);
-  const [isMinimized, setIsMinimized] = useState(false);
+  const [, setIsMinimized] = useState(false);
   const [panelPosition, setPanelPosition] = useState({
     x: 91,
     y: 24,
   });
   const [panelHeight, setPanelHeight] = useState<number | null>(null);
-  const [minimizedPosition, setMinimizedPosition] = useState({
-    x: 96,
-    y: 96,
-  });
+  const [minimizedPosition, setMinimizedPosition] = useState(
+    getInitialMoonButtonPosition,
+  );
   const panelRef = useRef<HTMLElement | null>(null);
   const messageListRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const moonOpenOriginRef = useRef(getInitialMoonButtonPosition());
   const panelDragStateRef = useRef<ChatbotPanelDragState | null>(null);
-  const minimizedDragStateRef = useRef<MinimizedChatbotDragState | null>(null);
+  const moonButtonDragStateRef = useRef<MoonButtonDragState | null>(null);
+  const suppressNextMoonClickRef = useRef(false);
   const pendingBotMessageIdRef = useRef<string | null>(null);
   const submitChatRequestRef = useRef<
     (request: ChatbotRequest) => Promise<void>
   >(async () => {});
   const {
     forceSpeak: forceSpeakChatbotReply,
-    isSupported: isSpeechSupported,
     speak: speakChatbotReply,
     stop: stopChatbotSpeech,
   } = useChatbotSpeech(speechAnswerEnabled, {
@@ -593,12 +597,13 @@ export function MainChatbotPanel() {
   };
 
   const closeChatbotPanelFromIntent = () => {
+    setMinimizedPosition(moonOpenOriginRef.current);
     setIsMinimized(false);
     setChatbotPanelOpen(false);
   };
 
   const minimizeChatbotPanelFromIntent = () => {
-    setMinimizedPosition(getMinimizedPositionFromPanel());
+    setMinimizedPosition(moonOpenOriginRef.current);
     setIsMinimized(true);
     setChatbotPanelOpen(false);
   };
@@ -1078,7 +1083,10 @@ export function MainChatbotPanel() {
       }
 
       if (pendingConfirmation) {
-        const pendingInterruptIntent = detectIntent(trimmedInput, chatbotContext);
+        const pendingInterruptIntent = detectIntent(
+          trimmedInput,
+          chatbotContext,
+        );
         if (pendingInterruptIntent.type === "CLOSE_MODAL") {
           setPendingConfirmation(null);
           await appendIntentResult(
@@ -1321,6 +1329,7 @@ export function MainChatbotPanel() {
   };
 
   const handleClosePanel = () => {
+    setMinimizedPosition(moonOpenOriginRef.current);
     setIsMinimized(false);
     setChatbotPanelOpen(false);
   };
@@ -1380,22 +1389,150 @@ export function MainChatbotPanel() {
     };
   }
 
-  function getMinimizedPositionFromPanel() {
-    return clampMinimizedPosition(panelPosition.x + 16, panelPosition.y + 16);
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+
+    const margin = 24;
+    setMinimizedPosition(
+      clampMinimizedPosition(
+        window.innerWidth / 2 - MINIMIZED_CHATBOT_SIZE / 2,
+        window.innerHeight - MINIMIZED_CHATBOT_SIZE - margin,
+      ),
+    );
+  }, []);
+
+  function getMoonButtonPosition() {
+    if (!isOpen) {
+      return minimizedPosition;
+    }
+
+    return {
+      x: Math.max(12, panelPosition.x - MINIMIZED_CHATBOT_SIZE - 12),
+      y: Math.max(12, panelPosition.y + 8),
+    };
   }
 
   const handleMinimizePanel = () => {
-    setMinimizedPosition(getMinimizedPositionFromPanel());
+    setMinimizedPosition(moonOpenOriginRef.current);
     setIsMinimized(true);
     setChatbotPanelOpen(false);
   };
 
   const handleRestorePanel = () => {
+    moonOpenOriginRef.current = minimizedPosition;
     setPanelPosition(
       clampPanelPosition(minimizedPosition.x, minimizedPosition.y),
     );
     setIsMinimized(false);
     setChatbotPanelOpen(true);
+  };
+
+  const handleMoonButtonClick = () => {
+    if (suppressNextMoonClickRef.current) {
+      suppressNextMoonClickRef.current = false;
+      return;
+    }
+
+    if (isOpen) {
+      handleClosePanel();
+      return;
+    }
+
+    handleRestorePanel();
+  };
+
+  const handleMoonButtonPointerDown = (
+    event: PointerEvent<HTMLButtonElement>,
+  ) => {
+    if (event.button !== 0) {
+      return;
+    }
+
+    const currentPosition = getMoonButtonPosition();
+
+    event.currentTarget.setPointerCapture(event.pointerId);
+    moonButtonDragStateRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: currentPosition.x,
+      originY: currentPosition.y,
+      hasMoved: false,
+      wasOpen: isOpen,
+    };
+  };
+
+  const handleMoonButtonPointerMove = (
+    event: PointerEvent<HTMLButtonElement>,
+  ) => {
+    const dragState = moonButtonDragStateRef.current;
+
+    if (!dragState || dragState.pointerId !== event.pointerId) {
+      return;
+    }
+
+    const deltaX = event.clientX - dragState.startX;
+    const deltaY = event.clientY - dragState.startY;
+
+    if (Math.abs(deltaX) > 3 || Math.abs(deltaY) > 3) {
+      dragState.hasMoved = true;
+    }
+
+    if (!dragState.hasMoved) {
+      return;
+    }
+
+    const nextMoonPosition = clampMinimizedPosition(
+      dragState.originX + deltaX,
+      dragState.originY + deltaY,
+    );
+
+    if (!dragState.wasOpen) {
+      setMinimizedPosition(nextMoonPosition);
+      return;
+    }
+
+    setPanelPosition(
+      clampPanelPosition(
+        nextMoonPosition.x + MINIMIZED_CHATBOT_SIZE + 12,
+        nextMoonPosition.y - 8,
+      ),
+    );
+  };
+
+  const handleMoonButtonPointerUp = (
+    event: PointerEvent<HTMLButtonElement>,
+  ) => {
+    const dragState = moonButtonDragStateRef.current;
+
+    if (!dragState || dragState.pointerId !== event.pointerId) {
+      return;
+    }
+
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+
+    if (dragState.hasMoved) {
+      suppressNextMoonClickRef.current = true;
+      window.setTimeout(() => {
+        suppressNextMoonClickRef.current = false;
+      }, 0);
+    }
+
+    moonButtonDragStateRef.current = null;
+  };
+
+  const handleMoonButtonPointerCancel = (
+    event: PointerEvent<HTMLButtonElement>,
+  ) => {
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+
+    moonButtonDragStateRef.current = null;
   };
 
   const handlePanelHeaderPointerDown = (
@@ -1469,68 +1606,6 @@ export function MainChatbotPanel() {
     panelDragStateRef.current = null;
   };
 
-  const handleMinimizedPointerDown = (
-    event: PointerEvent<HTMLButtonElement>,
-  ) => {
-    event.currentTarget.setPointerCapture(event.pointerId);
-    minimizedDragStateRef.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      originX: minimizedPosition.x,
-      originY: minimizedPosition.y,
-      hasMoved: false,
-    };
-  };
-
-  const handleMinimizedPointerMove = (
-    event: PointerEvent<HTMLButtonElement>,
-  ) => {
-    const dragState = minimizedDragStateRef.current;
-
-    if (!dragState || dragState.pointerId !== event.pointerId) {
-      return;
-    }
-
-    const deltaX = event.clientX - dragState.startX;
-    const deltaY = event.clientY - dragState.startY;
-
-    if (Math.abs(deltaX) > 3 || Math.abs(deltaY) > 3) {
-      dragState.hasMoved = true;
-    }
-
-    setMinimizedPosition(
-      clampMinimizedPosition(
-        dragState.originX + deltaX,
-        dragState.originY + deltaY,
-      ),
-    );
-  };
-
-  const handleMinimizedPointerUp = (event: PointerEvent<HTMLButtonElement>) => {
-    const dragState = minimizedDragStateRef.current;
-
-    if (!dragState || dragState.pointerId !== event.pointerId) {
-      return;
-    }
-
-    event.currentTarget.releasePointerCapture(event.pointerId);
-    minimizedDragStateRef.current = null;
-
-    if (!dragState.hasMoved) {
-      handleRestorePanel();
-    }
-  };
-
-  const handleMinimizedPointerCancel = (
-    event: PointerEvent<HTMLButtonElement>,
-  ) => {
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-    minimizedDragStateRef.current = null;
-  };
-
   const handleActionClick = useChatbotActionHandler({
     closeInfoModal,
     infoModal,
@@ -1548,28 +1623,54 @@ export function MainChatbotPanel() {
     submitChatRequest,
   });
 
+  const moonButtonPosition = getMoonButtonPosition();
+
   return (
     <>
-      {isMinimized && !isOpen ? (
-        <button
-          type="button"
-          aria-label="챗봇 열기"
-          onPointerDown={handleMinimizedPointerDown}
-          onPointerMove={handleMinimizedPointerMove}
-          onPointerUp={handleMinimizedPointerUp}
-          onPointerCancel={handleMinimizedPointerCancel}
-          style={{
-            left: minimizedPosition.x,
-            top: minimizedPosition.y,
-          }}
-          className={cn(
-            "pointer-events-auto fixed z-50 flex h-16 w-16 touch-none items-center justify-center active:cursor-grabbing",
-            chatMinimizedButtonClassName,
-          )}
+      <button
+        type="button"
+        aria-label={isOpen ? "챗봇 닫기" : "챗봇 열기"}
+        onClick={handleMoonButtonClick}
+        onPointerDown={handleMoonButtonPointerDown}
+        onPointerMove={handleMoonButtonPointerMove}
+        onPointerUp={handleMoonButtonPointerUp}
+        onPointerCancel={handleMoonButtonPointerCancel}
+        style={{
+          left: moonButtonPosition.x,
+          top: moonButtonPosition.y,
+        }}
+        className={cn(
+          "group fixed z-50 flex h-8 w-8 touch-none items-center justify-center rounded-full border border-transparent bg-transparent p-0 transition-[opacity,transform,filter] duration-200 active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/45",
+          isOpen
+            ? "pointer-events-none scale-75 opacity-0"
+            : "pointer-events-auto opacity-100 hover:scale-105 hover:brightness-105",
+          chatMinimizedButtonClassName,
+        )}
+      >
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-[-1rem] overflow-hidden rounded-full"
         >
-          <Globe2 className="h-8 w-8" />
-        </button>
-      ) : null}
+          <span className="absolute inset-0 rounded-full bg-[radial-gradient(circle,rgba(255,255,255,0.38),rgba(255,255,255,0.18)_42%,rgba(255,255,255,0.06)_64%,transparent_72%)] opacity-85 transition-opacity duration-300 group-hover:opacity-100" />
+          <span className="absolute inset-[0.35rem] rounded-full bg-white/[0.16] opacity-90 blur-lg transition-opacity duration-300 motion-safe:animate-pulse group-hover:opacity-100" />
+          <span className="absolute inset-[0.8rem] rounded-full bg-white/[0.26] blur-sm transition-opacity duration-300 group-hover:opacity-100" />
+        </span>
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-[-1rem] rounded-full border border-white/24 opacity-90 transition-opacity duration-300 group-hover:opacity-100"
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-[-0.72rem] rounded-full border border-white/12 opacity-55 transition-opacity duration-300 group-hover:opacity-75"
+        />
+        <span className="relative h-full w-full rounded-full">
+          <MoonButtonOrb3D />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-[0.08rem] rounded-full ring-1 ring-white/10"
+          />
+        </span>
+      </button>
 
       <section
         ref={panelRef}
@@ -1610,7 +1711,7 @@ export function MainChatbotPanel() {
               </div>
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold">
-                  글로벌 이슈 도우미
+                  글로벌 이슈 도우미: 보니!
                 </p>
                 <p
                   className={cn(
@@ -1618,9 +1719,7 @@ export function MainChatbotPanel() {
                     chatSubtleTextClassName,
                   )}
                 >
-                  {speechAnswerEnabled && !isSpeechSupported
-                    ? "현재 브라우저는 음성 답변을 지원하지 않습니다"
-                    : "이슈와 날씨를 빠르게 안내해드려요"}
+                  지구를 보면서 궁금한 점은 무엇이든 물어보세요
                 </p>
               </div>
             </div>
@@ -1645,14 +1744,6 @@ export function MainChatbotPanel() {
                 aria-label="챗봇 최소화"
               >
                 <Minus className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={handleClosePanel}
-                className={cn("p-2", chatControlButtonClassName)}
-                aria-label="도우미 닫기"
-              >
-                <X className="h-4 w-4" />
               </button>
             </div>
           </div>
