@@ -526,8 +526,6 @@ fallback:
         "location_name": "서울",
         "date_text": "오늘",
         "relevance_scope": null,
-        "ranking_scope": null,
-        "ranking_period": null,
         "country_id": null,
         "issue_id": null,
         "issue_number": null,
@@ -548,7 +546,6 @@ Intent 값:
 | ---------------------- | ------------------------------------ |
 | `GREETING`             | 인사                                 |
 | `PERSONAL_ISSUE`       | 개인 관련 이슈                       |
-| `WORLD_TOP_ISSUE`      | 세계 주요 이슈                       |
 | `WEATHER`              | 날씨 조회                            |
 | `ISSUE_QA`             | 현재/지정 이슈에 대한 설명형 Q&A     |
 | `WEATHER_QA`           | 날씨/기후에 대한 설명형 Q&A          |
@@ -671,8 +668,6 @@ Intent 값:
         "location_name": null,
         "date_text": null,
         "relevance_scope": null,
-        "ranking_scope": null,
-        "ranking_period": null,
         "country_id": "KOR",
         "issue_id": "issue-id",
         "issue_number": null,

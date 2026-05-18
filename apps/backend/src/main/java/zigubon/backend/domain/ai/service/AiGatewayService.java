@@ -82,7 +82,7 @@ public class AiGatewayService {
   private static final String REQUEST_TYPE_TEXT_EMBEDDING = "TEXT_EMBEDDING";
   private static final String REQUEST_TYPE_COMPANY_CONTEXT_DRAFT =
     "COMPANY_CONTEXT_DRAFT";
-  private static final int TEXT_EMBEDDING_DIMENSION = 384;
+  private static final int TEXT_EMBEDDING_DIMENSION = 1024;
   private static final int MAX_TEXT_EMBEDDING_INPUT_CHARS = 6000;
   private static final String TTS_CACHE_MODEL_SCOPE = "ai-service";
   private static final String TTS_CACHE_VOICE_SCOPE = "ai-service";

@@ -49,7 +49,6 @@ import {
   LIVE_OR_FINANCE_QA_REGEX,
   PERSONAL_ISSUE_REGEX,
   SCREEN_CONTEXT_REGEX,
-  WORLD_TOP_ISSUE_REGEX,
 } from "@/features/main/components/chatbot/intent/chatbot.intent.regex";
 
 export { isIssueCapabilityQuestion } from "@/features/main/components/chatbot/intent/chatbot.intent.issue";
@@ -60,10 +59,6 @@ function isScreenContextIntent(input: string) {
 
 function isPersonalIssueIntent(input: string) {
   return PERSONAL_ISSUE_REGEX.test(input);
-}
-
-function isWorldTopIssueIntent(input: string) {
-  return WORLD_TOP_ISSUE_REGEX.test(input);
 }
 
 function isGeneralQaQuestion(input: string) {
@@ -792,7 +787,6 @@ export function detectChatIntent(
     options.previousIntentType === "WEATHER" &&
     isWeatherLocationFollowUpRequest(trimmedInput) &&
     !isPersonalIssueIntent(trimmedInput) &&
-    !isWorldTopIssueIntent(trimmedInput) &&
     !hasExplicitIssueIntent(trimmedInput)
   ) {
     const locationName =
@@ -819,7 +813,6 @@ export function detectChatIntent(
     hasWeatherDateReference(trimmedInput) &&
     options.previousWeatherLocationName &&
     !isPersonalIssueIntent(trimmedInput) &&
-    !isWorldTopIssueIntent(trimmedInput) &&
     !hasExplicitIssueIntent(trimmedInput)
   ) {
     const weatherDateRequest = resolveWeatherDateRequest(trimmedInput);

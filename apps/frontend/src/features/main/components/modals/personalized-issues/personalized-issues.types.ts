@@ -17,6 +17,7 @@ export type PersonalizedIssueApiItem = {
 
 export type PersonalizedIssuesApiResponse = {
   generatedAt: string;
+  persona: PersonalizedIssuePersona | null;
   issues: PersonalizedIssueApiItem[];
 };
 
@@ -36,6 +37,13 @@ export type PersonalizedIssue = {
   recommendationReason: string;
   relevanceScore: PersonalizedIssueScore;
   importanceScore: PersonalizedIssueScore;
+};
+
+export type PersonalizedIssuePersona = {
+  id: string;
+  name: string;
+  perspectiveType: "PERSON" | "COMPANY" | string;
+  isDefault: boolean;
 };
 
 export type PersonalizedIssuesStatus =

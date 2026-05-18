@@ -719,8 +719,7 @@ export function MainChatbotPanel() {
       intent.type !== "WEATHER_QA" &&
       intent.type !== "GENERAL_QA" &&
       intent.type !== "ISSUE_QA" &&
-      intent.type !== "PERSONAL_ISSUE" &&
-      intent.type !== "WORLD_TOP_ISSUE"
+      intent.type !== "PERSONAL_ISSUE"
     ) {
       return;
     }

@@ -24,7 +24,6 @@ import {
   RESET_GLOBE_VIEW_REGEX,
   SHOW_RELATED_VIDEO_LIST_REGEX,
   THANKS_REGEX,
-  WORLD_TOP_ISSUE_REGEX,
 } from "@/features/main/components/chatbot/intent/chatbot.intent.regex";
 import { parseOrdinalIndex } from "@/features/main/components/chatbot/intent/chatbot.reference-resolver";
 
@@ -54,8 +53,7 @@ type CommandIntent = Extract<
       | "RESET_GLOBE_VIEW"
       | "CURRENT_TIME_VIEW"
       | "CLOSE_MODAL"
-      | "PERSONAL_ISSUE"
-      | "WORLD_TOP_ISSUE";
+      | "PERSONAL_ISSUE";
   }
 >;
 
@@ -278,13 +276,6 @@ export function detectCommandIntent(input: string): CommandIntent | null {
   if (PERSONAL_ISSUE_REGEX.test(trimmedInput)) {
     return {
       type: "PERSONAL_ISSUE",
-      rawInput: trimmedInput,
-    };
-  }
-
-  if (WORLD_TOP_ISSUE_REGEX.test(trimmedInput)) {
-    return {
-      type: "WORLD_TOP_ISSUE",
       rawInput: trimmedInput,
     };
   }

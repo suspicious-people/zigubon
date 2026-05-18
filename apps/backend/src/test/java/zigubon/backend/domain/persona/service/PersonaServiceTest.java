@@ -59,11 +59,11 @@ class PersonaServiceTest {
       .thenReturn(
         new AiTextEmbeddingResponse(
           IntStream
-            .range(0, 384)
+            .range(0, 1024)
             .mapToObj(index -> index == 0 ? 0.1 : 0.0)
             .toList(),
           "test-embedding-model",
-          384
+          1024
         )
       );
   }
@@ -113,8 +113,8 @@ class PersonaServiceTest {
       UUID.fromString(response.id())
     );
     assertThat(embeddingText)
-      .contains("페르소나 이름: 우리 회사 관점")
-      .contains("관점 유형: 회사 관점")
+      .contains("기업 프로필")
+      .contains("회사명 또는 페르소나 이름: 우리 회사 관점")
       .contains("환율/원자재 리스크")
       .contains(companyContext);
   }
@@ -283,8 +283,8 @@ class PersonaServiceTest {
       UUID.fromString(persona.id())
     );
     assertThat(embeddingText)
-      .contains("페르소나 이름: HL만도")
-      .contains("관점 유형: 회사 관점")
+      .contains("기업 프로필")
+      .contains("회사명 또는 페르소나 이름: HL만도")
       .contains("공급망 리스크")
       .contains(companyContext);
   }

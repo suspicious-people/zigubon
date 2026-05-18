@@ -41,7 +41,6 @@ import { useAuthStore } from "@/store/auth-store";
 import { isSignupModalActive, useUiStore } from "@/store/ui-store";
 
 type MenuGroupKey =
-  | "world-top-issues"
   | "personalized-issues"
   | "profile-settings"
   | "other-settings";
@@ -87,18 +86,11 @@ type DetailToggleProps = {
 
 const MENU_GROUPS: MenuGroup[] = [
   {
-    key: "world-top-issues",
-    label: "세계 TOP 10 이슈",
-    description: "전 세계 주요 이슈",
-    planet: "mars",
-    textureSrc: "/textures/8k_mars.jpg",
-  },
-  {
     key: "personalized-issues",
     label: "내 맞춤 이슈",
     description: "관심사 기반 추천",
-    planet: "venus",
-    textureSrc: "/textures/8k_venus_surface.jpg",
+    planet: "mars",
+    textureSrc: "/textures/8k_mars.jpg",
   },
   {
     key: "profile-settings",
@@ -118,10 +110,9 @@ const MENU_GROUPS: MenuGroup[] = [
 ];
 
 const MENU_ARC_POINTS = [
-  { x: "0.85rem", y: "-10.2rem" },
-  { x: "3.15rem", y: "-3.45rem" },
-  { x: "3.15rem", y: "3.45rem" },
-  { x: "0.85rem", y: "10.2rem" },
+  { x: "0.85rem", y: "-7rem" },
+  { x: "3.15rem", y: "0rem" },
+  { x: "0.85rem", y: "7rem" },
 ];
 
 const HINT_ARC_PATH = "M 3 8 C 54 36 54 140 3 168";
@@ -333,9 +324,6 @@ export default function FloatingAuthControls() {
 
   const currentActiveMenuKey: MenuGroupKey | null = (() => {
     if (activeGroup) return activeGroup;
-    if (infoModal.open && infoModal.type === "world_top_issues") {
-      return "world-top-issues";
-    }
     if (infoModal.open && infoModal.type === "personalized_issues") {
       return "personalized-issues";
     }
@@ -532,12 +520,6 @@ export default function FloatingAuthControls() {
   };
 
   const handleMenuItemClick = (group: MenuGroup) => {
-    if (group.key === "world-top-issues") {
-      setActiveGroup(null);
-      openInfoModal("world_top_issues");
-      return;
-    }
-
     if (group.key === "personalized-issues") {
       setActiveGroup(null);
       openInfoModal("personalized_issues");

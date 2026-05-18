@@ -16,7 +16,6 @@ import {
   buildGreetingSpeechText,
   buildPersonalizedIssueSpeechText,
   buildWeatherLookupSpeechText,
-  buildWorldTopIssueSpeechText,
 } from "@/features/main/components/chatbot/tts/chatbot.speech";
 
 const CAPABILITY_EXAMPLE_CARDS: ChatExampleCard[] = [
@@ -54,14 +53,13 @@ const CAPABILITY_EXAMPLE_CARDS: ChatExampleCard[] = [
     ],
   },
   {
-    title: "주요/맞춤 이슈",
-    description: "전체, 개인 맞춤",
+    title: "맞춤 이슈",
+    description: "개인 맞춤",
     examples: [
       {
-        label: "주요 맞춤 이슈는 어떻게 물어봐?",
-        inputText: "주요 맞춤 이슈는 어떻게 물어봐?",
+        label: "맞춤 이슈는 어떻게 물어봐?",
+        inputText: "맞춤 이슈는 어떻게 물어봐?",
       },
-      { label: "오늘 주요 이슈 보여줘", inputText: "오늘 주요 이슈 보여줘" },
       {
         label: "나에게 중요한 이슈 보여줘",
         inputText: "나에게 중요한 이슈 보여줘",
@@ -115,11 +113,11 @@ const CAPABILITY_HELP_DETAILS: Record<
     speechText:
       "국가별 이슈는 나라 이름과 이슈 번호를 말해 열고, 요약이나 배경, 관련 영상을 이어서 볼 수 있어요.",
   },
-  "주요/맞춤 이슈": {
+  "맞춤 이슈": {
     guideText:
-      "주요/맞춤 이슈는 전체 글로벌 이슈나 내 관심사와 가까운 이슈를 빠르게 여는 기능입니다.",
+      "맞춤 이슈는 내 관심사와 가까운 이슈를 빠르게 여는 기능입니다.",
     speechText:
-      "주요 이슈나 맞춤 이슈는 오늘 주요 이슈 보여줘, 나에게 중요한 이슈 보여줘처럼 말하면 됩니다.",
+      "맞춤 이슈는 나에게 중요한 이슈 보여줘처럼 말하면 됩니다.",
   },
   날씨: {
     guideText:
@@ -149,13 +147,11 @@ function createInfoModalAction(
 }
 
 export const INFO_MODAL_ACTIONS: ChatAction[] = [
-  createInfoModalAction("주요 이슈 보기", "world_top_issues"),
   createInfoModalAction("맞춤 이슈 보기", "personalized_issues"),
   createInfoModalAction("날씨 확인", "weather"),
 ];
 
 export const INFO_MODAL_LABELS: Record<InfoModalType, string> = {
-  world_top_issues: "주요 이슈",
   personalized_issues: "맞춤 이슈",
   weather: "날씨",
 };
@@ -173,8 +169,8 @@ function getFocusedCapabilityTitle(input: string) {
   const normalizedInput = input.replace(/\s+/g, "").toLowerCase();
   return /(국가별|나라별|국가이슈|나라별이슈)/.test(normalizedInput)
     ? "국가별 이슈"
-    : /(주요|맞춤|개인|추천|글로벌|세계)/.test(normalizedInput)
-      ? "주요/맞춤 이슈"
+    : /(맞춤|개인|추천)/.test(normalizedInput)
+      ? "맞춤 이슈"
       : /날씨|기온|온도/.test(normalizedInput)
         ? "날씨"
         : /음성|호출|호출어|하이보니|바이보니|마이크/.test(normalizedInput)
@@ -472,7 +468,7 @@ function buildGreetingCapabilityReply(): Pick<
   "text" | "actions" | "exampleCards" | "speechText"
 > {
   return {
-    text: "안녕하세요. 저는 보니예요.\n\n국가별 이슈, 주요/맞춤 이슈, 날씨, 화면 조작, 음성 호출을 도와드릴 수 있어요. 아래 분류를 누르면 바로 쓸 수 있는 예시 문장을 보여드릴게요.",
+    text: "안녕하세요. 저는 보니예요.\n\n국가별 이슈, 맞춤 이슈, 날씨, 화면 조작, 음성 호출을 도와드릴 수 있어요. 아래 분류를 누르면 바로 쓸 수 있는 예시 문장을 보여드릴게요.",
     speechText: buildGreetingSpeechText(),
     actions: INFO_MODAL_ACTIONS,
     exampleCards: CAPABILITY_EXAMPLE_CARDS,
@@ -580,10 +576,6 @@ export function summarizeIntent(intent: ChatIntent) {
     return "개인 맞춤 이슈";
   }
 
-  if (intent.type === "WORLD_TOP_ISSUE") {
-    return "주요 이슈";
-  }
-
   if (intent.type === "WEATHER") {
     const dateLabel = intent.dateLabel ? `${intent.dateLabel} ` : "";
     return intent.locationName
@@ -685,14 +677,14 @@ export function buildModalReply(
     return {
       text: "현재 사용할 수 있는 명령어 목록이에요.\n\n분류를 선택하면 바로 실행 가능한 문장들을 볼 수 있어요.",
       speechText:
-        "화면 조작, 국가별 이슈, 주요 이슈, 맞춤 이슈, 날씨, 음성 호출을 도와드릴 수 있어요.",
+        "화면 조작, 국가별 이슈, 맞춤 이슈, 날씨, 음성 호출을 도와드릴 수 있어요.",
       exampleCards: CAPABILITY_EXAMPLE_CARDS,
     };
   }
 
   if (intent.type === "BOT_IDENTITY") {
     return {
-      text: "저는 보니에요. 지구본과 지도 위에서 국가별 이슈, 맞춤 이슈, 주요 글로벌 이슈, 날씨를 빠르게 찾아드리는 AI 도우미입니다.\n\n편하게 보니라고 불러주세요.",
+      text: "저는 보니에요. 지구본과 지도 위에서 국가별 이슈, 맞춤 이슈, 날씨를 빠르게 찾아드리는 AI 도우미입니다.\n\n편하게 보니라고 불러주세요.",
       speechText:
         "저는 보니에요. 국가별 이슈와 날씨를 도와드리는 AI 도우미입니다.",
       actions: INFO_MODAL_ACTIONS,
@@ -861,20 +853,10 @@ export function buildModalReply(
     };
   }
 
-  if (intent.type === "WORLD_TOP_ISSUE") {
-    return {
-      text: "지금 확인할 만한 주요 글로벌 이슈를 준비했습니다.",
-      speechText: buildWorldTopIssueSpeechText(),
-      actions: [
-        createInfoModalAction("주요 이슈 다시 보기", "world_top_issues"),
-      ],
-    };
-  }
-
   return {
     text: "요청을 정확히 이해하지 못했어요.\n\n대신 지금 사용할 수 있는 명령어 목록을 보여드릴게요. 분류를 선택하면 바로 실행 가능한 문장들을 볼 수 있어요.",
     speechText:
-      "현재는 주요 이슈, 맞춤 이슈, 국가별 이슈, 날씨 요청을 안내할 수 있어요.",
+      "현재는 맞춤 이슈, 국가별 이슈, 날씨 요청을 안내할 수 있어요.",
     exampleCards: CAPABILITY_EXAMPLE_CARDS,
   };
 }

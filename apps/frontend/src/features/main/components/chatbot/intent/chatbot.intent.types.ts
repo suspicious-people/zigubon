@@ -28,7 +28,6 @@ export type IntentType =
   | "CURRENT_TIME_VIEW"
   | "SCREEN_CONTEXT"
   | "PERSONAL_ISSUE"
-  | "WORLD_TOP_ISSUE"
   | "WEATHER"
   | "ISSUE_QA"
   | "WEATHER_QA"
@@ -160,10 +159,6 @@ export type ScreenContextIntent = BaseIntent & {
   type: "SCREEN_CONTEXT";
 };
 
-export type WorldTopIssueIntent = BaseIntent & {
-  type: "WORLD_TOP_ISSUE";
-};
-
 export type WeatherIntent = BaseIntent & {
   type: "WEATHER";
   dateKey: string | null;
@@ -266,7 +261,6 @@ export type ChatIntent =
   | CurrentTimeViewIntent
   | ScreenContextIntent
   | PersonalIssueIntent
-  | WorldTopIssueIntent
   | WeatherIntent
   | IssueQaIntent
   | WeatherQaIntent

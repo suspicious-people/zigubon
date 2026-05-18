@@ -166,13 +166,6 @@ export function toChatIntentFromLlmAction(
     };
   }
 
-  if (action.intent === "WORLD_TOP_ISSUE") {
-    return {
-      type: "WORLD_TOP_ISSUE",
-      rawInput,
-    };
-  }
-
   if (action.intent === "WEATHER") {
     const locationName = action.params.location_name?.trim() || null;
     const weatherDateRequest = resolveWeatherDateRequest(rawInput);

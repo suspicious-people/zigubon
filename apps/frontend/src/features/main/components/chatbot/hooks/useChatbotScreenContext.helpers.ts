@@ -1,7 +1,5 @@
 import type { ChatbotReply } from "@/features/main/components/chatbot/core/chatbot.types";
-import type {
-  ActiveModal,
-} from "@/store/ui-store";
+import type { ActiveModal } from "@/store/ui-store";
 import type { UseChatbotIntentRunnerOptions } from "@/features/main/components/chatbot/hooks/useChatbotIntentRunner";
 export function buildScreenContextReply(
   options: Pick<
@@ -97,13 +95,6 @@ export function buildInfoModalScreenContextReply(
     return {
       text: `이건 ${locationName}의 날씨 화면입니다.\n\n오늘 날씨, 기온, 강수, 바람 같은 정보를 확인하는 화면이에요.${summaryText ? `\n\n최근 조회 요약: ${summaryText}` : ""}`,
       speechText: `${locationName}의 날씨 화면입니다.`,
-    };
-  }
-
-  if (options.infoModal.type === "world_top_issues") {
-    return {
-      text: "이건 주요 글로벌 이슈 화면입니다.\n\n전세계에서 지금 크게 볼 만한 이슈를 모아서 보여주는 화면이에요. 각 항목을 선택하면 관련 국가와 이슈 흐름을 더 자세히 볼 수 있습니다.",
-      speechText: "주요 글로벌 이슈 화면입니다.",
     };
   }
 

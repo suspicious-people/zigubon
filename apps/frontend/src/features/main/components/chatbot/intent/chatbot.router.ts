@@ -59,7 +59,7 @@ export function canHandleIntentDeterministically(intent: ChatIntent) {
     return true;
   }
 
-  if (intent.type === "PERSONAL_ISSUE" || intent.type === "WORLD_TOP_ISSUE") {
+  if (intent.type === "PERSONAL_ISSUE") {
     return true;
   }
 

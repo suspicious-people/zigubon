@@ -14,7 +14,6 @@ export type LlmIntentAction = {
     | "REQUEST_NOTIFICATION_PERMISSION"
     | "READ_TEXT_ALOUD"
     | "PERSONAL_ISSUE"
-    | "WORLD_TOP_ISSUE"
     | "WEATHER"
     | "ISSUE_QA"
     | "WEATHER_QA"
@@ -31,8 +30,6 @@ export type LlmIntentAction = {
     location_name: string | null;
     date_text: string | null;
     relevance_scope: string | null;
-    ranking_scope: string | null;
-    ranking_period: string | null;
     country_id: string | null;
     issue_id: string | null;
     issue_number: number | null;

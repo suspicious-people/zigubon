@@ -50,7 +50,7 @@ public class ChatbotActionPolicyRegistry {
 
     return switch (intent) {
       case "WEATHER" -> "OPEN_WEATHER_MODAL";
-      case "PERSONAL_ISSUE", "WORLD_TOP_ISSUE" -> "OPEN_INFO_MODAL";
+      case "PERSONAL_ISSUE" -> "OPEN_INFO_MODAL";
       case "COUNTRY_ISSUE_LIST" -> "OPEN_COUNTRY_ISSUES";
       case "COUNTRY_ISSUE_DETAIL" -> "OPEN_ISSUE_DETAIL";
       case "SUB_ISSUE_LIST" -> "OPEN_SUB_ISSUE_LIST";

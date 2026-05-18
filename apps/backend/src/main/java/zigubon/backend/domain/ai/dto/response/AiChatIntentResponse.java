@@ -18,8 +18,6 @@ public record AiChatIntentResponse(
     String location_name,
     String date_text,
     String relevance_scope,
-    String ranking_scope,
-    String ranking_period,
     String country_id,
     String issue_id,
     Integer issue_number,

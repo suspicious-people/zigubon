@@ -5,8 +5,11 @@ import { AlertTriangle, LoaderCircle, Lock } from "lucide-react";
 import { fetchPersonalizedIssueRecommendations } from "@/features/main/components/modals/personalized-issues/personalized-issues.api";
 import {
   type PersonalizedIssue,
+  type PersonalizedIssuePersona,
   type PersonalizedIssuesStatus,
 } from "@/features/main/components/modals/personalized-issues/personalized-issues.types";
+import { usePersonas } from "@/features/profile/hooks";
+import type { PersonaProfile } from "@/features/profile/types";
 import { cn } from "@/lib/utils";
 import {
   modalInteractivePanelClassName,
@@ -18,6 +21,21 @@ import { useUiStore } from "@/store/ui-store";
 const PERSONALIZED_ISSUES_LIMIT = 10;
 const PERSONALIZED_ISSUES_ERROR_MESSAGE =
   "맞춤 이슈를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.";
+
+function getPersonaDisplayName(
+  persona: PersonaProfile | PersonalizedIssuePersona | null,
+) {
+  return persona?.name.trim() || "현재 프로필";
+}
+
+function getPersonaTypeLabel(
+  persona: PersonaProfile | PersonalizedIssuePersona | null,
+) {
+  if (persona?.perspectiveType === "COMPANY") {
+    return "기업 프로필";
+  }
+  return "개인 프로필";
+}
 
 type PersonalizedIssueCardProps = {
   issue: PersonalizedIssue;
@@ -58,15 +76,11 @@ function PersonalizedIssueCard({ issue, onClick }: PersonalizedIssueCardProps) {
 
 function LoadingIssues() {
   return (
-    <div className="space-y-3">
-      <div className="flex items-center gap-2 text-sm text-white/75">
-        <LoaderCircle className="h-4 w-4 animate-spin" />
-        <span>맞춤 이슈를 불러오는 중입니다.</span>
-      </div>
+    <div className="min-h-[12rem] space-y-3">
       {[0, 1, 2].map((item) => (
         <div
           key={item}
-          className={cn(modalPanelClassName, "animate-pulse p-4")}
+          className={cn(modalPanelClassName, "h-[4.75rem] animate-pulse p-4")}
         >
           <div className="h-3 w-28 rounded bg-white/15" />
           <div className="mt-3 h-4 w-3/4 rounded bg-white/15" />
@@ -90,10 +104,36 @@ export default function PersonalizedIssuesModalContent({
   const personaPreferenceVersion = useUiStore(
     (state) => state.personaPreferenceVersion,
   );
+  const {
+    personas,
+    loading: personasLoading,
+    error: personasError,
+    refetch: refetchPersonas,
+  } = usePersonas(isLoggedIn);
+  const [selectedPersonaId, setSelectedPersonaId] = useState<string | null>(
+    null,
+  );
   const [status, setStatus] = useState<PersonalizedIssuesStatus>("loading");
   const [issues, setIssues] = useState<PersonalizedIssue[]>([]);
   const [generatedAt, setGeneratedAt] = useState<string | null>(null);
+  const [responsePersona, setResponsePersona] =
+    useState<PersonalizedIssuePersona | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const defaultPersona = useMemo(
+    () => personas.find((persona) => persona.isDefault) ?? personas[0] ?? null,
+    [personas],
+  );
+  const selectedPersona = useMemo(
+    () =>
+      personas.find((persona) => persona.id === selectedPersonaId) ??
+      responsePersona ??
+      defaultPersona,
+    [defaultPersona, personas, responsePersona, selectedPersonaId],
+  );
+  const selectedPersonaName = getPersonaDisplayName(selectedPersona);
+  const isLoading = status === "loading" || personasLoading;
+  const issueCountLabel = isLoading ? "-" : `${issues.length}건`;
 
   const issueGeneratedDate = useMemo(() => {
     if (!generatedAt) return null;
@@ -102,6 +142,39 @@ export default function PersonalizedIssuesModalContent({
 
   useEffect(() => {
     if (!isLoggedIn) {
+      setSelectedPersonaId(null);
+      setResponsePersona(null);
+      return;
+    }
+
+    if (personas.length === 0) return;
+    if (
+      selectedPersonaId &&
+      personas.some((persona) => persona.id === selectedPersonaId)
+    ) {
+      return;
+    }
+
+    setSelectedPersonaId(defaultPersona?.id ?? personas[0]?.id ?? null);
+  }, [defaultPersona?.id, isLoggedIn, personas, selectedPersonaId]);
+
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    void refetchPersonas();
+  }, [isLoggedIn, personaPreferenceVersion, refetchPersonas]);
+
+  useEffect(() => {
+    if (!isLoggedIn) {
+      return;
+    }
+    if (personasLoading) {
+      return;
+    }
+    if (!selectedPersonaId) {
+      setIssues([]);
+      setGeneratedAt(null);
+      setResponsePersona(null);
+      setStatus("empty");
       return;
     }
 
@@ -112,10 +185,12 @@ export default function PersonalizedIssuesModalContent({
 
     fetchPersonalizedIssueRecommendations(
       PERSONALIZED_ISSUES_LIMIT,
+      selectedPersonaId,
       controller.signal,
     )
       .then((result) => {
         setGeneratedAt(result.generatedAt);
+        setResponsePersona(result.persona);
         setIssues(result.issues);
         setStatus(result.issues.length > 0 ? "success" : "empty");
       })
@@ -123,6 +198,7 @@ export default function PersonalizedIssuesModalContent({
         if (controller.signal.aborted) return;
         setIssues([]);
         setGeneratedAt(null);
+        setResponsePersona(null);
         setErrorMessage(
           error instanceof Error && error.message
             ? error.message
@@ -132,7 +208,7 @@ export default function PersonalizedIssuesModalContent({
       });
 
     return () => controller.abort();
-  }, [isLoggedIn, personaPreferenceVersion]);
+  }, [isLoggedIn, personasLoading, selectedPersonaId]);
 
   const handleIssueClick = (issue: PersonalizedIssue) => {
     if (onIssueClick) {
@@ -142,7 +218,7 @@ export default function PersonalizedIssuesModalContent({
 
   const handleOpenOnboardingSettings = () => {
     closeInfoModal();
-    openOnboardingModal();
+    openOnboardingModal("profiles");
   };
 
   if (!isLoggedIn) {
@@ -181,49 +257,119 @@ export default function PersonalizedIssuesModalContent({
 
   return (
     <section className="space-y-4">
-      <div className={cn(modalPanelClassName, "p-3")}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-1">
+      <div className={cn(modalPanelClassName, "p-4")}>
+        <div className="grid min-h-[8.75rem] grid-cols-[minmax(0,1fr)_8.75rem] gap-4 max-sm:grid-cols-1">
+          <div className="min-w-0 space-y-2">
             <p className="text-xs uppercase tracking-[0.14em] text-white/50">
               personalized issues
             </p>
-            <p className="text-sm text-white/80">
+            <p className="text-sm font-semibold text-white/80">
               생성 기준일: {issueGeneratedDate ?? "-"}
             </p>
+            <p className="min-h-4 truncate text-xs text-white/56">
+              {selectedPersonaName} · {getPersonaTypeLabel(selectedPersona)} 기준
+            </p>
+            <div className="grid grid-cols-[10.5rem_minmax(0,16.5rem)] gap-3 pt-4 max-sm:grid-cols-1">
+              <label className="sr-only" htmlFor="personalized-issue-persona">
+                맞춤 이슈 기준 프로필
+              </label>
+              <select
+                id="personalized-issue-persona"
+                value={selectedPersonaId ?? ""}
+                disabled={personasLoading || personas.length === 0}
+                onChange={(event) => setSelectedPersonaId(event.target.value)}
+                className="h-10 w-full rounded-full border border-white/10 bg-white/[0.055] px-4 text-sm font-semibold text-white/84 outline-none transition-colors hover:border-primary/28 hover:bg-primary/[0.08] focus-visible:ring-2 focus-visible:ring-ring/35 disabled:cursor-wait disabled:opacity-50"
+              >
+                {personas.length === 0 ? (
+                  <option
+                    value=""
+                    className="bg-slate-950 text-slate-50"
+                    style={{ backgroundColor: "#020617", color: "#f8fafc" }}
+                  >
+                    프로필 없음
+                  </option>
+                ) : (
+                  personas.map((persona) => (
+                    <option
+                      key={persona.id}
+                      value={persona.id}
+                      className="bg-slate-950 text-slate-50"
+                      style={{ backgroundColor: "#020617", color: "#f8fafc" }}
+                    >
+                      {persona.name}
+                    </option>
+                  ))
+                )}
+              </select>
+              <button
+                type="button"
+                onClick={handleOpenOnboardingSettings}
+                className="h-10 truncate rounded-full border border-white/10 bg-white/[0.035] px-4 text-sm font-semibold text-white/56 transition-colors hover:border-primary/28 hover:bg-primary/[0.08] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35"
+              >
+                나와 맞지 않다고 느끼나요?
+              </button>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center justify-end gap-3 text-right">
-            <button
-              type="button"
-              onClick={handleOpenOnboardingSettings}
-              className="rounded-full border border-white/10 bg-white/[0.035] px-3 py-1.5 text-xs font-semibold text-white/56 transition-colors hover:border-primary/28 hover:bg-primary/[0.08] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35"
-            >
-              나와 맞지 않다고 느끼나요?
-            </button>
+          <div className="flex h-full flex-col items-center justify-center rounded-xl border border-white/8 bg-white/[0.025] text-center">
+            {isLoading ? (
+              <LoaderCircle className="mb-2 h-4 w-4 animate-spin text-white/60" />
+            ) : null}
             <div>
               <p className="text-xs text-white/60">추천 이슈</p>
               <p className="text-lg font-semibold text-white">
-                {issues.length}건
+                {issueCountLabel}
               </p>
             </div>
           </div>
         </div>
       </div>
 
-      {status === "loading" && <LoadingIssues />}
+      <div className="min-h-[12rem]">
+        {status === "loading" && <LoadingIssues />}
 
-      {status === "empty" && (
-        <div className="rounded-xl border border-dashed border-white/20 bg-muted/25 px-4 py-8 text-center">
+        {personasError ? (
+          <div className="min-h-[12rem] rounded-xl border border-rose-300/30 bg-rose-950/25 px-4 py-5">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-4 w-4 text-rose-200" />
+            <div>
+              <p className="text-sm font-semibold text-rose-100">
+                프로필 로드 실패
+              </p>
+              <p className="mt-1 text-sm text-rose-100/80">
+                {personasError}
+              </p>
+            </div>
+          </div>
+          </div>
+        ) : !personasLoading && personas.length === 0 ? (
+          <div className="flex min-h-[12rem] flex-col items-center justify-center rounded-xl border border-dashed border-white/20 bg-muted/25 px-4 py-8 text-center">
           <p className="text-base font-medium text-white/90">
-            지금은 관심사와 충분히 가까운 이슈가 없습니다.
+            맞춤 이슈를 계산할 프로필이 없습니다.
+          </p>
+          <p className="mt-1 text-sm text-white/65">
+            프로필을 추가하면 개인/기업 관점별 추천 이슈를 볼 수 있습니다.
+          </p>
+          <button
+            type="button"
+            onClick={handleOpenOnboardingSettings}
+            className="mt-4 rounded-full border border-white/10 bg-white/[0.06] px-4 py-2 text-xs font-semibold text-white/76 transition-colors hover:border-primary/28 hover:bg-primary/[0.08] hover:text-white"
+          >
+            프로필 관리
+          </button>
+          </div>
+        ) : status === "empty" ? (
+          <div className="flex min-h-[12rem] flex-col items-center justify-center rounded-xl border border-dashed border-white/20 bg-muted/25 px-4 py-8 text-center">
+          <p className="text-base font-medium text-white/90">
+            지금은 {selectedPersonaName} 기준으로 충분히 가까운 이슈가 없습니다.
           </p>
           <p className="mt-1 text-sm text-white/65">
             새 이슈가 수집되면 맞춤 추천이 표시됩니다.
           </p>
-        </div>
-      )}
+          </div>
+        ) : null}
 
-      {status === "error" && (
-        <div className="rounded-xl border border-rose-300/30 bg-rose-950/25 px-4 py-5">
+        {status === "error" && (
+          <div className="min-h-[12rem] rounded-xl border border-rose-300/30 bg-rose-950/25 px-4 py-5">
           <div className="flex items-start gap-2">
             <AlertTriangle className="mt-0.5 h-4 w-4 text-rose-200" />
             <div>
@@ -235,11 +381,11 @@ export default function PersonalizedIssuesModalContent({
               </p>
             </div>
           </div>
-        </div>
-      )}
+          </div>
+        )}
 
-      {status === "success" && (
-        <ul className="space-y-3">
+        {status === "success" && (
+          <ul className="min-h-[12rem] space-y-3">
           {issues.map((issue) => (
             <PersonalizedIssueCard
               key={issue.id}
@@ -247,8 +393,9 @@ export default function PersonalizedIssuesModalContent({
               onClick={handleIssueClick}
             />
           ))}
-        </ul>
-      )}
+          </ul>
+        )}
+      </div>
     </section>
   );
 }

@@ -102,7 +102,7 @@ describe("detectChatIntent", () => {
     expect(reply.exampleCards?.map((card) => card.title)).toEqual([
       "화면 조작",
       "국가별 이슈",
-      "주요/맞춤 이슈",
+      "맞춤 이슈",
       "날씨",
       "음성 호출",
     ]);
@@ -177,7 +177,7 @@ describe("detectChatIntent", () => {
       expect(reply.exampleCards?.map((card) => card.title)).toEqual([
         "화면 조작",
         "국가별 이슈",
-        "주요/맞춤 이슈",
+        "맞춤 이슈",
         "날씨",
         "음성 호출",
       ]);
@@ -260,7 +260,7 @@ describe("detectChatIntent", () => {
   it.each([
     ["화면 조작을 더 설명해줘"],
     ["국가별 이슈를 어떻게 물어봐?"],
-    ["주요 맞춤 이슈는 어떻게 물어봐?"],
+    ["맞춤 이슈는 어떻게 물어봐?"],
     ["날씨는 어떻게 물어봐?"],
     ["음성 호출은 어떻게 써?"],
   ])("카테고리별 명령어 보기 문장은 도움말로 분류한다: %s", (input) => {
@@ -273,7 +273,6 @@ describe("detectChatIntent", () => {
     ["지구본으로 보여줘", "GLOBE_VIEW"],
     ["2D 지도로 바꿔줘", "MAP_VIEW"],
     ["현재 화면 설명해줘", "SCREEN_CONTEXT"],
-    ["오늘 주요 이슈 보여줘", "WORLD_TOP_ISSUE"],
     ["나에게 중요한 이슈 보여줘", "PERSONAL_ISSUE"],
     ["맞춤 이슈 설명해줘", "CAPABILITY_HELP"],
     ["서울 날씨 어때?", "WEATHER"],

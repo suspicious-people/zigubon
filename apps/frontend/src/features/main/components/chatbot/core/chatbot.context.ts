@@ -34,7 +34,6 @@ export type ChatbotActiveModalContext = {
     | "profile"
     | "myPage"
     | "weather"
-    | "worldTopIssues"
     | "personalizedIssues"
     | null;
   isOpen: boolean;
@@ -110,7 +109,6 @@ type BuildChatbotContextOptions = {
 const INFO_MODAL_CONTEXT_TYPE = {
   personalized_issues: "personalizedIssues",
   weather: "weather",
-  world_top_issues: "worldTopIssues",
 } as const;
 
 function resolveCountryId(options: BuildChatbotContextOptions) {

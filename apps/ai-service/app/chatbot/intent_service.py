@@ -31,7 +31,6 @@ IntentType = Literal[
     "REQUEST_MICROPHONE_PERMISSION",
     "REQUEST_NOTIFICATION_PERMISSION",
     "PERSONAL_ISSUE",
-    "WORLD_TOP_ISSUE",
     "WEATHER",
     "ISSUE_QA",
     "WEATHER_QA",
@@ -79,8 +78,6 @@ class IntentActionParams(BaseModel):
     location_name: str | None = None
     date_text: str | None = None
     relevance_scope: str | None = None
-    ranking_scope: str | None = None
-    ranking_period: str | None = None
     country_id: str | None = None
     issue_id: str | None = None
     issue_number: int | None = None
@@ -181,7 +178,6 @@ INTENT_PARSE_RESPONSE_SCHEMA = {
                                 "REQUEST_MICROPHONE_PERMISSION",
                                 "REQUEST_NOTIFICATION_PERMISSION",
                                 "PERSONAL_ISSUE",
-                                "WORLD_TOP_ISSUE",
                                 "WEATHER",
                                 "ISSUE_QA",
                                 "WEATHER_QA",
@@ -203,8 +199,6 @@ INTENT_PARSE_RESPONSE_SCHEMA = {
                                 "location_name",
                                 "date_text",
                                 "relevance_scope",
-                                "ranking_scope",
-                                "ranking_period",
                                 "country_id",
                                 "issue_id",
                                 "issue_number",
@@ -219,12 +213,6 @@ INTENT_PARSE_RESPONSE_SCHEMA = {
                                     "type": ["string", "null"],
                                 },
                                 "relevance_scope": {
-                                    "type": ["string", "null"],
-                                },
-                                "ranking_scope": {
-                                    "type": ["string", "null"],
-                                },
-                                "ranking_period": {
                                     "type": ["string", "null"],
                                 },
                                 "country_id": {
@@ -530,7 +518,6 @@ Supported intents:
 - REQUEST_MICROPHONE_PERMISSION
 - REQUEST_NOTIFICATION_PERMISSION
 - PERSONAL_ISSUE
-- WORLD_TOP_ISSUE
 - WEATHER
 - ISSUE_QA
 - WEATHER_QA
@@ -562,7 +549,6 @@ Important rules:
 - Use ISSUE_QA when the user asks why/reason/background/impact/prospect/difference/comparison/explanation questions about the currently selected issue, selected sub-issue, or a named issue. Use selected_issue_id/selected_sub_issue_id and visible lists to fill ids when possible.
 - Use GENERAL_QA for stable educational explanation questions that are not weather, issue, country issue, screen context, or action requests, such as "지구는 왜 동그란걸까?", "지구는 why 둥글까", or "위도와 경도 차이가 뭐야?". Mixed Korean/English trigger words like why/how/what are allowed. Do not use GENERAL_QA for live/current news, stock prices, investment advice, medical, legal, or personal safety questions; return UNKNOWN for those.
 - For PERSONAL_ISSUE, use relevance_scope when the user asks about "나한테 영향", "나랑 관련", "내게 중요한" style intent.
-- For WORLD_TOP_ISSUE, use ranking_scope and ranking_period when they are implied, such as current/global/today.
 - Use COUNTRY_ISSUE_LIST when the user asks to show issues/news/topics/current affairs for a country, including "미국 정세", "일본 정치", "이 나라 현황", or "국제정세". Put country_id when known.
 - Use COUNTRY_ISSUE_DETAIL when the user asks to open/show/explain one issue. Use visible_issue_list and selected_issue_id to resolve "2번", "두 번째", "이 이슈", "방금 본 이슈".
 - Use SUB_ISSUE_LIST when the user asks for child/sub issues of the current or named issue. Use selected_issue_id if the user says "이 이슈".

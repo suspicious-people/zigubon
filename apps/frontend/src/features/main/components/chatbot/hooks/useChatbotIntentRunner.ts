@@ -828,7 +828,6 @@ export function useChatbotIntentRunner(options: UseChatbotIntentRunnerOptions) {
         intent.type === "CAPABILITY_HELP" ||
         intent.type === "THANKS" ||
         intent.type === "PERSONAL_ISSUE" ||
-        intent.type === "WORLD_TOP_ISSUE" ||
         (intent.type === "WEATHER" && !intent.needsLocation);
     }
 

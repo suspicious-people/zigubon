@@ -15,12 +15,6 @@ export function resolveChatbotInfoModalRequest(
     };
   }
 
-  if (intent.type === "WORLD_TOP_ISSUE") {
-    return {
-      type: "world_top_issues",
-    };
-  }
-
   if (intent.type === "WEATHER" && !intent.needsLocation) {
     return {
       type: "weather",

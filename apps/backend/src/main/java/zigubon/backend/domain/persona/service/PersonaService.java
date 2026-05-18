@@ -478,6 +478,12 @@ public class PersonaService {
     );
   }
 
+  @Transactional
+  public boolean ensurePersonaEmbedding(UUID userId, UUID personaId) {
+    return refreshPersonaEmbedding(userId, personaId) !=
+    PersonaEmbeddingRefreshStatus.FAILED;
+  }
+
   @Transactional(readOnly = true)
   public String buildPersonaSnapshotHash(UUID userId, UUID personaId) {
     PersonaResponse persona = getPersona(userId, personaId);
@@ -1024,14 +1030,22 @@ public class PersonaService {
         : value(persona.companyProfile().companyContext());
       String text = String.join(
         "\n",
-        "페르소나 이름: " + persona.name(),
-        "관점 유형: 회사 관점",
+        "기업 프로필",
+        "회사명 또는 페르소나 이름: " + persona.name(),
         "회사 설명: " + context,
-        companyKeywordText(persona)
+        companyKeywordText(persona),
+        "추천 관점: 회사의 사업 기회, 규제 리스크, 고객 시장 변화, 경쟁 환경과 관련된 뉴스 이슈를 우선한다."
       );
       return new BuiltProfileText(text, sha256Hex(text));
     }
-    return profileTextBuilder.build(toOnboardingResponse(persona));
+    OnboardingResponse onboarding = toOnboardingResponse(persona);
+    String text = String.join(
+      "\n",
+      "개인 사용자 프로필",
+      profileTextBuilder.buildEmbeddingText(onboarding),
+      "추천 관점: 사용자의 커리어, 산업 관심, 투자 관심과 관련된 뉴스 이슈를 우선한다."
+    );
+    return new BuiltProfileText(text, profileTextBuilder.buildEmbeddingHash(text));
   }
 
   private void upsertPersonaEmbedding(

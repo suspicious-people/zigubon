@@ -9,7 +9,7 @@ from app.clustering.embedder import EMBEDDING_MODEL_NAME, embed_documents
 router = APIRouter(prefix="/embeddings", tags=["embeddings"])
 logger = logging.getLogger("ai_service.embeddings")
 
-EMBEDDING_DIMENSION = 384
+EMBEDDING_DIMENSION = 1024
 MAX_EMBEDDING_TEXT_LENGTH = 6000
 
 

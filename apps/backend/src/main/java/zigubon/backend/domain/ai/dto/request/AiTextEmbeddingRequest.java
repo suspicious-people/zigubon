@@ -6,8 +6,8 @@ public record AiTextEmbeddingRequest(
   String embedding_version
 ) {
   public static final String DEFAULT_EMBEDDING_MODEL =
-    "paraphrase-multilingual-MiniLM-L12-v2";
-  public static final String DEFAULT_EMBEDDING_VERSION = "user-onboarding-v1";
+    "Qwen/Qwen3-Embedding-0.6B";
+  public static final String DEFAULT_EMBEDDING_VERSION = "qwen3-embedding-v1";
 
   public AiTextEmbeddingRequest {
     text = normalize(text);
