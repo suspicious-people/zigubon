@@ -29,6 +29,9 @@ const SUMMARY_FALLBACK_TYPE_EMPTY = "EMPTY_FALLBACK";
 const SUMMARY_PREVIEW_SINGLE_SENTENCE_MAX_CHARS = 90;
 const SUMMARY_PREVIEW_FIRST_SENTENCE_MAX_CHARS = 80;
 const SUMMARY_PREVIEW_LAST_SENTENCE_MAX_CHARS = 110;
+const SUMMARY_KEYWORD_MAX_COUNT = 5;
+const SUMMARY_KEYWORD_PHRASE_MAX_CHARS = 24;
+const SUMMARY_KEYWORD_PHRASE_MAX_TOKENS = 3;
 const KEYWORD_STOP_WORDS = new Set([
   "이슈",
   "관련",
@@ -239,9 +242,25 @@ function extractKeywordCandidates(value: string | null | undefined) {
     });
 }
 
+function extractKeywordPhraseCandidates(value: string | null | undefined) {
+  const tokens = extractKeywordCandidates(value);
+
+  if (tokens.length < 2) return [];
+
+  const maxTokenCount = Math.min(
+    SUMMARY_KEYWORD_PHRASE_MAX_TOKENS,
+    tokens.length,
+  );
+  const phrase = tokens.slice(0, maxTokenCount).join(" ");
+
+  return phrase.length <= SUMMARY_KEYWORD_PHRASE_MAX_CHARS ? [phrase] : [];
+}
+
 export function buildSummaryKeywordBadges(input: SummaryKeywordInput) {
   const candidates = [
     input.countryName,
+    ...extractKeywordPhraseCandidates(input.issueTitle),
+    ...extractKeywordPhraseCandidates(input.parentIssueTitle),
     ...extractKeywordCandidates(input.issueTitle),
     ...extractKeywordCandidates(input.parentIssueTitle),
   ];
@@ -255,5 +274,5 @@ export function buildSummaryKeywordBadges(input: SummaryKeywordInput) {
       seen.add(normalized);
       return true;
     })
-    .slice(0, 5);
+    .slice(0, SUMMARY_KEYWORD_MAX_COUNT);
 }

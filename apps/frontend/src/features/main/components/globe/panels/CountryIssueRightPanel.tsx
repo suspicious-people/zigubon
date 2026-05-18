@@ -43,7 +43,7 @@ import type { PersonaProfile } from "@/features/profile/types";
 import { useAuthStore } from "@/store/auth-store";
 import { useUiStore } from "@/store/ui-store";
 import { surfaceWidth } from "@/lib/surface-size";
-import type { CSSProperties, MouseEvent, PointerEvent } from "react";
+import type { MouseEvent, PointerEvent } from "react";
 
 type RelatedCountryInfo = {
   iso: string;
@@ -352,42 +352,10 @@ function getActiveHighlightKeywords(keywords: string[]) {
 }
 
 function createHighlightMatcher(activeKeywords: string[]) {
-  return new RegExp(
-    `(${activeKeywords.map(escapeRegExp).join("|")})`,
-    "gi",
-  );
+  return new RegExp(`(${activeKeywords.map(escapeRegExp).join("|")})`, "gi");
 }
 
-function countHighlightedText(value: string, keywords: string[]) {
-  const activeKeywords = getActiveHighlightKeywords(keywords);
-
-  if (activeKeywords.length === 0) return 0;
-
-  const matcher = createHighlightMatcher(activeKeywords);
-  const normalizedKeywords = new Set(
-    activeKeywords.map((keyword) => keyword.toLowerCase()),
-  );
-
-  return value
-    .split(matcher)
-    .filter((part) => normalizedKeywords.has(part.toLowerCase())).length;
-}
-
-function buildHighlightOffsets(values: string[], keywords: string[]) {
-  let nextOffset = 0;
-
-  return values.map((value) => {
-    const offset = nextOffset;
-    nextOffset += countHighlightedText(value, keywords);
-    return offset;
-  });
-}
-
-function renderHighlightedText(
-  value: string,
-  keywords: string[],
-  highlightDelayOffset = 0,
-) {
+function renderHighlightedText(value: string, keywords: string[]) {
   const activeKeywords = getActiveHighlightKeywords(keywords);
 
   if (activeKeywords.length === 0) return value;
@@ -396,24 +364,14 @@ function renderHighlightedText(
   const normalizedKeywords = new Set(
     activeKeywords.map((keyword) => keyword.toLowerCase()),
   );
-  let highlightIndex = highlightDelayOffset;
 
   return value.split(matcher).map((part, index) => {
-    const isHighlighted = normalizedKeywords.has(part.toLowerCase());
+    const isKeywordHighlighted = normalizedKeywords.has(part.toLowerCase());
 
-    if (!isHighlighted) return part;
-
-    const highlightStyle = {
-      "--keyword-highlight-delay": `${225 + highlightIndex * 375}ms`,
-    } as CSSProperties;
-    highlightIndex += 1;
+    if (!isKeywordHighlighted) return part;
 
     return (
-      <mark
-        key={`${part}:${index}`}
-        className="summary-keyword-highlight"
-        style={highlightStyle}
-      >
+      <mark key={`${part}:${index}`} className="summary-keyword-highlight">
         <span className="summary-keyword-highlight__text">{part}</span>
       </mark>
     );
@@ -487,9 +445,7 @@ function FoldedCornerHint() {
       className="pointer-events-none absolute right-0 top-0 h-16 w-16 overflow-hidden rounded-tr-xl"
     >
       <span className="absolute right-0 top-0 h-16 w-16 rounded-tr-xl bg-[linear-gradient(135deg,transparent_0%,transparent_43%,rgba(2,6,23,0.18)_44%,transparent_58%)]" />
-      <span
-        className="absolute right-0 top-0 h-16 w-16 rounded-tr-xl bg-[linear-gradient(135deg,rgba(226,232,240,0.26)_0%,rgba(148,163,184,0.18)_38%,rgba(30,41,59,0.34)_68%,rgba(15,23,42,0.02)_100%)] shadow-[-10px_12px_24px_rgba(2,6,23,0.36),inset_-1px_1px_0_rgba(255,255,255,0.18)] ring-1 ring-white/10 transition-transform duration-300 [clip-path:polygon(100%_0,100%_100%,0_0)] group-hover:scale-105"
-      />
+      <span className="absolute right-0 top-0 h-16 w-16 rounded-tr-xl bg-[linear-gradient(135deg,rgba(226,232,240,0.26)_0%,rgba(148,163,184,0.18)_38%,rgba(30,41,59,0.34)_68%,rgba(15,23,42,0.02)_100%)] shadow-[-10px_12px_24px_rgba(2,6,23,0.36),inset_-1px_1px_0_rgba(255,255,255,0.18)] ring-1 ring-white/10 transition-transform duration-300 [clip-path:polygon(100%_0,100%_100%,0_0)] group-hover:scale-105" />
       <span className="absolute right-0 top-14 h-px w-24 origin-right -rotate-45 bg-gradient-to-l from-white/28 via-white/10 to-transparent" />
     </span>
   );
@@ -594,18 +550,6 @@ export default function CountryIssueRightPanel({
       countryCode,
     });
   }, [countryCode, countryName, selectedIssue, selectedSubIssue]);
-  const summaryHighlightOffsets = useMemo(
-    () => buildHighlightOffsets(summarySentences, summaryKeywordBadges),
-    [summaryKeywordBadges, summarySentences],
-  );
-  const fullSummaryHighlightOffsets = useMemo(
-    () =>
-      buildHighlightOffsets(
-        summaryPreview.fullSentences,
-        summaryKeywordBadges,
-      ),
-    [summaryKeywordBadges, summaryPreview.fullSentences],
-  );
   const backgroundKnowledgeBlocks = useMemo(
     () =>
       selectedSubIssue || isEmptyFallbackSummaryStatus(selectedSummaryStatus)
@@ -1170,7 +1114,9 @@ export default function CountryIssueRightPanel({
             className="themed-scrollbar min-h-0 flex-1 overflow-y-auto pb-10 pr-1"
           >
             {relatedVideoState.status === "loading" ? (
-              <div className={`${stateBoxClassName} flex min-h-60 items-center justify-center`}>
+              <div
+                className={`${stateBoxClassName} flex min-h-60 items-center justify-center`}
+              >
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Loader2 className="h-4 w-4 animate-spin" />
                   관련 영상을 찾고 있습니다.
@@ -1286,7 +1232,9 @@ export default function CountryIssueRightPanel({
           </div>
         </div>
       ) : !selectedIssue ? (
-        <div className={`${stateBoxClassName} text-sm leading-relaxed text-muted-foreground`}>
+        <div
+          className={`${stateBoxClassName} text-sm leading-relaxed text-muted-foreground`}
+        >
           <p className="font-semibold text-foreground">
             {getIssueFeedStatusTitle(issueFeedStatus)}
           </p>
@@ -1387,7 +1335,6 @@ export default function CountryIssueRightPanel({
                                     {renderHighlightedText(
                                       sentence,
                                       summaryKeywordBadges,
-                                      summaryHighlightOffsets[index] ?? 0,
                                     )}
                                   </p>
                                 </div>
@@ -1403,9 +1350,7 @@ export default function CountryIssueRightPanel({
                             onPointerDown={handleSummaryCardPointerDown}
                             onPointerMove={handleSummaryCardPointerMove}
                             className={`${summaryFlipBackFaceClassName} ${
-                              isSummaryDetailOpen
-                                ? ""
-                                : "pointer-events-none"
+                              isSummaryDetailOpen ? "" : "pointer-events-none"
                             } ${
                               summaryPreview.hasMore ? "cursor-pointer" : ""
                             }`}
@@ -1424,7 +1369,6 @@ export default function CountryIssueRightPanel({
                                     {renderHighlightedText(
                                       sentence,
                                       summaryKeywordBadges,
-                                      fullSummaryHighlightOffsets[index] ?? 0,
                                     )}
                                   </p>
                                 ),
@@ -1631,15 +1575,10 @@ export default function CountryIssueRightPanel({
                     RELATED_COUNTRY_ARTICLE_SCROLL_THRESHOLD;
 
                   return (
-                    <div
-                      key={country.iso}
-                      className={flipSceneClassName}
-                    >
+                    <div key={country.iso} className={flipSceneClassName}>
                       <div
                         className={`${flipCardBaseClassName} ${
-                          isFlipped
-                            ? "[transform:rotateY(180deg)]"
-                            : ""
+                          isFlipped ? "[transform:rotateY(180deg)]" : ""
                         }`}
                       >
                         <button

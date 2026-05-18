@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildSummaryKeywordBadges,
   getSummaryPreview,
   getSummaryDisplayPriority,
   getSummaryTypeLabel,
@@ -30,6 +31,16 @@ function createItem(
 }
 
 describe("summaryPresentation", () => {
+  it("prefers phrase highlights before single-word keywords", () => {
+    expect(
+      buildSummaryKeywordBadges({
+        issueTitle: "알힐랄 신임 단장 감독 인사",
+        parentIssueTitle: null,
+        countryName: null,
+      }),
+    ).toEqual(["알힐랄 신임 단장", "알힐랄", "신임", "단장", "감독"]);
+  });
+
   it("요약 상태에 따라 패널 표시용 우선순위를 계산한다", () => {
     expect(
       getSummaryDisplayPriority(
