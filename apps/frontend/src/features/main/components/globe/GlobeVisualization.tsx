@@ -799,6 +799,8 @@ export default function GlobeVisualization({
   }, [VISIBILITY_THRESHOLD_BUFFER, centerCountry, getCountryFocusAltitude]);
   useEffect(() => {
     if (!centerCountry) return;
+    if (isFocusTransitioning) return;
+    if (requestedIssuePanelCountryId !== null || rightPanel.open) return;
     if (selectedPlace) return;
     if (selectedIssueId || selectedSubIssueId) return;
     if (zoomAltitude > centerCountryIssueZoomThreshold) return;
@@ -812,6 +814,9 @@ export default function GlobeVisualization({
   }, [
     centerCountry,
     centerCountryIssueZoomThreshold,
+    isFocusTransitioning,
+    requestedIssuePanelCountryId,
+    rightPanel.open,
     selectedPlace,
     selectedIssueId,
     selectedSubIssueId,
