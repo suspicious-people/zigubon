@@ -1,4 +1,4 @@
-import { ArrowRightLeft, Search, MapPinned, Flag } from "lucide-react";
+import { Search, MapPinned, Flag } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/action/button";
 import { Input } from "@/components/ui/form/input";
@@ -28,6 +28,26 @@ type GlobeCountrySidebarProps = {
   onCountryLeave: () => void;
   onCountryFocus: (country: CountryFeature) => void;
 };
+
+function SearchModeArrowIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={className}
+      fill="none"
+      focusable="false"
+      viewBox="0 0 32 22"
+    >
+      <path
+        d="M5 8h16.6L18.2 3.8M27 14H10.4l3.4 4.2"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="2.8"
+      />
+    </svg>
+  );
+}
 
 export function GlobeCountrySidebar({
   visible,
@@ -59,12 +79,8 @@ export function GlobeCountrySidebar({
   const activeQuery = isCountryMode ? countryQuery : placeQuery;
   const ActiveSearchIcon = isCountryMode ? Flag : MapPinned;
   const SwitchSearchIcon = isCountryMode ? MapPinned : Flag;
-  const activeSearchLabel = isCountryMode
-    ? "\uAD6D\uAC00\uAC80\uC0C9"
-    : "\uC7A5\uC18C\uAC80\uC0C9";
-  const switchSearchLabel = isCountryMode
-    ? "\uC7A5\uC18C\uAC80\uC0C9"
-    : "\uAD6D\uAC00\uAC80\uC0C9";
+  const activeSearchLabel = isCountryMode ? "\uAD6D\uAC00" : "\uC7A5\uC18C";
+  const switchSearchLabel = isCountryMode ? "\uC7A5\uC18C" : "\uAD6D\uAC00";
   const placeholder = isCountryMode
     ? "\uAD6D\uAC00\uBA85 \uAC80\uC0C9"
     : "\uB3C4\uC2DC, \uC7A5\uC18C\uBA85 \uAC80\uC0C9";
@@ -146,33 +162,32 @@ export function GlobeCountrySidebar({
     >
       <aside className="relative flex h-full w-full flex-col overflow-hidden bg-transparent">
         <div className="relative z-10 rounded-t-[1.75rem] px-3 pt-3 pb-2">
-          <div className="mx-auto mb-3 flex w-[82%] items-center justify-between text-cyan-50">
-            <div className="flex min-w-0 items-center gap-1 text-cyan-200">
-              <ActiveSearchIcon className="h-4 w-4 shrink-0" />
-              <h2 className="truncate text-sm font-bold drop-shadow-[0_0_10px_rgba(207,250,254,0.18)]">
+          <div className="mx-auto mb-4 flex w-[92%] items-center justify-start gap-4 text-cyan-50">
+            <div className="flex min-w-0 items-center gap-1">
+              <ActiveSearchIcon className="h-[18px] w-[18px] shrink-0 text-cyan-200" />
+              <h2 className="truncate text-lg font-extrabold leading-none text-cyan-50/88 drop-shadow-[0_0_10px_rgba(207,250,254,0.18)]">
                 {activeSearchLabel}
               </h2>
             </div>
-            <ArrowRightLeft
-              className="h-4 w-4 shrink-0 text-cyan-50/34"
-              aria-hidden="true"
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={handleSearchModeSwitch}
-              aria-label={`Switch to ${switchSearchLabel}`}
-              title={`Switch to ${switchSearchLabel}`}
-              className="h-9 w-9 rounded-full bg-transparent p-0 text-cyan-50/88 shadow-none hover:bg-white/8 hover:text-cyan-50"
-            >
-              <SwitchSearchIcon className="h-[18px] w-[18px]" />
-            </Button>
+            <div className="flex items-center gap-0.5">
+              <SearchModeArrowIcon className="mt-1 h-3 w-4 shrink-0 text-cyan-50/34" />
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={handleSearchModeSwitch}
+                aria-label={`Switch to ${switchSearchLabel}`}
+                title={`Switch to ${switchSearchLabel}`}
+                className="h-8 w-8 rounded-full bg-transparent p-0 text-cyan-50/88 shadow-none hover:bg-white/8 hover:text-cyan-50"
+              >
+                <SwitchSearchIcon className="h-[18px] w-[18px]" />
+              </Button>
+            </div>
           </div>
 
           <div className="mx-auto w-full overflow-visible opacity-100">
             <div className="space-y-1">
-              <div className="mx-auto flex w-full items-center gap-2 rounded-full border border-white/12 bg-black/20 px-3">
+              <div className="mx-auto flex w-[92%] items-center gap-2 rounded-full border border-white/12 bg-black/20 px-3">
                 <Search
                   className={`h-4 w-4 shrink-0 text-cyan-50/55 ${
                     !isCountryMode && isPlaceSearching

@@ -32,7 +32,7 @@ export function GlobeHoverInfoCard({
 
   return (
     <div
-      className={`absolute right-5 top-8 z-40 aspect-[3/2] w-[clamp(188px,13vw,220px)] overflow-hidden rounded-[1.25rem] p-4 shadow-2xl backdrop-blur-md transition-all duration-200 ${kindStyle}`}
+      className={`absolute right-5 top-24 z-40 aspect-[3/2] w-[clamp(188px,13vw,220px)] overflow-hidden rounded-[1.25rem] p-4 shadow-2xl backdrop-blur-md transition-all duration-200 ${kindStyle}`}
     >
       {flagImageUrl && (
         <img
@@ -51,7 +51,7 @@ export function GlobeHoverInfoCard({
       <div
         className={
           flagImageUrl
-            ? "absolute left-4 top-4 z-20 text-lg font-bold text-white [text-shadow:0_0_10px_rgba(255,255,255,0.42),0_1px_8px_rgba(0,0,0,0.65)]"
+            ? "absolute left-4 top-4 z-20 text-lg font-bold text-white/82 [text-shadow:0_0_10px_rgba(255,255,255,0.34),0_1px_8px_rgba(0,0,0,0.5)]"
             : "relative z-10 text-lg font-bold text-white [text-shadow:0_0_10px_rgba(255,255,255,0.42),0_1px_8px_rgba(0,0,0,0.65)]"
         }
       >
