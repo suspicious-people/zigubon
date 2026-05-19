@@ -3,6 +3,7 @@ package zigubon.backend.domain.issue.repository;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -300,6 +301,41 @@ public class PersonalizedIssueRecommendationRepository {
     );
   }
 
+  public Optional<Long> findLatestRecommendationPipelineRunId(
+    OffsetDateTime asOf
+  ) {
+    String sql = """
+      SELECT pipeline_runs.id
+      FROM pipeline_runs
+      WHERE pipeline_runs.status = 'COMPLETED'
+        AND pipeline_runs.run_at <= CAST(:asOf AS TIMESTAMPTZ)
+        AND EXISTS (
+          SELECT 1
+          FROM issues
+          JOIN countries
+            ON countries.id = issues.representative_country_id
+           AND countries.is_active = TRUE
+          WHERE issues.pipeline_run_id = pipeline_runs.id
+            AND issues.issue_type = 'ROOT'
+            AND NULLIF(BTRIM(issues.title_ko), '') IS NOT NULL
+            AND BTRIM(issues.title_ko) <> :placeholderTitle
+        )
+      ORDER BY pipeline_runs.run_at DESC
+      LIMIT 1
+      """;
+
+    return jdbcTemplate
+      .query(
+        sql,
+        new MapSqlParameterSource()
+          .addValue("asOf", asOf)
+          .addValue("placeholderTitle", ISSUE_TITLE_PLACEHOLDER),
+        (rs, rowNum) -> rs.getLong("id")
+      )
+      .stream()
+      .findFirst();
+  }
+
   private RecommendedIssueRow mapRecommendedIssue(
     java.sql.ResultSet rs,
     int rowNum
@@ -307,6 +343,7 @@ public class PersonalizedIssueRecommendationRepository {
     return new RecommendedIssueRow(
       rs.getObject("id", UUID.class),
       rs.getLong("pipeline_run_id"),
+      rs.getObject("run_at", OffsetDateTime.class),
       rs.getString("title_ko"),
       rs.getString("summary_ko"),
       rs.getString("country_code"),
@@ -448,6 +485,7 @@ public class PersonalizedIssueRecommendationRepository {
   public record RecommendedIssueRow(
     UUID issueId,
     Long pipelineRunId,
+    OffsetDateTime pipelineRunAt,
     String issueTitle,
     String issueSummary,
     String countryCode,

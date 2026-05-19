@@ -1037,7 +1037,7 @@ export function PersonaProfilePanel({
       setDeletingPersonaId(null);
       toast({
         title: "프로필 삭제 완료",
-        description: "선택한 페르소나가 삭제됐어요.",
+        description: "선택한 프로필이 삭제됐어요.",
       });
     } catch (err) {
       toast({
@@ -1104,7 +1104,7 @@ export function PersonaProfilePanel({
             ))
           ) : !loading ? (
             <div className="rounded-3xl border border-white/10 bg-white/[0.04] px-5 py-8 text-center text-sm font-semibold text-white/45">
-              아직 표시할 페르소나가 없습니다.
+              아직 표시할 프로필이 없습니다.
             </div>
           ) : null}
         </div>

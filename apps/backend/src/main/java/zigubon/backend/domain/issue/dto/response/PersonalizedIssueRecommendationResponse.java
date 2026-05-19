@@ -24,6 +24,8 @@ public record PersonalizedIssueRecommendationResponse(
     String countryCode,
     String countryName,
     String category,
+    boolean isCurrent,
+    OffsetDateTime observedAt,
     String recommendationReason,
     BigDecimal relevanceScore,
     BigDecimal importanceScore

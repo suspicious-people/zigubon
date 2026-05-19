@@ -30,7 +30,9 @@ import zigubon.backend.domain.ai.dto.request.AiIssueCountryImpactRequest;
 import zigubon.backend.domain.ai.dto.request.AiIssueCountryImpactSelectionRequest;
 import zigubon.backend.domain.ai.dto.request.AiIssueCountryPerspectiveRequest;
 import zigubon.backend.domain.ai.dto.request.AiNewsSummaryRequest;
+import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueRecommendationReasonRequest;
 import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest;
+import zigubon.backend.domain.ai.dto.request.AiTextEmbeddingBatchRequest;
 import zigubon.backend.domain.ai.dto.request.AiTextEmbeddingRequest;
 import zigubon.backend.domain.ai.dto.request.AiWeatherQaRequest;
 import zigubon.backend.domain.ai.dto.request.AiWeatherSpeechSummaryRequest;
@@ -43,7 +45,9 @@ import zigubon.backend.domain.ai.dto.response.AiIssueCountryImpactResponse;
 import zigubon.backend.domain.ai.dto.response.AiIssueCountryImpactSelectionResponse;
 import zigubon.backend.domain.ai.dto.response.AiIssueCountryPerspectiveResponse;
 import zigubon.backend.domain.ai.dto.response.AiNewsSummaryResponse;
+import zigubon.backend.domain.ai.dto.response.AiPersonalizedIssueRecommendationReasonResponse;
 import zigubon.backend.domain.ai.dto.response.AiPersonalizedIssueSummaryResponse;
+import zigubon.backend.domain.ai.dto.response.AiTextEmbeddingBatchResponse;
 import zigubon.backend.domain.ai.dto.response.AiTextEmbeddingResponse;
 import zigubon.backend.domain.ai.dto.response.AiWeatherQaResponse;
 import zigubon.backend.domain.ai.dto.response.AiWeatherSpeechSummaryResponse;
@@ -77,13 +81,19 @@ public class AiGatewayService {
     "ISSUE_COUNTRY_PERSPECTIVE";
   private static final String REQUEST_TYPE_PERSONALIZED_ISSUE_SUMMARY =
     "PERSONALIZED_ISSUE_SUMMARY";
+  private static final String REQUEST_TYPE_PERSONALIZED_RECOMMENDATION_REASONS =
+    "PERSONALIZED_RECOMMENDATION_REASONS";
   private static final String REQUEST_TYPE_ARTICLE_TITLE_TRANSLATION =
     "ARTICLE_TITLE_TRANSLATION";
   private static final String REQUEST_TYPE_TEXT_EMBEDDING = "TEXT_EMBEDDING";
+  private static final String REQUEST_TYPE_TEXT_EMBEDDING_BATCH =
+    "TEXT_EMBEDDING_BATCH";
   private static final String REQUEST_TYPE_COMPANY_CONTEXT_DRAFT =
     "COMPANY_CONTEXT_DRAFT";
   private static final int TEXT_EMBEDDING_DIMENSION = 1024;
   private static final int MAX_TEXT_EMBEDDING_INPUT_CHARS = 6000;
+  private static final int MAX_TEXT_EMBEDDING_BATCH_SIZE = 32;
+  private static final int MAX_TEXT_EMBEDDING_BATCH_ITEM_CHARS = 600;
   private static final String TTS_CACHE_MODEL_SCOPE = "ai-service";
   private static final String TTS_CACHE_VOICE_SCOPE = "ai-service";
   private static final String TTS_CACHE_RESPONSE_FORMAT_SCOPE = "ai-service";
@@ -1605,6 +1615,111 @@ public class AiGatewayService {
     }
   }
 
+  public AiPersonalizedIssueRecommendationReasonResponse generatePersonalizedRecommendationReasons(
+    AiPersonalizedIssueRecommendationReasonRequest payload,
+    String requestId,
+    String traceId,
+    String userId
+  ) {
+    if (payload == null || payload.persona() == null || payload.issues().isEmpty()) {
+      return AiPersonalizedIssueRecommendationReasonResponse.empty();
+    }
+
+    String normalizedRequestId = normalizeOrDefault(
+      requestId,
+      "ai-" + UUID.randomUUID()
+    );
+    String normalizedTraceId = normalizeOrDefault(traceId, normalizedRequestId);
+    String normalizedUserId = normalizeOrDefault(userId, DEFAULT_USER_ID);
+    long startedAt = System.currentTimeMillis();
+
+    log.info(
+      "[ai-gateway] request_received requestId={} userId={} requestType={} traceId={} personaId={} issueCount={}",
+      normalizedRequestId,
+      normalizedUserId,
+      REQUEST_TYPE_PERSONALIZED_RECOMMENDATION_REASONS,
+      normalizedTraceId,
+      payload.persona().persona_id(),
+      payload.issues().size()
+    );
+
+    try {
+      AiPersonalizedIssueRecommendationReasonResponse response = restClient
+        .post()
+        .uri(
+          aiServiceUrlResolver.buildUrl(
+            "/issues/personalized-recommendation-reasons"
+          )
+        )
+        .contentType(MediaType.APPLICATION_JSON)
+        .accept(MediaType.APPLICATION_JSON)
+        .header(HEADER_REQUEST_ID, normalizedRequestId)
+        .header(HEADER_TRACE_ID, normalizedTraceId)
+        .header(HEADER_USER_ID, normalizedUserId)
+        .header(
+          HEADER_AI_REQUEST_TYPE,
+          REQUEST_TYPE_PERSONALIZED_RECOMMENDATION_REASONS
+        )
+        .body(payload)
+        .retrieve()
+        .body(AiPersonalizedIssueRecommendationReasonResponse.class);
+
+      if (response == null || response.reasons().isEmpty()) {
+        return AiPersonalizedIssueRecommendationReasonResponse.empty();
+      }
+
+      log.info(
+        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result=success elapsedMs={} reasons={} source={} warnings={}",
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_PERSONALIZED_RECOMMENDATION_REASONS,
+        normalizedTraceId,
+        System.currentTimeMillis() - startedAt,
+        response.reasons().size(),
+        normalizeOrDefault(response.source(), "-"),
+        response.warnings() == null ? "-" : String.join(",", response.warnings())
+      );
+
+      return response;
+    } catch (RestClientResponseException exception) {
+      log.warn(
+        LOG_UPSTREAM_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_PERSONALIZED_RECOMMENDATION_REASONS,
+        normalizedTraceId,
+        exception.getStatusCode().value(),
+        System.currentTimeMillis() - startedAt,
+        summarizeErrorMessage(exception.getResponseBodyAsString())
+      );
+      return AiPersonalizedIssueRecommendationReasonResponse.empty();
+    } catch (ResourceAccessException exception) {
+      boolean timeout = isTimeout(exception);
+      log.warn(
+        LOG_CONNECTION_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_PERSONALIZED_RECOMMENDATION_REASONS,
+        normalizedTraceId,
+        timeout ? RESULT_TIMEOUT : RESULT_CONNECTION_ERROR,
+        System.currentTimeMillis() - startedAt,
+        exception.getMessage()
+      );
+      return AiPersonalizedIssueRecommendationReasonResponse.empty();
+    } catch (RestClientException exception) {
+      log.warn(
+        LOG_REST_CLIENT_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_PERSONALIZED_RECOMMENDATION_REASONS,
+        normalizedTraceId,
+        System.currentTimeMillis() - startedAt,
+        exception.getMessage()
+      );
+      return AiPersonalizedIssueRecommendationReasonResponse.empty();
+    }
+  }
+
   public AiCompanyContextDraftResponse generateCompanyContextDraft(
     AiCompanyContextDraftRequest payload,
     String requestId,
@@ -1823,6 +1938,145 @@ public class AiGatewayService {
         normalizedRequestId,
         normalizedUserId,
         REQUEST_TYPE_TEXT_EMBEDDING,
+        normalizedTraceId,
+        System.currentTimeMillis() - startedAt,
+        exception.getMessage()
+      );
+      throw new BusinessException(AiErrorCode.AI_UPSTREAM_ERROR);
+    }
+  }
+
+  public AiTextEmbeddingBatchResponse createTextEmbeddingBatch(
+    AiTextEmbeddingBatchRequest payload,
+    String requestId,
+    String traceId,
+    String userId
+  ) {
+    if (payload == null || payload.texts() == null || payload.texts().isEmpty()) {
+      throw new BusinessException(
+        AiErrorCode.AI_BAD_REQUEST,
+        "texts are required."
+      );
+    }
+    if (payload.texts().size() > MAX_TEXT_EMBEDDING_BATCH_SIZE) {
+      throw new BusinessException(
+        AiErrorCode.AI_BAD_REQUEST,
+        "too many texts."
+      );
+    }
+    if (
+      payload.texts().stream().anyMatch(text ->
+        text == null ||
+        text.isBlank() ||
+        text.length() > MAX_TEXT_EMBEDDING_BATCH_ITEM_CHARS
+      )
+    ) {
+      throw new BusinessException(
+        AiErrorCode.AI_BAD_REQUEST,
+        "invalid batch text."
+      );
+    }
+
+    String normalizedRequestId = normalizeOrDefault(
+      requestId,
+      "ai-" + UUID.randomUUID()
+    );
+    String normalizedTraceId = normalizeOrDefault(traceId, normalizedRequestId);
+    String normalizedUserId = normalizeOrDefault(userId, DEFAULT_USER_ID);
+    long startedAt = System.currentTimeMillis();
+
+    log.info(
+      "[ai-gateway] request_received requestId={} userId={} requestType={} traceId={} textCount={} model={} version={}",
+      normalizedRequestId,
+      normalizedUserId,
+      REQUEST_TYPE_TEXT_EMBEDDING_BATCH,
+      normalizedTraceId,
+      payload.texts().size(),
+      payload.embedding_model(),
+      payload.embedding_version()
+    );
+
+    try {
+      AiTextEmbeddingBatchResponse response = restClient
+        .post()
+        .uri(aiServiceUrlResolver.buildUrl("/embeddings/batch"))
+        .contentType(MediaType.APPLICATION_JSON)
+        .accept(MediaType.APPLICATION_JSON)
+        .header(HEADER_REQUEST_ID, normalizedRequestId)
+        .header(HEADER_TRACE_ID, normalizedTraceId)
+        .header(HEADER_USER_ID, normalizedUserId)
+        .header(HEADER_AI_REQUEST_TYPE, REQUEST_TYPE_TEXT_EMBEDDING_BATCH)
+        .body(payload)
+        .retrieve()
+        .body(AiTextEmbeddingBatchResponse.class);
+
+      if (
+        response == null ||
+        response.embeddings() == null ||
+        response.dimension() == null ||
+        response.dimension() != TEXT_EMBEDDING_DIMENSION ||
+        response.embeddings().size() != payload.texts().size() ||
+        response
+          .embeddings()
+          .stream()
+          .anyMatch(embedding ->
+            embedding == null || embedding.size() != TEXT_EMBEDDING_DIMENSION
+          )
+      ) {
+        throw new BusinessException(AiErrorCode.AI_UPSTREAM_INVALID_RESPONSE);
+      }
+
+      log.info(
+        "[ai-gateway] request_completed requestId={} userId={} requestType={} traceId={} result=success elapsedMs={} textCount={} dimension={} model={}",
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_TEXT_EMBEDDING_BATCH,
+        normalizedTraceId,
+        System.currentTimeMillis() - startedAt,
+        response.embeddings().size(),
+        response.dimension(),
+        normalizeOrDefault(response.model(), "-")
+      );
+
+      return response;
+    } catch (RestClientResponseException exception) {
+      log.warn(
+        LOG_UPSTREAM_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_TEXT_EMBEDDING_BATCH,
+        normalizedTraceId,
+        exception.getStatusCode().value(),
+        System.currentTimeMillis() - startedAt,
+        summarizeErrorMessage(exception.getResponseBodyAsString())
+      );
+      throw new BusinessException(
+        AiErrorCode.AI_UPSTREAM_ERROR,
+        ERR_UPSTREAM_STATUS.formatted(exception.getStatusCode().value())
+      );
+    } catch (ResourceAccessException exception) {
+      boolean timeout = isTimeout(exception);
+      log.warn(
+        LOG_CONNECTION_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_TEXT_EMBEDDING_BATCH,
+        normalizedTraceId,
+        timeout ? RESULT_TIMEOUT : RESULT_CONNECTION_ERROR,
+        System.currentTimeMillis() - startedAt,
+        exception.getMessage()
+      );
+      throw new BusinessException(
+        timeout
+          ? AiErrorCode.AI_UPSTREAM_TIMEOUT
+          : AiErrorCode.AI_UPSTREAM_UNAVAILABLE
+      );
+    } catch (RestClientException exception) {
+      log.warn(
+        LOG_REST_CLIENT_ERROR,
+        normalizedRequestId,
+        normalizedUserId,
+        REQUEST_TYPE_TEXT_EMBEDDING_BATCH,
         normalizedTraceId,
         System.currentTimeMillis() - startedAt,
         exception.getMessage()

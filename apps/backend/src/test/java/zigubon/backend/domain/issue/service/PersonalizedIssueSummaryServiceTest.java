@@ -58,7 +58,8 @@ class PersonalizedIssueSummaryServiceTest {
             "ROOT",
             "알힐랄 신임 단장, 감독 유지 이유 공개",
             "사우디 축구단 알힐랄의 신임 단장이 감독 유지 이유를 설명했습니다.",
-            "축구 구단 운영과 감독 선임 관련 이슈입니다."
+            "축구 구단 운영과 감독 선임 관련 이슈입니다.",
+            List.of("축구", "감독")
           )
         )
       );
@@ -82,8 +83,9 @@ class PersonalizedIssueSummaryServiceTest {
 
     assertThat(response.content()).contains("직접 연결할 만한 근거가 부족합니다");
     assertThat(response.content()).doesNotContain("비용, 규제, 고객 수요");
+    assertThat(response.highlightKeywords()).contains("삼성전자");
     verify(repository, never())
-      .upsertPersonaContent(any(), any(), anyString(), anyString(), anyString(), any());
+      .upsertPersonaContent(any(), any(), anyString(), anyString(), anyString(), any(), any());
   }
 
   @Test
@@ -109,7 +111,8 @@ class PersonalizedIssueSummaryServiceTest {
             "ROOT",
             "개인 빚투 늘어 삼성전자 투자",
             "개인 투자자들이 대거 빚을 내 삼성전자에 투자하는 흐름이 커졌습니다.",
-            "주가 변동성과 주주환원 커뮤니케이션이 함께 주목됩니다."
+            "주가 변동성과 주주환원 커뮤니케이션이 함께 주목됩니다.",
+            List.of("삼성전자", "주가 변동성")
           )
         )
       );
@@ -133,6 +136,7 @@ class PersonalizedIssueSummaryServiceTest {
 
     assertThat(response.content()).contains("삼성전자에서는 개인 빚투 늘어 삼성전자 투자");
     assertThat(response.content()).doesNotContain("직접 연결할 만한 근거가 부족합니다");
+    assertThat(response.highlightKeywords()).contains("삼성전자");
   }
 
   private PersonaResponse samsungPersona(UUID userId, UUID personaId) {

@@ -18,7 +18,7 @@ type InfoModalContent = {
 const INFO_MODAL_CONTENTS: Record<InfoModalType, InfoModalContent> = {
   personalized_issues: {
     title: "사용자 맞춤 이슈",
-    description: "사용자 관심사를 반영한 이슈 목록입니다.",
+    description: "사용자 정보를 반영해 관련 이슈를 추천해드립니다.",
     body: null,
   },
   weather: {

@@ -11,6 +11,12 @@ from app.personalization.personalized_summary_service import (
     PersonalizedSummaryServiceError,
     generate_personalized_summary,
 )
+from app.personalization.recommendation_reason_service import (
+    RecommendationReasonRequest,
+    RecommendationReasonResponse,
+    RecommendationReasonServiceError,
+    generate_recommendation_reasons,
+)
 from app.personalization.country_impact_service import (
     IssueCountryImpactRequest,
     IssueCountryImpactResponse,
@@ -103,6 +109,73 @@ def create_personalized_summary(
         (time.perf_counter() - started_at) * 1000,
         result.source,
         len(result.content),
+        ",".join(result.warnings) or "-",
+    )
+    return result
+
+
+@router.post(
+    "/personalized-recommendation-reasons",
+    response_model=RecommendationReasonResponse,
+)
+def create_personalized_recommendation_reasons(
+    payload: RecommendationReasonRequest,
+    request: Request,
+) -> RecommendationReasonResponse:
+    trace_id = request.headers.get("x-chatbot-trace-id", "-")
+    request_id = request.headers.get("x-request-id", "-")
+    user_id = request.headers.get("x-user-id", "anonymous")
+    request_type = request.headers.get(
+        "x-ai-request-type",
+        "PERSONALIZED_RECOMMENDATION_REASONS",
+    )
+    started_at = time.perf_counter()
+    logger.info(
+        "[recommendation-reason][%s] endpoint_received request_id=%s user_id=%s request_type=%s persona_id=%s issue_count=%s",
+        trace_id,
+        request_id,
+        user_id,
+        request_type,
+        payload.persona.persona_id or "-",
+        len(payload.issues),
+    )
+
+    try:
+        result = generate_recommendation_reasons(payload, trace_id=trace_id)
+    except RecommendationReasonServiceError as exc:
+        logger.warning(
+            "[recommendation-reason][%s] endpoint_failed request_id=%s user_id=%s request_type=%s total_ms=%.1f detail=%s",
+            trace_id,
+            request_id,
+            user_id,
+            request_type,
+            (time.perf_counter() - started_at) * 1000,
+            str(exc),
+        )
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception(
+            "[recommendation-reason][%s] endpoint_unexpected request_id=%s user_id=%s request_type=%s total_ms=%.1f",
+            trace_id,
+            request_id,
+            user_id,
+            request_type,
+            (time.perf_counter() - started_at) * 1000,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail=f"Unexpected recommendation reason failure: {exc.__class__.__name__}",
+        ) from exc
+
+    logger.info(
+        "[recommendation-reason][%s] endpoint_completed request_id=%s user_id=%s request_type=%s total_ms=%.1f source=%s reason_count=%s warnings=%s",
+        trace_id,
+        request_id,
+        user_id,
+        request_type,
+        (time.perf_counter() - started_at) * 1000,
+        result.source,
+        len(result.reasons),
         ",".join(result.warnings) or "-",
     )
     return result

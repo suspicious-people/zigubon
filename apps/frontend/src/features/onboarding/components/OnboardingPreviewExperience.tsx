@@ -66,7 +66,11 @@ import {
   modalSecondaryPillButtonClassName,
   modalSubtleTextClassName,
 } from "@/components/ui/overlay/modal-styles";
-import { createPersona, getProfileSummary } from "@/features/profile/service";
+import {
+  createPersona,
+  getPersonas,
+  getProfileSummary,
+} from "@/features/profile/service";
 import type { PersonaCreateRequest } from "@/features/profile/types";
 
 const initialPreviewProfile: SignupProfile = {
@@ -268,6 +272,10 @@ const PERSONA_NAME_MAX_LENGTH = 40;
 const COMPANY_NAME_MAX_LENGTH = 60;
 const COMPANY_CONTEXT_MIN_LENGTH = 20;
 
+function normalizePersonaDisplayName(value: string) {
+  return value.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
 const extractedContextLabels: Record<
   keyof CompanyContextDraftResponse["extractedContext"],
   string
@@ -367,11 +375,15 @@ function PersonaTypeStep({
 
 function PersonaNameStep({
   value,
+  error,
+  checking,
   onChange,
   onPrev,
   onNext,
 }: {
   value: string;
+  error: string | null;
+  checking: boolean;
   onChange: (value: string) => void;
   onPrev: () => void;
   onNext: () => void;
@@ -395,13 +407,22 @@ function PersonaNameStep({
           onChange={(event) => onChange(event.target.value)}
           maxLength={PERSONA_NAME_MAX_LENGTH + 1}
           placeholder="예: 김싸피, 서미영"
-          className="mt-2 h-12 w-full rounded-2xl border border-cyan-100/28 bg-slate-950/42 px-4 text-base font-semibold text-white outline-none placeholder:text-cyan-50/30 focus:border-cyan-100/70"
+          className={cn(
+            "mt-2 h-12 w-full rounded-2xl border bg-slate-950/42 px-4 text-base font-semibold text-white outline-none placeholder:text-cyan-50/30 focus:border-cyan-100/70",
+            error ? "border-rose-300/70" : "border-cyan-100/28",
+          )}
         />
       </label>
-      <p className="mt-2 text-sm text-cyan-50/54">
-        {trimmed.length > PERSONA_NAME_MAX_LENGTH
+      <p
+        className={cn(
+          "mt-2 text-sm",
+          error ? "text-rose-100" : "text-cyan-50/54",
+        )}
+      >
+        {error ??
+          (trimmed.length > PERSONA_NAME_MAX_LENGTH
           ? `${PERSONA_NAME_MAX_LENGTH}자 이내로 입력해주세요.`
-          : "이 이름은 프로필 목록과 맞춤 요약 기준에 표시됩니다."}
+          : "이 이름은 프로필 목록과 맞춤 요약 기준에 표시됩니다.")}
       </p>
       <div className="mt-6 flex justify-between gap-3">
         <button
@@ -413,11 +434,11 @@ function PersonaNameStep({
         </button>
         <button
           type="button"
-          disabled={invalid}
+          disabled={invalid || checking}
           onClick={onNext}
           className="rounded-full border border-cyan-50/72 bg-cyan-100/[0.18] px-5 py-2 text-sm font-bold text-cyan-50 transition hover:bg-cyan-100/[0.25] disabled:pointer-events-none disabled:opacity-40"
         >
-          다음
+          {checking ? "확인 중..." : "다음"}
         </button>
       </div>
     </OnboardingGlassPanel>
@@ -749,6 +770,8 @@ export function OnboardingPreviewExperience({
   const [isGeneratingCompanyDraft, setIsGeneratingCompanyDraft] =
     useState(false);
   const [isCompleting, setIsCompleting] = useState(false);
+  const [isCheckingPersonaName, setIsCheckingPersonaName] = useState(false);
+  const [personaNameError, setPersonaNameError] = useState<string | null>(null);
   const [isLoadingOnboarding, setIsLoadingOnboarding] = useState(false);
   const [memberDisplayName, setMemberDisplayName] = useState<string | null>(
     null,
@@ -958,6 +981,8 @@ export function OnboardingPreviewExperience({
     setSignupPersonaStage("perspective");
     setCompanyDraft(null);
     setCompanyDraftError(null);
+    setPersonaNameError(null);
+    setIsCheckingPersonaName(false);
     setIsGeneratingCompanyDraft(false);
   };
 
@@ -1026,6 +1051,32 @@ export function OnboardingPreviewExperience({
     }
   };
 
+  const handlePersonaNameNext = async () => {
+    const normalizedName = normalizePersonaDisplayName(profile.personaName);
+    setPersonaNameError(null);
+    if (!isProfileCreateFlow) {
+      setSignupPersonaStage("survey");
+      return;
+    }
+
+    setIsCheckingPersonaName(true);
+    try {
+      const personas = await getPersonas();
+      const duplicated = personas.some(
+        (persona) => normalizePersonaDisplayName(persona.name) === normalizedName,
+      );
+      if (duplicated) {
+        setPersonaNameError("이미 사용 중인 프로필 이름입니다.");
+        return;
+      }
+      setSignupPersonaStage("survey");
+    } catch {
+      setPersonaNameError("프로필 이름을 확인하지 못했습니다. 잠시 후 다시 시도해주세요.");
+    } finally {
+      setIsCheckingPersonaName(false);
+    }
+  };
+
   const handleComplete = async () => {
     setIsCompleting(true);
     try {
@@ -1033,7 +1084,7 @@ export function OnboardingPreviewExperience({
         await createPersona(buildPersonaCreateRequest(profile));
         toast({
           title: "프로필 추가 완료",
-          description: "새 페르소나 프로필이 목록에 추가됐어요.",
+          description: "새 프로필이 목록에 추가됐어요.",
         });
         cancelProfileCreation();
         return;
@@ -1241,15 +1292,18 @@ export function OnboardingPreviewExperience({
         {signupPersonaStage === "person-name" ? (
           <PersonaNameStep
             value={profile.personaName}
-            onChange={(personaName) =>
+            error={personaNameError}
+            checking={isCheckingPersonaName}
+            onChange={(personaName) => {
+              setPersonaNameError(null);
               setProfile((currentProfile) => ({
                 ...currentProfile,
                 perspectiveType: "PERSON",
                 personaName,
-              }))
-            }
+              }));
+            }}
             onPrev={() => setSignupPersonaStage("perspective")}
-            onNext={() => setSignupPersonaStage("survey")}
+            onNext={() => void handlePersonaNameNext()}
           />
         ) : null}
         {signupPersonaStage === "company-name" ? (

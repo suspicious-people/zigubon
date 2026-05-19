@@ -24,7 +24,10 @@ import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest.I
 import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest.PersonaPayload;
 import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest.SelectedOptionPayload;
 import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest.UserProfilePayload;
+import zigubon.backend.domain.ai.dto.request.AiTextEmbeddingBatchRequest;
+import zigubon.backend.domain.ai.dto.request.AiTextEmbeddingRequest;
 import zigubon.backend.domain.ai.dto.response.AiPersonalizedIssueSummaryResponse;
+import zigubon.backend.domain.ai.dto.response.AiTextEmbeddingBatchResponse;
 import zigubon.backend.domain.ai.service.AiGatewayService;
 import zigubon.backend.domain.auth.dto.response.OnboardingResponse;
 import zigubon.backend.domain.auth.dto.response.OnboardingResponse.JobCategoriesResponse;
@@ -32,6 +35,9 @@ import zigubon.backend.domain.auth.dto.response.OnboardingResponse.SelectedOptio
 import zigubon.backend.domain.auth.dto.response.OnboardingResponse.UserProfileResponse;
 import zigubon.backend.domain.issue.dto.response.PersonalizedIssueSummaryResponse;
 import zigubon.backend.domain.issue.repository.PersonalizedIssueSummaryRepository;
+import zigubon.backend.domain.issue.repository.PersonalizedIssueSummaryRepository.CachedPersonaContentRow;
+import zigubon.backend.domain.issue.repository.PersonalizedIssueSummaryRepository.EmbeddedHighlightCandidateRow;
+import zigubon.backend.domain.issue.repository.PersonalizedIssueSummaryRepository.HighlightCandidateScoreRow;
 import zigubon.backend.domain.issue.repository.PersonalizedIssueSummaryRepository.IssueSummaryContextRow;
 import zigubon.backend.domain.persona.dto.response.PersonaResponse;
 import zigubon.backend.domain.persona.service.PersonaService;
@@ -64,6 +70,12 @@ public class PersonalizedIssueSummaryService {
   private static final Pattern TOKEN_SPLIT_PATTERN = Pattern.compile(
     "[^0-9A-Za-z가-힣]+"
   );
+  private static final Pattern HIGHLIGHT_PHRASE_SPLIT_PATTERN = Pattern.compile(
+    "[\\n\\r.!?。！？,;:]+"
+  );
+  private static final Pattern HIGHLIGHT_TOKEN_SPLIT_PATTERN = Pattern.compile(
+    "[^0-9A-Za-z가-힣/+.-]+"
+  );
   private static final Set<String> LOW_SIGNAL_COMPANY_TERMS = Set.of(
     "회사",
     "기업",
@@ -87,6 +99,78 @@ public class PersonalizedIssueSummaryService {
     "산업",
     "기술",
     "운영"
+  );
+  private static final int MAX_HIGHLIGHT_KEYWORD_COUNT = 7;
+  private static final int MAX_HIGHLIGHT_CANDIDATE_COUNT = 32;
+  private static final int MAX_HIGHLIGHT_KEYWORD_CHARS = 36;
+  private static final String HIGHLIGHT_EMBEDDING_VERSION =
+    "personalized-summary-highlight-v1";
+  private static final Set<String> LOW_SIGNAL_HIGHLIGHT_TERMS = Set.of(
+    "회사",
+    "기업",
+    "사업",
+    "시장",
+    "고객",
+    "산업",
+    "비용",
+    "규제",
+    "수요",
+    "공급망",
+    "변화",
+    "리스크",
+    "기회",
+    "이슈",
+    "영향",
+    "관점",
+    "검토",
+    "확인",
+    "점검",
+    "운영",
+    "플랫폼",
+    "서비스",
+    "관련",
+    "강화",
+    "확대",
+    "가능성",
+    "징후",
+    "비중",
+    "우선",
+    "보이면",
+    "보세요",
+    "두는",
+    "두고",
+    "염두",
+    "미칠"
+  );
+  private static final Set<String> HIGHLIGHT_PHRASE_STOP_TERMS = Set.of(
+    "은",
+    "는",
+    "이",
+    "가",
+    "을",
+    "를",
+    "및",
+    "또는",
+    "그리고",
+    "특히",
+    "에서",
+    "으로",
+    "관련",
+    "관점",
+    "영향",
+    "점검",
+    "검토",
+    "확인",
+    "보세요",
+    "보이면",
+    "좋습니다",
+    "합니다",
+    "두는",
+    "두고",
+    "염두",
+    "미칠",
+    "가능성",
+    "징후"
   );
 
   private final PersonaService personaService;
@@ -133,6 +217,11 @@ public class PersonalizedIssueSummaryService {
       userId,
       resolvedPersonaId
     );
+    IssueSummaryContextRow issue = repository
+      .findIssueSummaryContext(issueId)
+      .orElseThrow(() ->
+        new ResponseStatusException(HttpStatus.NOT_FOUND, "Issue not found.")
+      );
 
     return repository
       .findPersonaContent(
@@ -141,40 +230,77 @@ public class PersonalizedIssueSummaryService {
         personaSnapshotHash,
         PROMPT_VERSION
       )
-      .map(content ->
-        new PersonalizedIssueSummaryResponse(
-          issueId.toString(),
-          content,
-          PROMPT_VERSION,
-          true
+      .map(cached ->
+        buildCachedPersonalizedSummaryResponse(
+          resolvedPersonaId,
+          issue,
+          persona,
+          personaSnapshotHash,
+          cached,
+          userId,
+          requestId,
+          traceId
         )
       )
       .orElseGet(() ->
         createAndCachePersonalizedSummary(
-          issueId,
+          issue,
           userId,
           persona,
           personaSnapshotHash,
           requestId,
           traceId
         )
+    );
+  }
+
+  private PersonalizedIssueSummaryResponse buildCachedPersonalizedSummaryResponse(
+    UUID personaId,
+    IssueSummaryContextRow issue,
+    PersonaResponse persona,
+    String personaSnapshotHash,
+    CachedPersonaContentRow cached,
+    UUID userId,
+    String requestId,
+    String traceId
+  ) {
+    List<String> highlightKeywords = cached.highlightKeywords();
+    if (highlightKeywords == null || highlightKeywords.isEmpty()) {
+      highlightKeywords = buildHighlightKeywords(
+        cached.content(),
+        issue,
+        persona,
+        userId,
+        personaId,
+        requestId,
+        traceId
       );
+      repository.updatePersonaHighlightKeywords(
+        personaId,
+        issue.issueId(),
+        personaSnapshotHash,
+        PROMPT_VERSION,
+        highlightKeywords
+      );
+    }
+
+    return new PersonalizedIssueSummaryResponse(
+      issue.issueId().toString(),
+      cached.content(),
+      PROMPT_VERSION,
+      true,
+      highlightKeywords
+    );
   }
 
   private PersonalizedIssueSummaryResponse createAndCachePersonalizedSummary(
-    UUID issueId,
+    IssueSummaryContextRow issue,
     UUID userId,
     PersonaResponse persona,
     String personaSnapshotHash,
     String requestId,
     String traceId
   ) {
-    IssueSummaryContextRow issue = repository
-      .findIssueSummaryContext(issueId)
-      .orElseThrow(() ->
-        new ResponseStatusException(HttpStatus.NOT_FOUND, "Issue not found.")
-      );
-
     GeneratedPersonalizedContent generatedContent = generatePersonalizedContent(
       issue,
       persona,
@@ -182,29 +308,41 @@ public class PersonalizedIssueSummaryService {
       traceId,
       userId.toString()
     );
+    UUID personaId = UUID.fromString(persona.id());
+    List<String> highlightKeywords = buildHighlightKeywords(
+      generatedContent.content(),
+      issue,
+      persona,
+      userId,
+      personaId,
+      requestId,
+      traceId
+    );
     if (generatedContent.cacheable()) {
       repository.upsertPersonaContent(
-        UUID.fromString(persona.id()),
-        issueId,
+        personaId,
+        issue.issueId(),
         personaSnapshotHash,
         generatedContent.content(),
         PROMPT_VERSION,
-        generatedContent.model()
+        generatedContent.model(),
+        highlightKeywords
       );
     } else {
       log.info(
         "[personalized-summary] fallback_response_not_cached issueId={} personaId={} promptVersion={}",
-        issueId,
+        issue.issueId(),
         persona.id(),
         PROMPT_VERSION
       );
     }
 
     return new PersonalizedIssueSummaryResponse(
-      issueId.toString(),
+      issue.issueId().toString(),
       generatedContent.content(),
       PROMPT_VERSION,
-      false
+      false,
+      highlightKeywords
     );
   }
 
@@ -491,6 +629,287 @@ public class PersonalizedIssueSummaryService {
 
   private boolean isKoreanCodePoint(int codePoint) {
     return codePoint >= '가' && codePoint <= '힣';
+  }
+
+  private List<String> buildHighlightKeywords(
+    String content,
+    IssueSummaryContextRow issue,
+    PersonaResponse persona,
+    UUID userId,
+    UUID personaId,
+    String requestId,
+    String traceId
+  ) {
+    String normalizedContent = normalizeHighlightText(content).toLowerCase();
+    if (normalizedContent.isBlank()) {
+      return List.of();
+    }
+
+    List<String> candidates = buildHighlightCandidates(content, issue, persona);
+    if (candidates.isEmpty()) {
+      return List.of();
+    }
+
+    List<String> embeddingRanked = rankHighlightCandidatesByEmbedding(
+      candidates,
+      userId,
+      personaId,
+      requestId,
+      traceId
+    );
+    if (!embeddingRanked.isEmpty()) {
+      return prioritizeRequiredHighlights(embeddingRanked, persona.name());
+    }
+
+    return prioritizeRequiredHighlights(candidates, persona.name());
+  }
+
+  private List<String> buildHighlightCandidates(
+    String content,
+    IssueSummaryContextRow issue,
+    PersonaResponse persona
+  ) {
+    String normalizedContent = normalizeHighlightText(content).toLowerCase();
+    Set<String> candidates = new LinkedHashSet<>();
+    addHighlightCandidate(candidates, persona.name());
+    addHighlightCandidates(candidates, issue.keywords());
+    if (COMPANY.equals(persona.perspectiveType())) {
+      addCompanyHighlightCandidates(candidates, persona);
+    } else {
+      addPersonHighlightCandidates(candidates, persona);
+    }
+    addContentPhraseHighlightCandidates(candidates, content);
+
+    return candidates
+      .stream()
+      .map(this::normalizeHighlightText)
+      .filter(this::isUsefulHighlightKeyword)
+      .filter(keyword -> normalizedContent.contains(keyword.toLowerCase()))
+      .sorted(Comparator.comparingInt(String::length).reversed())
+      .limit(MAX_HIGHLIGHT_CANDIDATE_COUNT)
+      .toList();
+  }
+
+  private List<String> rankHighlightCandidatesByEmbedding(
+    List<String> candidates,
+    UUID userId,
+    UUID personaId,
+    String requestId,
+    String traceId
+  ) {
+    try {
+      if (!personaService.ensurePersonaEmbedding(userId, personaId)) {
+        return List.of();
+      }
+
+      AiTextEmbeddingBatchResponse embeddingResponse =
+        aiGatewayService.createTextEmbeddingBatch(
+          new AiTextEmbeddingBatchRequest(
+            candidates,
+            AiTextEmbeddingRequest.DEFAULT_EMBEDDING_MODEL,
+            HIGHLIGHT_EMBEDDING_VERSION
+          ),
+          value(requestId).isBlank()
+            ? "highlight-embedding-" + personaId
+            : requestId + "-highlight-embedding",
+          value(traceId).isBlank() ? requestId : traceId,
+          userId.toString()
+        );
+
+      List<EmbeddedHighlightCandidateRow> embeddedCandidates = new ArrayList<>();
+      for (
+        int index = 0;
+        index < candidates.size() && index < embeddingResponse.embeddings().size();
+        index++
+      ) {
+        embeddedCandidates.add(
+          new EmbeddedHighlightCandidateRow(
+            candidates.get(index),
+            embeddingResponse.embeddings().get(index)
+          )
+        );
+      }
+
+      return repository
+        .rankHighlightCandidatesByPersonaEmbedding(personaId, embeddedCandidates)
+        .stream()
+        .map(HighlightCandidateScoreRow::label)
+        .filter(this::isUsefulHighlightKeyword)
+        .limit(MAX_HIGHLIGHT_KEYWORD_COUNT)
+        .toList();
+    } catch (RuntimeException exception) {
+      log.warn(
+        "[personalized-summary] highlight_embedding_rank_failed personaId={} error={}",
+        personaId,
+        exception.getMessage()
+      );
+      return List.of();
+    }
+  }
+
+  private void addContentPhraseHighlightCandidates(
+    Set<String> candidates,
+    String content
+  ) {
+    String normalizedContent = normalizeHighlightText(content);
+    if (normalizedContent.isBlank()) {
+      return;
+    }
+
+    for (String clause : HIGHLIGHT_PHRASE_SPLIT_PATTERN.split(normalizedContent)) {
+      List<String> tokens = extractHighlightPhraseTokens(clause);
+      for (int size = 4; size >= 2; size--) {
+        if (tokens.size() < size) {
+          continue;
+        }
+        for (int start = 0; start <= tokens.size() - size; start++) {
+          String candidate = String.join(" ", tokens.subList(start, start + size));
+          if (
+            candidate.length() <= MAX_HIGHLIGHT_KEYWORD_CHARS &&
+            hasStrongHighlightToken(candidate) &&
+            normalizedContent.toLowerCase().contains(candidate.toLowerCase())
+          ) {
+            addHighlightCandidate(candidates, candidate);
+          }
+        }
+      }
+    }
+  }
+
+  private List<String> extractHighlightPhraseTokens(String clause) {
+    List<String> tokens = new ArrayList<>();
+    for (String token : HIGHLIGHT_TOKEN_SPLIT_PATTERN.split(clause)) {
+      String normalized = normalizeHighlightToken(token);
+      if (
+        normalized.length() >= 2 &&
+        !HIGHLIGHT_PHRASE_STOP_TERMS.contains(normalized.toLowerCase())
+      ) {
+        tokens.add(normalized);
+      }
+    }
+    return tokens;
+  }
+
+  private String normalizeHighlightToken(String token) {
+    String normalized = value(token)
+      .replaceAll("^[^0-9A-Za-z가-힣]+", "")
+      .replaceAll("[^0-9A-Za-z가-힣]+$", "");
+    String stripped = normalized.replaceFirst(
+      "(으로|에서|에게|부터|까지|처럼|보다|이라면|에서는|은|는|이|가|을|를|와|과|의|도|만|로|에)$",
+      ""
+    );
+    return stripped.isBlank() ? normalized : stripped;
+  }
+
+  private boolean hasStrongHighlightToken(String candidate) {
+    for (String token : HIGHLIGHT_TOKEN_SPLIT_PATTERN.split(candidate)) {
+      String normalized = normalizeHighlightToken(token).toLowerCase();
+      if (
+        normalized.length() >= 2 &&
+        !LOW_SIGNAL_HIGHLIGHT_TERMS.contains(normalized) &&
+        !HIGHLIGHT_PHRASE_STOP_TERMS.contains(normalized)
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private List<String> prioritizeRequiredHighlights(
+    List<String> rankedKeywords,
+    String personaName
+  ) {
+    String normalizedPersonaName = normalizeHighlightText(personaName);
+    LinkedHashSet<String> result = new LinkedHashSet<>();
+    if (
+      isUsefulHighlightKeyword(normalizedPersonaName) &&
+      rankedKeywords
+        .stream()
+        .anyMatch(keyword -> keyword.equalsIgnoreCase(normalizedPersonaName))
+    ) {
+      result.add(normalizedPersonaName);
+    }
+    rankedKeywords.forEach(keyword -> {
+      if (result.size() < MAX_HIGHLIGHT_KEYWORD_COUNT) {
+        result.add(keyword);
+      }
+    });
+    return new ArrayList<>(result);
+  }
+
+  private void addCompanyHighlightCandidates(
+    Set<String> candidates,
+    PersonaResponse persona
+  ) {
+    if (persona.companyProfile() == null) {
+      return;
+    }
+
+    PersonaResponse.CompanyKeywordsResponse keywords = persona.companyProfile()
+      .keywords();
+    if (keywords == null) {
+      return;
+    }
+
+    addHighlightOptionLabels(candidates, keywords.industries());
+    addHighlightOptionLabels(candidates, keywords.businessModels());
+    addHighlightOptionLabels(candidates, keywords.customers());
+    addHighlightOptionLabels(candidates, keywords.sensitiveIssues());
+    addHighlightOptionLabels(candidates, keywords.risks());
+    addHighlightOptionLabels(candidates, keywords.opportunities());
+  }
+
+  private void addPersonHighlightCandidates(
+    Set<String> candidates,
+    PersonaResponse persona
+  ) {
+    if (persona.jobCategories() != null) {
+      addHighlightOptionLabels(candidates, persona.jobCategories().roles());
+      addHighlightOptionLabels(candidates, persona.jobCategories().industries());
+    }
+    addHighlightOptionLabels(candidates, persona.interestTopics());
+    addHighlightOptionLabels(candidates, persona.assetTopics());
+  }
+
+  private void addHighlightCandidates(
+    Set<String> candidates,
+    List<String> values
+  ) {
+    if (values == null || values.isEmpty()) {
+      return;
+    }
+    values.forEach(value -> addHighlightCandidate(candidates, value));
+  }
+
+  private void addHighlightOptionLabels(
+    Set<String> candidates,
+    List<PersonaResponse.SelectedOptionResponse> options
+  ) {
+    if (options == null || options.isEmpty()) {
+      return;
+    }
+    options.forEach(option -> addHighlightCandidate(candidates, option.label()));
+  }
+
+  private void addHighlightCandidate(Set<String> candidates, String value) {
+    String normalized = normalizeHighlightText(value);
+    if (isUsefulHighlightKeyword(normalized)) {
+      candidates.add(normalized);
+    }
+  }
+
+  private boolean isUsefulHighlightKeyword(String keyword) {
+    if (keyword == null || keyword.isBlank()) {
+      return false;
+    }
+    if (keyword.length() < 2 || keyword.matches("^\\d+$")) {
+      return false;
+    }
+    return !LOW_SIGNAL_HIGHLIGHT_TERMS.contains(keyword.toLowerCase());
+  }
+
+  private String normalizeHighlightText(String value) {
+    return normalizeWhitespace(value(value));
   }
 
   private String buildCompanyKeywordPhrase(PersonaResponse persona) {

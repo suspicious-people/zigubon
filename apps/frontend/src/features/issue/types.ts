@@ -101,6 +101,7 @@ export type PersonalizedIssueSummary = {
   content: string;
   promptVersion: string;
   cached: boolean;
+  highlightKeywords: string[];
 };
 
 export type IssueSummaryGeneration = {

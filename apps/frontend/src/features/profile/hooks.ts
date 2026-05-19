@@ -183,7 +183,7 @@ export function usePersonas(enabled = true) {
       setError(null);
     } catch (err) {
       setError(
-        resolveErrorMessage(err, "페르소나 목록을 불러오지 못했습니다."),
+        resolveErrorMessage(err, "프로필 목록을 불러오지 못했습니다."),
       );
     } finally {
       setLoading(false);

@@ -128,7 +128,7 @@ async function unwrapCompanyDraft(
 
   if (!response.success || !response.data) {
     throw new Error(
-      response.error?.message ?? "기업 페르소나 초안을 생성하지 못했습니다.",
+      response.error?.message ?? "기업 프로필 초안을 생성하지 못했습니다.",
     );
   }
 

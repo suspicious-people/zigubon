@@ -10,6 +10,8 @@ export type PersonalizedIssueApiItem = {
   countryCode: string;
   countryName: string | null;
   category: string | null;
+  isCurrent: boolean;
+  observedAt: string | null;
   recommendationReason: string | null;
   relevanceScore: PersonalizedIssueScore;
   importanceScore: PersonalizedIssueScore;
@@ -33,7 +35,11 @@ export type PersonalizedIssue = {
     code: string;
     name: string;
   };
-  category: string;
+  category: string | null;
+  observation: {
+    isCurrent: boolean;
+    observedAt: string | null;
+  };
   recommendationReason: string;
   relevanceScore: PersonalizedIssueScore;
   importanceScore: PersonalizedIssueScore;
@@ -66,7 +72,11 @@ export const mapPersonalizedIssueFromApi = (
     code: issue.countryCode,
     name: issue.countryName ?? issue.countryCode,
   },
-  category: issue.category ?? "기타",
+  category: issue.category,
+  observation: {
+    isCurrent: issue.isCurrent,
+    observedAt: issue.observedAt,
+  },
   recommendationReason: issue.recommendationReason ?? "",
   relevanceScore: normalizeIssueScore(issue.relevanceScore),
   importanceScore: normalizeIssueScore(issue.importanceScore),

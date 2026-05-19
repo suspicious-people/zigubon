@@ -110,6 +110,7 @@ type PersonalizedSummaryStatus =
 type PersonalizedSummaryState = {
   status: PersonalizedSummaryStatus;
   content: string | null;
+  highlightKeywords: string[];
 };
 
 type RelatedVideoStatus = "idle" | "loading" | "ready" | "empty" | "error";
@@ -455,7 +456,11 @@ function createHighlightMatcher(activeKeywords: string[]) {
   return new RegExp(`(${activeKeywords.map(escapeRegExp).join("|")})`, "gi");
 }
 
-function renderHighlightedText(value: string, keywords: string[]) {
+function renderHighlightedText(
+  value: string,
+  keywords: string[],
+  options?: { animateUnderline?: boolean; delayBaseMs?: number },
+) {
   const activeKeywords = getActiveHighlightKeywords(keywords);
 
   if (activeKeywords.length === 0) return value;
@@ -470,8 +475,21 @@ function renderHighlightedText(value: string, keywords: string[]) {
 
     if (!isKeywordHighlighted) return part;
 
+    const animationDelay =
+      (options?.delayBaseMs ?? 0) + Math.floor(index / 2) * 180;
+
     return (
-      <mark key={`${part}:${index}`} className="summary-keyword-highlight">
+      <mark
+        key={`${part}:${index}`}
+        className={`summary-keyword-highlight ${
+          options?.animateUnderline ? "summary-keyword-highlight--draw" : ""
+        }`}
+        style={
+          options?.animateUnderline
+            ? { animationDelay: `${animationDelay}ms` }
+            : undefined
+        }
+      >
         <span className="summary-keyword-highlight__text">{part}</span>
       </mark>
     );
@@ -717,6 +735,7 @@ export default function CountryIssueRightPanel({
     useState<PersonalizedSummaryState>({
       status: "idle",
       content: null,
+      highlightKeywords: [],
     });
 
   useEffect(() => {
@@ -743,7 +762,11 @@ export default function CountryIssueRightPanel({
 
   useEffect(() => {
     if (!personalizedSummaryIssueId || !isUuid(personalizedSummaryIssueId)) {
-      setPersonalizedSummaryState({ status: "fallback", content: null });
+      setPersonalizedSummaryState({
+        status: "fallback",
+        content: null,
+        highlightKeywords: [],
+      });
       return;
     }
 
@@ -751,12 +774,17 @@ export default function CountryIssueRightPanel({
       setPersonalizedSummaryState({
         status: "login-required",
         content: null,
+        highlightKeywords: [],
       });
       return;
     }
 
     let cancelled = false;
-    setPersonalizedSummaryState({ status: "loading", content: null });
+    setPersonalizedSummaryState({
+      status: "loading",
+      content: null,
+      highlightKeywords: [],
+    });
 
     fetchPersonalizedIssueSummary(
       personalizedSummaryIssueId,
@@ -765,13 +793,18 @@ export default function CountryIssueRightPanel({
       .then((response) => {
         if (cancelled) return;
         if (!response.success || !response.data) {
-          setPersonalizedSummaryState({ status: "fallback", content: null });
+          setPersonalizedSummaryState({
+            status: "fallback",
+            content: null,
+            highlightKeywords: [],
+          });
           return;
         }
 
         setPersonalizedSummaryState({
           status: "ready",
           content: response.data.content,
+          highlightKeywords: response.data.highlightKeywords ?? [],
         });
       })
       .catch((error) => {
@@ -784,6 +817,7 @@ export default function CountryIssueRightPanel({
           setPersonalizedSummaryState({
             status: "login-required",
             content: null,
+            highlightKeywords: [],
           });
           return;
         }
@@ -792,11 +826,16 @@ export default function CountryIssueRightPanel({
           setPersonalizedSummaryState({
             status: "onboarding-required",
             content: null,
+            highlightKeywords: [],
           });
           return;
         }
 
-        setPersonalizedSummaryState({ status: "fallback", content: null });
+        setPersonalizedSummaryState({
+          status: "fallback",
+          content: null,
+          highlightKeywords: [],
+        });
       });
 
     return () => {
@@ -1728,6 +1767,10 @@ export default function CountryIssueRightPanel({
                                     {renderHighlightedText(
                                       sentence,
                                       summaryKeywordBadges,
+                                      {
+                                        animateUnderline: true,
+                                        delayBaseMs: 650 + index * 260,
+                                      },
                                     )}
                                   </p>
                                 </div>
@@ -2436,7 +2479,10 @@ export default function CountryIssueRightPanel({
             displayedPersonalizedImpact ? (
               <>
                 <p className="text-muted-foreground mt-4 text-sm leading-relaxed">
-                  {displayedPersonalizedImpact}
+                  {renderHighlightedText(
+                    displayedPersonalizedImpact,
+                    personalizedSummaryState.highlightKeywords,
+                  )}
                 </p>
               </>
             ) : personalizedSummaryState.status === "login-required" ? (

@@ -76,7 +76,7 @@ export async function getPersonasFromServer(): Promise<PersonaProfile[]> {
 
   if (!response.success || !response.data) {
     throw new Error(
-      response.error?.message ?? "페르소나 목록을 불러오지 못했습니다.",
+      response.error?.message ?? "프로필 목록을 불러오지 못했습니다.",
     );
   }
 
@@ -93,7 +93,7 @@ export async function createPersonaFromServer(
 
   if (!response.success || !response.data) {
     throw new Error(
-      response.error?.message ?? "페르소나 프로필을 추가하지 못했습니다.",
+      response.error?.message ?? "프로필을 추가하지 못했습니다.",
     );
   }
 
@@ -114,7 +114,7 @@ export async function updatePersonaFromServer(
 
   if (!response.success || !response.data) {
     throw new Error(
-      response.error?.message ?? "페르소나 프로필을 수정하지 못했습니다.",
+      response.error?.message ?? "프로필을 수정하지 못했습니다.",
     );
   }
 
@@ -131,7 +131,7 @@ export async function deletePersonaFromServer(
 
   if (!response.success) {
     throw new Error(
-      response.error?.message ?? "페르소나 프로필을 삭제하지 못했습니다.",
+      response.error?.message ?? "프로필을 삭제하지 못했습니다.",
     );
   }
 }

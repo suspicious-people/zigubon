@@ -116,6 +116,13 @@
     padding: 0 2px;
   }
 
+  .summary-keyword-highlight--draw {
+    background-repeat: no-repeat;
+    background-size: 0% 100%;
+    animation: summary-keyword-underline-draw 980ms
+      cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
   .summary-keyword-highlight::before {
     content: none;
   }
@@ -127,6 +134,16 @@
   .summary-keyword-highlight__text {
     position: relative;
     z-index: 1;
+  }
+
+  @keyframes summary-keyword-underline-draw {
+    from {
+      background-size: 0% 100%;
+    }
+
+    to {
+      background-size: 100% 100%;
+    }
   }
 
   .planet-nav-hint {
@@ -224,8 +241,8 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .summary-keyword-highlight::before {
-      transform: scaleX(1);
+    .summary-keyword-highlight--draw {
+      background-size: 100% 100%;
       animation: none;
     }
 
