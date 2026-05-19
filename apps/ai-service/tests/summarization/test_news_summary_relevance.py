@@ -222,6 +222,165 @@ def test_summary_prompt_includes_compressed_card_summary_rules():
     assert "45~70자 안팎" in summary_description
 
 
+def test_summary_prompt_includes_keyword_quality_rules_and_hints():
+    request_payload = _request()
+    messages = summarizer._build_messages(
+        request_payload,
+        request_payload.articles[:1],
+    )
+    system_prompt = messages[0]["content"]
+    user_payload = json.loads(messages[1]["content"])
+
+    assert "keywords는 기사, 요약, keyword_hints에 근거한 한국어 핵심 검색어" in system_prompt
+    assert "일반 단어만 단독으로 쓰지 마세요" in system_prompt
+    assert user_payload["prompt_version"] == summarizer.NEWS_SUMMARY_PROMPT_VERSION
+    assert "keyword_hints" in user_payload
+    assert len(user_payload["keyword_hints"]) <= 10
+    assert "반도체" in user_payload["keyword_hints"]
+    assert "수출" in user_payload["keyword_hints"]
+
+
+def test_summary_keywords_are_filtered_and_backfilled_from_article_hints():
+    request_payload = NewsSummaryRequest(
+        issue_id="issue-1",
+        issue_type="ROOT",
+        title="국민배당금 논란",
+        keywords=["국민배당금", "초과세수"],
+        country_code="KOR",
+        country_name="대한민국",
+        article_count=1,
+        hot_score=80.0,
+        articles=[
+            {
+                "id": "article-1",
+                "title": "국민배당금 초과세수 논란에 김용범 정책실장 입장",
+                "content": (
+                    "김용범 정책실장은 국민배당금과 초과세수 쟁점을 설명했다. "
+                    "AI 반도체 호황과 보수권 반발도 함께 언급됐다."
+                ),
+                "language": "ko",
+                "category": "politics",
+            }
+        ],
+    )
+    summary_text = "국민배당금 논란이 초과세수 쟁점과 맞물려 커지고 있어요."
+    background_text = "정책 재원 논의가 이어졌어요 - 배경\n김용범 정책실장 발언과 보수권 반발이 함께 다뤄졌어요."
+
+    _, _, keywords = summarizer._parse_summary_json(
+        json.dumps(
+            {
+                "summary_ko": summary_text,
+                "background_ko": background_text,
+                "keywords": [
+                    "경제",
+                    "Politics",
+                    "외계 투자",
+                    "국민배당금",
+                    "김용범 정책실장",
+                    "AI·반도체 호황",
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        request_payload,
+    )
+
+    assert "경제" not in keywords
+    assert "Politics" not in keywords
+    assert "외계 투자" not in keywords
+    assert "국민배당금" in keywords
+    assert "김용범 정책실장" in keywords
+    assert "AI·반도체 호황" in keywords
+    assert len(keywords) >= 3
+    assert len(keywords) <= 7
+
+
+def test_summary_keywords_drop_foreign_only_terms_even_when_articles_contain_them():
+    request_payload = NewsSummaryRequest(
+        issue_id="issue-1",
+        issue_type="ROOT",
+        title="국민배당금 논란",
+        keywords=["국민배당금", "초과세수", "정책실장"],
+        country_code="KOR",
+        country_name="대한민국",
+        article_count=1,
+        hot_score=80.0,
+        articles=[
+            {
+                "id": "article-1",
+                "title": "국민배당금 초과세수 논란과 Politics 반응",
+                "content": (
+                    "Politics and foreign investment appeared in the article. "
+                    "국민배당금, 초과세수, 정책실장 발언이 함께 다뤄졌다."
+                ),
+                "language": "ko",
+                "category": "politics",
+            }
+        ],
+    )
+
+    _, _, keywords = summarizer._parse_summary_json(
+        json.dumps(
+            {
+                "summary_ko": "국민배당금 논란이 초과세수 문제와 함께 커지고 있어요.",
+                "background_ko": "재원 논의가 이어졌어요 - 배경\n정책실장 발언과 정치권 반응이 함께 다뤄졌어요.",
+                "keywords": [
+                    "Politics",
+                    "foreign investment",
+                    "국민배당금",
+                    "초과세수",
+                    "정책실장",
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        request_payload,
+    )
+
+    assert "Politics" not in keywords
+    assert "foreign investment" not in keywords
+    assert keywords[:3] == ["국민배당금", "초과세수", "정책실장"]
+
+
+def test_summary_keywords_keep_at_least_three_when_llm_keywords_are_filtered():
+    request_payload = NewsSummaryRequest(
+        issue_id="issue-1",
+        issue_type="ROOT",
+        title="국민배당금 초과세수 정책실장 논란",
+        keywords=[],
+        country_code="KOR",
+        country_name="대한민국",
+        article_count=1,
+        hot_score=80.0,
+        articles=[
+            {
+                "id": "article-1",
+                "title": "국민배당금 초과세수 정책실장 논란",
+                "content": "국민배당금과 초과세수, 정책실장 발언이 핵심 쟁점으로 다뤄졌다.",
+                "language": "ko",
+                "category": "politics",
+            }
+        ],
+    )
+
+    _, _, keywords = summarizer._parse_summary_json(
+        json.dumps(
+            {
+                "summary_ko": "국민배당금 논란이 초과세수 쟁점과 맞물려 커지고 있어요.",
+                "background_ko": "재원 논의가 이어졌어요 - 배경\n정책실장 발언이 논란의 중심으로 다뤄졌어요.",
+                "keywords": ["경제", "Politics", "외계 투자"],
+            },
+            ensure_ascii=False,
+        ),
+        request_payload,
+    )
+
+    assert len(keywords) >= 3
+    assert "경제" not in keywords
+    assert "Politics" not in keywords
+    assert "외계 투자" not in keywords
+
+
 def test_repair_prompt_preserves_compressed_summary_rules():
     messages = summarizer._build_repair_messages(
         _request(),

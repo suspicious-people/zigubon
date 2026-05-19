@@ -35,6 +35,8 @@ MAX_SUMMARY_SNIPPET_CHARS = 1200
 MAX_TITLE_CHARS = 260
 MAX_SUMMARY_CHARS = 420
 MAX_BACKGROUND_CHARS = 1300
+MAX_KEYWORD_HINTS = 10
+MAX_KEYWORD_HINT_CHARS = 24
 BACKGROUND_BLOCK_COUNT = 3
 VECTOR_SELECTION_CANDIDATE_LIMIT = 20
 VECTOR_SELECTION_ROOT_MAX_ARTICLES = 8
@@ -47,6 +49,23 @@ VECTOR_SELECTION_RECENCY_WEIGHT = 0.10
 DETERMINISTIC_RELEVANCE_MIN_SCORE = 0.25
 DETERMINISTIC_RELEVANCE_FALLBACK_MIN_SCORE = 0.12
 SIMILARITY_STOPWORDS = {"기사", "관련", "대한", "있다", "했다", "한다"}
+GENERIC_KEYWORD_STOPWORDS = SIMILARITY_STOPWORDS | {
+    "경제",
+    "국제",
+    "뉴스",
+    "내용",
+    "문제",
+    "분석",
+    "사회",
+    "상황",
+    "영향",
+    "이슈",
+    "전개",
+    "정치",
+    "주요",
+    "현재",
+    "흐름",
+}
 ISSUE_ANCHOR_STOPWORDS = SIMILARITY_STOPWORDS | {
     "가능성",
     "검토",
@@ -517,7 +536,12 @@ def summarize_news_issue(
                 trace_id,
             )
         summary_text, background_text = repaired
-        keywords = _fallback_response_keywords(validated_request_payload)
+        keywords = _refine_response_keywords(
+            [],
+            validated_request_payload,
+            summary_text,
+            background_text,
+        )
         warnings = [
             *relevance_warnings,
             "llm_json_invalid",
@@ -950,6 +974,8 @@ summary_ko에는 세부 배경 설명을 길게 넣지 마세요. 배경, 원인
 summary_ko는 사용자가 카드에서 빠르게 읽을 수 있는 짧은 요약이어야 합니다.
 summary_ko도 딱딱한 기사체로 쓰지 마세요. 모든 문장이 "~다", "~습니다"로 끝나는 문어체가 되지 않게 하고, "커졌어요", "이어지고 있어요", "지켜볼 부분이에요"처럼 친절한 설명 말투를 섞어 쓰세요.
 summary_ko는 너무 가볍게 말하지 말고, 뉴스 서비스에 어울리는 차분한 말투를 유지하세요.
+keywords는 기사, 요약, keyword_hints에 근거한 한국어 핵심 검색어 3~7개로 작성하세요.
+국가, 기업, 정책, 사건, 산업, 시장 지표처럼 구체적인 명사구를 우선하고, "경제", "정치", "이슈", "관련", "상황" 같은 일반 단어만 단독으로 쓰지 마세요.
 background_ko는 기사 내용을 다시 늘어놓는 요약이 아니라, 처음 보는 사람이 "왜 이런 일이 생겼고 지금 어디까지 왔는지" 이해하도록 돕는 배경지식입니다.
 background_ko는 정확히 3개의 배경 블록으로 쓰세요.
 각 배경 블록은 반드시 두 줄로 쓰고, 블록 사이는 빈 줄 하나로 구분하세요.
@@ -1010,6 +1036,7 @@ def _compact_issue_payload(
             "article_count": request_payload.article_count,
             "hot_score": request_payload.hot_score,
         },
+        "keyword_hints": _build_keyword_hints(request_payload, prompt_articles),
         "articles": [
             {
                 "rank": index + 1,
@@ -1027,6 +1054,88 @@ def _compact_issue_payload(
             for index, article in enumerate(prompt_articles)
         ],
     }
+
+
+def _build_keyword_hints(
+    request_payload: NewsSummaryRequest,
+    prompt_articles: list[NewsSummaryArticlePayload],
+) -> list[str]:
+    scores: dict[str, float] = {}
+    display_by_key: dict[str, str] = {}
+
+    def add_candidate(value: str, score: float) -> None:
+        candidate = _cleanup_generated_text(value)
+        candidate = re.sub(r"\s+", " ", candidate).strip(" -_,.;:/")
+        if len(candidate) < 2 or len(candidate) > MAX_KEYWORD_HINT_CHARS:
+            return
+        if re.fullmatch(r"\d+", candidate):
+            return
+        if _is_generic_keyword(candidate):
+            return
+        key = candidate.lower()
+        display_by_key.setdefault(key, candidate)
+        scores[key] = scores.get(key, 0.0) + score
+
+    for keyword in _normalize_response_keywords(
+        request_payload.keywords,
+        require_hangul=False,
+    ):
+        add_candidate(keyword, 8.0)
+
+    for candidate in _keyword_hint_candidates(request_payload.title):
+        add_candidate(candidate, 6.0)
+
+    for article in prompt_articles:
+        for candidate in _keyword_hint_candidates(article.title):
+            add_candidate(candidate, 5.0)
+        content = _limit_text(article.content or "", 900)
+        for candidate in _keyword_hint_candidates(content, include_phrases=False):
+            add_candidate(candidate, 1.0)
+
+    ranked_keys = sorted(
+        scores,
+        key=lambda key: (-scores[key], len(display_by_key[key]), key),
+    )
+    return [display_by_key[key] for key in ranked_keys[:MAX_KEYWORD_HINTS]]
+
+
+def _keyword_hint_candidates(
+    value: str | None,
+    *,
+    include_phrases: bool = True,
+) -> list[str]:
+    tokens = _keyword_hint_tokens(value)
+    candidates: list[str] = [*tokens]
+    if include_phrases:
+        for size in (2, 3):
+            for start in range(0, max(0, len(tokens) - size + 1)):
+                phrase_tokens = tokens[start : start + size]
+                phrase = " ".join(phrase_tokens)
+                if len(phrase) <= MAX_KEYWORD_HINT_CHARS:
+                    candidates.append(phrase)
+    return candidates
+
+
+def _keyword_hint_tokens(value: str | None) -> list[str]:
+    tokens: list[str] = []
+    seen: set[str] = set()
+    for raw_token in re.findall(
+        r"[0-9A-Za-z가-힣]+(?:[·._-][0-9A-Za-z가-힣]+)*",
+        str(value or ""),
+    ):
+        token = raw_token.strip("·._-")
+        normalized = token.lower()
+        if len(token) < 2:
+            continue
+        if normalized in seen:
+            continue
+        if normalized in GENERIC_KEYWORD_STOPWORDS:
+            continue
+        if re.fullmatch(r"\d+", token):
+            continue
+        seen.add(normalized)
+        tokens.append(token)
+    return tokens
 
 
 def _compact_relevance_payload(
@@ -1091,7 +1200,7 @@ def _news_summary_response_schema() -> dict[str, object]:
                         "minLength": 2,
                         "maxLength": 24,
                     },
-                    "description": "3 to 7 Korean search keywords supported by the source articles or generated summary. Prefer specific noun phrases such as countries, companies, policies, events, industries, and named issues. Avoid generic standalone words.",
+                    "description": "3 to 7 Korean search keywords supported by the source articles, generated summary, or keyword_hints. Prefer specific noun phrases such as countries, companies, policies, events, industries, and named issues. Avoid generic standalone words.",
                 },
             },
         },
@@ -2221,11 +2330,82 @@ def _parse_summary_json(
     if not summary_text or not background_text:
         raise NewsSummaryServiceError("LLM JSON response is missing summary fields.")
     keywords = _normalize_response_keywords(parsed.get("keywords"))
-    if request_payload is not None and len(keywords) < 3:
-        keywords = list(
-            dict.fromkeys([*keywords, *_fallback_response_keywords(request_payload)])
-        )[:7]
+    if request_payload is not None:
+        keywords = _refine_response_keywords(
+            keywords,
+            request_payload,
+            summary_text,
+            background_text,
+        )
     return summary_text, background_text, keywords
+
+
+def _refine_response_keywords(
+    keywords: list[str],
+    request_payload: NewsSummaryRequest,
+    summary_text: str,
+    background_text: str,
+) -> list[str]:
+    keyword_hints = _build_keyword_hints(request_payload, request_payload.articles)
+    llm_grounding_tokens = _keyword_grounding_tokens(
+        request_payload,
+        summary_text,
+        background_text,
+        include_keyword_hints=False,
+    )
+    supplement_grounding_tokens = _keyword_grounding_tokens(
+        request_payload,
+        summary_text,
+        background_text,
+        keyword_hints=keyword_hints,
+        include_keyword_hints=True,
+    )
+    refined: list[str] = []
+    seen: set[str] = set()
+
+    for keyword in keywords:
+        normalized_key = keyword.lower()
+        if normalized_key in seen:
+            continue
+        if _is_generic_keyword(keyword):
+            continue
+        if not _has_keyword_grounding(keyword, llm_grounding_tokens):
+            continue
+        seen.add(normalized_key)
+        refined.append(keyword)
+        if len(refined) >= 7:
+            return refined
+
+    supplements = [
+        *keyword_hints,
+        *_fallback_response_keywords(request_payload),
+    ]
+    for keyword in _normalize_response_keywords(supplements):
+        normalized_key = keyword.lower()
+        if normalized_key in seen:
+            continue
+        if _is_generic_keyword(keyword):
+            continue
+        if not _has_keyword_grounding(keyword, supplement_grounding_tokens):
+            continue
+        seen.add(normalized_key)
+        refined.append(keyword)
+        if len(refined) >= 7:
+            break
+
+    if len(refined) < 3:
+        for keyword in _normalize_response_keywords(supplements):
+            normalized_key = keyword.lower()
+            if normalized_key in seen:
+                continue
+            if _is_generic_keyword(keyword):
+                continue
+            seen.add(normalized_key)
+            refined.append(keyword)
+            if len(refined) >= 3:
+                break
+
+    return refined
 
 
 def _normalize_response_keywords(
@@ -2260,6 +2440,49 @@ def _normalize_response_keywords(
         if len(normalized) >= 7:
             break
     return normalized
+
+
+def _is_generic_keyword(value: str) -> bool:
+    tokens = _text_similarity_tokens(value)
+    if not tokens:
+        return True
+    return all(token in GENERIC_KEYWORD_STOPWORDS for token in tokens)
+
+
+def _has_keyword_grounding(value: str, grounding_tokens: set[str]) -> bool:
+    tokens = _text_similarity_tokens(value)
+    if not tokens:
+        return False
+    overlap = len(tokens & grounding_tokens)
+    if len(tokens) == 1:
+        return overlap == 1
+    return overlap >= max(1, (len(tokens) + 1) // 2)
+
+
+def _keyword_grounding_tokens(
+    request_payload: NewsSummaryRequest,
+    summary_text: str,
+    background_text: str,
+    keyword_hints: list[str] | None = None,
+    *,
+    include_keyword_hints: bool = False,
+) -> set[str]:
+    article_text = " ".join(
+        f"{article.title} {article.content or ''}"
+        for article in request_payload.articles
+    )
+    return _text_similarity_tokens(
+        " ".join(
+            [
+                request_payload.title,
+                " ".join(request_payload.keywords),
+                summary_text,
+                background_text,
+                " ".join(keyword_hints or []) if include_keyword_hints else "",
+                article_text,
+            ]
+        )
+    )
 
 
 def _fallback_response_keywords(request_payload: NewsSummaryRequest) -> list[str]:
