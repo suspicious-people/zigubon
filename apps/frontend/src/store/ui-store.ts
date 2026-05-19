@@ -40,6 +40,7 @@ export type ChatbotUndockRequest = {
 export type PendingIssueFocus = {
   countryId: string;
   issueId: string;
+  openSubIssueList?: boolean;
   pipelineRunId?: string | number | null;
 };
 
@@ -78,6 +79,7 @@ type UiState = {
   infoModal: InfoModalState;
   voiceModeEnabled: boolean;
   voiceWakeStandbyActive: boolean;
+  clientPreferencesHydrated: boolean;
   speechAnswerEnabled: boolean;
   chatbotSpeechVoice: string;
   chatbotSpeechVolume: number;
@@ -343,6 +345,7 @@ export const useUiStore = create<UiState>((set) => ({
   infoModal: initialInfoModal,
   voiceModeEnabled: false,
   voiceWakeStandbyActive: false,
+  clientPreferencesHydrated: false,
   speechAnswerEnabled: false,
   chatbotSpeechVoice: CHATBOT_TTS_DEFAULT_VOICE,
   chatbotSpeechVolume: CHATBOT_TTS_DEFAULT_VOLUME,
@@ -392,6 +395,8 @@ export const useUiStore = create<UiState>((set) => ({
   },
   hydrateClientPreferences: () =>
     set({
+      clientPreferencesHydrated: true,
+      voiceModeEnabled: readVoiceWakeStandbyPreference(),
       speechAnswerEnabled: readSpeechAnswerPreference(),
       chatbotSpeechVoice: readChatbotSpeechVoicePreference(),
       chatbotSpeechVolume: readChatbotSpeechVolumePreference(),
@@ -456,6 +461,7 @@ export const useUiStore = create<UiState>((set) => ({
     }),
   requestCountryFocus: (payload) =>
     set({
+      pendingMapDisplayMode: "globe",
       pendingCountryFocus: payload,
     }),
   clearPendingCountryFocus: () =>
@@ -469,6 +475,7 @@ export const useUiStore = create<UiState>((set) => ({
     }),
   requestIssueFocus: (payload) =>
     set({
+      pendingMapDisplayMode: "globe",
       pendingIssueFocus: payload,
     }),
   clearPendingIssueFocus: () =>
@@ -482,6 +489,7 @@ export const useUiStore = create<UiState>((set) => ({
     }),
   requestSubIssueFocus: (payload) =>
     set({
+      pendingMapDisplayMode: "globe",
       pendingSubIssueFocus: payload,
     }),
   clearPendingSubIssueFocus: () =>

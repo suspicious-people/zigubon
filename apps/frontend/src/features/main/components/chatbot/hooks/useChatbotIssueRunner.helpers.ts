@@ -4,6 +4,7 @@ import type {
   ChatIntent,
   CountryCatalogItem,
 } from "@/features/main/components/chatbot/intent/chatbot.intent.types";
+import { formatKoreanOrdinalNumber } from "@/features/main/components/chatbot/intent/chatbot.ordinal";
 import { getCountryIssueFeed } from "@/features/issue/service";
 import type {
   CountryIssueFeed,
@@ -536,7 +537,7 @@ export function formatDatedCountryIssueListReply(
   const noteText = dateRequest.note ? `\n\n참고: ${dateRequest.note}` : "";
 
   return {
-    text: `${dateRequest.label} 기준 ${country.countryName}의 주요 이슈 ${feed.issues.length}개입니다.${runAtText ? `\n\n확인 기준 시각: ${runAtText}` : ""}${noteText}\n\n${issueListText}\n\n현재 화면은 오늘 기준 목록이라 자동으로 바꾸지 않았어요. 자세히 보려면 "${dateRequest.label} ${country.countryName} 1번 이슈 설명해줘"처럼 물어봐 주세요.`,
+    text: `${dateRequest.label} 기준 ${country.countryName}의 주요 이슈 ${feed.issues.length}개입니다.${runAtText ? `\n\n확인 기준 시각: ${runAtText}` : ""}${noteText}\n\n${issueListText}\n\n현재 화면은 오늘 기준 목록이라 자동으로 바꾸지 않았어요. 자세히 보려면 "${dateRequest.label} ${country.countryName} 첫번째 이슈 설명해줘"처럼 물어봐 주세요.`,
     speechText: `${dateRequest.label} 기준 ${country.countryName}의 주요 이슈 ${feed.issues.length}개를 찾았습니다.`,
   };
 }
@@ -550,7 +551,8 @@ export function formatDatedCountryIssueDetailReply(
   const issueIndex = feed.issues.findIndex(
     (candidate) => candidate.id === issue.id,
   );
-  const issueNumberText = issueIndex >= 0 ? `${issueIndex + 1}번 ` : "";
+  const issueNumberText =
+    issueIndex >= 0 ? `${formatKoreanOrdinalNumber(issueIndex + 1)} ` : "";
   const runAtText = formatPipelineRunAt(feed.pipelineRun?.runAt ?? null);
   const sourcesText = formatArticleSources(issue.summaryArticles);
   const noteText = dateRequest.note ? `\n\n참고: ${dateRequest.note}` : "";

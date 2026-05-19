@@ -12,6 +12,7 @@ import { toVoiceCommandDisplayTranscript } from "@/features/main/components/chat
 import type { VoiceAgentStatus } from "@/features/main/components/chatbot/voice/useVoiceConversation";
 
 type VoiceConversationPanelProps = {
+  countryAliases?: string[];
   errorMessage: string | null;
   interimTranscript: string;
   isVoiceMode: boolean;
@@ -87,21 +88,28 @@ const STATUS_META: Record<VoiceAgentStatus, StatusMeta> = {
 
 function getDisplayTranscript({
   errorMessage,
+  countryAliases,
   interimTranscript,
   status,
   transcript,
 }: Pick<
   VoiceConversationPanelProps,
-  "errorMessage" | "interimTranscript" | "status" | "transcript"
+  | "countryAliases"
+  | "errorMessage"
+  | "interimTranscript"
+  | "status"
+  | "transcript"
 >) {
   const isStandbyStatus = status === "STANDBY";
   const displayInterimTranscript = interimTranscript
     ? toVoiceCommandDisplayTranscript(interimTranscript, {
+        countryAliases,
         isStandbyMode: isStandbyStatus,
       })
     : "";
   const displayTranscript = transcript
     ? toVoiceCommandDisplayTranscript(transcript, {
+        countryAliases,
         isStandbyMode: isStandbyStatus,
       })
     : "";
@@ -112,6 +120,13 @@ function getDisplayTranscript({
 
   if (errorMessage) {
     return errorMessage;
+  }
+
+  if (
+    displayTranscript &&
+    (status === "PROCESSING_TRANSCRIPT" || status === "TRANSCRIPT_READY")
+  ) {
+    return displayTranscript;
   }
 
   if (displayInterimTranscript) {
@@ -145,6 +160,7 @@ function shouldShowVoiceBar({
 }
 
 export function VoiceConversationPanel({
+  countryAliases,
   errorMessage,
   interimTranscript,
   status,
@@ -163,6 +179,7 @@ export function VoiceConversationPanel({
   const meta = STATUS_META[status];
   const Icon = meta.icon;
   const displayTranscript = getDisplayTranscript({
+    countryAliases,
     errorMessage,
     interimTranscript,
     status,

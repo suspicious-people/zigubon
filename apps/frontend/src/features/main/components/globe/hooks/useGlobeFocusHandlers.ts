@@ -22,6 +22,8 @@ import {
 } from "@/features/main/components/globe/lib/globeSubIssueLayout";
 import type { RenderPolygonFeature } from "@/features/main/components/globe/lib/globeVisualization.shared";
 
+const COUNTRY_ISSUE_LIST_SCREEN_DOWN_LAT_BIAS = 4.5;
+
 type UseGlobeFocusHandlersParams = {
   countries: CountryFeature[];
   countryQuery: string;
@@ -105,12 +107,17 @@ export function useGlobeFocusHandlers({
       const targetAltitude = defaultIssueId
         ? countryTop10FocusAltitude
         : countryClickFocusAltitude;
+      const targetLat = defaultIssueId
+        ? clampGlobeLat(
+            targetCenter.lat + COUNTRY_ISSUE_LIST_SCREEN_DOWN_LAT_BIAS,
+          )
+        : targetCenter.lat;
       const targetLng = getUiBiasedLng(
-        targetCenter.lat,
+        targetLat,
         targetCenter.lng,
         targetAltitude,
       );
-      focusOnCoordinates(targetCenter.lat, targetLng, targetAltitude, 900);
+      focusOnCoordinates(targetLat, targetLng, targetAltitude, 900);
     },
     [
       focusOnCoordinates,
@@ -240,7 +247,7 @@ export function useGlobeFocusHandlers({
           const center = getPolygonCenter(targetRegion);
           focusOnCoordinates(
             center.lat,
-            getSubIssueBiasedLng(center.lat, center.lng, targetAltitude),
+            getUiBiasedLng(center.lat, center.lng, targetAltitude),
             targetAltitude,
             900,
           );
@@ -268,7 +275,7 @@ export function useGlobeFocusHandlers({
         });
         focusOnCoordinates(
           focusPoint.lat,
-          getSubIssueBiasedLng(focusPoint.lat, focusPoint.lng, targetAltitude),
+          getUiBiasedLng(focusPoint.lat, focusPoint.lng, targetAltitude),
           targetAltitude,
           900,
         );
@@ -278,7 +285,7 @@ export function useGlobeFocusHandlers({
       const center = getPolygonCenter(selectedCountry);
       focusOnCoordinates(
         center.lat,
-        getSubIssueBiasedLng(center.lat, center.lng, targetAltitude),
+        getUiBiasedLng(center.lat, center.lng, targetAltitude),
         targetAltitude,
         900,
       );
@@ -286,6 +293,7 @@ export function useGlobeFocusHandlers({
     [
       focusOnCoordinates,
       getSubIssueBiasedLng,
+      getUiBiasedLng,
       isKoreaSegmentationActive,
       issueLabels,
       koreaIssueRegions,

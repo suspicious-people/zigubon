@@ -10,3 +10,8 @@ export type ActiveCountry = {
   name: string;
   nameEn: string;
 };
+
+export type CountryPerspectiveSearchCountry = ActiveCountry & {
+  searchLang: string;
+  braveCountryCode: string | null;
+};

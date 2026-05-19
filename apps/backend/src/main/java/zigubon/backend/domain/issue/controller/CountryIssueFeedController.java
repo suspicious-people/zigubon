@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import zigubon.backend.domain.issue.dto.response.CountryCatalogResponse;
 import zigubon.backend.domain.issue.dto.response.CountryIssueFeedResponse;
+import zigubon.backend.domain.issue.dto.response.CountryPerspectiveSearchCountryResponse;
 import zigubon.backend.domain.issue.service.CountryIssueFeedService;
 import zigubon.backend.global.dto.ApiResponse;
 
@@ -26,6 +27,13 @@ public class CountryIssueFeedController {
   @GetMapping
   public ApiResponse<List<CountryCatalogResponse>> getActiveCountries() {
     return ApiResponse.success(countryIssueFeedService.getActiveCountries());
+  }
+
+  @GetMapping("/perspective-search")
+  public ApiResponse<List<CountryPerspectiveSearchCountryResponse>> getPerspectiveSearchCountries() {
+    return ApiResponse.success(
+      countryIssueFeedService.getPerspectiveSearchCountries()
+    );
   }
 
   @GetMapping("/{countryCode}/issues")

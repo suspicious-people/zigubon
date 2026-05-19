@@ -362,6 +362,7 @@ export function useChatbotVoiceBridge({
     status,
     transcript,
     voicePanelProps: {
+      countryAliases: voiceTranscriptCountryAliases,
       errorMessage,
       interimTranscript,
       isVoiceMode,

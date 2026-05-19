@@ -64,6 +64,7 @@ function isPersonalIssueIntent(input: string) {
 function isGeneralQaQuestion(input: string) {
   return (
     GENERAL_QA_TRIGGER_REGEX.test(input) &&
+    !isWeatherIntent(input) &&
     !LIVE_OR_FINANCE_QA_REGEX.test(input)
   );
 }
@@ -84,14 +85,40 @@ function isContextualIssueVideoRequest(input: string) {
 
 const ISSUE_PERSPECTIVE_REQUEST_REGEX =
   /(반응|관점|시각|입장|대응|어떻게\s*(봐|보는|생각)|에서는|에선)/;
+const ISSUE_PERSPECTIVE_GUIDE_REQUEST_REGEX =
+  /((각국|국가별|나라별|여러\s*나라|다른\s*나라).*(반응|관점|시각|입장|대응)|(반응|관점|시각|입장|대응).*(명령어|예시|지원|나라|국가|목록)|(지원\s*(국가|나라)|국가\s*목록|나라\s*목록).*(보기|보여|알려|목록|리스트)?)/;
 
 const TARGET_PERSPECTIVE_COUNTRIES = [
-  { countryCode: "KOR", countryName: "대한민국", aliases: ["대한민국", "한국", "KOR"] },
-  { countryCode: "USA", countryName: "미국", aliases: ["미국", "USA", "US", "미국에서", "미국에서는"] },
-  { countryCode: "JPN", countryName: "일본", aliases: ["일본", "JPN", "일본에서", "일본에서는"] },
-  { countryCode: "SAU", countryName: "사우디아라비아", aliases: ["사우디", "사우디아라비아", "SAU"] },
-  { countryCode: "CHN", countryName: "중국", aliases: ["중국", "CHN", "중국에서", "중국에서는"] },
-  { countryCode: "TWN", countryName: "대만", aliases: ["대만", "TWN", "대만에서", "대만에서는"] },
+  {
+    countryCode: "KOR",
+    countryName: "대한민국",
+    aliases: ["대한민국", "한국", "KOR"],
+  },
+  {
+    countryCode: "USA",
+    countryName: "미국",
+    aliases: ["미국", "USA", "US", "미국에서", "미국에서는"],
+  },
+  {
+    countryCode: "JPN",
+    countryName: "일본",
+    aliases: ["일본", "JPN", "일본에서", "일본에서는"],
+  },
+  {
+    countryCode: "SAU",
+    countryName: "사우디아라비아",
+    aliases: ["사우디", "사우디아라비아", "SAU"],
+  },
+  {
+    countryCode: "CHN",
+    countryName: "중국",
+    aliases: ["중국", "CHN", "중국에서", "중국에서는"],
+  },
+  {
+    countryCode: "TWN",
+    countryName: "대만",
+    aliases: ["대만", "TWN", "대만에서", "대만에서는"],
+  },
   { countryCode: "PRK", countryName: "북한", aliases: ["북한", "PRK", "DPRK"] },
   { countryCode: "RUS", countryName: "러시아", aliases: ["러시아", "RUS"] },
   { countryCode: "IRN", countryName: "이란", aliases: ["이란", "IRN"] },
@@ -102,6 +129,35 @@ const TARGET_PERSPECTIVE_COUNTRIES = [
   { countryCode: "GBR", countryName: "영국", aliases: ["영국", "GBR", "UK"] },
   { countryCode: "IND", countryName: "인도", aliases: ["인도", "IND"] },
   { countryCode: "VNM", countryName: "베트남", aliases: ["베트남", "VNM"] },
+  { countryCode: "ARG", countryName: "아르헨티나", aliases: ["아르헨티나", "ARG"] },
+  { countryCode: "AUS", countryName: "호주", aliases: ["호주", "AUS", "Australia"] },
+  { countryCode: "AUT", countryName: "오스트리아", aliases: ["오스트리아", "AUT"] },
+  { countryCode: "BEL", countryName: "벨기에", aliases: ["벨기에", "BEL"] },
+  { countryCode: "BRA", countryName: "브라질", aliases: ["브라질", "BRA"] },
+  { countryCode: "CAN", countryName: "캐나다", aliases: ["캐나다", "CAN"] },
+  { countryCode: "CHL", countryName: "칠레", aliases: ["칠레", "CHL", "Chile"] },
+  { countryCode: "DNK", countryName: "덴마크", aliases: ["덴마크", "DNK"] },
+  { countryCode: "FIN", countryName: "핀란드", aliases: ["핀란드", "FIN"] },
+  { countryCode: "GRC", countryName: "그리스", aliases: ["그리스", "GRC"] },
+  { countryCode: "HKG", countryName: "홍콩", aliases: ["홍콩", "HKG"] },
+  { countryCode: "IDN", countryName: "인도네시아", aliases: ["인도네시아", "IDN"] },
+  { countryCode: "ITA", countryName: "이탈리아", aliases: ["이탈리아", "ITA"] },
+  { countryCode: "MYS", countryName: "말레이시아", aliases: ["말레이시아", "MYS"] },
+  { countryCode: "MEX", countryName: "멕시코", aliases: ["멕시코", "MEX"] },
+  { countryCode: "NZL", countryName: "뉴질랜드", aliases: ["뉴질랜드", "NZL"] },
+  { countryCode: "NOR", countryName: "노르웨이", aliases: ["노르웨이", "NOR"] },
+  { countryCode: "POL", countryName: "폴란드", aliases: ["폴란드", "POL"] },
+  { countryCode: "PRT", countryName: "포르투갈", aliases: ["포르투갈", "PRT"] },
+  { countryCode: "PHL", countryName: "필리핀", aliases: ["필리핀", "PHL"] },
+  { countryCode: "SGP", countryName: "싱가포르", aliases: ["싱가포르", "SGP"] },
+  { countryCode: "ZAF", countryName: "남아프리카공화국", aliases: ["남아공", "남아프리카공화국", "ZAF"] },
+  { countryCode: "ESP", countryName: "스페인", aliases: ["스페인", "ESP"] },
+  { countryCode: "SWE", countryName: "스웨덴", aliases: ["스웨덴", "SWE"] },
+  { countryCode: "CHE", countryName: "스위스", aliases: ["스위스", "CHE"] },
+  { countryCode: "TUR", countryName: "튀르키예", aliases: ["튀르키예", "터키", "TUR"] },
+  { countryCode: "MMR", countryName: "미얀마", aliases: ["미얀마", "MMR"] },
+  { countryCode: "VUT", countryName: "바누아투", aliases: ["바누아투", "VUT"] },
+  { countryCode: "BHS", countryName: "바하마", aliases: ["바하마", "BHS"] },
 ];
 
 function isIssuePerspectiveRequest(input: string) {
@@ -159,7 +215,9 @@ function shouldTreatNumberedVideoRequestAsIssueVideo(
     (activePanelType === "countryIssues" ||
       activePanelType === "issueDetail" ||
       activePanelType === "subIssueDetail") &&
-    Boolean(options.context?.selectedCountry?.countryId ?? options.activeCountryId) &&
+    Boolean(
+      options.context?.selectedCountry?.countryId ?? options.activeCountryId,
+    ) &&
     /(영상|동영상|비디오|유튜브|youtube)/i.test(input) &&
     getExplicitIssueReference(input).referenceType !== "none"
   );
@@ -240,7 +298,25 @@ export function detectChatIntent(
     options.countryCatalogById,
   );
   const stateIssue = getSelectedIssueFromContext(options, stateCountry);
-  const targetPerspectiveCountry = resolveTargetPerspectiveCountry(trimmedInput);
+  const targetPerspectiveCountry =
+    resolveTargetPerspectiveCountry(trimmedInput);
+
+  if (
+    stateCountry &&
+    stateIssue.issue &&
+    ISSUE_PERSPECTIVE_GUIDE_REQUEST_REGEX.test(trimmedInput)
+  ) {
+    return {
+      type: "ISSUE_QA",
+      rawInput: trimmedInput,
+      country: stateCountry,
+      issue: stateIssue.issue,
+      issueNumber: stateIssue.issueNumber,
+      referenceType: "none",
+      requestedIssueName: null,
+      subIssue: getSelectedSubIssueFromContext(options, stateIssue.issue),
+    };
+  }
 
   if (
     targetPerspectiveCountry &&
@@ -334,6 +410,51 @@ export function detectChatIntent(
 
   if (!hasMultipleResolvedCountries && resolvedCountry) {
     const explicitReference = getExplicitIssueReference(trimmedInput);
+    if (
+      explicitReference.referenceType !== "none" &&
+      ISSUE_PERSPECTIVE_GUIDE_REQUEST_REGEX.test(trimmedInput)
+    ) {
+      const matchedIssue = resolveIssueFromInput(
+        trimmedInput,
+        resolvedCountry.issues,
+      );
+
+      return {
+        type: "ISSUE_QA",
+        rawInput: trimmedInput,
+        country: resolvedCountry,
+        issue: matchedIssue.issue,
+        issueNumber: explicitReference.issueNumber,
+        referenceType: explicitReference.referenceType,
+        requestedIssueName: explicitReference.requestedIssueName,
+        subIssue: getSelectedSubIssueFromContext(options, matchedIssue.issue),
+      };
+    }
+
+    if (
+      targetPerspectiveCountry &&
+      explicitReference.referenceType !== "none" &&
+      isIssuePerspectiveRequest(trimmedInput)
+    ) {
+      const matchedIssue = resolveIssueFromInput(
+        trimmedInput,
+        resolvedCountry.issues,
+      );
+
+      return {
+        type: "ISSUE_QA",
+        rawInput: trimmedInput,
+        country: resolvedCountry,
+        issue: matchedIssue.issue,
+        issueNumber: explicitReference.issueNumber,
+        referenceType: explicitReference.referenceType,
+        requestedIssueName: explicitReference.requestedIssueName,
+        subIssue: getSelectedSubIssueFromContext(options, matchedIssue.issue),
+        targetCountryCode: targetPerspectiveCountry.countryCode,
+        targetCountryName: targetPerspectiveCountry.countryName,
+      };
+    }
+
     if (
       explicitReference.referenceType === "none" &&
       isIssueListIntent(trimmedInput) &&
@@ -443,7 +564,9 @@ export function detectChatIntent(
     const sourceCountry =
       resolvedCountries.find(
         (country) => country.countryId !== targetPerspectiveCountry.countryCode,
-      ) ?? resolvedCountries[0] ?? null;
+      ) ??
+      resolvedCountries[0] ??
+      null;
     const explicitReference = getExplicitIssueReference(trimmedInput);
     const matchedIssue = sourceCountry
       ? resolveIssueFromInput(trimmedInput, sourceCountry.issues)
@@ -458,7 +581,10 @@ export function detectChatIntent(
         issueNumber: explicitReference.issueNumber,
         referenceType: explicitReference.referenceType,
         requestedIssueName: explicitReference.requestedIssueName,
-        subIssue: getSelectedSubIssueFromContext(options, matchedIssue?.issue ?? null),
+        subIssue: getSelectedSubIssueFromContext(
+          options,
+          matchedIssue?.issue ?? null,
+        ),
         targetCountryCode: targetPerspectiveCountry.countryCode,
         targetCountryName: targetPerspectiveCountry.countryName,
       };

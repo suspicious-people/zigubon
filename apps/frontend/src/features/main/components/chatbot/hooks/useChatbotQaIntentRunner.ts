@@ -1,4 +1,6 @@
 import { isIssueCapabilityQuestion } from "@/features/main/components/chatbot/intent/chatbot.intent";
+import { getCountryPerspectiveSearchCountriesFromApi } from "@/features/country/api.client";
+import type { CountryPerspectiveSearchCountry } from "@/features/country/types";
 import {
   answerGeneralQuestion,
   answerIssueQuestion,
@@ -8,6 +10,7 @@ import type {
   ChatAction,
   ChatbotRunResult,
 } from "@/features/main/components/chatbot/core/chatbot.types";
+import { formatKoreanOrdinalNumber } from "@/features/main/components/chatbot/intent/chatbot.ordinal";
 import type { ChatIntent } from "@/features/main/components/chatbot/intent/chatbot.intent.types";
 import type { UseChatbotIntentRunnerOptions } from "@/features/main/components/chatbot/hooks/useChatbotIntentRunner";
 import {
@@ -28,6 +31,53 @@ const DEFAULT_PERSPECTIVE_COUNTRIES = [
 ];
 const ISSUE_PERSPECTIVE_REQUEST_REGEX =
   /(반응|관점|시각|입장|대응|어떻게\s*(봐|보는|생각)|에서는|에선)/;
+const ISSUE_PERSPECTIVE_GUIDE_REQUEST_REGEX =
+  /((각국|국가별|나라별|여러\s*나라|다른\s*나라).*(반응|관점|시각|입장|대응)|(반응|관점|시각|입장|대응).*(명령어|예시|지원|나라|국가|목록)|(지원\s*(국가|나라)|국가\s*목록|나라\s*목록).*(보기|보여|알려|목록|리스트)?)/;
+const ISSUE_PERSPECTIVE_COUNTRY_LIST_REQUEST_REGEX =
+  /(지원\s*(국가|나라)|국가\s*목록|나라\s*목록)/;
+const PERSPECTIVE_COUNTRY_GUIDE_FALLBACK: CountryPerspectiveSearchCountry[] = [
+  {
+    countryCode: "USA",
+    iso2: "US",
+    name: "미국",
+    nameEn: "United States",
+    searchLang: "en",
+    braveCountryCode: "US",
+  },
+  {
+    countryCode: "GBR",
+    iso2: "GB",
+    name: "영국",
+    nameEn: "United Kingdom",
+    searchLang: "en",
+    braveCountryCode: "GB",
+  },
+  {
+    countryCode: "JPN",
+    iso2: "JP",
+    name: "일본",
+    nameEn: "Japan",
+    searchLang: "jp",
+    braveCountryCode: "JP",
+  },
+  {
+    countryCode: "IRN",
+    iso2: "IR",
+    name: "이란",
+    nameEn: "Iran",
+    searchLang: "en",
+    braveCountryCode: null,
+  },
+];
+const PERSPECTIVE_GUIDE_ACTION_COUNTRY_PRIORITY = [
+  "GBR",
+  "IRN",
+  "JPN",
+  "USA",
+  "CHL",
+  "CHN",
+  "KOR",
+];
 
 function limitRelatedVideos<T>(videos: T[]) {
   return videos.slice(0, RELATED_VIDEO_DISPLAY_LIMIT);
@@ -44,24 +94,148 @@ function createIssueFollowUpAction(
   };
 }
 
+async function fetchPerspectiveGuideCountries() {
+  try {
+    const response = await getCountryPerspectiveSearchCountriesFromApi();
+    if (response.success && response.data?.length) {
+      return response.data;
+    }
+  } catch {
+    return PERSPECTIVE_COUNTRY_GUIDE_FALLBACK;
+  }
+
+  return PERSPECTIVE_COUNTRY_GUIDE_FALLBACK;
+}
+
+function formatPerspectiveCountryNames(
+  countries: CountryPerspectiveSearchCountry[],
+) {
+  return countries.map((country) => country.name).join(", ");
+}
+
+function buildPerspectiveGuideActions(
+  resolvedIntent: Extract<ChatIntent, { type: "ISSUE_QA" }>,
+  countries: CountryPerspectiveSearchCountry[],
+  options: { includeCountryListAction?: boolean } = {},
+) {
+  if (!resolvedIntent.country || !resolvedIntent.issueNumber) {
+    return [];
+  }
+
+  const issuePrefix = `${resolvedIntent.country.countryName} ${formatKoreanOrdinalNumber(resolvedIntent.issueNumber)} 이슈`;
+  const countryReactionActions = [...countries]
+    .filter((country) => country.countryCode !== resolvedIntent.country?.countryId)
+    .sort((left, right) => {
+      const leftIndex = PERSPECTIVE_GUIDE_ACTION_COUNTRY_PRIORITY.indexOf(
+        left.countryCode,
+      );
+      const rightIndex = PERSPECTIVE_GUIDE_ACTION_COUNTRY_PRIORITY.indexOf(
+        right.countryCode,
+      );
+      const normalizedLeftIndex =
+        leftIndex === -1 ? Number.POSITIVE_INFINITY : leftIndex;
+      const normalizedRightIndex =
+        rightIndex === -1 ? Number.POSITIVE_INFINITY : rightIndex;
+      return normalizedLeftIndex - normalizedRightIndex;
+    })
+    .slice(0, 4)
+    .map((country) =>
+      createIssueFollowUpAction(
+        `${country.name} 반응 보기`,
+        `${issuePrefix} ${country.name}에서는 어떻게 보는지 궁금해`,
+      ),
+    );
+
+  if (options.includeCountryListAction === false) {
+    return countryReactionActions;
+  }
+
+  return [
+    createIssueFollowUpAction("지원 국가 보기", `${issuePrefix} 지원 국가 보기`),
+    ...countryReactionActions,
+  ];
+}
+
+async function buildPerspectiveGuideReply(
+  resolvedIntent: Extract<ChatIntent, { type: "ISSUE_QA" }>,
+): Promise<ChatbotRunResult> {
+  const targetTitle =
+    resolvedIntent.subIssue?.title ?? resolvedIntent.issue?.title ?? "선택한 이슈";
+  const issuePrefix =
+    resolvedIntent.country && resolvedIntent.issueNumber
+      ? `${resolvedIntent.country.countryName} ${formatKoreanOrdinalNumber(resolvedIntent.issueNumber)} 이슈`
+      : "이 이슈";
+  const countries = await fetchPerspectiveGuideCountries();
+
+  return {
+    handled: true,
+    botReply: {
+      text:
+        `"${targetTitle}"에 대해 나라별 반응을 물어볼 수 있어요.\n\n` +
+        `명령어 예시:\n` +
+        `- ${issuePrefix} 영국에서는 어떻게 보는지 궁금해\n` +
+        `- ${issuePrefix} 이란 반응 보여줘\n` +
+        `- ${issuePrefix} 일본 입장 알려줘\n\n` +
+        `지원 국가는 "지원 국가 보기"라고 물어보면 따로 보여드릴게요.`,
+      speechText:
+        "각국의 반응은 나라 이름과 반응, 관점, 입장 같은 말을 함께 붙여 물어볼 수 있어요.",
+      actions: buildPerspectiveGuideActions(resolvedIntent, countries),
+    },
+  };
+}
+
+async function buildPerspectiveCountryListReply(
+  resolvedIntent: Extract<ChatIntent, { type: "ISSUE_QA" }>,
+): Promise<ChatbotRunResult> {
+  const countries = await fetchPerspectiveGuideCountries();
+  const countryNames = formatPerspectiveCountryNames(countries);
+
+  return {
+    handled: true,
+    botReply: {
+      text: `각국의 반응을 물어볼 수 있는 지원 국가예요.\n\n${countryNames}`,
+      speechText:
+        "각국의 반응을 물어볼 수 있는 지원 국가 목록을 화면에 표시했어요.",
+      actions: buildPerspectiveGuideActions(resolvedIntent, countries, {
+        includeCountryListAction: false,
+      }),
+    },
+  };
+}
+
 function buildIssueQaFollowUpActions(
   resolvedIntent: Extract<ChatIntent, { type: "ISSUE_QA" }>,
-  mode: "summary" | "background",
+  mode: "summary" | "background" | "video",
 ): ChatAction[] {
   if (!resolvedIntent.country || !resolvedIntent.issueNumber) {
     return [];
   }
 
-  const issuePrefix = `${resolvedIntent.country.countryName} ${resolvedIntent.issueNumber}번 이슈`;
+  const issuePrefix = `${resolvedIntent.country.countryName} ${formatKoreanOrdinalNumber(resolvedIntent.issueNumber)} 이슈`;
   const summaryInput = `${issuePrefix} 요약해줘`;
   const backgroundInput = `${issuePrefix} 배경 알려줘`;
   const relatedVideoInput = `${issuePrefix} 관련 영상 보여줘`;
-  const perspectiveCountry = resolvePerspectiveCountry(resolvedIntent);
-  const perspectiveInput = `${issuePrefix} ${perspectiveCountry.countryName}에서는 어떻게 보는지 궁금해`;
   const perspectiveAction = createIssueFollowUpAction(
-    `${perspectiveCountry.countryName} 반응 보기`,
-    perspectiveInput,
+    "각국의 반응 보기",
+    "각국의 반응 보기",
   );
+  const closeVideoAction = createIssueFollowUpAction(
+    "영상 닫기",
+    "영상 닫아줘",
+  );
+  const closeChatbotAction = createIssueFollowUpAction(
+    "챗봇 닫기",
+    "챗봇 닫아줘",
+  );
+
+  if (mode === "video") {
+    return [
+      createIssueFollowUpAction("첫번째 영상 틀어줘", "첫번째 영상 틀어줘"),
+      closeVideoAction,
+      closeChatbotAction,
+      perspectiveAction,
+    ];
+  }
 
   return mode === "summary"
     ? [
@@ -144,7 +318,7 @@ export async function runIssueQaIntent(
     return {
       handled: false,
       botReply: {
-        text: '어떤 이슈에 대해 궁금한가요? 먼저 화면에서 이슈를 선택하거나, 예를 들어 "한국 4번 이슈 배경이 뭐야?"처럼 이슈 순번을 함께 알려주세요.',
+        text: '어떤 이슈에 대해 궁금한가요? 먼저 화면에서 이슈를 선택하거나, 예를 들어 "한국 네번째 이슈 배경이 뭐야?"처럼 이슈 순번을 함께 알려주세요.',
         speechText:
           "어떤 이슈에 대해 궁금한가요? 먼저 이슈를 선택하거나 이슈 순번을 함께 알려주세요.",
       },
@@ -161,6 +335,25 @@ export async function runIssueQaIntent(
   const isPerspectiveRequest = ISSUE_PERSPECTIVE_REQUEST_REGEX.test(
     intent.rawInput,
   );
+  const isPerspectiveGuideRequest =
+    ISSUE_PERSPECTIVE_GUIDE_REQUEST_REGEX.test(intent.rawInput) &&
+    !resolvedIntent.targetCountryCode;
+
+  if (isPerspectiveGuideRequest) {
+    options.requestIssueFocus({
+      countryId: resolvedIntent.country.countryId,
+      issueId: resolvedIntent.issue.id,
+    });
+    options.setActiveCountryId(resolvedIntent.country.countryId);
+    options.rememberIntentContext(resolvedIntent);
+
+    if (ISSUE_PERSPECTIVE_COUNTRY_LIST_REQUEST_REGEX.test(intent.rawInput)) {
+      return buildPerspectiveCountryListReply(resolvedIntent);
+    }
+
+    return buildPerspectiveGuideReply(resolvedIntent);
+  }
+
   const requestPayload = {
     countryCode: resolvedIntent.country.countryId,
     issueId: resolvedIntent.issue.id,
@@ -209,12 +402,16 @@ export async function runIssueQaIntent(
         botReply: {
           text:
             relatedVideoCount > 0
-              ? `"${targetTitle}" 관련 영상 ${relatedVideoCount}개를 오른쪽 패널에 열었습니다.`
+              ? `"${targetTitle}" 관련 영상 ${relatedVideoCount}개를 오른쪽 패널에 열었습니다.\n\n닫을 때는 "영상 닫아줘"라고 말하면 됩니다.`
               : `"${targetTitle}" 관련 영상을 아직 찾지 못했습니다.`,
           speechText:
             relatedVideoCount > 0
               ? `${targetTitle} 관련 영상을 열었습니다.`
               : `${targetTitle} 관련 영상을 아직 찾지 못했습니다.`,
+          actions:
+            relatedVideoCount > 0
+              ? buildIssueQaFollowUpActions(resolvedIntent, "video")
+              : buildIssueQaFollowUpActions(resolvedIntent, "summary"),
           relatedVideos,
         },
         ...(relatedVideoCount > 0

@@ -12,7 +12,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
+import zigubon.backend.domain.ai.dto.request.AiIssueCountryPerspectiveRequest;
 import zigubon.backend.domain.ai.dto.response.AiIssueCountryPerspectiveResponse;
 import zigubon.backend.domain.ai.dto.response.AiIssueRelatedVideosResponse;
 import zigubon.backend.domain.ai.service.AiGatewayService;
@@ -21,6 +23,7 @@ import zigubon.backend.domain.chatbot.dto.response.ChatbotIssueQaResponse;
 import zigubon.backend.domain.chatbot.dto.response.ChatbotIssueRelatedVideosResponse;
 import zigubon.backend.domain.chatbot.repository.IssueCountryPerspectiveCacheRepository;
 import zigubon.backend.domain.issue.dto.response.ArticleSummaryResponse;
+import zigubon.backend.domain.issue.dto.response.CountryPerspectiveSearchCountryResponse;
 import zigubon.backend.domain.issue.dto.response.CountryIssueFeedResponse;
 import zigubon.backend.domain.issue.dto.response.IssueFeedItemResponse;
 import zigubon.backend.domain.issue.dto.response.IssueSummaryStatusResponse;
@@ -333,6 +336,83 @@ class IssueGroundedQaServiceTest {
       any(),
       any()
     );
+  }
+
+  @Test
+  void routesNewPerspectiveCatalogCountryByNameWhenQuestionContainsIssueCountry() {
+    UUID issueId = UUID.fromString("44444444-4444-4444-4444-444444444444");
+    IssueFeedItemResponse issue = new IssueFeedItemResponse(
+      issueId.toString(),
+      "일본 추가경정예산 검토",
+      "일본 정부가 추가경정예산을 검토하고 있습니다.",
+      "예산안은 일본 국내 정책과 관련됩니다.",
+      readySummaryStatus(),
+      BigDecimal.TEN,
+      List.of(),
+      List.of(),
+      List.of()
+    );
+    when(countryIssueFeedService.getCountryIssueFeed("JPN", null, null)).thenReturn(
+      new CountryIssueFeedResponse("JPN", null, List.of(issue))
+    );
+    when(countryIssueFeedService.getPerspectiveSearchCountries()).thenReturn(
+      List.of(
+        new CountryPerspectiveSearchCountryResponse(
+          "JPN",
+          "JP",
+          "일본",
+          "Japan",
+          "jp",
+          "JP"
+        ),
+        new CountryPerspectiveSearchCountryResponse(
+          "CHL",
+          "CL",
+          "칠레",
+          "Chile",
+          "es",
+          "CL"
+        )
+      )
+    );
+    when(
+      aiGatewayService.answerIssueCountryPerspective(any(), any(), any(), any())
+    ).thenReturn(
+      new AiIssueCountryPerspectiveResponse(
+        "칠레에서는 재정 운용 관점에서 봅니다.",
+        "칠레에서는 재정 운용 관점에서 봅니다.",
+        List.of(),
+        "brave-search-country-perspective-v2",
+        "Chile view on Japan budget"
+      )
+    );
+
+    service.answerIssueQuestion(
+      new ChatbotIssueQaRequest(
+        "JPN",
+        "screen-issue-id",
+        issue.title(),
+        null,
+        null,
+        "JPN",
+        "칠레",
+        "일본 추가경정예산 검토에 대해 칠레에서는 어떻게 보는지 궁금해",
+        null,
+        null
+      )
+    );
+
+    ArgumentCaptor<AiIssueCountryPerspectiveRequest> payloadCaptor =
+      ArgumentCaptor.forClass(AiIssueCountryPerspectiveRequest.class);
+    verify(aiGatewayService).answerIssueCountryPerspective(
+      payloadCaptor.capture(),
+      any(),
+      any(),
+      any()
+    );
+
+    assertThat(payloadCaptor.getValue().targetCountry().code()).isEqualTo("CHL");
+    assertThat(payloadCaptor.getValue().targetCountry().name()).isEqualTo("칠레");
   }
 
   @Test

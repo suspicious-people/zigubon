@@ -12,6 +12,7 @@ import type {
   SubIssueData,
 } from "@/features/main/components/globe.types";
 import type { InfoModalPayload } from "@/store/ui-store";
+import { formatKoreanOrdinalNumber } from "@/features/main/components/chatbot/intent/chatbot.ordinal";
 import {
   buildGreetingSpeechText,
   buildPersonalizedIssueSpeechText,
@@ -30,6 +31,8 @@ const CAPABILITY_EXAMPLE_CARDS: ChatExampleCard[] = [
       { label: "지구본으로 보여줘", inputText: "지구본으로 보여줘" },
       { label: "2D 지도로 바꿔줘", inputText: "2D 지도로 바꿔줘" },
       { label: "현재 화면 설명해줘", inputText: "현재 화면 설명해줘" },
+      { label: "영상 닫아줘", inputText: "영상 닫아줘" },
+      { label: "챗봇 닫아줘", inputText: "챗봇 닫아줘" },
     ],
   },
   {
@@ -45,10 +48,17 @@ const CAPABILITY_EXAMPLE_CARDS: ChatExampleCard[] = [
         label: "일본 2시간 전 이슈 알려줘",
         inputText: "일본 2시간 전 이슈 알려줘",
       },
-      { label: "일본 2번 이슈 보여줘", inputText: "일본 2번 이슈 보여줘" },
+      {
+        label: "일본 두번째 이슈 보여줘",
+        inputText: "일본 두번째 이슈 보여줘",
+      },
       {
         label: "대한민국 이슈 요약해줘",
         inputText: "대한민국 이슈 요약해줘",
+      },
+      {
+        label: "각국의 반응 보기",
+        inputText: "각국의 반응 보기",
       },
     ],
   },
@@ -103,15 +113,15 @@ const CAPABILITY_HELP_DETAILS: Record<
 > = {
   "화면 조작": {
     guideText:
-      "화면 조작은 지구본과 2D 지도 전환, 현재 시간 이동, 지금 보고 있는 화면 설명을 말로 실행하는 기능입니다.",
+      "화면 조작은 지구본과 2D 지도 전환, 현재 화면 설명, 관련 영상이나 챗봇 창 닫기를 말로 실행하는 기능입니다.",
     speechText:
-      "화면 조작은 지구본 보기, 2D 지도 전환, 현재 화면 설명 같은 명령으로 사용할 수 있어요.",
+      "화면 조작은 지구본 보기, 2D 지도 전환, 현재 화면 설명, 영상 닫기 같은 명령으로 사용할 수 있어요.",
   },
   "국가별 이슈": {
     guideText:
-      "국가별 이슈는 나라 이름을 함께 말하면 목록을 열고, 번호나 제목을 붙이면 상세 이슈를 열 수 있습니다. 이슈를 열면 요약, 배경, 관련 영상을 바로 이어서 선택할 수 있습니다.",
+      "국가별 이슈는 나라 이름을 함께 말하면 목록을 열고, 번호나 제목을 붙이면 상세 이슈를 열 수 있습니다. 이슈를 열면 요약, 배경, 관련 영상, 각국의 반응을 바로 이어서 선택할 수 있습니다.",
     speechText:
-      "국가별 이슈는 나라 이름과 이슈 번호를 말해 열고, 요약이나 배경, 관련 영상을 이어서 볼 수 있어요.",
+      "국가별 이슈는 나라 이름과 이슈 번호를 말해 열고, 요약이나 배경, 관련 영상, 각국의 반응을 이어서 볼 수 있어요.",
   },
   "맞춤 이슈": {
     guideText: "맞춤 이슈는 내 관심사와 가까운 이슈를 빠르게 여는 기능입니다.",
@@ -224,7 +234,7 @@ export function createMessage(
 }
 
 export function formatIssueList(countryName: string, issues: IssueData[]) {
-  return `${countryName}의 주요 이슈 ${issues.length}개를 화면에 열었습니다.\n\n자세히 보고 싶은 항목이 있으면 화면의 이슈 목록을 선택하거나 "2번 이슈 보여줘"처럼 입력해 주세요.`;
+  return `${countryName}의 주요 이슈 ${issues.length}개를 화면에 열었습니다.\n\n자세히 보고 싶은 항목이 있으면 화면의 이슈 목록을 선택하거나 "두번째 이슈 보여줘"처럼 입력해 주세요.`;
 }
 
 export function buildSubIssueActions(
@@ -233,7 +243,7 @@ export function buildSubIssueActions(
 ): ChatAction[] {
   return issue.subIssues.map((subIssue, index) => ({
     kind: "subissue-focus",
-    label: `${index + 1}번`,
+    label: formatKoreanOrdinalNumber(index + 1),
     countryId: country.countryId,
     countryName: country.countryName,
     issueId: issue.id,
@@ -264,38 +274,12 @@ export function buildSubIssueOpenReply(
   subIssue: SubIssueData,
   subIssueNumber: number,
 ) {
+  const subIssueOrdinalText = formatKoreanOrdinalNumber(subIssueNumber);
+
   return {
-    text: `${country.countryName}의 "${issue.title}" 이슈에서 ${subIssueNumber}번 하위 이슈 "${subIssue.title}"를 열었습니다.\n\n${subIssue.detail}\n\n오른쪽 패널에서 상세 내용을 이어서 확인할 수 있어요.`,
-    speechText: `${issue.title}의 ${subIssueNumber}번 하위 이슈 ${subIssue.title}를 열었습니다.`,
+    text: `${country.countryName}의 "${issue.title}" 이슈에서 ${subIssueOrdinalText} 하위 이슈 "${subIssue.title}"를 열었습니다.\n\n${subIssue.detail}\n\n오른쪽 패널에서 상세 내용을 이어서 확인할 수 있어요.`,
+    speechText: `${issue.title}의 ${subIssueOrdinalText} 하위 이슈 ${subIssue.title}를 열었습니다.`,
   };
-}
-
-const DEFAULT_PERSPECTIVE_COUNTRIES = [
-  { countryCode: "USA", countryName: "미국" },
-  { countryCode: "JPN", countryName: "일본" },
-  { countryCode: "CHN", countryName: "중국" },
-  { countryCode: "TWN", countryName: "대만" },
-];
-
-function resolvePerspectiveCountry(
-  country: CountryCatalogItem,
-  issue: IssueData,
-) {
-  const relatedCountry = issue.relatedCountries?.find(
-    (candidate) => candidate.countryCode !== country.countryId,
-  );
-  if (relatedCountry?.countryCode && relatedCountry.countryName) {
-    return {
-      countryCode: relatedCountry.countryCode,
-      countryName: relatedCountry.countryName,
-    };
-  }
-
-  return (
-    DEFAULT_PERSPECTIVE_COUNTRIES.find(
-      (candidate) => candidate.countryCode !== country.countryId,
-    ) ?? DEFAULT_PERSPECTIVE_COUNTRIES[0]
-  );
 }
 
 function buildIssueFollowUpActions(
@@ -303,21 +287,16 @@ function buildIssueFollowUpActions(
   issue: IssueData,
   issueNumber: number,
 ): ChatAction[] {
-  const issuePrefix = `${country.countryName} ${issueNumber}번 이슈`;
+  const issuePrefix = `${country.countryName} ${formatKoreanOrdinalNumber(issueNumber)} 이슈`;
   const summaryInput = `${issuePrefix} 요약해줘`;
   const backgroundInput = `${issuePrefix} 배경 알려줘`;
   const relatedVideoInput = `${issuePrefix} 관련 영상 보여줘`;
-  const perspectiveCountry = resolvePerspectiveCountry(country, issue);
-  const perspectiveInput = `${issuePrefix} ${perspectiveCountry.countryName}에서는 어떻게 보는지 궁금해`;
 
   return [
     createFollowUpIntentAction(summaryInput, summaryInput),
     createFollowUpIntentAction(backgroundInput, backgroundInput),
     createFollowUpIntentAction(relatedVideoInput, relatedVideoInput),
-    createFollowUpIntentAction(
-      `${perspectiveCountry.countryName} 반응 보기`,
-      perspectiveInput,
-    ),
+    createFollowUpIntentAction("각국의 반응 보기", "각국의 반응 보기"),
   ];
 }
 
@@ -326,9 +305,11 @@ export function buildIssueOpenReply(
   issue: IssueData,
   issueNumber: number,
 ) {
+  const issueOrdinalText = formatKoreanOrdinalNumber(issueNumber);
+
   return {
-    text: `${country.countryName}의 ${issueNumber}번 이슈는 "${issue.title}"입니다.`,
-    speechText: `${country.countryName}의 ${issueNumber}번 이슈는 ${issue.title}입니다. 요약이나 배경, 관련 영상을 이어서 물어봐 주세요.`,
+    text: `${country.countryName}의 ${issueOrdinalText} 이슈는 "${issue.title}"입니다.`,
+    speechText: `${country.countryName}의 ${issueOrdinalText} 이슈는 ${issue.title}입니다. 요약이나 배경, 관련 영상을 이어서 물어봐 주세요.`,
     actions: buildIssueFollowUpActions(country, issue, issueNumber),
   };
 }
@@ -345,9 +326,12 @@ export function buildIssueNumberOutOfRangeReply(
   requestedIssueNumber: number,
 ) {
   const issueCount = country.issues.length;
+  const issueCountText = formatKoreanOrdinalNumber(issueCount);
+  const requestedIssueText = formatKoreanOrdinalNumber(requestedIssueNumber);
+
   return {
-    text: `${country.countryName} 이슈는 현재 ${issueCount}번까지 확인할 수 있어요. ${requestedIssueNumber}번 이슈는 현재 표시된 목록에 없습니다.\n\n화면의 이슈 목록에서 가능한 항목을 선택해 주세요.`,
-    speechText: `${country.countryName} 이슈는 현재 ${issueCount}번까지 확인할 수 있습니다. ${requestedIssueNumber}번 이슈는 현재 목록에 없습니다.`,
+    text: `${country.countryName} 이슈는 현재 ${issueCountText}까지 확인할 수 있어요. ${requestedIssueText} 이슈는 현재 표시된 목록에 없습니다.\n\n화면의 이슈 목록에서 가능한 항목을 선택해 주세요.`,
+    speechText: `${country.countryName} 이슈는 현재 ${issueCountText}까지 확인할 수 있습니다. ${requestedIssueText} 이슈는 현재 목록에 없습니다.`,
   };
 }
 
@@ -356,15 +340,20 @@ export function buildSubIssueNumberOutOfRangeReply(
   requestedSubIssueNumber: number,
 ) {
   const subIssueCount = issue.subIssues.length;
+  const subIssueCountText = formatKoreanOrdinalNumber(subIssueCount);
+  const requestedSubIssueText = formatKoreanOrdinalNumber(
+    requestedSubIssueNumber,
+  );
+
   return {
-    text: `"${issue.title}"의 하위 이슈는 현재 ${subIssueCount}번까지 확인할 수 있어요. ${requestedSubIssueNumber}번 하위 이슈는 현재 표시된 목록에 없습니다.\n\n화면의 하위 이슈 목록에서 가능한 항목을 선택해 주세요.`,
-    speechText: `${issue.title}의 하위 이슈는 현재 ${subIssueCount}번까지 확인할 수 있습니다. ${requestedSubIssueNumber}번 하위 이슈는 현재 목록에 없습니다.`,
+    text: `"${issue.title}"의 하위 이슈는 현재 ${subIssueCountText}까지 확인할 수 있어요. ${requestedSubIssueText} 하위 이슈는 현재 표시된 목록에 없습니다.\n\n화면의 하위 이슈 목록에서 가능한 항목을 선택해 주세요.`,
+    speechText: `${issue.title}의 하위 이슈는 현재 ${subIssueCountText}까지 확인할 수 있습니다. ${requestedSubIssueText} 하위 이슈는 현재 목록에 없습니다.`,
   };
 }
 
 export function buildCountrySelectionReply() {
   return {
-    text: '어느 나라를 기준으로 볼지 먼저 알려주면 바로 연결할 수 있어요. 예를 들어 "미국 이슈 알려줘", "일본 2번 이슈 보여줘", "아랍 에너지 이슈 설명해줘"처럼 말해 주세요.',
+    text: '어느 나라를 기준으로 볼지 먼저 알려주면 바로 연결할 수 있어요. 예를 들어 "미국 이슈 알려줘", "일본 두번째 이슈 보여줘", "아랍 에너지 이슈 설명해줘"처럼 말해 주세요.',
   };
 }
 
@@ -378,7 +367,9 @@ export function buildCountryAmbiguityReply(
     .map((country) => country.countryName)
     .join(", ");
   const datePrefix = dateText ? `${dateText} ` : "";
-  const issueReferenceText = issueNumber ? ` ${issueNumber}번 이슈` : " 이슈";
+  const issueReferenceText = issueNumber
+    ? ` ${formatKoreanOrdinalNumber(issueNumber)} 이슈`
+    : " 이슈";
 
   return {
     text: `${countryNames} 국가가 함께 언급됐어요. 현재는 한 번에 한 나라의 이슈 화면만 열 수 있어서, 먼저 볼 나라를 선택해 주세요.`,
@@ -623,7 +614,7 @@ export function summarizeIntent(intent: ChatIntent) {
 
   if (intent.type === "COUNTRY_ISSUE_DETAIL") {
     if (intent.country && intent.issueNumber) {
-      return `${intent.country.countryName} ${intent.issueNumber}번 이슈`;
+      return `${intent.country.countryName} ${formatKoreanOrdinalNumber(intent.issueNumber)} 이슈`;
     }
 
     if (intent.country && intent.requestedIssueName) {

@@ -24,6 +24,7 @@ import type {
 import type { ChatbotRecentWeatherContext } from "@/features/main/components/chatbot/core/chatbot.context";
 import { resolveChatbotInfoModalRequest } from "@/features/main/components/chatbot/core/chatbot.modal";
 import type {
+  ChatAction,
   ChatRelatedVideo,
   ChatbotReply,
   ChatbotRunResult,
@@ -164,6 +165,33 @@ function buildPermissionReply(
 
 function buildRelatedVideoTitle(video: ChatRelatedVideo) {
   return video.title.replace(/\s+/g, " ").trim() || "추천 영상";
+}
+
+function buildRelatedVideoCommandActions(hasPlayableVideo: boolean): ChatAction[] {
+  const actions: ChatAction[] = [];
+
+  if (hasPlayableVideo) {
+    actions.push({
+      kind: "follow-up-intent",
+      label: "첫번째 영상 틀어줘",
+      inputText: "첫번째 영상 틀어줘",
+    });
+  }
+
+  actions.push(
+    {
+      kind: "follow-up-intent",
+      label: "영상 닫기",
+      inputText: "영상 닫아줘",
+    },
+    {
+      kind: "follow-up-intent",
+      label: "챗봇 닫기",
+      inputText: "챗봇 닫아줘",
+    },
+  );
+
+  return actions;
 }
 
 export function useChatbotIntentRunner(options: UseChatbotIntentRunnerOptions) {
@@ -372,11 +400,13 @@ export function useChatbotIntentRunner(options: UseChatbotIntentRunnerOptions) {
       if (!options.speechAnswerEnabled) {
         botReply = {
           text: "음성답변은 이미 꺼져 있습니다.",
+          speechText: "음성답변은 이미 꺼져 있습니다.",
         };
       } else {
         options.setSpeechAnswerEnabled(false);
         botReply = {
           text: "음성답변을 껐습니다.",
+          speechText: "음성답변을 껐습니다.",
         };
         handled = true;
         options.rememberExecutedAction("DISABLE_SPEECH_ANSWER");
@@ -429,8 +459,9 @@ export function useChatbotIntentRunner(options: UseChatbotIntentRunnerOptions) {
         });
         const listCount = Math.min(10, videos.length);
         botReply = {
-          text: `관련도순으로 추천 영상 ${listCount}개를 오른쪽 패널에 열었습니다.`,
+          text: `관련도순으로 추천 영상 ${listCount}개를 오른쪽 패널에 열었습니다.\n\n닫을 때는 "영상 닫아줘"라고 말하면 됩니다.`,
           speechText: `관련도순으로 추천 영상 ${listCount}개를 보여드릴게요.`,
+          actions: buildRelatedVideoCommandActions(videos.length > 0),
         };
         options.rememberExecutedAction("SHOW_RELATED_VIDEO_LIST", {
           messageId: videoGroup.messageId,
@@ -472,6 +503,7 @@ export function useChatbotIntentRunner(options: UseChatbotIntentRunnerOptions) {
             botReply = {
               text: `현재 재생할 수 있는 추천 영상은 ${videos.length}개입니다. ${videos.length === 1 ? '"영상 틀어줘"' : `"1번 영상 틀어줘"부터 "${videos.length}번 영상 틀어줘"`}처럼 말해 주세요.`,
               speechText: `현재 재생할 수 있는 추천 영상은 ${videos.length}개입니다. 가능한 영상 번호로 다시 말해 주세요.`,
+              actions: buildRelatedVideoCommandActions(videos.length > 0),
             };
             handled = true;
           } else {
@@ -483,12 +515,13 @@ export function useChatbotIntentRunner(options: UseChatbotIntentRunnerOptions) {
             botReply = {
               text:
                 videos.length === 1
-                  ? `"${buildRelatedVideoTitle(selectedVideo)}" 영상을 확대해서 재생합니다.`
-                  : `${videos.length}개 추천 영상 중 ${requestedVideoNumber}번 "${buildRelatedVideoTitle(selectedVideo)}" 영상을 확대해서 재생합니다.`,
+                  ? `"${buildRelatedVideoTitle(selectedVideo)}" 영상을 확대해서 재생합니다.\n\n닫을 때는 "영상 닫아줘"라고 말하면 됩니다.`
+                  : `${videos.length}개 추천 영상 중 ${requestedVideoNumber}번 "${buildRelatedVideoTitle(selectedVideo)}" 영상을 확대해서 재생합니다.\n\n닫을 때는 "영상 닫아줘"라고 말하면 됩니다.`,
               speechText:
                 videos.length === 1
                   ? "추천 영상을 확대해서 재생합니다."
                   : `${requestedVideoNumber}번 추천 영상을 확대해서 재생합니다.`,
+              actions: buildRelatedVideoCommandActions(videos.length > 0),
             };
             handled = true;
             options.rememberExecutedAction("PLAY_RELATED_VIDEO", {
@@ -598,6 +631,7 @@ export function useChatbotIntentRunner(options: UseChatbotIntentRunnerOptions) {
             options.requestIssueFocus({
               countryId: currentCountry.countryId,
               issueId: currentIssue.id,
+              openSubIssueList: true,
             });
             options.setActiveCountryId(currentCountry.countryId);
             botReply = buildIssueOpenReply(

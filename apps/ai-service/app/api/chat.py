@@ -423,13 +423,14 @@ def answer_chat_issue_country_perspective(
     )
     started_at = time.perf_counter()
     logger.info(
-        "[chatbot][issue-country-perspective][%s] endpoint_received request_id=%s user_id=%s request_type=%s issue_id=%s target_country=%s title_length=%s",
+        "[chatbot][issue-country-perspective][%s] endpoint_received request_id=%s user_id=%s request_type=%s issue_id=%s target_country=%s target_country_name=%s title_length=%s",
         trace_id,
         request_id,
         user_id,
         request_type,
         payload.issueId or "-",
         payload.targetCountry.code,
+        payload.targetCountry.name,
         len(payload.issueTitle),
     )
 

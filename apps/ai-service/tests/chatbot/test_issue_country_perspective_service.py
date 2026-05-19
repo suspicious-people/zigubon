@@ -1,10 +1,19 @@
+from types import SimpleNamespace
+
 from app.chatbot import issue_country_perspective_service as service
 from app.chatbot.issue_country_perspective_service import (
     IssueCountryPerspectiveAnswerSource,
     IssueCountryPerspectiveRequest,
     IssuePerspectiveCountry,
+    _SearchAttemptSummary,
+    _build_messages,
+    _build_no_evidence_response,
     _build_search_queries,
     _filter_country_perspective_results,
+    _is_low_confidence_country_perspective_answer,
+    _search_brave,
+    _search_locale_for_country,
+    answer_issue_country_perspective,
 )
 
 
@@ -57,6 +66,24 @@ def test_build_search_queries_falls_back_without_issue_specific_hardcoding(monke
     assert "CHIPS Act" not in joined
 
 
+def test_build_messages_requests_scannable_answer_format():
+    request = IssueCountryPerspectiveRequest(
+        countryCode="JPN",
+        issueId="issue-1",
+        issueTitle="일본, 영국에 아비간 제공",
+        targetCountry=IssuePerspectiveCountry(code="GBR", name="영국"),
+    )
+
+    messages = _build_messages(request, [])
+    system_prompt = messages[0]["content"]
+
+    assert "결론:" in system_prompt
+    assert "근거:" in system_prompt
+    assert "주의:" in system_prompt
+    assert "3 to 5 short lines" in system_prompt
+    assert "preparedness" in system_prompt
+
+
 def test_filter_country_perspective_results_rejects_generic_issue_sources():
     request = IssueCountryPerspectiveRequest(
         countryCode="SAU",
@@ -103,3 +130,185 @@ def test_filter_country_perspective_results_accepts_target_country_signal():
     )
 
     assert _filter_country_perspective_results(request, [source]) == [source]
+
+
+def test_filter_country_perspective_results_accepts_new_country_signal():
+    request = IssueCountryPerspectiveRequest(
+        countryCode="JPN",
+        issueId="issue-1",
+        issueTitle="일본 추가경정예산 검토",
+        issueSummary="일본 정부가 예산을 검토하고 있습니다.",
+        targetCountry=IssuePerspectiveCountry(code="CHL", name="칠레"),
+    )
+    source = IssueCountryPerspectiveAnswerSource(
+        title="Chile analysts watch Japan's supplementary budget debate",
+        url="https://example.cl/japan-budget",
+        sourceName="example.cl",
+        description="Chilean economists discuss the fiscal implications.",
+    )
+
+    assert _filter_country_perspective_results(request, [source]) == [source]
+
+
+def test_build_no_evidence_response_includes_search_counts():
+    request = IssueCountryPerspectiveRequest(
+        countryCode="COD",
+        issueId="issue-1",
+        issueTitle="에볼라 바이러스 확산 비상",
+        targetCountry=IssuePerspectiveCountry(code="BHS", name="바하마"),
+    )
+
+    response = _build_no_evidence_response(
+        request,
+        search_summary=_SearchAttemptSummary(
+            query_count=5,
+            reviewed_result_count=30,
+            rejected_result_count=30,
+        ),
+    )
+
+    assert "검색어 5개" in response.answerText
+    assert "외부 기사 30건" in response.answerText
+    assert "30건은 제목, 요약, 출처" in response.answerText
+    assert "아직 확인 근거가 부족해요" in response.answerText
+    assert "정리하기 어렵습니다" in response.answerText
+    assert "추정하지 않겠습니다" not in response.answerText
+
+
+def test_low_confidence_answer_detector_catches_speculative_answer():
+    answer = (
+        "칠레의 관점에 대해 현재 제공된 자료의 직접적인 인용은 제한적입니다. "
+        "다만 칠레도 국제 협력을 강조하는 방향으로 보고 있을 가능성이 있습니다."
+    )
+
+    assert _is_low_confidence_country_perspective_answer(answer, source_count=1)
+    assert not _is_low_confidence_country_perspective_answer(answer, source_count=2)
+
+
+def test_answer_issue_country_perspective_replaces_speculative_answer(monkeypatch):
+    request = IssueCountryPerspectiveRequest(
+        countryCode="COD",
+        issueId="issue-1",
+        issueTitle="에볼라 바이러스 확산 비상",
+        targetCountry=IssuePerspectiveCountry(code="CHL", name="칠레"),
+    )
+    source = IssueCountryPerspectiveAnswerSource(
+        title="Chile global health diplomacy",
+        url="https://example.cl/global-health",
+        sourceName="example.cl",
+        description="Chile and international health cooperation.",
+    )
+
+    monkeypatch.setattr(
+        service,
+        "_build_search_queries",
+        lambda *_args, **_kwargs: ["Chile Ebola reaction"],
+    )
+    monkeypatch.setattr(
+        service,
+        "_search_brave_with_fallbacks",
+        lambda *_args, **_kwargs: (
+            "Chile Ebola reaction",
+            [source],
+            _SearchAttemptSummary(
+                query_count=1,
+                reviewed_result_count=6,
+                rejected_result_count=5,
+            ),
+        ),
+    )
+    monkeypatch.setattr(
+        service,
+        "_summarize_with_llm",
+        lambda *_args, **_kwargs: (
+            "칠레의 관점에 대해 현재 제공된 자료의 직접적인 인용은 제한적입니다. "
+            "다만 국제 협력을 강조했을 가능성이 있습니다."
+        ),
+    )
+
+    response = answer_issue_country_perspective(request)
+
+    assert response.sources == []
+    assert "아직 확인 근거가 부족해요" in response.answerText
+    assert "가능성이 있습니다" not in response.answerText
+
+
+def test_search_locale_omits_unsupported_brave_country():
+    locale = _search_locale_for_country(IssuePerspectiveCountry(code="IRN", name="이란"))
+
+    assert locale == {"country": None, "search_lang": "en"}
+
+
+def test_search_locale_uses_brave_japanese_language_code():
+    locale = _search_locale_for_country(IssuePerspectiveCountry(code="JPN", name="일본"))
+
+    assert locale == {"country": "JP", "search_lang": "jp"}
+
+
+def test_search_locale_supports_new_perspective_country():
+    locale = _search_locale_for_country(IssuePerspectiveCountry(code="CHL", name="칠레"))
+
+    assert locale == {"country": "CL", "search_lang": "es"}
+
+
+def test_search_locale_falls_back_from_unsupported_language(monkeypatch):
+    monkeypatch.setattr(
+        service,
+        "BRAVE_SEARCH_SUPPORTED_LANGUAGES",
+        {"en"},
+    )
+
+    locale = _search_locale_for_country(IssuePerspectiveCountry(code="JPN", name="일본"))
+
+    assert locale == {"country": "JP", "search_lang": "en"}
+
+
+def test_search_brave_omits_unsupported_country_param(monkeypatch):
+    captured: dict[str, object] = {}
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"web": {"results": []}}
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            return None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return None
+
+        def get(self, url, params, headers):
+            captured["url"] = url
+            captured["params"] = params
+            captured["headers"] = headers
+            return FakeResponse()
+
+    monkeypatch.setattr(
+        service,
+        "settings",
+        SimpleNamespace(
+            brave_search_api_key="test-key",
+            brave_search_timeout_seconds=1,
+            brave_search_url="https://example.test/search",
+            issue_country_perspective_max_results=6,
+        ),
+    )
+    monkeypatch.setattr(service.httpx, "Client", FakeClient)
+
+    request = IssueCountryPerspectiveRequest(
+        countryCode="USA",
+        issueId="issue-1",
+        issueTitle="트럼프 대 이란 전략",
+        targetCountry=IssuePerspectiveCountry(code="IRN", name="이란"),
+    )
+
+    _search_brave("Iran reaction to Trump strategy", request)
+
+    assert "country" not in captured["params"]
+    assert captured["params"]["search_lang"] == "en"

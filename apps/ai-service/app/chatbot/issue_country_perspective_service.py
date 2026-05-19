@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 import json
 import logging
 import re
@@ -32,6 +33,35 @@ COUNTRY_PERSPECTIVE_TERMS: dict[str, list[str]] = {
     "GBR": ["영국", "United Kingdom", "UK", "Britain", "British", "London"],
     "IND": ["인도", "भारत", "India", "Indian", "New Delhi"],
     "VNM": ["베트남", "Việt Nam", "Vietnam", "Vietnamese", "Hanoi"],
+    "ARG": ["아르헨티나", "Argentina", "Argentine", "Buenos Aires"],
+    "AUS": ["호주", "Australia", "Australian", "Canberra", "Sydney"],
+    "AUT": ["오스트리아", "Austria", "Austrian", "Vienna"],
+    "BEL": ["벨기에", "Belgium", "Belgian", "Brussels"],
+    "BRA": ["브라질", "Brazil", "Brazilian", "Brasilia"],
+    "CAN": ["캐나다", "Canada", "Canadian", "Ottawa"],
+    "CHL": ["칠레", "Chile", "Chilean", "Santiago"],
+    "DNK": ["덴마크", "Denmark", "Danish", "Copenhagen"],
+    "FIN": ["핀란드", "Finland", "Finnish", "Helsinki"],
+    "GRC": ["그리스", "Greece", "Greek", "Athens"],
+    "HKG": ["홍콩", "Hong Kong", "Hongkonger"],
+    "IDN": ["인도네시아", "Indonesia", "Indonesian", "Jakarta"],
+    "ITA": ["이탈리아", "Italy", "Italian", "Rome"],
+    "MYS": ["말레이시아", "Malaysia", "Malaysian", "Kuala Lumpur"],
+    "MEX": ["멕시코", "Mexico", "Mexican", "Mexico City"],
+    "NZL": ["뉴질랜드", "New Zealand", "New Zealander", "Wellington"],
+    "NOR": ["노르웨이", "Norway", "Norwegian", "Oslo"],
+    "POL": ["폴란드", "Poland", "Polish", "Warsaw"],
+    "PRT": ["포르투갈", "Portugal", "Portuguese", "Lisbon"],
+    "PHL": ["필리핀", "Philippines", "Philippine", "Filipino", "Manila"],
+    "SGP": ["싱가포르", "Singapore", "Singaporean"],
+    "ZAF": ["남아프리카공화국", "남아공", "South Africa", "South African", "Pretoria"],
+    "ESP": ["스페인", "Spain", "Spanish", "Madrid"],
+    "SWE": ["스웨덴", "Sweden", "Swedish", "Stockholm"],
+    "CHE": ["스위스", "Switzerland", "Swiss", "Bern", "Geneva"],
+    "TUR": ["튀르키예", "터키", "Turkey", "Turkish", "Ankara"],
+    "MMR": ["미얀마", "Myanmar", "Burmese", "Naypyidaw", "Yangon"],
+    "VUT": ["바누아투", "Vanuatu", "Ni-Vanuatu", "Port Vila"],
+    "BHS": ["바하마", "Bahamas", "Bahamian", "Nassau"],
 }
 
 COUNTRY_RESULT_DOMAIN_HINTS: dict[str, list[str]] = {
@@ -49,6 +79,129 @@ COUNTRY_RESULT_DOMAIN_HINTS: dict[str, list[str]] = {
     "GBR": [".uk"],
     "IND": [".in"],
     "VNM": [".vn"],
+    "ARG": [".ar"],
+    "AUS": [".au"],
+    "AUT": [".at"],
+    "BEL": [".be"],
+    "BRA": [".br"],
+    "CAN": [".ca"],
+    "CHL": [".cl"],
+    "DNK": [".dk"],
+    "FIN": [".fi"],
+    "GRC": [".gr"],
+    "HKG": [".hk"],
+    "IDN": [".id"],
+    "ITA": [".it"],
+    "MYS": [".my"],
+    "MEX": [".mx"],
+    "NZL": [".nz"],
+    "NOR": [".no"],
+    "POL": [".pl"],
+    "PRT": [".pt"],
+    "PHL": [".ph"],
+    "SGP": [".sg"],
+    "ZAF": [".za"],
+    "ESP": [".es"],
+    "SWE": [".se"],
+    "CHE": [".ch"],
+    "TUR": [".tr"],
+    "MMR": [".mm"],
+    "VUT": [".vu"],
+    "BHS": [".bs"],
+}
+
+BRAVE_SEARCH_SUPPORTED_COUNTRIES = {
+    "AR",
+    "AU",
+    "AT",
+    "BE",
+    "BR",
+    "CA",
+    "CL",
+    "CN",
+    "DK",
+    "FI",
+    "FR",
+    "DE",
+    "GR",
+    "HK",
+    "IN",
+    "ID",
+    "IT",
+    "JP",
+    "KR",
+    "MY",
+    "MX",
+    "NL",
+    "NZ",
+    "NO",
+    "PL",
+    "PT",
+    "PH",
+    "RU",
+    "SA",
+    "SG",
+    "ZA",
+    "ES",
+    "SE",
+    "CH",
+    "TW",
+    "TR",
+    "GB",
+    "US",
+}
+
+BRAVE_SEARCH_SUPPORTED_LANGUAGES = {
+    "ar",
+    "eu",
+    "bn",
+    "bg",
+    "ca",
+    "zh-hans",
+    "zh-hant",
+    "hr",
+    "cs",
+    "da",
+    "nl",
+    "en",
+    "en-gb",
+    "et",
+    "fi",
+    "fr",
+    "gl",
+    "de",
+    "gu",
+    "he",
+    "hi",
+    "hu",
+    "is",
+    "it",
+    "jp",
+    "kn",
+    "ko",
+    "lv",
+    "lt",
+    "ms",
+    "ml",
+    "mr",
+    "nb",
+    "pl",
+    "pt-br",
+    "pt-pt",
+    "pa",
+    "ro",
+    "ru",
+    "sr",
+    "sk",
+    "sl",
+    "es",
+    "sv",
+    "ta",
+    "te",
+    "th",
+    "tr",
+    "uk",
+    "vi",
 }
 
 
@@ -135,13 +288,20 @@ class IssueCountryPerspectiveServiceError(RuntimeError):
     """Raised when country perspective search or summarization fails."""
 
 
+@dataclass(frozen=True)
+class _SearchAttemptSummary:
+    query_count: int
+    reviewed_result_count: int
+    rejected_result_count: int
+
+
 def answer_issue_country_perspective(
     request_payload: IssueCountryPerspectiveRequest,
     trace_id: str | None = None,
 ) -> IssueCountryPerspectiveResponse:
     started_at = time.perf_counter()
     queries = _build_search_queries(request_payload, trace_id=trace_id)
-    query, search_results = _search_brave_with_fallbacks(
+    query, search_results, search_summary = _search_brave_with_fallbacks(
         request_payload,
         queries,
         trace_id=trace_id,
@@ -151,6 +311,7 @@ def answer_issue_country_perspective(
         return _build_no_evidence_response(
             request_payload,
             query=" | ".join(queries),
+            search_summary=search_summary,
         )
 
     answer_text = _summarize_with_llm(
@@ -158,6 +319,13 @@ def answer_issue_country_perspective(
         search_results,
         trace_id=trace_id,
     )
+    if _is_low_confidence_country_perspective_answer(answer_text, len(search_results)):
+        return _build_no_evidence_response(
+            request_payload,
+            query=query,
+            search_summary=search_summary,
+        )
+
     result = IssueCountryPerspectiveResponse(
         answerText=answer_text,
         speechText=_build_speech_text(answer_text),
@@ -185,6 +353,17 @@ def _search_brave(
 
     started_at = time.perf_counter()
     locale = _search_locale_for_country(request_payload.targetCountry)
+    search_params = {
+        "q": query,
+        "count": max(1, min(settings.issue_country_perspective_max_results, 10)),
+        "safesearch": "moderate",
+        "text_decorations": "false",
+    }
+    if locale.get("search_lang"):
+        search_params["search_lang"] = locale["search_lang"]
+    if locale.get("country"):
+        search_params["country"] = locale["country"]
+
     try:
         with httpx.Client(
             timeout=settings.brave_search_timeout_seconds,
@@ -192,14 +371,7 @@ def _search_brave(
         ) as client:
             response = client.get(
                 settings.brave_search_url,
-                params={
-                    "q": query,
-                    "count": max(1, min(settings.issue_country_perspective_max_results, 10)),
-                    "search_lang": locale["search_lang"],
-                    "country": locale["country"],
-                    "safesearch": "moderate",
-                    "text_decorations": "false",
-                },
+                params=search_params,
                 headers={
                     "Accept": "application/json",
                     "X-Subscription-Token": settings.brave_search_api_key,
@@ -263,14 +435,23 @@ def _search_brave_with_fallbacks(
     request_payload: IssueCountryPerspectiveRequest,
     queries: list[str],
     trace_id: str | None = None,
-) -> tuple[str, list[IssueCountryPerspectiveAnswerSource]]:
+) -> tuple[str, list[IssueCountryPerspectiveAnswerSource], _SearchAttemptSummary]:
     first_query = queries[0] if queries else request_payload.issueTitle
+    reviewed_result_count = 0
+    rejected_result_count = 0
     for query in queries:
         results = _search_brave(query, request_payload, trace_id=trace_id)
+        reviewed_result_count += len(results)
         filtered_results = _filter_country_perspective_results(request_payload, results)
         if filtered_results:
-            return query, filtered_results
+            rejected_result_count += len(results) - len(filtered_results)
+            return query, filtered_results, _SearchAttemptSummary(
+                query_count=len(queries),
+                reviewed_result_count=reviewed_result_count,
+                rejected_result_count=rejected_result_count,
+            )
         if results:
+            rejected_result_count += len(results)
             logger.info(
                 "[chatbot][issue-country-perspective][%s] country_signal_filter_rejected query=%s raw_results=%s target_country=%s",
                 trace_id or "-",
@@ -278,24 +459,71 @@ def _search_brave_with_fallbacks(
                 len(results),
                 request_payload.targetCountry.code,
             )
-    return first_query, []
+    return first_query, [], _SearchAttemptSummary(
+        query_count=len(queries),
+        reviewed_result_count=reviewed_result_count,
+        rejected_result_count=rejected_result_count,
+    )
 
 
 def _build_no_evidence_response(
     request_payload: IssueCountryPerspectiveRequest,
     query: str | None = None,
+    search_summary: _SearchAttemptSummary | None = None,
 ) -> IssueCountryPerspectiveResponse:
-    answer_text = (
-        f'"{request_payload.issueTitle}"에 대해 {request_payload.targetCountry.name} '
-        "현지 반응이나 관점을 확인할 만한 외부 기사 근거를 찾지 못했습니다. "
-        "일반 기사만으로는 해당 국가의 반응을 추정하지 않겠습니다."
-    )
+    issue_title = request_payload.issueTitle
+    country_name = request_payload.targetCountry.name
+    if search_summary and search_summary.reviewed_result_count > 0:
+        answer_text = (
+            f'"{issue_title}"에 대한 {country_name} 반응은 아직 확인 근거가 부족해요. '
+            f"검색어 {search_summary.query_count}개로 외부 기사 "
+            f"{search_summary.reviewed_result_count}건을 확인했지만, "
+            f"그중 {search_summary.rejected_result_count}건은 제목, 요약, 출처에서 "
+            f"{country_name}의 직접 반응이라고 볼 신호가 부족했습니다. "
+            "지금은 일반 국제 보도만으로 국가 입장을 정리하기 어렵습니다."
+        )
+    elif search_summary:
+        answer_text = (
+            f'"{issue_title}"에 대한 {country_name} 반응은 아직 확인 근거가 부족해요. '
+            f"검색어 {search_summary.query_count}개로 확인했지만, 검토할 만한 "
+            "외부 기사 결과가 잡히지 않았습니다. 지금은 일반 국제 보도만으로 "
+            "국가 입장을 정리하기 어렵습니다."
+        )
+    else:
+        answer_text = (
+            f'"{issue_title}"에 대한 {country_name} 반응은 아직 확인 근거가 부족해요. '
+            "현지 반응이나 관점을 확인할 만한 외부 기사 근거를 찾지 못했습니다. "
+            "지금은 일반 국제 보도만으로 국가 입장을 정리하기 어렵습니다."
+        )
     return IssueCountryPerspectiveResponse(
         answerText=answer_text,
         speechText=_build_speech_text(answer_text),
         sources=[],
         query=query,
     )
+
+
+def _is_low_confidence_country_perspective_answer(
+    answer_text: str,
+    source_count: int,
+) -> bool:
+    if source_count > 1:
+        return False
+
+    normalized = _normalize_space(answer_text).lower()
+    low_confidence_markers = [
+        "직접적인 인용은 제한",
+        "직접 자료는 제한",
+        "직접적인 반응은 제한",
+        "관련자료가 제한",
+        "근거가 부족",
+        "확인이 필요",
+        "explicit",
+        "가능성이",
+        "경향이",
+        "추정",
+    ]
+    return any(marker.lower() in normalized for marker in low_confidence_markers)
 
 
 def _filter_country_perspective_results(
@@ -434,10 +662,16 @@ You answer Korean chatbot questions about how a specific country views or is rea
 Rules:
 - Answer in Korean using natural 존댓말.
 - Use only the provided issue context and Brave Search result snippets. Do not invent facts, numbers, reactions, or official positions.
-- The search results have already been filtered for target-country signals, but if they still do not support a target-country reaction, say that briefly instead of filling space.
+- The search results have already been filtered for target-country signals, but if they still do not directly support a target-country reaction to this exact issue, answer in 1 to 2 short Korean sentences that the evidence is not strong enough yet.
+- Do not write speculative phrases such as "가능성이 있습니다", "경향이 있습니다", or "확인이 필요합니다" to fill space.
 - Focus on the requested target country, not every related country.
-- Mention source names naturally when useful, but do not create markdown footnotes.
-- Keep the answer to 1 to 3 short paragraphs.
+- Prefer a scannable 3-line format when evidence exists:
+  결론: one plain Korean sentence about the country's main stance or reaction.
+  근거: one sentence with up to 2 concrete evidence points and source names.
+  주의: one short caveat only if approval status, data limits, or uncertainty matters.
+- Avoid dense policy/report wording. Replace jargon like "preparedness" with easy Korean such as "대비".
+- Mention at most 3 source names naturally. Do not create markdown footnotes.
+- Keep the answer to 3 to 5 short lines. Each line should be easy to read on mobile.
 - Do not output JSON or markdown tables.
 """.strip()
     user_prompt = json.dumps(
@@ -647,11 +881,11 @@ def _query_generation_response_schema() -> dict[str, object]:
     }
 
 
-def _search_locale_for_country(country: IssuePerspectiveCountry) -> dict[str, str]:
+def _search_locale_for_country(country: IssuePerspectiveCountry) -> dict[str, str | None]:
     mapping = {
         "KOR": {"country": "KR", "search_lang": "ko"},
         "USA": {"country": "US", "search_lang": "en"},
-        "JPN": {"country": "JP", "search_lang": "ja"},
+        "JPN": {"country": "JP", "search_lang": "jp"},
         "CHN": {"country": "CN", "search_lang": "zh-hans"},
         "TWN": {"country": "TW", "search_lang": "zh-hant"},
         "RUS": {"country": "RU", "search_lang": "ru"},
@@ -664,8 +898,44 @@ def _search_locale_for_country(country: IssuePerspectiveCountry) -> dict[str, st
         "GBR": {"country": "GB", "search_lang": "en"},
         "IND": {"country": "IN", "search_lang": "en"},
         "VNM": {"country": "VN", "search_lang": "vi"},
+        "ARG": {"country": "AR", "search_lang": "es"},
+        "AUS": {"country": "AU", "search_lang": "en"},
+        "AUT": {"country": "AT", "search_lang": "de"},
+        "BEL": {"country": "BE", "search_lang": "nl"},
+        "BRA": {"country": "BR", "search_lang": "pt-br"},
+        "CAN": {"country": "CA", "search_lang": "en"},
+        "CHL": {"country": "CL", "search_lang": "es"},
+        "DNK": {"country": "DK", "search_lang": "da"},
+        "FIN": {"country": "FI", "search_lang": "fi"},
+        "GRC": {"country": "GR", "search_lang": "en"},
+        "HKG": {"country": "HK", "search_lang": "zh-hant"},
+        "IDN": {"country": "ID", "search_lang": "en"},
+        "ITA": {"country": "IT", "search_lang": "it"},
+        "MYS": {"country": "MY", "search_lang": "ms"},
+        "MEX": {"country": "MX", "search_lang": "es"},
+        "NZL": {"country": "NZ", "search_lang": "en"},
+        "NOR": {"country": "NO", "search_lang": "nb"},
+        "POL": {"country": "PL", "search_lang": "pl"},
+        "PRT": {"country": "PT", "search_lang": "pt-pt"},
+        "PHL": {"country": "PH", "search_lang": "en"},
+        "SGP": {"country": "SG", "search_lang": "en"},
+        "ZAF": {"country": "ZA", "search_lang": "en"},
+        "ESP": {"country": "ES", "search_lang": "es"},
+        "SWE": {"country": "SE", "search_lang": "sv"},
+        "CHE": {"country": "CH", "search_lang": "de"},
+        "TUR": {"country": "TR", "search_lang": "tr"},
+        "MMR": {"country": None, "search_lang": "en"},
+        "VUT": {"country": None, "search_lang": "en"},
+        "BHS": {"country": None, "search_lang": "en"},
     }
-    return mapping.get(country.code.upper(), {"country": "US", "search_lang": "en"})
+    locale = mapping.get(country.code.upper(), {"country": "US", "search_lang": "en"}).copy()
+    brave_country = locale.get("country")
+    if brave_country and brave_country.upper() not in BRAVE_SEARCH_SUPPORTED_COUNTRIES:
+        locale["country"] = None
+    search_lang = locale.get("search_lang")
+    if search_lang and search_lang.lower() not in BRAVE_SEARCH_SUPPORTED_LANGUAGES:
+        locale["search_lang"] = "en"
+    return locale
 
 
 def _join_query_parts(*parts: str | None) -> str:

@@ -780,13 +780,13 @@ export default function FloatingAuthControls() {
   return (
     <>
       <aside
-        className="pointer-events-none fixed inset-y-0 left-0 z-[60] w-[min(20rem,100vw)] text-white"
+        className="pointer-events-none fixed inset-y-0 left-0 z-[60] w-[min(11.5rem,100vw)] text-white"
         aria-label="왼쪽 행성 네비게이션"
       >
         <div
           className={cn(
             "pointer-events-auto absolute left-0 top-1/2 -translate-y-1/2 transition-[height,width] duration-300 ease-out",
-            isMenuVisible ? "w-[min(19rem,100vw)]" : "w-[4.25rem]",
+            isMenuVisible ? "w-[min(10.5rem,100vw)]" : "w-[4.25rem]",
             isMenuVisible ? "h-[min(32rem,calc(100vh-2rem))]" : "h-[11rem]",
           )}
           onMouseEnter={() => {
@@ -856,7 +856,7 @@ export default function FloatingAuthControls() {
           </div>
 
           <nav
-            className="absolute inset-y-0 left-0 w-[18rem]"
+            className="absolute inset-y-0 left-0 w-[10rem]"
             aria-label="대표 메뉴"
           >
             <svg

@@ -18,6 +18,7 @@ import zigubon.backend.domain.chatbot.dto.response.ChatbotIssueRelatedVideosResp
 import zigubon.backend.domain.chatbot.dto.response.ChatbotRelatedVideoResponse;
 import zigubon.backend.domain.chatbot.repository.IssueCountryPerspectiveCacheRepository;
 import zigubon.backend.domain.issue.dto.response.ArticleSummaryResponse;
+import zigubon.backend.domain.issue.dto.response.CountryPerspectiveSearchCountryResponse;
 import zigubon.backend.domain.issue.dto.response.CountryIssueFeedResponse;
 import zigubon.backend.domain.issue.dto.response.IssueFeedItemResponse;
 import zigubon.backend.domain.issue.dto.response.SubIssueFeedItemResponse;
@@ -90,9 +91,11 @@ public class IssueGroundedQaService {
     IssueMatchContext context = resolveIssueMatchContext(request);
     MatchedIssue matched = context.matched();
     List<ArticleSummaryResponse> sources = resolveSources(matched);
-    TargetCountry targetCountry = resolveTargetCountry(request);
+    TargetCountry targetCountry = isCountryPerspectiveQuestion(request.question())
+      ? resolveTargetCountry(request)
+      : null;
 
-    if (targetCountry != null && isCountryPerspectiveQuestion(request.question())) {
+    if (targetCountry != null) {
       return buildCountryPerspectiveAnswer(context, request, matched, sources, targetCountry);
     }
 
@@ -673,13 +676,24 @@ public class IssueGroundedQaService {
 
   private TargetCountry resolveTargetCountry(ChatbotIssueQaRequest request) {
     String code = normalizeCountryCode(request.targetCountryCode());
-    if (code != null && TARGET_COUNTRIES.containsKey(code)) {
-      TargetCountry configured = TARGET_COUNTRIES.get(code);
-      String name = defaultText(request.targetCountryName(), configured.name());
-      return new TargetCountry(configured.code(), name);
+    String name = request.targetCountryName();
+    TargetCountry fromCatalog = resolveTargetCountryFromPerspectiveCatalog(
+      code,
+      name
+    );
+    if (fromCatalog != null) {
+      return fromCatalog;
     }
 
-    String name = request.targetCountryName();
+    if (code != null && TARGET_COUNTRIES.containsKey(code)) {
+      TargetCountry configured = TARGET_COUNTRIES.get(code);
+      return new TargetCountry(configured.code(), configured.name());
+    }
+
+    if (code != null && name != null) {
+      return new TargetCountry(code, name);
+    }
+
     if (name != null) {
       TargetCountry fromName = resolveTargetCountryFromText(name);
       if (fromName != null) {
@@ -688,6 +702,77 @@ public class IssueGroundedQaService {
     }
 
     return resolveTargetCountryFromText(request.question());
+  }
+
+  private TargetCountry resolveTargetCountryFromPerspectiveCatalog(
+    String code,
+    String name
+  ) {
+    List<CountryPerspectiveSearchCountryResponse> countries =
+      safePerspectiveSearchCountries();
+    if (countries.isEmpty()) {
+      return null;
+    }
+
+    TargetCountry byName = findPerspectiveCatalogCountryByName(countries, name);
+    if (byName != null) {
+      return byName;
+    }
+
+    if (code == null) {
+      return null;
+    }
+
+    return countries
+      .stream()
+      .filter(country ->
+        code.equalsIgnoreCase(country.countryCode()) ||
+        code.equalsIgnoreCase(country.iso2())
+      )
+      .findFirst()
+      .map(country ->
+        new TargetCountry(
+          country.countryCode(),
+          defaultText(name, country.name())
+        )
+      )
+      .orElse(null);
+  }
+
+  private TargetCountry findPerspectiveCatalogCountryByName(
+    List<CountryPerspectiveSearchCountryResponse> countries,
+    String name
+  ) {
+    String normalizedName = normalizeForCountryCatalog(name);
+    if (normalizedName.isBlank()) {
+      return null;
+    }
+
+    return countries
+      .stream()
+      .filter(country ->
+        normalizedName.equals(normalizeForCountryCatalog(country.name())) ||
+        normalizedName.equals(normalizeForCountryCatalog(country.nameEn())) ||
+        normalizedName.equals(normalizeForCountryCatalog(country.countryCode())) ||
+        normalizedName.equals(normalizeForCountryCatalog(country.iso2()))
+      )
+      .findFirst()
+      .map(country -> new TargetCountry(country.countryCode(), country.name()))
+      .orElse(null);
+  }
+
+  private List<CountryPerspectiveSearchCountryResponse> safePerspectiveSearchCountries() {
+    List<CountryPerspectiveSearchCountryResponse> countries =
+      countryIssueFeedService.getPerspectiveSearchCountries();
+    return countries == null ? List.of() : countries;
+  }
+
+  private String normalizeForCountryCatalog(String value) {
+    if (value == null) {
+      return "";
+    }
+
+    return value.replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
   }
 
   private TargetCountry resolveTargetCountryFromText(String value) {

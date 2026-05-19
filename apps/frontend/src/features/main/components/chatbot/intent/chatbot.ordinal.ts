@@ -71,6 +71,22 @@ const KOREAN_ORDINAL_FUZZY_CANDIDATES = Array.from(
 
 const KOREAN_ORDINAL_FUZZY_THRESHOLD = 0.5;
 const ORDINAL_TYPO_REGEX = /새\s*(?=번\s*째|번째|번|째)/g;
+const KOREAN_ORDINAL_DISPLAY_TEXT = new Map<number, string>([
+  [1, "첫번째"],
+  [2, "두번째"],
+  [3, "세번째"],
+  [4, "네번째"],
+  [5, "다섯번째"],
+  [6, "여섯번째"],
+  [7, "일곱번째"],
+  [8, "여덟번째"],
+  [9, "아홉번째"],
+  [10, "열번째"],
+]);
+
+export function formatKoreanOrdinalNumber(value: number) {
+  return KOREAN_ORDINAL_DISPLAY_TEXT.get(value) ?? `${value}번째`;
+}
 
 export function normalizeOrdinalTypos(input: string) {
   return normalizeKoreanTypos(input).replace(ORDINAL_TYPO_REGEX, "세");

@@ -122,7 +122,9 @@ function MainPageContent() {
           isBlockingModalOpen && "pointer-events-none opacity-0",
         )}
       >
-        <BoniModeToggles />
+        <BoniModeToggles
+          suppressPersistentTooltip={isLandingOverlayOpen || isLandingSettling}
+        />
         <FloatingAuthControls />
         <MainChatbotPanel />
         <InfoModalHost />

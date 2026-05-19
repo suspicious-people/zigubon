@@ -112,18 +112,91 @@ describe("detectChatIntent", () => {
     const reply = buildIssueOpenReply(countryCatalog[2]!, korIssues[1]!, 2);
 
     expect(reply.text).toContain(
-      '대한민국의 2번 이슈는 "서울 31도 한여름 더위"입니다.',
+      '대한민국의 두번째 이슈는 "서울 31도 한여름 더위"입니다.',
     );
     expect(reply.actions?.map((action) => action.label)).toEqual([
-      "대한민국 2번 이슈 요약해줘",
-      "대한민국 2번 이슈 배경 알려줘",
-      "대한민국 2번 이슈 관련 영상 보여줘",
-      "미국 반응 보기",
+      "대한민국 두번째 이슈 요약해줘",
+      "대한민국 두번째 이슈 배경 알려줘",
+      "대한민국 두번째 이슈 관련 영상 보여줘",
+      "각국의 반응 보기",
     ]);
     expect(reply.actions?.[3]).toMatchObject({
-      inputText: "대한민국 2번 이슈 미국에서는 어떻게 보는지 궁금해",
+      inputText: "각국의 반응 보기",
     });
     expect(reply.text).not.toContain("서울 31도 한여름 더위 요약");
+  });
+
+  it("추가된 국가도 이슈 반응 요청 대상 국가로 인식한다", () => {
+    const intent = detectChatIntent(
+      "대한민국 2번 이슈 칠레 반응 보기",
+      createOptions(),
+    );
+
+    expect(intent).toMatchObject({
+      type: "ISSUE_QA",
+      targetCountryCode: "CHL",
+      targetCountryName: "칠레",
+    });
+  });
+
+  it("현재 이슈가 선택된 상태의 각국 반응 보기는 이슈 Q&A 안내로 분류한다", () => {
+    const intent = detectChatIntent(
+      "각국의 반응 보기",
+      createOptions({
+        activeCountryId: "KOR",
+        context: {
+          selectedCountry: {
+            countryId: "KOR",
+          },
+          selectedIssue: {
+            issueId: "kor-2",
+          },
+        },
+      }),
+    );
+
+    expect(intent).toMatchObject({
+      type: "ISSUE_QA",
+      country: countryCatalog[2],
+      issue: korIssues[1],
+    });
+  });
+
+  it("현재 이슈가 선택된 상태의 지원 국가 보기는 이슈 반응 지원 국가 안내로 분류한다", () => {
+    const intent = detectChatIntent(
+      "지원 국가 보기",
+      createOptions({
+        activeCountryId: "KOR",
+        context: {
+          selectedCountry: {
+            countryId: "KOR",
+          },
+          selectedIssue: {
+            issueId: "kor-2",
+          },
+        },
+      }),
+    );
+
+    expect(intent).toMatchObject({
+      type: "ISSUE_QA",
+      country: countryCatalog[2],
+      issue: korIssues[1],
+    });
+  });
+
+  it("국가와 이슈 번호가 있는 지원 국가 보기 명령도 이슈 Q&A로 분류한다", () => {
+    const intent = detectChatIntent(
+      "대한민국 두번째 이슈 지원 국가 보기",
+      createOptions(),
+    );
+
+    expect(intent).toMatchObject({
+      type: "ISSUE_QA",
+      country: countryCatalog[2],
+      issue: korIssues[1],
+      issueNumber: 2,
+    });
   });
 
   it("챗봇 능력 질문은 명령어 도움말로 분류한다", () => {
@@ -281,6 +354,22 @@ describe("detectChatIntent", () => {
 
     expect(intent.type).toBe("CAPABILITY_HELP");
   });
+
+  it.each([["날씨가 궁금해"], ["날씨 궁금해"], ["날씨 알려줘"]])(
+    "지역 없는 날씨 요청은 일반 QA가 아니라 날씨 도우미로 분류한다: %s",
+    (input) => {
+      const intent = detectChatIntent(input, createOptions());
+      const reply = buildModalReply(intent);
+
+      expect(intent.type).toBe("WEATHER");
+      if (intent.type !== "WEATHER") {
+        return;
+      }
+
+      expect(intent.needsLocation).toBe(true);
+      expect(reply.text).toContain("어느 지역의 날씨가 궁금한지");
+    },
+  );
 
   it.each([
     ["지구본으로 보여줘", "GLOBE_VIEW"],

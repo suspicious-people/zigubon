@@ -186,6 +186,7 @@ export function useChatbotActionHandler({
       requestIssueFocus({
         countryId: action.countryId,
         issueId: action.issueId,
+        openSubIssueList: true,
       });
       rememberExecutedAction("OPEN_ISSUE_DETAIL", {
         countryId: action.countryId,

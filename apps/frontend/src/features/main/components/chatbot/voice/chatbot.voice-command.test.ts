@@ -67,6 +67,22 @@ describe("voice command aliases", () => {
     );
   });
 
+  it("국가명 문맥의 인수 오인식은 이슈로 보정한다", () => {
+    const countryAliases = ["대한민국", "한국", "KOR"];
+
+    expect(
+      normalizeVoiceChatTranscript("한국 인수", {
+        countryAliases,
+      }),
+    ).toBe("한국 이슈");
+    expect(
+      toVoiceCommandDisplayTranscript("대한민국 인수 보여 줘", {
+        countryAliases,
+        isStandbyMode: false,
+      }),
+    ).toBe("대한민국 이슈 보여 줘");
+  });
+
   it("음성 패널 표시에서도 이수는 이슈 요청 문맥에서 이슈로 보정한다", () => {
     expect(
       toVoiceCommandDisplayTranscript("5번 이수 설명해 줘", {

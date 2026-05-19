@@ -75,6 +75,7 @@ type CountryTop10FocusOptions = {
 };
 const COUNTRY_ISSUE_RIGHT_ROTATION_BIAS = 0.42;
 const SUB_ISSUE_RIGHT_ROTATION_BIAS = 1.2;
+const SUB_ISSUE_RIGHT_PANEL_OPEN_ROTATION_BIAS = -0.55;
 const INITIAL_GLOBE_VIEW: { lat: number; lng: number } = { lat: 35, lng: 150 };
 type LandingVariant = "default" | "home";
 
@@ -228,7 +229,9 @@ export default function GlobeVisualization({
   const [pendingModalIssueFocus, setPendingModalIssueFocus] = useState<{
     countryId: string;
     issueId: string;
+    openSubIssueList?: boolean;
     subIssueId?: string;
+    waitForCountryFocus?: boolean;
   } | null>(null);
   const rightPanel = useUiStore((state) => state.rightPanel);
   const pendingCountryFocus = useUiStore((state) => state.pendingCountryFocus);
@@ -889,9 +892,11 @@ export default function GlobeVisualization({
       normalizeLongitude(
         lng -
           calculateLngOffsetForRightPanel(lat, altitude) *
-            SUB_ISSUE_RIGHT_ROTATION_BIAS,
+            (rightPanel.open && isDesktopViewport
+              ? SUB_ISSUE_RIGHT_PANEL_OPEN_ROTATION_BIAS
+              : SUB_ISSUE_RIGHT_ROTATION_BIAS),
       ),
-    [],
+    [isDesktopViewport, rightPanel.open],
   );
   const focusCountryTop10View = useCallback(
     (
@@ -1417,6 +1422,10 @@ export default function GlobeVisualization({
   useEffect(() => {
     handleIssueSelectRef.current = handleIssueSelect;
   }, [handleIssueSelect]);
+  const handleIssueDrillDownRef = useRef(handleIssueDrillDown);
+  useEffect(() => {
+    handleIssueDrillDownRef.current = handleIssueDrillDown;
+  }, [handleIssueDrillDown]);
   const handleSubIssueSelectRef = useRef(handleSubIssueSelect);
   useEffect(() => {
     handleSubIssueSelectRef.current = handleSubIssueSelect;
@@ -1457,10 +1466,17 @@ export default function GlobeVisualization({
       force: true,
       pipelineRunId: pendingIssueFocus.pipelineRunId,
     });
-    focusOnCountry(targetCountry);
+    const isAlreadyFocusedCountry =
+      selectedCountry?.properties.ISO_A3 === pendingIssueFocus.countryId;
+
+    if (!isAlreadyFocusedCountry) {
+      focusOnCountry(targetCountry);
+    }
     setPendingModalIssueFocus({
       countryId: pendingIssueFocus.countryId,
       issueId: pendingIssueFocus.issueId,
+      openSubIssueList: pendingIssueFocus.openSubIssueList,
+      waitForCountryFocus: !isAlreadyFocusedCountry,
     });
     clearPendingIssueFocus();
   }, [
@@ -1469,6 +1485,7 @@ export default function GlobeVisualization({
     focusOnCountry,
     pendingIssueFocus,
     requestCountryIssueFeed,
+    selectedCountry?.properties.ISO_A3,
   ]);
 
   useEffect(() => {
@@ -1487,6 +1504,7 @@ export default function GlobeVisualization({
       countryId: pendingSubIssueFocus.countryId,
       issueId: pendingSubIssueFocus.issueId,
       subIssueId: pendingSubIssueFocus.subIssueId,
+      waitForCountryFocus: true,
     });
     clearPendingSubIssueFocus();
   }, [
@@ -1527,12 +1545,14 @@ export default function GlobeVisualization({
         setSelectedIssueId(pendingModalIssueFocus.issueId);
         setSelectedSubIssueId(pendingModalIssueFocus.subIssueId);
         handleSubIssueSelectRef.current(pendingModalIssueFocus.subIssueId);
+      } else if (pendingModalIssueFocus.openSubIssueList) {
+        handleIssueDrillDownRef.current(pendingModalIssueFocus.issueId);
       } else {
         handleIssueSelectRef.current(pendingModalIssueFocus.issueId);
       }
       setPendingModalIssueFocus(null);
       modalIssueFocusTimerRef.current = null;
-    }, 760);
+    }, pendingModalIssueFocus.waitForCountryFocus ? 980 : 0);
   }, [
     pendingModalIssueFocus,
     selectedCountry?.properties.ISO_A3,

@@ -1,4 +1,5 @@
 import type { WeatherLocation } from "@/features/weather/types";
+import { formatKoreanOrdinalNumber } from "@/features/main/components/chatbot/intent/chatbot.ordinal";
 
 function formatLocationLabel(location: WeatherLocation) {
   return location.name ?? location.country ?? "현재 위치";
@@ -21,5 +22,5 @@ export function buildIssueOpenSpeechText(
   _issue: { title: string },
   issueNumber: number,
 ) {
-  return `${countryName}의 ${issueNumber}번 이슈를 열었습니다.`;
+  return `${countryName}의 ${formatKoreanOrdinalNumber(issueNumber)} 이슈를 열었습니다.`;
 }

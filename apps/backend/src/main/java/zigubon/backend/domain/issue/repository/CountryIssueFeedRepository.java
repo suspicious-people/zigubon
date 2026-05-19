@@ -109,6 +109,39 @@ public class CountryIssueFeedRepository {
     );
   }
 
+  public List<PerspectiveSearchCountryRow> findPerspectiveSearchCountries() {
+    String sql = """
+      SELECT
+        countries.iso3,
+        countries.iso2,
+        countries.name_ko,
+        countries.name_en,
+        country_perspective_search_countries.search_lang,
+        country_perspective_search_countries.brave_country_code
+      FROM country_perspective_search_countries
+      JOIN countries
+        ON countries.id = country_perspective_search_countries.country_id
+      WHERE country_perspective_search_countries.is_enabled = TRUE
+      ORDER BY
+        country_perspective_search_countries.sort_order,
+        countries.name_ko,
+        countries.iso3
+      """;
+
+    return jdbcTemplate.query(
+      sql,
+      Map.of(),
+      (rs, rowNum) -> new PerspectiveSearchCountryRow(
+        rs.getString("iso3"),
+        rs.getString("iso2"),
+        rs.getString("name_ko"),
+        rs.getString("name_en"),
+        rs.getString("search_lang"),
+        rs.getString("brave_country_code")
+      )
+    );
+  }
+
   public Optional<PipelineRunRow> findLatestPipelineRun() {
     String sql = """
       SELECT id, run_at
@@ -1738,6 +1771,15 @@ public class CountryIssueFeedRepository {
     UUID issueId,
     String countryCode,
     ArticleRow article
+  ) {}
+
+  public record PerspectiveSearchCountryRow(
+    String countryCode,
+    String iso2,
+    String name,
+    String nameEn,
+    String searchLang,
+    String braveCountryCode
   ) {}
 
   public record IssueSummaryCandidateRow(

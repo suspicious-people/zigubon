@@ -25,6 +25,7 @@ import zigubon.backend.domain.issue.dto.response.AiContentStatusResponse;
 import zigubon.backend.domain.issue.dto.response.ArticleSummaryResponse;
 import zigubon.backend.domain.issue.dto.response.CountryCatalogResponse;
 import zigubon.backend.domain.issue.dto.response.CountryIssueFeedResponse;
+import zigubon.backend.domain.issue.dto.response.CountryPerspectiveSearchCountryResponse;
 import zigubon.backend.domain.issue.dto.response.IssueCountryResponse;
 import zigubon.backend.domain.issue.dto.response.IssueFeedItemResponse;
 import zigubon.backend.domain.issue.dto.response.IssueSummaryStatusResponse;
@@ -42,6 +43,7 @@ import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueC
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueRow;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueSummaryDetailRow;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueSummaryTargetRow;
+import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.PerspectiveSearchCountryRow;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.PipelineRunRow;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.SubIssueArticleRow;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.SubIssueRow;
@@ -218,6 +220,14 @@ public class CountryIssueFeedService {
       .findActiveCountries()
       .stream()
       .map(this::toCountryCatalogResponse)
+      .toList();
+  }
+
+  public List<CountryPerspectiveSearchCountryResponse> getPerspectiveSearchCountries() {
+    return countryIssueFeedRepository
+      .findPerspectiveSearchCountries()
+      .stream()
+      .map(this::toPerspectiveSearchCountryResponse)
       .toList();
   }
 
@@ -1167,6 +1177,19 @@ public class CountryIssueFeedService {
       country.iso2(),
       country.name(),
       country.nameEn()
+    );
+  }
+
+  private CountryPerspectiveSearchCountryResponse toPerspectiveSearchCountryResponse(
+    PerspectiveSearchCountryRow country
+  ) {
+    return new CountryPerspectiveSearchCountryResponse(
+      country.countryCode(),
+      country.iso2(),
+      country.name(),
+      country.nameEn(),
+      country.searchLang(),
+      country.braveCountryCode()
     );
   }
 

@@ -95,6 +95,7 @@ function cleanLocationCandidate(candidate: string | null) {
     .trim()
     .replace(WEATHER_DATE_TEXT_REGEX, " ")
     .replace(/\s+/g, " ")
+    .replace(/^(?:은|는|이|가|을|를|에|에서|의)\s+/, "")
     .replace(TRAILING_LOCATION_PARTICLE_REGEX, "");
 
   if (OTHER_ASSISTANT_WAKE_REGEX.test(cleaned)) {

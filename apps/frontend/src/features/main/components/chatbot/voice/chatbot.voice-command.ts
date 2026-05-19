@@ -88,18 +88,46 @@ function buildCountryIssueSummaryTypoRegex(countryAliases: string[]) {
   );
 }
 
+function buildCountryIssueTypoRegex(countryAliases: string[]) {
+  const aliasPattern = Array.from(
+    new Set(
+      countryAliases
+        .map((alias) => alias.trim())
+        .filter((alias) => alias.length >= 2),
+    ),
+  )
+    .sort((left, right) => right.length - left.length)
+    .map(toFlexiblePhrasePattern)
+    .join("|");
+
+  if (!aliasPattern) {
+    return null;
+  }
+
+  return new RegExp(
+    `((?:${aliasPattern})(?:의\\s*)?\\s*)인\\s*수(?=\\s*(?:좀\\s*)?(?:알려|보여|열어|목록|브리핑|현황|소식|뉴스|요약|배경|관련|설명|\\d+\\s*번|${KOREAN_ORDINAL_PATTERN}\\s*번|$|[?!.,~]))`,
+    "g",
+  );
+}
+
 export function normalizeVoiceChatTranscript(
   input: string,
   options?: {
     countryAliases?: string[];
   },
 ) {
+  const countryIssueTypoRegex = buildCountryIssueTypoRegex(
+    options?.countryAliases ?? [],
+  );
   const issueSummaryTypoRegex = buildCountryIssueSummaryTypoRegex(
     options?.countryAliases ?? [],
   );
-  const issueSummaryNormalized = issueSummaryTypoRegex
-    ? input.replace(issueSummaryTypoRegex, "$1이슈 요약")
+  const countryIssueNormalized = countryIssueTypoRegex
+    ? input.replace(countryIssueTypoRegex, "$1이슈")
     : input;
+  const issueSummaryNormalized = issueSummaryTypoRegex
+    ? countryIssueNormalized.replace(issueSummaryTypoRegex, "$1이슈 요약")
+    : countryIssueNormalized;
 
   return issueSummaryNormalized
     .replace(VOICE_ISSUE_SUMMARY_TYPO_REGEX, "$1요약해")
@@ -200,7 +228,7 @@ export function isVoiceCloseCommand(normalizedInput: string) {
 
 export function toVoiceCommandDisplayTranscript(
   input: string,
-  options: { isStandbyMode: boolean },
+  options: { countryAliases?: string[]; isStandbyMode: boolean },
 ) {
   const normalizedInput = normalizeVoiceCommand(input);
 
@@ -220,7 +248,9 @@ export function toVoiceCommandDisplayTranscript(
     return "바이 보니";
   }
 
-  return normalizeVoiceChatTranscript(input);
+  return normalizeVoiceChatTranscript(input, {
+    countryAliases: options.countryAliases,
+  });
 }
 
 export function playVoiceModeSound(src: string, volume = 0.8) {
