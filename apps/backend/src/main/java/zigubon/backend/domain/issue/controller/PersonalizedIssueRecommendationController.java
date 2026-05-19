@@ -16,10 +16,7 @@ import zigubon.backend.domain.issue.service.PersonalizedIssueRecommendationServi
 import zigubon.backend.global.dto.ApiResponse;
 
 @RestController
-@RequestMapping({
-  "/api/issues/personalized-recommendations",
-  "/api/v1/issues/personalized-recommendations",
-})
+@RequestMapping("/api/issues/personalized-recommendations")
 public class PersonalizedIssueRecommendationController {
 
   private final PersonalizedIssueRecommendationService recommendationService;

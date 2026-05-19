@@ -17,6 +17,6 @@ export async function POST(request: NextRequest, context: RouteContext) {
 
   return proxyToBackend(
     request,
-    `/api/v1/issues/${issueId}/related-countries/generate${query}`,
+    `/api/issues/${issueId}/related-countries/generate${query}`,
   );
 }

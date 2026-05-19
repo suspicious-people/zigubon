@@ -4,6 +4,6 @@ import { proxyToBackend } from "@/lib/bff-proxy";
 export function GET(request: NextRequest) {
   return proxyToBackend(
     request,
-    `/api/v1/pipeline-runs/timeline${request.nextUrl.search}`,
+    `/api/pipeline-runs/timeline${request.nextUrl.search}`,
   );
 }

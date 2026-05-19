@@ -10,7 +10,7 @@ import {
   playVoiceModeSound,
 } from "@/features/main/components/chatbot/voice/chatbot.voice-command";
 import { useVoiceConversation } from "@/features/main/components/chatbot/voice/useVoiceConversation";
-import { readVoiceWakeStandbyPreference } from "@/store/ui-store";
+import { readVoiceWakeStandbyPreference, useUiStore } from "@/store/ui-store";
 
 const VOICE_TTS_START_DELAY_MS = 700;
 const VOICE_COMMAND_DEBOUNCE_MS = 1400;
@@ -64,6 +64,9 @@ export function useChatbotVoiceBridge({
   voiceModeEnabled,
 }: UseChatbotVoiceBridgeParams) {
   const handledVoiceTranscriptVersionRef = useRef(0);
+  const setVoiceWakeStandbyActive = useUiStore(
+    (state) => state.setVoiceWakeStandbyActive,
+  );
   const hasAttemptedWakeStandbyRestoreRef = useRef(false);
   const isSpeechPlaybackActiveRef = useRef(false);
   const lastVoiceCommandRef = useRef<{
@@ -312,6 +315,10 @@ export function useChatbotVoiceBridge({
     stopChatbotSpeech,
     voiceModeEnabled,
   ]);
+
+  useEffect(() => {
+    setVoiceWakeStandbyActive(isVoiceMode && isStandbyMode);
+  }, [isStandbyMode, isVoiceMode, setVoiceWakeStandbyActive]);
 
   useEffect(() => {
     if (!isVoiceMode || transcriptVersion === 0) {

@@ -12,6 +12,6 @@ export async function POST(request: NextRequest, context: RouteContext) {
   const { issueId } = await context.params;
   return proxyToBackend(
     request,
-    `/api/v1/issues/${issueId}/summary/generate`,
+    `/api/issues/${issueId}/summary/generate`,
   );
 }

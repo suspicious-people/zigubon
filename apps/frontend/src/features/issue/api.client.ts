@@ -7,22 +7,17 @@ import {
   IssueDetailEnsureRequest,
   IssueRelatedCountriesApiResponse,
   IssueSummaryGenerationApiResponse,
-  IssueDetail,
   PersonalizedIssueSummaryApiResponse,
   PipelineRunTimelineApiResponse,
   PipelineRunTimelineQuery,
 } from "@/features/issue/types";
-
-export function getIssueDetailFromApi(issueId: string) {
-  return requestBackend<IssueDetail>(`/api/issues/${issueId}`);
-}
 
 export function getCountryIssueFeedFromApi(
   countryCode: string,
   query?: CountryIssueFeedQuery,
 ) {
   return requestBackend<CountryIssueFeedApiResponse>(
-    `/api/v1/countries/${countryCode}/issues`,
+    `/api/countries/${countryCode}/issues`,
     {
       query: {
         pipelineRunId: query?.pipelineRunId,
@@ -36,7 +31,7 @@ export function getPipelineRunTimelineFromApi(
   query?: PipelineRunTimelineQuery,
 ) {
   return requestBackend<PipelineRunTimelineApiResponse>(
-    "/api/v1/pipeline-runs/timeline",
+    "/api/pipeline-runs/timeline",
     {
       query: {
         from: query?.from,

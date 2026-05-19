@@ -126,19 +126,14 @@ function getDisplayTranscript({
 }
 
 function shouldShowVoiceBar({
-  errorMessage,
   interimTranscript,
   status,
   transcript,
 }: Pick<
   VoiceConversationPanelProps,
-  "errorMessage" | "interimTranscript" | "status" | "transcript"
+  "interimTranscript" | "status" | "transcript"
 >) {
   if (interimTranscript.trim() || transcript.trim()) {
-    return true;
-  }
-
-  if (status === "STANDBY" && !errorMessage) {
     return true;
   }
 
@@ -157,7 +152,6 @@ export function VoiceConversationPanel({
 }: VoiceConversationPanelProps) {
   if (
     !shouldShowVoiceBar({
-      errorMessage,
       interimTranscript,
       status,
       transcript,
@@ -174,24 +168,15 @@ export function VoiceConversationPanel({
     status,
     transcript,
   });
-  const isStandbyHint =
-    status === "STANDBY" &&
-    !errorMessage &&
-    !interimTranscript.trim() &&
-    !transcript.trim();
-  const message = isStandbyHint
-    ? "언제든지 '하이 보니!'로 보니를 불러보세요."
-    : displayTranscript ||
-      (status === "LISTENING" ? "말씀을 인식하는 중..." : "");
-  const label = isStandbyHint ? "보니 불러서 켜짐" : meta.label;
+  const message =
+    displayTranscript ||
+    (status === "LISTENING" ? "말씀을 인식하는 중..." : "");
 
   return (
     <div
       className={cn(
         "pointer-events-none fixed right-1/2 bottom-6 z-50 flex translate-x-1/2 items-center rounded-full border border-white/14 text-white shadow-[0_18px_50px_rgba(2,6,23,0.42),inset_0_1px_0_rgba(255,255,255,0.10)] backdrop-blur-xl sm:bottom-8",
-        isStandbyHint
-          ? "w-[min(calc(100vw-2rem),30rem)] gap-2.5 bg-slate-950/44 px-3 py-2"
-          : "w-[min(calc(100vw-2rem),42rem)] gap-3 bg-slate-950/58 px-3.5 py-2.5 sm:px-4",
+        "w-[min(calc(100vw-2rem),42rem)] gap-3 bg-slate-950/58 px-3.5 py-2.5 sm:px-4",
       )}
       role="status"
       aria-live="polite"
@@ -199,7 +184,7 @@ export function VoiceConversationPanel({
       <span
         className={cn(
           "flex shrink-0 items-center justify-center rounded-full border shadow-[inset_0_1px_0_rgba(255,255,255,0.10)]",
-          isStandbyHint ? "h-8 w-8" : "h-10 w-10",
+          "h-10 w-10",
           meta.className,
           status === "LISTENING" && "animate-pulse",
         )}
@@ -207,7 +192,7 @@ export function VoiceConversationPanel({
       >
         <Icon
           className={cn(
-            isStandbyHint ? "h-4 w-4" : "h-5 w-5",
+            "h-5 w-5",
             (status === "REQUESTING_PERMISSION" ||
               status === "TRANSCRIPT_READY") &&
               "animate-spin",
@@ -217,16 +202,9 @@ export function VoiceConversationPanel({
 
       <div className="min-w-0 flex-1">
         <div className="text-[11px] font-semibold text-cyan-100/78">
-          {label}
+          {meta.label}
         </div>
-        <p
-          className={cn(
-            "truncate font-semibold text-white/92",
-            isStandbyHint
-              ? "mt-0 text-xs sm:text-sm"
-              : "mt-0.5 text-sm sm:text-base",
-          )}
-        >
+        <p className="mt-0.5 truncate text-sm font-semibold text-white/92 sm:text-base">
           {message}
         </p>
       </div>

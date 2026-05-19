@@ -11,7 +11,7 @@ import zigubon.backend.domain.issue.service.CountryIssueFeedService;
 import zigubon.backend.global.dto.ApiResponse;
 
 @RestController
-@RequestMapping({ "/api/pipeline-runs", "/api/v1/pipeline-runs" })
+@RequestMapping("/api/pipeline-runs")
 public class PipelineRunController {
 
   private final CountryIssueFeedService countryIssueFeedService;

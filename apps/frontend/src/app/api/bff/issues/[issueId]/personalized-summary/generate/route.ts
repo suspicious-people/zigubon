@@ -13,6 +13,6 @@ export async function POST(request: NextRequest, context: RouteContext) {
   const search = request.nextUrl.search;
   return proxyToBackend(
     request,
-    `/api/v1/issues/${issueId}/personalized-summary/generate${search}`,
+    `/api/issues/${issueId}/personalized-summary/generate${search}`,
   );
 }

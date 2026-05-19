@@ -3,14 +3,9 @@ import { requestBff } from "@/lib/api-client";
 import {
   CountryIssueFeedApiResponse,
   CountryIssueFeedQuery,
-  IssueDetail,
   PipelineRunTimelineApiResponse,
   PipelineRunTimelineQuery,
 } from "@/features/issue/types";
-
-export function getIssueDetailFromServer(issueId: string) {
-  return requestBff<IssueDetail>(`/issue/${issueId}`);
-}
 
 export function getCountryIssueFeedFromServer(
   countryCode: string,

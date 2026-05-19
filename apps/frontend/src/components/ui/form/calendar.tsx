@@ -11,7 +11,13 @@ import { DayButton, DayPicker, getDefaultClassNames } from 'react-day-picker'
 import { cn } from '@/lib/utils'
 import { Button, buttonVariants } from '@/components/ui/action/button'
 
-function CalendarRoot({ className, rootRef, ...props }: any) {
+function CalendarRoot({
+  className,
+  rootRef,
+  ...props
+}: React.HTMLAttributes<HTMLDivElement> & {
+  rootRef?: React.Ref<HTMLDivElement>
+}) {
   return (
     <div
       data-slot="calendar"
@@ -22,19 +28,32 @@ function CalendarRoot({ className, rootRef, ...props }: any) {
   )
 }
 
-function CalendarChevron({ className, orientation, ...props }: any) {
+function CalendarChevron({
+  className,
+  size,
+  disabled: _disabled,
+  orientation,
+}: {
+  className?: string
+  size?: number
+  disabled?: boolean
+  orientation?: 'left' | 'right' | 'down' | 'up'
+}) {
   if (orientation === 'left') {
-    return <ChevronLeftIcon className={cn('size-4', className)} {...props} />
+    return <ChevronLeftIcon className={cn('size-4', className)} size={size} />
   }
 
   if (orientation === 'right') {
-    return <ChevronRightIcon className={cn('size-4', className)} {...props} />
+    return <ChevronRightIcon className={cn('size-4', className)} size={size} />
   }
 
-  return <ChevronDownIcon className={cn('size-4', className)} {...props} />
+  return <ChevronDownIcon className={cn('size-4', className)} size={size} />
 }
 
-function CalendarWeekNumber({ children, ...props }: any) {
+function CalendarWeekNumber({
+  children,
+  ...props
+}: React.TdHTMLAttributes<HTMLTableCellElement>) {
   return (
     <td {...props}>
       <div className="flex size-(--cell-size) items-center justify-center text-center">

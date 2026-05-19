@@ -1,11 +1,9 @@
 import {
   getCountryIssueFeedFromApi,
-  getIssueDetailFromApi,
   getPipelineRunTimelineFromApi,
 } from "@/features/issue/api.client";
 import {
   getCountryIssueFeedFromServer,
-  getIssueDetailFromServer,
   getPipelineRunTimelineFromServer,
 } from "@/features/issue/api.server";
 import type {
@@ -37,12 +35,6 @@ function buildCountryIssueFeedRequestKey(
   const asOf = query?.asOf?.trim() ?? "";
 
   return `${normalizedCountryCode}:run=${pipelineRunId}:asOf=${asOf}`;
-}
-
-export function getIssueDetail(issueId: string) {
-  return USE_BFF_PROXY
-    ? getIssueDetailFromServer(issueId)
-    : getIssueDetailFromApi(issueId);
 }
 
 export async function getCountryIssueFeed(

@@ -18,6 +18,7 @@ type BoniModeButtonProps = {
   offStatus: string;
   onClick: () => void;
   onStatus: string;
+  persistTooltip?: boolean;
   tooltip: string;
 };
 
@@ -28,10 +29,11 @@ function BoniModeButton({
   offStatus,
   onClick,
   onStatus,
+  persistTooltip = false,
   tooltip,
 }: BoniModeButtonProps) {
   return (
-    <Tooltip>
+    <Tooltip open={persistTooltip ? true : undefined}>
       <TooltipTrigger asChild>
         <button
           type="button"
@@ -79,6 +81,9 @@ const MemoizedBoniModeButton = memo(BoniModeButton);
 export default function BoniModeToggles() {
   const issuePanelVisible = useUiStore((state) => state.issuePanelVisible);
   const voiceModeEnabled = useUiStore((state) => state.voiceModeEnabled);
+  const voiceWakeStandbyActive = useUiStore(
+    (state) => state.voiceWakeStandbyActive,
+  );
   const setVoiceModeEnabled = useUiStore((state) => state.setVoiceModeEnabled);
   const hydrateClientPreferences = useUiStore(
     (state) => state.hydrateClientPreferences,
@@ -121,6 +126,7 @@ export default function BoniModeToggles() {
         label="보니 불러서 켜기"
         onStatus="호출 모드 ON"
         offStatus="호출 모드 OFF"
+        persistTooltip={voiceModeEnabled && voiceWakeStandbyActive}
         tooltip="언제든지 하이 보니! 로 보니를 불러보세요!"
         onClick={handleVoiceModeToggle}
       />

@@ -69,6 +69,7 @@ type UiState = {
   activeModal: ActiveModal;
   infoModal: InfoModalState;
   voiceModeEnabled: boolean;
+  voiceWakeStandbyActive: boolean;
   speechAnswerEnabled: boolean;
   chatbotSpeechVoice: string;
   chatbotSpeechVolume: number;
@@ -92,6 +93,7 @@ type UiState = {
   mapViewContext: MapViewContext;
   setActiveModal: (modal: ActiveModal) => void;
   setVoiceModeEnabled: (enabled: boolean) => void;
+  setVoiceWakeStandbyActive: (active: boolean) => void;
   setSpeechAnswerEnabled: (enabled: boolean) => void;
   setChatbotSpeechVoice: (voice: string) => void;
   setChatbotSpeechVolume: (volume: number) => void;
@@ -323,6 +325,7 @@ export const useUiStore = create<UiState>((set) => ({
   activeModal: "none",
   infoModal: initialInfoModal,
   voiceModeEnabled: false,
+  voiceWakeStandbyActive: false,
   speechAnswerEnabled: false,
   chatbotSpeechVoice: CHATBOT_TTS_DEFAULT_VOICE,
   chatbotSpeechVolume: CHATBOT_TTS_DEFAULT_VOLUME,
@@ -347,8 +350,14 @@ export const useUiStore = create<UiState>((set) => ({
   setActiveModal: (modal) => set({ activeModal: modal }),
   setVoiceModeEnabled: (enabled) => {
     writeVoiceWakeStandbyPreference(enabled);
-    set({ voiceModeEnabled: enabled });
+    set(
+      enabled
+        ? { voiceModeEnabled: true }
+        : { voiceModeEnabled: false, voiceWakeStandbyActive: false },
+    );
   },
+  setVoiceWakeStandbyActive: (active) =>
+    set({ voiceWakeStandbyActive: active }),
   setSpeechAnswerEnabled: (enabled) => {
     writeSpeechAnswerPreference(enabled);
     set({ speechAnswerEnabled: enabled });

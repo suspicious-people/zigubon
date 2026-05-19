@@ -26,7 +26,7 @@ import zigubon.backend.domain.issue.service.PersonalizedIssueSummaryService;
 import zigubon.backend.global.dto.ApiResponse;
 
 @RestController
-@RequestMapping("/api/v1/issues")
+@RequestMapping("/api/issues")
 public class IssueSummaryController {
 
   private final IssueSummaryGenerationService issueSummaryGenerationService;

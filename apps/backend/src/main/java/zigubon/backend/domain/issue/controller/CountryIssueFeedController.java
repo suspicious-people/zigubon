@@ -14,7 +14,7 @@ import zigubon.backend.domain.issue.service.CountryIssueFeedService;
 import zigubon.backend.global.dto.ApiResponse;
 
 @RestController
-@RequestMapping({ "/api/countries", "/api/v1/countries" })
+@RequestMapping("/api/countries")
 public class CountryIssueFeedController {
 
   private final CountryIssueFeedService countryIssueFeedService;

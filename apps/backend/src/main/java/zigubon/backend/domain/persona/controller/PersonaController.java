@@ -25,7 +25,7 @@ import zigubon.backend.domain.persona.service.PersonaService;
 import zigubon.backend.global.dto.ApiResponse;
 
 @RestController
-@RequestMapping({ "/api/personas", "/api/v1/personas" })
+@RequestMapping("/api/personas")
 public class PersonaController {
 
   private final PersonaService personaService;

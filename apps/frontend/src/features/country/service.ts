@@ -1,11 +1,5 @@
-import {
-  getActiveCountriesFromApi,
-  getCountryDetailFromApi,
-} from "@/features/country/api.client";
-import {
-  getActiveCountriesFromServer,
-  getCountryDetailFromServer,
-} from "@/features/country/api.server";
+import { getActiveCountriesFromApi } from "@/features/country/api.client";
+import { getActiveCountriesFromServer } from "@/features/country/api.server";
 import type { ActiveCountry } from "@/features/country/types";
 import { USE_BFF_PROXY } from "@/lib/constants";
 
@@ -21,10 +15,4 @@ export async function getActiveCountries(): Promise<ActiveCountry[]> {
   }
 
   return response.data;
-}
-
-export function getCountryDetail(countryCode: string) {
-  return USE_BFF_PROXY
-    ? getCountryDetailFromServer(countryCode)
-    : getCountryDetailFromApi(countryCode);
 }
