@@ -22,6 +22,36 @@ export type RelatedCountryInfo = {
   articles?: ArticleItem[];
 };
 
+const ISO_A3_TO_A2: Record<string, string> = {
+  CHN: "CN",
+  DEU: "DE",
+  FRA: "FR",
+  GBR: "GB",
+  IND: "IN",
+  IRN: "IR",
+  ISR: "IL",
+  JPN: "JP",
+  KOR: "KR",
+  NLD: "NL",
+  PRK: "KP",
+  RUS: "RU",
+  SAU: "SA",
+  TWN: "TW",
+  USA: "US",
+  VNM: "VN",
+};
+
+export function normalizeCountryIso2(
+  countryCode: string | null | undefined,
+): string | null {
+  const normalizedCode = countryCode?.trim().toUpperCase();
+  if (!normalizedCode) return null;
+  if (normalizedCode === "CN-TW") return "TW";
+  if (/^[A-Z]{2}$/.test(normalizedCode)) return normalizedCode;
+
+  return ISO_A3_TO_A2[normalizedCode] ?? null;
+}
+
 type IssueRelationRule = {
   keywords: string[];
   countries: string[];

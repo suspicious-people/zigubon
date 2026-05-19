@@ -87,7 +87,7 @@ type GlobeVisualizationProps = {
 
 const LANDING_HOME_INITIAL_VIEW = { lat: 18, lng: -128, altitude: 129 };
 const LANDING_HOME_READY_VIEW = { lat: 22, lng: -138, altitude: 114 };
-const LANDING_HOME_APPROACH_VIEW = { lat: 22, lng: 342, altitude: 1.7 };
+const LANDING_HOME_APPROACH_VIEW = { lat: 36, lng: 128, altitude: 1.7 };
 const LANDING_ENTRY_MAX_AGE_MS = 6000;
 
 function getLandingEntryPending() {

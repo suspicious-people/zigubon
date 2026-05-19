@@ -4,7 +4,10 @@ import type {
   CountryIssueData,
   IssueData,
 } from "@/features/main/components/globe/lib/globe.types";
-import type { RenderPolygonFeature } from "@/features/main/components/globe/lib/globeVisualization.shared";
+import {
+  normalizeCountryIso2,
+  type RenderPolygonFeature,
+} from "@/features/main/components/globe/lib/globeVisualization.shared";
 
 type UseGlobeHoverContentParams = {
   countryIssueByIso: Map<string, CountryIssueData>;
@@ -65,7 +68,11 @@ export function useGlobeHoverContent({
     hoverLayer === "country" ? "" : "클릭 시 상세/분할 전환";
 
   const hoverCountryIso2 =
-    hoverLayer === "country" ? (hoverD?.properties.ISO_A2 ?? null) : null;
+    hoverLayer === "country"
+      ? normalizeCountryIso2(
+          hoverD?.properties.ISO_A2 ?? hoverD?.properties.ISO_A3,
+        )
+      : null;
 
   return {
     hoverCountryIso2,

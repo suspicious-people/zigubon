@@ -1,3 +1,5 @@
+import { normalizeCountryIso2 } from "@/features/main/components/globe/lib/globeVisualization.shared";
+
 type GlobeHoverInfoCardProps = {
   visible: boolean;
   kind: "country" | "issue" | "subIssue";
@@ -22,9 +24,7 @@ export function GlobeHoverInfoCard({
         ? "bg-[linear-gradient(90deg,rgba(24,48,76,0.86)_0%,rgba(10,24,43,0.7)_68%,rgba(10,24,43,0)_100%)]"
         : "bg-transparent";
   const normalizedCountryIso2 =
-    countryIso2 && /^[a-z]{2}$/i.test(countryIso2)
-      ? countryIso2.toLowerCase()
-      : null;
+    normalizeCountryIso2(countryIso2)?.toLowerCase() ?? null;
   const flagImageUrl =
     kind === "country" && normalizedCountryIso2
       ? `/api/flags/${normalizedCountryIso2}.png?size=icon`

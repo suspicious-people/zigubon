@@ -6,7 +6,10 @@ import type {
   IssueData,
   IssueSummaryGenerationState,
 } from "@/features/main/components/globe/lib/globe.types";
-import type { RelatedCountryInfo } from "@/features/main/components/globe/lib/globeVisualization.shared";
+import {
+  normalizeCountryIso2,
+  type RelatedCountryInfo,
+} from "@/features/main/components/globe/lib/globeVisualization.shared";
 
 type GlobeIssuePanelSectionProps = {
   isVisible: boolean;
@@ -86,7 +89,9 @@ export function GlobeIssuePanelSection({
       <CountryIssueRightPanel
         countryName={getLocalizedCountryName(selectedCountry)}
         countryCode={selectedCountry.properties.ISO_A3}
-        countryIso2={selectedCountry.properties.ISO_A2}
+        countryIso2={normalizeCountryIso2(
+          selectedCountry.properties.ISO_A2 ?? selectedCountry.properties.ISO_A3,
+        )}
         issues={selectedCountryIssue.issues}
         selectedIssueId={panelSelectedIssueId}
         selectedSubIssueId={panelSelectedSubIssueId}

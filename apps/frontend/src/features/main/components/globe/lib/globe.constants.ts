@@ -25,6 +25,7 @@ export const COUNTRY_NAME_KO: Record<string, string> = {
   KOR: "대한민국",
   JPN: "일본",
   SAU: "사우디아라비아",
+  TWN: "대만",
   USA: "미국",
 };
 

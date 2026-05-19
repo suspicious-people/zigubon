@@ -33,6 +33,7 @@ import { fetchIssueRelatedVideos } from "@/features/main/components/chatbot/ai/c
 import type { ChatRelatedVideo } from "@/features/main/components/chatbot/core/chatbot.types";
 import { parseBackgroundKnowledge } from "@/features/main/components/globe/lib/backgroundKnowledgePresentation";
 import { getIssueFreshnessMeta } from "@/features/main/components/globe/lib/issueFreshness";
+import { normalizeCountryIso2 } from "@/features/main/components/globe/lib/globeVisualization.shared";
 import type {
   CountryIssueFeedStatus,
   IssueData,
@@ -127,25 +128,6 @@ type TextFlipPointerState = {
 type SummaryViewState = "display" | "loading" | "empty" | "failed";
 type BackgroundViewState = "display" | "loading" | "empty" | "failed";
 
-const ISO_A3_TO_A2: Record<string, string> = {
-  CHN: "CN",
-  DEU: "DE",
-  FRA: "FR",
-  GBR: "GB",
-  IND: "IN",
-  IRN: "IR",
-  ISR: "IL",
-  JPN: "JP",
-  KOR: "KR",
-  NLD: "NL",
-  PRK: "KP",
-  RUS: "RU",
-  SAU: "SA",
-  TWN: "TW",
-  USA: "US",
-  VNM: "VN",
-};
-
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RELATED_COUNTRY_ARTICLE_SCROLL_THRESHOLD = 5;
@@ -163,12 +145,7 @@ function toggleStringValue(values: string[], value: string) {
 }
 
 function getCountryFlagIconUrl(countryCode: string | null | undefined) {
-  const normalizedCode = countryCode?.trim().toUpperCase();
-  if (!normalizedCode) return null;
-
-  const isoAlpha2 = /^[A-Z]{2}$/.test(normalizedCode)
-    ? normalizedCode
-    : ISO_A3_TO_A2[normalizedCode];
+  const isoAlpha2 = normalizeCountryIso2(countryCode);
   if (!isoAlpha2) return null;
 
   return `/api/flags/${isoAlpha2.toLowerCase()}.png?size=icon`;
@@ -885,9 +862,7 @@ export default function CountryIssueRightPanel({
   const flipBackHoverClassName =
     "cursor-pointer transition-[background-color,border-color,box-shadow] duration-300 hover:border-cyan-100/25 hover:bg-background/30 hover:shadow-[0_22px_48px_rgba(2,6,23,0.42),0_0_0_1px_rgba(125,211,252,0.10)]";
   const normalizedCountryIso2 =
-    countryIso2 && /^[a-z]{2}$/i.test(countryIso2)
-      ? countryIso2.toLowerCase()
-      : null;
+    normalizeCountryIso2(countryIso2 ?? countryCode)?.toLowerCase() ?? null;
   const flagIconUrl = normalizedCountryIso2
     ? `/api/flags/${normalizedCountryIso2}.png?size=icon`
     : null;

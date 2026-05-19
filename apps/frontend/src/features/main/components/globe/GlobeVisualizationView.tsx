@@ -959,37 +959,43 @@ export function GlobeVisualizationView({
       frameRef.current = window.requestAnimationFrame(step);
     };
 
-    void textureLoader
-      .loadAsync(GLOBE_DAY_TEXTURE_HIGH_RES_URL)
-      .then((dayTexture) => {
-        if (isDisposed) {
-          dayTexture.dispose();
-          return;
-        }
+    let hasRequestedHighDayTexture = false;
+    const requestHighDayTexture = () => {
+      if (hasRequestedHighDayTexture || isDisposed) return;
+      hasRequestedHighDayTexture = true;
 
-        configureTexture(dayTexture);
-        highDayTextureRef.current = dayTexture;
+      void textureLoader
+        .loadAsync(GLOBE_DAY_TEXTURE_HIGH_RES_URL)
+        .then((dayTexture) => {
+          if (isDisposed) {
+            dayTexture.dispose();
+            return;
+          }
 
-        if (globeShaderRef.current) {
-          globeShaderRef.current.uniforms.highDayTexture.value = dayTexture;
-          animateShaderMix("dayTextureMix", dayTextureFadeFrameRef, () => {
-            globeMaterial.map = dayTexture;
-            dayTexture.needsUpdate = true;
+          configureTexture(dayTexture);
+          highDayTextureRef.current = dayTexture;
 
-            if (globeShaderRef.current) {
-              globeShaderRef.current.uniforms.highDayTexture.value =
-                transparentDayTexture;
-              globeShaderRef.current.uniforms.dayTextureMix.value = 0;
-            }
-          });
-          return;
-        }
+          if (globeShaderRef.current) {
+            globeShaderRef.current.uniforms.highDayTexture.value = dayTexture;
+            animateShaderMix("dayTextureMix", dayTextureFadeFrameRef, () => {
+              globeMaterial.map = dayTexture;
+              dayTexture.needsUpdate = true;
 
-        globeMaterial.map = dayTexture;
-      })
-      .catch(() => {
-        // The preview texture is enough to keep the globe usable.
-      });
+              if (globeShaderRef.current) {
+                globeShaderRef.current.uniforms.highDayTexture.value =
+                  transparentDayTexture;
+                globeShaderRef.current.uniforms.dayTextureMix.value = 0;
+              }
+            });
+            return;
+          }
+
+          globeMaterial.map = dayTexture;
+        })
+        .catch(() => {
+          // The preview texture is enough to keep the globe usable.
+        });
+    };
 
     void textureLoader
       .loadAsync(GLOBE_NIGHT_TEXTURE_PREVIEW_URL)
@@ -1043,11 +1049,17 @@ export function GlobeVisualizationView({
                 blankNightTexture;
               globeShaderRef.current.uniforms.nightTextureMix.value = 0;
             }
+
+            requestHighDayTexture();
           });
+          return;
         }
+
+        requestHighDayTexture();
       })
       .catch(() => {
         // The preview texture is enough to keep the globe usable.
+        requestHighDayTexture();
       });
 
     if (!isHomeLanding) {
