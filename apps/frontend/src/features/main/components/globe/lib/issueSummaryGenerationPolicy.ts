@@ -6,6 +6,12 @@ import type {
 export const PENDING_SUMMARY_TEXT = "요약 정보가 아직 준비되지 않았습니다.";
 export const SUMMARY_FALLBACK_TYPE_NORMAL = "NORMAL";
 const SUMMARY_FALLBACK_TYPE_EMPTY = "EMPTY_FALLBACK";
+const RETRYABLE_AI_FAILURE_REASONS = new Set([
+  "AI-500",
+  "AI-502",
+  "AI-503",
+  "AI-504",
+]);
 
 type SummaryGenerationTarget = Pick<
   IssueData | SubIssueData,
@@ -18,6 +24,10 @@ function normalizeStatus(value: string | null | undefined) {
 
 function normalizeFallbackType(value: string | null | undefined) {
   return value?.trim().toUpperCase() || SUMMARY_FALLBACK_TYPE_NORMAL;
+}
+
+function isRetryableAiFailureReason(value: string | null | undefined) {
+  return RETRYABLE_AI_FAILURE_REASONS.has(value?.trim().toUpperCase() ?? "");
 }
 
 export function hasReadyStoredSummary(
@@ -66,7 +76,7 @@ export function shouldRequestIssueSummaryGeneration(
     return false;
   }
 
-  if (status === "PROCESSING" || status === "FAILED" || status === "SKIPPED") {
+  if (status === "PROCESSING" || status === "SKIPPED") {
     return false;
   }
 
@@ -82,6 +92,10 @@ export function shouldRequestIssueSummaryGeneration(
     summaryStatus.failureReason === "ISSUE_SUMMARY_RELEVANT_SOURCE_NOT_FOUND"
   ) {
     return false;
+  }
+
+  if (status === "FAILED") {
+    return isRetryableAiFailureReason(summaryStatus.failureReason);
   }
 
   return status === "PENDING";

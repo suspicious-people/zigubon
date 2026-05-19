@@ -177,6 +177,7 @@ type GlobeVisualizationViewProps = {
   onIssueSelect: (issueId: string) => void;
   onIssueDrillDown: (issueId: string) => void;
   onSubIssueSelect: (subIssueId: string) => void;
+  onArticleTitlesRefresh?: () => void;
   onBackFromDetail: () => void;
   onReturnToTop10: () => void;
   isDetailMode: boolean;
@@ -253,6 +254,7 @@ export function GlobeVisualizationView({
   onIssueSelect,
   onIssueDrillDown,
   onSubIssueSelect,
+  onArticleTitlesRefresh,
   onBackFromDetail,
   onReturnToTop10,
   isDetailMode,
@@ -1349,6 +1351,7 @@ export function GlobeVisualizationView({
         onIssueSelect={onIssueSelect}
         onIssueDrillDown={onIssueDrillDown}
         onSubIssueSelect={onSubIssueSelect}
+        onArticleTitlesRefresh={onArticleTitlesRefresh}
         onBackFromDetail={onBackFromDetail}
         onReturnToTop10={onReturnToTop10}
         isDetailMode={isDetailMode}

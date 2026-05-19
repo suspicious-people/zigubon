@@ -209,6 +209,7 @@ public class IssueDetailEnsureService {
       row.issueType(),
       row.summary(),
       row.background(),
+      row.keywords(),
       row.status(),
       row.promptVersion(),
       row.model(),

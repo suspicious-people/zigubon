@@ -33,7 +33,7 @@ import zigubon.backend.global.exception.BusinessException;
 class IssueSummaryGenerationServiceTest {
 
   private static final int SOURCE_ARTICLE_LIMIT = 100;
-  private static final String PROMPT_VERSION = "news-summary-v10";
+  private static final String PROMPT_VERSION = "news-summary-v11";
 
   private final CountryIssueFeedRepository repository = mock(
     CountryIssueFeedRepository.class
@@ -77,7 +77,7 @@ class IssueSummaryGenerationServiceTest {
     verify(aiGatewayService, never())
       .summarizeNewsIssue(any(AiNewsSummaryRequest.class), any(), any(), any());
     verify(repository, never())
-      .upsertIssueSummary(any(), any(), any(), any(), any(), any(), any());
+      .upsertIssueSummary(any(), any(), any(), any(), any(), any(), any(), any());
   }
 
   @Test
@@ -262,7 +262,7 @@ class IssueSummaryGenerationServiceTest {
         eq(PROMPT_VERSION),
         eq("test-model"),
         any(),
-        eq("NORMAL")
+        eq("NORMAL"), any()
       );
   }
 
@@ -543,7 +543,7 @@ class IssueSummaryGenerationServiceTest {
         eq(PROMPT_VERSION),
         eq("test-model"),
         any(),
-        eq("NORMAL")
+        eq("NORMAL"), any()
       );
     verify(repository).replaceIssueSummaryArticles(
       issueId,
@@ -589,7 +589,7 @@ class IssueSummaryGenerationServiceTest {
           issueId.toString(),
           "ROOT",
           "새 요약",
-          "새 배경",
+          "새 배경", List.of(),
           PROMPT_VERSION,
           "test-model",
           "EXTRACTIVE_FALLBACK",
@@ -622,7 +622,7 @@ class IssueSummaryGenerationServiceTest {
         eq(PROMPT_VERSION),
         eq("test-model"),
         eq(sourceArticleIdsHash(List.of(firstArticle.id(), secondArticle.id()))),
-        eq("EXTRACTIVE_FALLBACK")
+        eq("EXTRACTIVE_FALLBACK"), any()
       );
     verify(repository).replaceIssueSummaryArticles(
       issueId,
@@ -661,7 +661,7 @@ class IssueSummaryGenerationServiceTest {
           issueId.toString(),
           "ROOT",
           "대체 요약",
-          "대체 배경",
+          "대체 배경", List.of(),
           PROMPT_VERSION,
           "test-model",
           "EMPTY_FALLBACK",
@@ -688,7 +688,7 @@ class IssueSummaryGenerationServiceTest {
         any()
       );
     verify(repository, never())
-      .upsertIssueSummary(any(), any(), any(), any(), any(), any(), any());
+      .upsertIssueSummary(any(), any(), any(), any(), any(), any(), any(), any());
     verify(repository, never()).replaceIssueSummaryArticles(any(), any());
   }
 
@@ -744,7 +744,7 @@ class IssueSummaryGenerationServiceTest {
         any()
       );
     verify(repository, never())
-      .upsertIssueSummary(any(), any(), any(), any(), any(), any(), any());
+      .upsertIssueSummary(any(), any(), any(), any(), any(), any(), any(), any());
     verify(repository, never()).replaceIssueSummaryArticles(any(), any());
   }
 
@@ -816,7 +816,7 @@ class IssueSummaryGenerationServiceTest {
         eq(PROMPT_VERSION),
         eq("test-model"),
         eq(sourceArticleIdsHash(List.of(article.id()))),
-        eq("NORMAL")
+        eq("NORMAL"), any()
       );
     verify(repository).replaceIssueSummaryArticles(issueId, List.of(article.id()));
   }

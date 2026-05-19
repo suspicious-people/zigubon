@@ -1,5 +1,8 @@
 package zigubon.backend.domain.issue.repository;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -20,6 +23,9 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class CountryIssueFeedRepository {
 
+  private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+  private static final TypeReference<List<String>> STRING_LIST_TYPE =
+    new TypeReference<>() {};
   private static final ZoneId RESPONSE_ZONE = ZoneId.of("Asia/Seoul");
   private static final String ISSUE_TITLE_PLACEHOLDER = "이슈 분석 중";
   private static final String PARAM_PIPELINE_RUN_ID = "pipelineRunId";
@@ -264,14 +270,16 @@ public class CountryIssueFeedRepository {
         issues.last_detected_at,
         CASE
           WHEN issue_summaries.status = 'READY'
-           AND issue_summaries.prompt_version = :promptVersion
           THEN issue_summaries.summary_ko
         END AS summary_ko,
         CASE
           WHEN issue_summaries.status = 'READY'
-           AND issue_summaries.prompt_version = :promptVersion
           THEN issue_summaries.background_ko
         END AS background_ko,
+        CASE
+          WHEN issue_summaries.status = 'READY'
+          THEN issue_summaries.keywords::text
+        END AS summary_keywords,
         COALESCE(pipeline_run_top_issues.hot_score, issues.hot_score) AS hot_score,
         COALESCE(issue_summaries.status, 'PENDING') AS summary_status,
         issue_summaries.prompt_version,
@@ -320,6 +328,7 @@ public class CountryIssueFeedRepository {
         getOffsetDateTime(rs, "last_detected_at"),
         rs.getString(COLUMN_SUMMARY_KO),
         rs.getString(COLUMN_BACKGROUND_KO),
+        readStringList(rs, "summary_keywords"),
         rs.getBigDecimal(COLUMN_HOT_SCORE),
         rs.getString("summary_status"),
         rs.getString("prompt_version"),
@@ -349,14 +358,16 @@ public class CountryIssueFeedRepository {
         child_issues.last_detected_at,
         CASE
           WHEN issue_summaries.status = 'READY'
-           AND issue_summaries.prompt_version = :promptVersion
           THEN issue_summaries.summary_ko
         END AS summary_ko,
         CASE
           WHEN issue_summaries.status = 'READY'
-           AND issue_summaries.prompt_version = :promptVersion
           THEN issue_summaries.background_ko
         END AS background_ko,
+        CASE
+          WHEN issue_summaries.status = 'READY'
+          THEN issue_summaries.keywords::text
+        END AS summary_keywords,
         child_issues.hot_score,
         COALESCE(issue_summaries.status, 'PENDING') AS summary_status,
         issue_summaries.prompt_version,
@@ -393,6 +404,7 @@ public class CountryIssueFeedRepository {
         getOffsetDateTime(rs, "last_detected_at"),
         rs.getString(COLUMN_SUMMARY_KO),
         rs.getString(COLUMN_BACKGROUND_KO),
+        readStringList(rs, "summary_keywords"),
         rs.getBigDecimal(COLUMN_HOT_SCORE),
         rs.getString("summary_status"),
         rs.getString("prompt_version"),
@@ -904,6 +916,7 @@ public class CountryIssueFeedRepository {
         issues.issue_type,
         issue_summaries.summary_ko,
         issue_summaries.background_ko,
+        issue_summaries.keywords::text AS summary_keywords,
         COALESCE(issue_summaries.status, 'PENDING') AS status,
         issue_summaries.prompt_version,
         issue_summaries.model,
@@ -934,6 +947,7 @@ public class CountryIssueFeedRepository {
           rs.getString("issue_type"),
           rs.getString(COLUMN_SUMMARY_KO),
           rs.getString(COLUMN_BACKGROUND_KO),
+          readStringList(rs, "summary_keywords"),
           rs.getString("status"),
           rs.getString("prompt_version"),
           rs.getString("model"),
@@ -989,13 +1003,15 @@ public class CountryIssueFeedRepository {
     String promptVersion,
     String model,
     String sourceArticleIdsHash,
-    String fallbackType
+    String fallbackType,
+    List<String> keywords
   ) {
     String sql = """
       INSERT INTO issue_summaries (
         issue_id,
         summary_ko,
         background_ko,
+        keywords,
         prompt_version,
         model,
         fallback_type,
@@ -1010,6 +1026,7 @@ public class CountryIssueFeedRepository {
         :issueId,
         :summary,
         :background,
+        CAST(:keywords AS jsonb),
         :promptVersion,
         :model,
         :fallbackType,
@@ -1024,6 +1041,7 @@ public class CountryIssueFeedRepository {
       SET
         summary_ko = EXCLUDED.summary_ko,
         background_ko = EXCLUDED.background_ko,
+        keywords = EXCLUDED.keywords,
         prompt_version = EXCLUDED.prompt_version,
         model = EXCLUDED.model,
         fallback_type = EXCLUDED.fallback_type,
@@ -1035,6 +1053,7 @@ public class CountryIssueFeedRepository {
       WHERE issue_summaries.status <> 'READY'
          OR issue_summaries.summary_ko IS NULL
          OR issue_summaries.background_ko IS NULL
+         OR issue_summaries.keywords IS DISTINCT FROM EXCLUDED.keywords
          OR issue_summaries.prompt_version IS DISTINCT FROM EXCLUDED.prompt_version
          OR issue_summaries.fallback_type IS DISTINCT FROM EXCLUDED.fallback_type
          OR issue_summaries.source_article_ids_hash IS DISTINCT FROM EXCLUDED.source_article_ids_hash
@@ -1046,6 +1065,7 @@ public class CountryIssueFeedRepository {
         .addValue(PARAM_ISSUE_ID, issueId)
         .addValue("summary", summary)
         .addValue("background", background)
+        .addValue("keywords", toKeywordsJson(keywords))
         .addValue("promptVersion", promptVersion)
         .addValue("model", model)
         .addValue("fallbackType", fallbackType)
@@ -1068,7 +1088,8 @@ public class CountryIssueFeedRepository {
       promptVersion,
       model,
       sourceArticleIdsHash,
-      "NORMAL"
+      "NORMAL",
+      List.of()
     );
   }
 
@@ -1366,6 +1387,44 @@ public class CountryIssueFeedRepository {
     );
   }
 
+  private List<String> readStringList(ResultSet rs, String columnName)
+    throws SQLException {
+    String json = rs.getString(columnName);
+    if (json == null || json.isBlank()) {
+      return List.of();
+    }
+
+    try {
+      List<String> values = OBJECT_MAPPER.readValue(json, STRING_LIST_TYPE);
+      return values
+        .stream()
+        .filter(value -> value != null && !value.isBlank())
+        .map(String::trim)
+        .distinct()
+        .limit(7)
+        .toList();
+    } catch (JsonProcessingException exception) {
+      return List.of();
+    }
+  }
+
+  private String toKeywordsJson(List<String> keywords) {
+    List<String> normalized = keywords == null
+      ? List.of()
+      : keywords
+        .stream()
+        .filter(value -> value != null && !value.isBlank())
+        .map(String::trim)
+        .distinct()
+        .limit(7)
+        .toList();
+    try {
+      return OBJECT_MAPPER.writeValueAsString(normalized);
+    } catch (JsonProcessingException exception) {
+      return "[]";
+    }
+  }
+
   private OffsetDateTime getOffsetDateTime(ResultSet rs, String columnName)
     throws SQLException {
     Object value = rs.getObject(columnName);
@@ -1402,6 +1461,7 @@ public class CountryIssueFeedRepository {
     OffsetDateTime lastDetectedAt,
     String summary,
     String background,
+    List<String> keywords,
     BigDecimal hotScore,
     String summaryStatus,
     String promptVersion,
@@ -1431,6 +1491,7 @@ public class CountryIssueFeedRepository {
         null,
         summary,
         background,
+        List.of(),
         hotScore,
         summaryStatus,
         promptVersion,
@@ -1463,6 +1524,7 @@ public class CountryIssueFeedRepository {
         null,
         summary,
         background,
+        List.of(),
         hotScore,
         summaryStatus,
         promptVersion,
@@ -1481,6 +1543,7 @@ public class CountryIssueFeedRepository {
       OffsetDateTime lastDetectedAt,
       String summary,
       String background,
+      List<String> keywords,
       BigDecimal hotScore,
       String summaryStatus,
       String promptVersion,
@@ -1496,6 +1559,7 @@ public class CountryIssueFeedRepository {
         lastDetectedAt,
         summary,
         background,
+        keywords,
         hotScore,
         summaryStatus,
         promptVersion,
@@ -1516,6 +1580,7 @@ public class CountryIssueFeedRepository {
     OffsetDateTime lastDetectedAt,
     String summary,
     String background,
+    List<String> keywords,
     BigDecimal hotScore,
     String summaryStatus,
     String promptVersion,
@@ -1547,6 +1612,7 @@ public class CountryIssueFeedRepository {
         null,
         summary,
         background,
+        List.of(),
         hotScore,
         summaryStatus,
         promptVersion,
@@ -1581,6 +1647,7 @@ public class CountryIssueFeedRepository {
         null,
         summary,
         background,
+        List.of(),
         hotScore,
         summaryStatus,
         promptVersion,
@@ -1600,6 +1667,7 @@ public class CountryIssueFeedRepository {
       OffsetDateTime lastDetectedAt,
       String summary,
       String background,
+      List<String> keywords,
       BigDecimal hotScore,
       String summaryStatus,
       String promptVersion,
@@ -1616,6 +1684,7 @@ public class CountryIssueFeedRepository {
         lastDetectedAt,
         summary,
         background,
+        keywords,
         hotScore,
         summaryStatus,
         promptVersion,
@@ -1714,6 +1783,7 @@ public class CountryIssueFeedRepository {
     String issueType,
     String summary,
     String background,
+    List<String> keywords,
     String status,
     String promptVersion,
     String model,

@@ -206,7 +206,7 @@ class Settings:
         os.getenv("ARTICLE_TITLE_TRANSLATION_INLINE_ENABLED", "false").lower() == "true"
     )
     article_title_translation_retry_failed: bool = (
-        os.getenv("ARTICLE_TITLE_TRANSLATION_RETRY_FAILED", "false").lower() == "true"
+        os.getenv("ARTICLE_TITLE_TRANSLATION_RETRY_FAILED", "true").lower() == "true"
     )
     article_title_translation_processing_timeout_minutes: int = int(
         os.getenv("ARTICLE_TITLE_TRANSLATION_PROCESSING_TIMEOUT_MINUTES", "30")

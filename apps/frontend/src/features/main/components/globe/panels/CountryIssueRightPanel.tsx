@@ -11,7 +11,14 @@
   Tags,
   X,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "@/components/ui/action/button";
 import {
   DropdownMenu,
@@ -80,6 +87,7 @@ type CountryIssueRightPanelProps = {
   summaryGenerationState?: IssueSummaryGenerationState;
   onClose: () => void;
   onSubIssueSelect?: (subIssueId: string) => void;
+  onArticleTitlesRefresh?: () => void;
 };
 
 type PersonalizedSummaryStatus =
@@ -140,6 +148,8 @@ const ISO_A3_TO_A2: Record<string, string> = {
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RELATED_COUNTRY_ARTICLE_SCROLL_THRESHOLD = 5;
+const ARTICLE_TITLE_TRANSLATION_POLL_INTERVAL_MS = 2500;
+const ARTICLE_TITLE_TRANSLATION_POLL_MAX_ATTEMPTS = 12;
 
 function isUuid(value: string | null | undefined) {
   return Boolean(value && UUID_PATTERN.test(value));
@@ -227,6 +237,10 @@ function getSummaryViewState(
     return "display";
   }
 
+  if (status === "READY" && fallbackType !== "EMPTY_FALLBACK") {
+    return "empty";
+  }
+
   if (
     summaryGenerationState?.status === "loading" ||
     status === "PENDING" ||
@@ -307,9 +321,56 @@ function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+const HIGHLIGHT_TOKEN_STOP_WORDS = new Set([
+  "관련",
+  "영향",
+  "기록",
+  "주의",
+  "검토",
+  "내용",
+  "상황",
+  "현재",
+]);
+
+function getHighlightKeywordTokens(keyword: string) {
+  const normalized = keyword.replace(/[()[\]{}"'`]/g, " ").trim();
+  if (!normalized.includes(" ")) {
+    return [];
+  }
+
+  return normalized
+    .split(/[\s,/._-]+/u)
+    .map((token) => token.trim())
+    .filter((token) => {
+      const lowered = token.toLowerCase();
+      return (
+        token.length >= 2 &&
+        !HIGHLIGHT_TOKEN_STOP_WORDS.has(lowered) &&
+        !/^\d+$/.test(token)
+      );
+    })
+    .flatMap((token) => {
+      const numericDegree = token.match(/^(\d{2,3})도$/u)?.[1];
+      return numericDegree ? [token, numericDegree] : [token];
+    });
+}
+
 function getActiveHighlightKeywords(keywords: string[]) {
-  return keywords
-    .filter((keyword) => keyword.length >= 2)
+  const expandedKeywords = keywords.flatMap((keyword) => [
+    keyword,
+    ...getHighlightKeywordTokens(keyword),
+  ]);
+  const seen = new Set<string>();
+
+  return expandedKeywords
+    .map((keyword) => keyword.trim())
+    .filter((keyword) => {
+      if (keyword.length < 2) return false;
+      const normalized = keyword.toLowerCase();
+      if (seen.has(normalized)) return false;
+      seen.add(normalized);
+      return true;
+    })
     .sort((left, right) => right.length - left.length);
 }
 
@@ -390,14 +451,51 @@ function buildYoutubeEmbedSrc(embedUrl: string) {
 function requestPendingArticleTitleTranslations(
   articles: {
     id: string;
+    title: string;
     titleStatus?: { status?: string | null } | null;
   }[],
+  requestedArticleIds: Set<string>,
 ) {
   articles
-    .filter((article) => article.titleStatus?.status === "PENDING")
+    .filter(
+      (article) =>
+        isRequestableArticleTitleTranslationStatus(
+          article.titleStatus?.status,
+          article.title,
+        ) &&
+        !requestedArticleIds.has(article.id),
+    )
     .forEach((article) => {
-      void requestArticleTitleTranslation(article.id).catch(() => undefined);
+      requestedArticleIds.add(article.id);
+      void requestArticleTitleTranslation(article.id).catch(() => {
+        requestedArticleIds.delete(article.id);
+      });
     });
+}
+
+function isPendingArticleTitleTranslationStatus(
+  status: string | null | undefined,
+) {
+  const normalizedStatus = status?.trim().toUpperCase();
+  return normalizedStatus === "PENDING" || normalizedStatus === "PROCESSING";
+}
+
+function containsHangul(value: string | null | undefined) {
+  return /[\uAC00-\uD7A3]/u.test(value ?? "");
+}
+
+function isRequestableArticleTitleTranslationStatus(
+  status: string | null | undefined,
+  title: string | null | undefined,
+) {
+  const normalizedStatus = status?.trim().toUpperCase();
+  if (normalizedStatus === "PENDING") return true;
+
+  return (
+    (normalizedStatus === "FAILED" || normalizedStatus === "SKIPPED") &&
+    Boolean(title?.trim()) &&
+    !containsHangul(title)
+  );
 }
 
 function StageBadge({ label }: { label: string }) {
@@ -425,6 +523,7 @@ export default function CountryIssueRightPanel({
   summaryGenerationState,
   onClose,
   onSubIssueSelect: _onSubIssueSelect,
+  onArticleTitlesRefresh,
 }: CountryIssueRightPanelProps) {
   const isLoggedIn = useAuthStore((state) => state.isLoggedIn);
   const selectedDateTimeIso = useUiStore((state) => state.selectedDateTimeIso);
@@ -466,6 +565,9 @@ export default function CountryIssueRightPanel({
   const selectedSummaryStatus = selectedSubIssue
     ? selectedSubIssue.summaryStatus
     : selectedIssue?.summaryStatus;
+  const isExtractiveFallbackSummary =
+    selectedSummaryStatus?.fallbackType?.toUpperCase() ===
+    "EXTRACTIVE_FALLBACK";
   const selectedIssueTitle = selectedSubIssue
     ? selectedSubIssue.title
     : (selectedIssue?.title ?? "");
@@ -481,7 +583,8 @@ export default function CountryIssueRightPanel({
   const hasDisplayableSummary =
     isDisplayableSummaryText(issueSummary) &&
     summarySentences.length > 0 &&
-    !isThinGeneratedSummary(issueSummary, selectedIssueTitle);
+    (isExtractiveFallbackSummary ||
+      !isThinGeneratedSummary(issueSummary, selectedIssueTitle));
   const summaryViewState = getSummaryViewState(
     summaryGenerationState,
     selectedSummaryStatus,
@@ -498,6 +601,7 @@ export default function CountryIssueRightPanel({
     return buildSummaryKeywordBadges({
       issueTitle: selectedSubIssue?.title ?? selectedIssue.title,
       parentIssueTitle: selectedSubIssue ? selectedIssue.title : null,
+      keywords: selectedSubIssue?.keywords ?? selectedIssue.keywords ?? [],
       countryName,
       countryCode,
     });
@@ -654,6 +758,7 @@ export default function CountryIssueRightPanel({
   const summaryCardPointerRef = useRef<TextFlipPointerState | null>(null);
   const summaryFrontFaceRef = useRef<HTMLDivElement | null>(null);
   const summaryBackFaceRef = useRef<HTMLDivElement | null>(null);
+  const requestedArticleTitleTranslationIdsRef = useRef(new Set<string>());
   const relatedCountryBackPointerRef = useRef<BackFacePointerState | null>(
     null,
   );
@@ -714,6 +819,11 @@ export default function CountryIssueRightPanel({
   );
 
   useLayoutEffect(() => {
+    if (isArticleListOpen) {
+      setSummaryCardHeight(null);
+      return;
+    }
+
     if (summaryViewState !== "display") {
       setSummaryCardHeight(null);
       return;
@@ -748,7 +858,12 @@ export default function CountryIssueRightPanel({
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [isSummaryDetailOpen, summaryCardMeasureKey, summaryViewState]);
+  }, [
+    isArticleListOpen,
+    isSummaryDetailOpen,
+    summaryCardMeasureKey,
+    summaryViewState,
+  ]);
 
   useEffect(() => {
     setIsArticleListOpen(false);
@@ -764,6 +879,65 @@ export default function CountryIssueRightPanel({
       errorMessage: null,
     });
   }, [selectedIssueId, selectedSubIssueId]);
+
+  const articleTitleTranslationStatusKey = useMemo(
+    () =>
+      selectedSummaryArticles
+        .map(
+          (article) =>
+            `${article.id}:${article.titleStatus?.status?.toUpperCase() ?? ""}`,
+        )
+        .join("|"),
+    [selectedSummaryArticles],
+  );
+  const hasPendingArticleTitleTranslations = useMemo(
+    () =>
+      selectedSummaryArticles.some((article) =>
+        isPendingArticleTitleTranslationStatus(article.titleStatus?.status) ||
+        isRequestableArticleTitleTranslationStatus(
+          article.titleStatus?.status,
+          article.title,
+        ),
+      ),
+    [selectedSummaryArticles],
+  );
+  const handleArticleListOpen = useCallback(() => {
+    setIsArticleListOpen(true);
+    requestPendingArticleTitleTranslations(
+      selectedSummaryArticles,
+      requestedArticleTitleTranslationIdsRef.current,
+    );
+    onArticleTitlesRefresh?.();
+  }, [onArticleTitlesRefresh, selectedSummaryArticles]);
+
+  useEffect(() => {
+    if (
+      !isArticleListOpen ||
+      !hasPendingArticleTitleTranslations ||
+      !onArticleTitlesRefresh
+    ) {
+      return;
+    }
+
+    let attempts = 0;
+    const intervalId = window.setInterval(() => {
+      attempts += 1;
+      onArticleTitlesRefresh();
+
+      if (attempts >= ARTICLE_TITLE_TRANSLATION_POLL_MAX_ATTEMPTS) {
+        window.clearInterval(intervalId);
+      }
+    }, ARTICLE_TITLE_TRANSLATION_POLL_INTERVAL_MS);
+
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [
+    articleTitleTranslationStatusKey,
+    hasPendingArticleTitleTranslations,
+    isArticleListOpen,
+    onArticleTitlesRefresh,
+  ]);
 
   const handlePersonaSelectChange = (personaId: string) => {
     setSelectedPersonaId(personaId || null);
@@ -1252,7 +1426,7 @@ export default function CountryIssueRightPanel({
                         style={
                           summaryCardHeight
                             ? { height: summaryCardHeight }
-                            : undefined
+                            : { minHeight: 96 }
                         }
                       >
                         <div
@@ -1313,7 +1487,7 @@ export default function CountryIssueRightPanel({
                               <FileText className="h-3.5 w-3.5" />
                               상세 요약
                             </div>
-                            <div className="themed-scrollbar mt-2 max-h-72 space-y-2 overflow-y-auto pr-1">
+                            <div className="mt-2 space-y-2 pr-1">
                               {summaryPreview.fullSentences.map(
                                 (sentence, index) => (
                                   <p
@@ -1378,12 +1552,7 @@ export default function CountryIssueRightPanel({
                 관련영상 보기
               </Button>
               <Button
-                onClick={() => {
-                  setIsArticleListOpen(true);
-                  requestPendingArticleTitleTranslations(
-                    selectedSummaryArticles,
-                  );
-                }}
+                onClick={handleArticleListOpen}
                 variant="outline"
                 size="sm"
                 className={actionButtonClassName}

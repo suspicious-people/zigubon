@@ -12,6 +12,7 @@ type SummaryKeywordInput = {
   parentIssueTitle?: string | null;
   countryName?: string | null;
   countryCode?: string | null;
+  keywords?: string[] | null;
 };
 
 export type SummaryPreview = {
@@ -149,13 +150,20 @@ export function isDisplayableSummaryText(value: string | null | undefined) {
   return normalized !== "" && normalized !== PENDING_SUMMARY_TEXT;
 }
 
+function isStandalonePunctuationSentence(value: string) {
+  return /^[\p{P}\p{S}]+$/u.test(value.replace(/\s+/g, ""));
+}
+
 function splitRawSummarySentences(value: string) {
   const normalized = value.replace(/\s+/g, " ").trim();
   if (!normalized) return [];
 
   return (normalized.match(/[^.!?。！？]+[.!?。！？]?/g) ?? [normalized])
     .map((sentence) => sentence.trim())
-    .filter(Boolean);
+    .filter(
+      (sentence) =>
+        Boolean(sentence) && !isStandalonePunctuationSentence(sentence),
+    );
 }
 
 export function splitSummarySentences(value: string, maxSentences = 3) {
@@ -242,6 +250,18 @@ function extractKeywordCandidates(value: string | null | undefined) {
     });
 }
 
+function containsHangul(value: string) {
+  return /[\uAC00-\uD7A3]/u.test(value);
+}
+
+function containsJapaneseOrCjkScript(value: string) {
+  return /[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF]/u.test(value);
+}
+
+function isKoreanKeywordCandidate(value: string) {
+  return containsHangul(value) && !containsJapaneseOrCjkScript(value);
+}
+
 function extractKeywordPhraseCandidates(value: string | null | undefined) {
   const tokens = extractKeywordCandidates(value);
 
@@ -258,6 +278,7 @@ function extractKeywordPhraseCandidates(value: string | null | undefined) {
 
 export function buildSummaryKeywordBadges(input: SummaryKeywordInput) {
   const candidates = [
+    ...(input.keywords ?? []),
     input.countryName,
     ...extractKeywordPhraseCandidates(input.issueTitle),
     ...extractKeywordPhraseCandidates(input.parentIssueTitle),
@@ -266,13 +287,18 @@ export function buildSummaryKeywordBadges(input: SummaryKeywordInput) {
   ];
   const seen = new Set<string>();
 
-  return candidates
+  const uniqueCandidates = candidates
     .filter((candidate): candidate is string => Boolean(candidate?.trim()))
     .filter((candidate) => {
       const normalized = candidate.toLowerCase();
       if (seen.has(normalized)) return false;
       seen.add(normalized);
       return true;
-    })
-    .slice(0, SUMMARY_KEYWORD_MAX_COUNT);
+    });
+  const koreanCandidates = uniqueCandidates.filter(isKoreanKeywordCandidate);
+
+  return (koreanCandidates.length > 0 ? koreanCandidates : uniqueCandidates).slice(
+    0,
+    SUMMARY_KEYWORD_MAX_COUNT,
+  );
 }

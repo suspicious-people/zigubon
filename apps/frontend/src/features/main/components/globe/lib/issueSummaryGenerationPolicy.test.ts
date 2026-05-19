@@ -129,4 +129,18 @@ describe("issueSummaryGenerationPolicy", () => {
       shouldRequestIssueSummaryGeneration(legacyPendingTarget, false),
     ).toBe(true);
   });
+  it("AI transient failure can be retried when source articles exist", () => {
+    expect(
+      shouldRequestIssueSummaryGeneration(
+        {
+          ...target(status("FAILED")),
+          summaryStatus: {
+            ...status("FAILED"),
+            failureReason: "AI-503",
+          },
+        },
+        false,
+      ),
+    ).toBe(true);
+  });
 });

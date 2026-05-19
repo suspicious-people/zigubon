@@ -383,7 +383,7 @@ def find_articles_missing_translated_titles(
               COALESCE(title_translation_status, 'PENDING') = 'PENDING'
               OR (
                   %s
-                  AND COALESCE(title_translation_status, 'PENDING') = 'FAILED'
+                  AND COALESCE(title_translation_status, 'PENDING') IN ('FAILED', 'SKIPPED')
               )
               OR (
                   %s > 0
@@ -472,7 +472,7 @@ def transition_article_title_translation_to_processing(
                   COALESCE(title_translation_status, 'PENDING') = 'PENDING'
                   OR (
                       %s
-                      AND COALESCE(title_translation_status, 'PENDING') = 'FAILED'
+                      AND COALESCE(title_translation_status, 'PENDING') IN ('FAILED', 'SKIPPED')
                   )
                   OR (
                       %s > 0

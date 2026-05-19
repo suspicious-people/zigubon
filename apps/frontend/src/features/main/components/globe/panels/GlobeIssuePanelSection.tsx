@@ -27,6 +27,7 @@ type GlobeIssuePanelSectionProps = {
   onIssueSelect: (issueId: string) => void;
   onIssueDrillDown: (issueId: string) => void;
   onSubIssueSelect: (subIssueId: string) => void;
+  onArticleTitlesRefresh?: () => void;
   onBackFromDetail: () => void;
   onReturnToTop10: () => void;
   isDetailMode: boolean;
@@ -53,6 +54,7 @@ export function GlobeIssuePanelSection({
   onIssueSelect,
   onIssueDrillDown,
   onSubIssueSelect,
+  onArticleTitlesRefresh,
   onBackFromDetail,
   onReturnToTop10,
   isDetailMode,
@@ -97,6 +99,7 @@ export function GlobeIssuePanelSection({
         issueFeedStatus={selectedCountryIssue.issueFeedStatus}
         onClose={onClose}
         onSubIssueSelect={onSubIssueSelect}
+        onArticleTitlesRefresh={onArticleTitlesRefresh}
       />
     </>
   );

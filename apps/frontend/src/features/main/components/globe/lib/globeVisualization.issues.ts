@@ -111,6 +111,7 @@ function mapSubIssueFeedItem(subIssue: SubIssueFeedItem): SubIssueData {
     title: subIssue.title,
     detail: summary,
     summary,
+    keywords: subIssue.keywords ?? [],
     firstDetectedAt: subIssue.firstDetectedAt ?? null,
     lastDetectedAt: subIssue.lastDetectedAt ?? null,
     summaryStatus: subIssue.summaryStatus ?? null,
@@ -130,6 +131,7 @@ function mapIssueFeedItem(issue: IssueFeedItem): IssueData {
     background: isDisplayableSummaryStatus(issue.summaryStatus)
       ? issue.background?.trim() || undefined
       : undefined,
+    keywords: issue.keywords ?? [],
     firstDetectedAt: issue.firstDetectedAt ?? null,
     lastDetectedAt: issue.lastDetectedAt ?? null,
     summaryStatus: issue.summaryStatus ?? null,

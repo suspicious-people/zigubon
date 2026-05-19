@@ -21,7 +21,7 @@ IssueType = Literal["ROOT", "SUB"]
 RelevanceDecision = Literal["include", "exclude", "uncertain"]
 SummaryFallbackType = Literal["NORMAL", "EXTRACTIVE_FALLBACK", "EMPTY_FALLBACK"]
 
-NEWS_SUMMARY_PROMPT_VERSION = "news-summary-v10"
+NEWS_SUMMARY_PROMPT_VERSION = "news-summary-v11"
 MAX_RELEVANCE_CANDIDATE_ARTICLES = 100
 MAX_RELEVANCE_BATCH_ARTICLES = 12
 MIN_ROOT_SUMMARY_ARTICLES_FOR_PROMPT = 2
@@ -286,6 +286,7 @@ class NewsSummaryResponse(BaseModel):
     issue_type: IssueType
     summary_ko: str
     background_ko: str
+    keywords: list[str] = Field(default_factory=list)
     prompt_version: str = NEWS_SUMMARY_PROMPT_VERSION
     model: str
     fallback_type: SummaryFallbackType = "NORMAL"
@@ -474,7 +475,10 @@ def summarize_news_issue(
 
     repair_attempts_remaining = max(0, settings.openai_news_summary_repair_max_attempts)
     try:
-        summary_text, background_text = _parse_summary_json(content)
+        summary_text, background_text, keywords = _parse_summary_json(
+            content,
+            validated_request_payload,
+        )
         warnings: list[str] = [*relevance_warnings]
     except NewsSummaryServiceError:
         repair_warnings: list[str] = []
@@ -511,6 +515,7 @@ def summarize_news_issue(
                 trace_id,
             )
         summary_text, background_text = repaired
+        keywords = _fallback_response_keywords(validated_request_payload)
         warnings = [
             *relevance_warnings,
             "llm_json_invalid",
@@ -598,6 +603,7 @@ def summarize_news_issue(
         issue_type=validated_request_payload.issue_type,
         summary_ko=_limit_text(summary_text, MAX_SUMMARY_CHARS),
         background_ko=_limit_display_text(background_text, MAX_BACKGROUND_CHARS),
+        keywords=keywords,
         model=settings.openai_news_summary_model,
         fallback_type="NORMAL",
         used_article_ids=used_article_ids,
@@ -925,7 +931,7 @@ def _build_system_prompt(issue_type: IssueType) -> str:
         else "서브 이슈(SUB)는 상위 이슈 안의 구체 쟁점 하나에 집중하고, 큰 흐름을 반복하지 마세요."
     )
 
-    return f"""
+    prompt = f"""
 당신은 한국어 뉴스 서비스의 이슈 요약 편집자이자 쉬운 설명을 쓰는 작성자입니다.
 입력으로 제공된 기사 제목, 본문, 번역문, 키워드, 이슈 메타데이터만 근거로 사용하세요.
 입력에 없는 사실, 수치, 원인, 전망, 인물 평가는 만들지 마세요.
@@ -976,6 +982,12 @@ AI 서버와 고성능 메모리 수요가 늘면서 한국 수출에서 반도�
 수요가 이어질지가 쟁점이에요 - 현재 상황
 현재는 반도체 수요가 얼마나 지속될지와 특정 품목 의존이 커지는 흐름을 함께 살펴볼 필요가 있어요.
 """.strip()
+    completion_rules = """
+summary_ko의 모든 문장은 완전한 한국어 문장으로 끝까지 마무리하세요.
+마지막 문장은 쉼표, 조사, 연결어, 날짜 표현 중간에서 끊지 말고 반드시 자연스러운 종결어미와 마침표로 끝내세요.
+summary_ko를 길이 제한에 맞추기 위해 자를 때는 문장 중간을 자르지 말고, 더 짧은 완전한 문장으로 다시 작성하세요.
+""".strip()
+    return f"{prompt}\n{completion_rules}"
 
 
 def _compact_issue_payload(
@@ -1058,7 +1070,7 @@ def _news_summary_response_schema() -> dict[str, object]:
         "schema": {
             "type": "object",
             "additionalProperties": False,
-            "required": ["summary_ko", "background_ko"],
+            "required": ["summary_ko", "background_ko", "keywords"],
             "properties": {
                 "summary_ko": {
                     "type": "string",
@@ -1067,6 +1079,17 @@ def _news_summary_response_schema() -> dict[str, object]:
                 "background_ko": {
                     "type": "string",
                     "description": "'내용형 소제목 - 단계명'과 쉬운 설명을 두 줄 블록으로 구성한 배경지식. 배경, 전개, 현재 상황 3단계 순서로 작성.",
+                },
+                "keywords": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 7,
+                    "items": {
+                        "type": "string",
+                        "minLength": 2,
+                        "maxLength": 24,
+                    },
+                    "description": "3 to 7 Korean search keywords supported by the source articles or generated summary. Prefer specific noun phrases such as countries, companies, policies, events, industries, and named issues. Avoid generic standalone words.",
                 },
             },
         },
@@ -2176,7 +2199,10 @@ def _cleanup_generated_text(
     return normalized.strip()
 
 
-def _parse_summary_json(content: str) -> tuple[str, str]:
+def _parse_summary_json(
+    content: str,
+    request_payload: NewsSummaryRequest | None = None,
+) -> tuple[str, str, list[str]]:
     try:
         parsed = json.loads(_cleanup_json_text(content))
     except json.JSONDecodeError as exc:
@@ -2192,7 +2218,57 @@ def _parse_summary_json(content: str) -> tuple[str, str]:
     )
     if not summary_text or not background_text:
         raise NewsSummaryServiceError("LLM JSON response is missing summary fields.")
-    return summary_text, background_text
+    keywords = _normalize_response_keywords(parsed.get("keywords"))
+    if request_payload is not None and len(keywords) < 3:
+        keywords = list(
+            dict.fromkeys([*keywords, *_fallback_response_keywords(request_payload)])
+        )[:7]
+    return summary_text, background_text, keywords
+
+
+def _normalize_response_keywords(
+    value: object,
+    *,
+    require_hangul: bool = True,
+) -> list[str]:
+    if value is None:
+        return []
+    if isinstance(value, str):
+        items: list[object] = value.split(",")
+    elif isinstance(value, list):
+        items = value
+    else:
+        return []
+
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        text = _cleanup_generated_text(str(item))
+        text = re.sub(r"\s+", " ", text).strip(" -_,.;:/")
+        if len(text) < 2:
+            continue
+        if require_hangul and not _is_korean_keyword_text(text):
+            continue
+        text = _limit_text(text, 24)
+        key = text.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        normalized.append(text)
+        if len(normalized) >= 7:
+            break
+    return normalized
+
+
+def _fallback_response_keywords(request_payload: NewsSummaryRequest) -> list[str]:
+    keywords = _normalize_response_keywords(request_payload.keywords)
+    if len(keywords) >= 3:
+        return keywords[:7]
+
+    title_keywords = _normalize_response_keywords(
+        re.findall(r"[\w][\w ._-]{1,23}", request_payload.title)
+    )
+    return list(dict.fromkeys([*keywords, *title_keywords]))[:7]
 
 
 def _repair_generated_summary(
@@ -2216,7 +2292,10 @@ def _repair_generated_summary(
             reason=reason,
             trace_id=trace_id,
         )
-        return _parse_summary_json(_extract_message_content(response_payload))
+        summary_text, background_text, _ = _parse_summary_json(
+            _extract_message_content(response_payload)
+        )
+        return summary_text, background_text
     except NewsSummaryServiceError as exc:
         logger.warning(
             "[summary][%s] repair_failed issue_id=%s reason=%s error=%s",
@@ -2571,6 +2650,7 @@ def _build_extractive_fallback_summary(
         issue_type=request_payload.issue_type,
         summary_ko=_limit_text(summary, MAX_SUMMARY_CHARS),
         background_ko=_limit_display_text(background, MAX_BACKGROUND_CHARS),
+        keywords=evidence.keywords,
         model="extractive-fallback",
         fallback_type="EXTRACTIVE_FALLBACK",
         used_article_ids=used_article_ids,
@@ -2609,6 +2689,7 @@ def _build_empty_fallback_summary(
             f"{topic} 사안은 아직 요약에 사용할 기사 근거가 정리되지 않았어요."
         ),
         background_ko=_limit_display_text(background, MAX_BACKGROUND_CHARS),
+        keywords=_fallback_response_keywords(request_payload),
         model="empty-fallback",
         fallback_type="EMPTY_FALLBACK",
         used_article_ids=[],
@@ -3033,7 +3114,15 @@ def _extract_numeric_tokens(value: str) -> set[str]:
 
 
 def _contains_hangul(value: str) -> bool:
-    return bool(re.search(r"[가-힣]", value))
+    return bool(re.search(r"[\uac00-\ud7a3]", value))
+
+
+def _contains_japanese_or_cjk_script(value: str) -> bool:
+    return bool(re.search(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]", value))
+
+
+def _is_korean_keyword_text(value: str) -> bool:
+    return _contains_hangul(value) and not _contains_japanese_or_cjk_script(value)
 
 
 def _limit_text(value: str, max_chars: int) -> str:

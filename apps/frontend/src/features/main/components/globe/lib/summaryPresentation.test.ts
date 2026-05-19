@@ -183,4 +183,26 @@ describe("summaryPresentation", () => {
     expect(preview.fullSentences).toEqual([longSentence]);
     expect(preview.hasMore).toBe(true);
   });
+
+  it("drops punctuation-only fragments from detailed summary sentences", () => {
+    const preview = getSummaryPreview(
+      "조정 절차는 19일까지.. 다음 회의가 이어집니다.",
+    );
+
+    expect(preview.fullSentences).toEqual([
+      "조정 절차는 19일까지.",
+      "다음 회의가 이어집니다.",
+    ]);
+  });
+
+  it("uses title keywords when AI keywords are empty", () => {
+    expect(
+      buildSummaryKeywordBadges({
+        issueTitle: "일본 추경 예산 편성 검토",
+        parentIssueTitle: null,
+        countryName: "일본",
+        keywords: [],
+      }),
+    ).toEqual(["일본", "일본 추경 예산", "추경", "예산", "편성"]);
+  });
 });

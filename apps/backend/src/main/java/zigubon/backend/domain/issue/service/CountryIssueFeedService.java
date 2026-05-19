@@ -164,7 +164,7 @@ public class CountryIssueFeedService {
     CountryIssueFeedRepository countryIssueFeedRepository,
     IssueCountryRelationService issueCountryRelationService,
     AiGatewayService aiGatewayService,
-    @Value("${app.issue-summary.prompt-version:news-summary-v10}")
+    @Value("${app.issue-summary.prompt-version:news-summary-v11}")
     String newsSummaryPromptVersion
   ) {
     this.countryIssueFeedRepository = countryIssueFeedRepository;
@@ -338,6 +338,7 @@ public class CountryIssueFeedService {
         subIssue.title(),
         resolveStoredSummary(subIssue.summary()),
         null,
+        subIssue.keywords(),
         subIssue.firstDetectedAt(),
         subIssue.lastDetectedAt(),
         toSubIssueSummaryStatus(subIssue),
@@ -357,6 +358,7 @@ public class CountryIssueFeedService {
           issue.title(),
           resolveStoredSummary(issue.summary()),
           issue.background(),
+          issue.keywords(),
           issue.firstDetectedAt(),
           issue.lastDetectedAt(),
           toRootIssueSummaryStatus(issue),
@@ -998,7 +1000,6 @@ public class CountryIssueFeedService {
   private boolean isCurrentReadySummary(IssueRow issue) {
     return (
       STATUS_READY.equals(issue.summaryStatus()) &&
-      newsSummaryPromptVersion.equals(issue.promptVersion()) &&
       hasDisplayableSummary(issue.summary()) &&
       hasText(issue.background())
     );
@@ -1007,7 +1008,6 @@ public class CountryIssueFeedService {
   private boolean isCurrentReadySubIssueSummary(SubIssueRow subIssue) {
     return (
       STATUS_READY.equals(subIssue.summaryStatus()) &&
-      newsSummaryPromptVersion.equals(subIssue.promptVersion()) &&
       hasDisplayableSummary(subIssue.summary())
     );
   }

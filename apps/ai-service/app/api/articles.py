@@ -122,7 +122,7 @@ def _normalize_status(value: object) -> str:
 
 
 def _is_retryable(status: str, retry_failed: bool) -> bool:
-    return retry_failed and status == "FAILED"
+    return retry_failed and status in {"FAILED", "SKIPPED"}
 
 
 def _log_request_result(

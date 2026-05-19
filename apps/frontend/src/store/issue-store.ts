@@ -73,6 +73,89 @@ function isDisplayableReadySummary(
   );
 }
 
+function isDisplayableReadySummaryStatus(
+  summaryStatus:
+    | CountryIssueData["issues"][number]["summaryStatus"]
+    | null
+    | undefined,
+) {
+  const fallbackType =
+    summaryStatus?.fallbackType?.trim().toUpperCase() ?? "NORMAL";
+
+  return (
+    summaryStatus?.status?.trim().toUpperCase() === "READY" &&
+    (fallbackType === "NORMAL" || fallbackType === "EXTRACTIVE_FALLBACK")
+  );
+}
+
+function hasText(value: string | null | undefined) {
+  return Boolean(value?.trim());
+}
+
+function mergeSummaryFields<
+  T extends {
+    summary?: string | null;
+    detail?: string | null;
+    background?: string;
+    summaryStatus?: CountryIssueData["issues"][number]["summaryStatus"];
+  },
+>(existingItem: T | undefined, incomingItem: T): T {
+  if (!existingItem) return incomingItem;
+
+  const shouldPreserveSummary =
+    !hasText(incomingItem.summary) &&
+    hasText(existingItem.summary) &&
+    isDisplayableReadySummaryStatus(incomingItem.summaryStatus);
+
+  if (!shouldPreserveSummary) {
+    return incomingItem;
+  }
+
+  return {
+    ...incomingItem,
+    summary: existingItem.summary,
+    ...("detail" in incomingItem
+      ? { detail: existingItem.detail ?? existingItem.summary }
+      : {}),
+    ...(!hasText(incomingItem.background) && hasText(existingItem.background)
+      ? { background: existingItem.background }
+      : {}),
+  };
+}
+
+function mergeCountryIssueData(
+  existingData: CountryIssueData | undefined,
+  incomingData: CountryIssueData,
+): CountryIssueData {
+  if (!existingData) return incomingData;
+
+  const existingIssueById = new Map(
+    existingData.issues.map((issue) => [issue.id, issue]),
+  );
+
+  return {
+    ...incomingData,
+    issues: incomingData.issues.map((incomingIssue) => {
+      const existingIssue = existingIssueById.get(incomingIssue.id);
+      const existingSubIssueById = new Map(
+        existingIssue?.subIssues.map((subIssue) => [subIssue.id, subIssue]) ??
+          [],
+      );
+      const mergedIssue = mergeSummaryFields(existingIssue, incomingIssue);
+
+      return {
+        ...mergedIssue,
+        subIssues: incomingIssue.subIssues.map((incomingSubIssue) =>
+          mergeSummaryFields(
+            existingSubIssueById.get(incomingSubIssue.id),
+            incomingSubIssue,
+          ),
+        ),
+      };
+    }),
+  };
+}
+
 export const useIssueStore = create<IssueState>()(
   persist(
     (set) => ({
@@ -115,7 +198,10 @@ export const useIssueStore = create<IssueState>()(
         set((state) => ({
           countryIssueByIso: {
             ...state.countryIssueByIso,
-            [normalizedCountryCode]: data,
+            [normalizedCountryCode]: mergeCountryIssueData(
+              state.countryIssueByIso[normalizedCountryCode],
+              data,
+            ),
           },
           countryIssueFetchedAtByIso: {
             ...state.countryIssueFetchedAtByIso,
@@ -185,6 +271,7 @@ export const useIssueStore = create<IssueState>()(
               summary?: string | null;
               detail?: string | null;
               background?: string;
+              keywords?: string[];
               summaryStatus?: CountryIssueData["issues"][number]["summaryStatus"];
               relatedCountries?: RelatedCountryData[];
             },
@@ -213,6 +300,7 @@ export const useIssueStore = create<IssueState>()(
                   ? { detail: nextSummary }
                   : {}),
               ...(summary ? { background: nextBackground } : {}),
+              ...(summary ? { keywords: summary.keywords ?? [] } : {}),
               ...(summary
                 ? {
                     summaryStatus: {

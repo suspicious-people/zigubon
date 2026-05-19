@@ -66,6 +66,7 @@ export type SubIssueFeedItem = {
   title: string;
   summary: string | null;
   background: string | null;
+  keywords?: string[];
   firstDetectedAt?: string | null;
   lastDetectedAt?: string | null;
   summaryStatus?: IssueSummaryStatus | null;
@@ -79,6 +80,7 @@ export type IssueFeedItem = {
   title: string;
   summary: string | null;
   background: string | null;
+  keywords?: string[];
   firstDetectedAt?: string | null;
   lastDetectedAt?: string | null;
   summaryStatus?: IssueSummaryStatus | null;
@@ -106,6 +108,7 @@ export type IssueSummaryGeneration = {
   issueType: string;
   summary: string;
   background: string;
+  keywords: string[];
   status: string;
   promptVersion: string;
   model: string;
@@ -120,6 +123,7 @@ export type IssueDetailSummary = {
   issueType: string;
   summary: string | null;
   background: string | null;
+  keywords: string[];
   status: string;
   promptVersion: string | null;
   model: string | null;

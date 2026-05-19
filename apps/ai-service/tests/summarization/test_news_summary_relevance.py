@@ -65,7 +65,7 @@ def test_summarize_news_issue_uses_only_relevance_approved_articles(monkeypatch)
 
 
 def test_news_summary_prompt_version_is_bumped_for_compressed_summary_rules():
-    assert summarizer.NEWS_SUMMARY_PROMPT_VERSION == "news-summary-v10"
+    assert summarizer.NEWS_SUMMARY_PROMPT_VERSION == "news-summary-v11"
 
 
 def test_summarize_news_issue_logs_generation_metrics(monkeypatch):
@@ -147,7 +147,7 @@ def test_repair_prompt_preserves_compressed_summary_rules():
     system_prompt = messages[0]["content"]
     user_payload = json.loads(messages[1]["content"])
 
-    assert user_payload["prompt_version"] == "news-summary-v10"
+    assert user_payload["prompt_version"] == "news-summary-v11"
     assert "summary_ko는 2~3문장으로 정리" in system_prompt
     assert "첫 문장은 35~45자 안팎" in system_prompt
     assert "45~70자 안팎" in system_prompt

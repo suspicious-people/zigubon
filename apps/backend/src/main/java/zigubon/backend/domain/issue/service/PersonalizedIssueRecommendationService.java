@@ -37,7 +37,7 @@ public class PersonalizedIssueRecommendationService {
   public PersonalizedIssueRecommendationService(
     PersonalizedIssueRecommendationRepository repository,
     PersonaService personaService,
-    @Value("${app.issue-summary.prompt-version:news-summary-v10}") String issueSummaryPromptVersion
+    @Value("${app.issue-summary.prompt-version:news-summary-v11}") String issueSummaryPromptVersion
   ) {
     this.repository = repository;
     this.personaService = personaService;

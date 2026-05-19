@@ -74,6 +74,7 @@ export interface SubIssueData {
   detail: string;
   summary?: string;
   background?: string;
+  keywords?: string[];
   firstDetectedAt?: string | null;
   lastDetectedAt?: string | null;
   summaryStatus?: IssueSummaryStatusData | null;
@@ -89,6 +90,7 @@ export interface IssueData {
   title: string;
   summary: string;
   background?: string;
+  keywords?: string[];
   firstDetectedAt?: string | null;
   lastDetectedAt?: string | null;
   summaryStatus?: IssueSummaryStatusData | null;

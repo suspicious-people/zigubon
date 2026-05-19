@@ -89,4 +89,79 @@ describe("issue-store", () => {
     expect(storedIssue.summary).toBe("");
     expect(storedIssue.background).toBe("");
   });
+
+  it("preserves existing detail summary when a feed refresh only updates article title state", async () => {
+    vi.resetModules();
+    vi.stubGlobal("localStorage", createMemoryStorage());
+    const { useIssueStore } = await import("@/store/issue-store");
+
+    const initialIssueData = createIssueData();
+    useIssueStore.getState().setCountryIssueData("JPN", {
+      ...initialIssueData,
+      issues: [
+        {
+          ...initialIssueData.issues[0],
+          summaryStatus: {
+            status: "READY",
+            fallbackType: "NORMAL",
+            sourceArticleCount: 1,
+            usedArticleCount: 1,
+          },
+          summaryArticles: [
+            {
+              id: "article-1",
+              title: "pending title",
+              url: "https://example.com/article-1",
+              titleStatus: {
+                status: "PENDING",
+                displayMessage: "pending",
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const detailSummary = createSummary("NORMAL");
+    useIssueStore.getState().setIssueDetailData("JPN", "root-1", {
+      summary: detailSummary,
+    });
+
+    const refreshedIssueData = createIssueData();
+    useIssueStore.getState().setCountryIssueData("JPN", {
+      ...refreshedIssueData,
+      issues: [
+        {
+          ...refreshedIssueData.issues[0],
+          summary: "",
+          background: undefined,
+          summaryStatus: {
+            status: "READY",
+            fallbackType: "NORMAL",
+            sourceArticleCount: 1,
+            usedArticleCount: 1,
+          },
+          summaryArticles: [
+            {
+              id: "article-1",
+              title: "translated title",
+              url: "https://example.com/article-1",
+              titleStatus: {
+                status: "READY",
+                displayMessage: "ready",
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+    const storedIssue =
+      useIssueStore.getState().countryIssueByIso.JPN.issues[0];
+    expect(storedIssue.summary).toBe(detailSummary.summary);
+    expect(storedIssue.background).toBe(detailSummary.background);
+    expect(storedIssue.summaryArticles?.[0]?.title).toBe("translated title");
+    expect(storedIssue.summaryArticles?.[0]?.titleStatus?.status).toBe(
+      "READY",
+    );
+  });
 });

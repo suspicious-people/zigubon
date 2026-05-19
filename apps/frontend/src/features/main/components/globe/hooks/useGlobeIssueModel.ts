@@ -20,7 +20,10 @@ import {
   shouldRequestIssueSummaryGeneration,
 } from "@/features/main/components/globe/lib/issueSummaryGenerationPolicy";
 import { isDisplayableSummaryStatus } from "@/features/main/components/globe/lib/summaryPresentation";
-import { fetchIssueDetailEnsure } from "@/features/issue/api.client";
+import {
+  fetchIssueDetailEnsure,
+  fetchIssueRelatedCountries,
+} from "@/features/issue/api.client";
 import type { RelatedCountryItem } from "@/features/issue/types";
 import { getCountryIssueFeed } from "@/features/issue/service";
 import { useIssueStore } from "@/store/issue-store";
@@ -42,6 +45,8 @@ type CountryIssueRequestOptions = {
 };
 
 const COUNTRY_ISSUE_CACHE_TTL_MS = 10 * 60 * 1000;
+const SELECTED_ISSUE_SUMMARY_POLL_INTERVAL_MS = 2500;
+const SELECTED_ISSUE_SUMMARY_POLL_MAX_ATTEMPTS = 12;
 const ANALYZING_PLACEHOLDER_TITLE = "이슈 분석 중";
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -81,6 +86,15 @@ function isUuid(value: string | null | undefined) {
   return Boolean(value && UUID_PATTERN.test(value));
 }
 
+function normalizeSummaryStatus(value: string | null | undefined) {
+  return value?.trim().toUpperCase() ?? "";
+}
+
+function isPendingSummaryStatus(value: string | null | undefined) {
+  const status = normalizeSummaryStatus(value);
+  return status === "PENDING" || status === "PROCESSING";
+}
+
 function parseApiError(error: unknown): { code?: string; message?: string } {
   if (!(error instanceof Error)) {
     return {};
@@ -117,6 +131,24 @@ function resolveSelectedIssue(
     countryIssueData.issues.find((issue) => issue.id === selectedIssueId) ??
     null
   );
+}
+
+function findIssueSummaryStatus(
+  countryIssueData: CountryIssueData,
+  issueId: string,
+) {
+  for (const issue of countryIssueData.issues) {
+    if (issue.id === issueId) {
+      return issue.summaryStatus?.status ?? null;
+    }
+
+    const subIssue = issue.subIssues.find((item) => item.id === issueId);
+    if (subIssue) {
+      return subIssue.summaryStatus?.status ?? null;
+    }
+  }
+
+  return null;
 }
 
 export function resolveEffectiveSelectedIssueId(
@@ -237,6 +269,7 @@ export function useGlobeIssueModel({
     new Map<string, string>(),
   );
   const requestedDetailIssueIdSetRef = useRef(new Set<string>());
+  const requestedRelatedCountryKeySetRef = useRef(new Set<string>());
   const completedRelatedCountriesKeySetRef = useRef(new Set<string>());
   const completedSummaryEnsureKeySetRef = useRef(new Set<string>());
   const [
@@ -526,106 +559,198 @@ export function useGlobeIssueModel({
       return;
     }
 
-    if (requestedDetailIssueIdSetRef.current.has(requestKey)) {
-      return;
-    }
-
-    requestedDetailIssueIdSetRef.current.add(requestKey);
-    if (needsSummary) {
+    if (
+      needsSummary &&
+      !requestedDetailIssueIdSetRef.current.has(requestKey)
+    ) {
+      requestedDetailIssueIdSetRef.current.add(requestKey);
       setIssueSummaryGenerationStateByIssueId((previousState) => ({
         ...previousState,
         [detailTarget.id]: { status: "loading" },
       }));
-    }
-    if (needsRelatedCountries) {
-      setRelatedCountryGenerationStateByIssueId((previousState) => ({
-        ...previousState,
-        [detailTarget.id]: { status: "loading" },
-      }));
-    }
 
-    fetchIssueDetailEnsure(detailTarget.id, {
-      countryCode: selectedCountryIso,
-      sections: ["SUMMARY", "BACKGROUND", "RELATED_COUNTRIES"],
-    })
-      .then((response) => {
-        if (!isMountedRef.current) return;
+      fetchIssueDetailEnsure(detailTarget.id, {
+        countryCode: selectedCountryIso,
+        sections: requiresBackground ? ["SUMMARY", "BACKGROUND"] : ["SUMMARY"],
+      })
+        .then((response) => {
+          if (!isMountedRef.current) return;
 
-        if (!response.success || !response.data) {
-          const failedState = {
-            status: "failed" as const,
-            code: response.error?.code,
-            message: response.error?.message,
-          };
-          if (needsSummary) {
+          if (!response.success || !response.data) {
+            const failedState = {
+              status: "failed" as const,
+              code: response.error?.code,
+              message: response.error?.message,
+            };
             setIssueSummaryGenerationStateByIssueId((previousState) => ({
               ...previousState,
               [detailTarget.id]: failedState,
             }));
+            return;
           }
-          if (needsRelatedCountries) {
+
+          completedSummaryEnsureKeySetRef.current.add(requestKey);
+          useIssueStore
+            .getState()
+            .setIssueDetailData(selectedCountryIso, detailTarget.id, {
+              summary: response.data.summary,
+            });
+
+          setIssueSummaryGenerationStateByIssueId((previousState) => ({
+            ...previousState,
+            [detailTarget.id]: { status: "idle" },
+          }));
+          requestCountryIssueFeed(selectedCountryIso, { force: true });
+        })
+        .catch((error) => {
+          if (!isMountedRef.current) return;
+          const apiError = parseApiError(error);
+          setIssueSummaryGenerationStateByIssueId((previousState) => ({
+            ...previousState,
+            [detailTarget.id]: {
+              status: "failed",
+              code: apiError.code,
+              message: apiError.message,
+            },
+          }));
+        })
+        .finally(() => {
+          requestedDetailIssueIdSetRef.current.delete(requestKey);
+        });
+    }
+
+    if (
+      needsRelatedCountries &&
+      !requestedRelatedCountryKeySetRef.current.has(requestKey)
+    ) {
+      requestedRelatedCountryKeySetRef.current.add(requestKey);
+      setRelatedCountryGenerationStateByIssueId((previousState) => ({
+        ...previousState,
+        [detailTarget.id]: { status: "loading" },
+      }));
+
+      fetchIssueRelatedCountries(detailTarget.id, selectedCountryIso)
+        .then((response) => {
+          if (!isMountedRef.current) return;
+
+          if (!response.success || !response.data) {
+            const failedState = {
+              status: "failed" as const,
+              code: response.error?.code,
+              message: response.error?.message,
+            };
             setRelatedCountryGenerationStateByIssueId((previousState) => ({
               ...previousState,
               [detailTarget.id]: failedState,
             }));
+            return;
           }
-          return;
-        }
 
-        const relatedCountries = response.data.relatedCountries.map(
-          mapRelatedCountryItem,
-        );
-        if (needsSummary) {
-          completedSummaryEnsureKeySetRef.current.add(requestKey);
-        }
-        completedRelatedCountriesKeySetRef.current.add(requestKey);
-        useIssueStore
-          .getState()
-          .setIssueDetailData(selectedCountryIso, detailTarget.id, {
-            summary: response.data.summary,
-            relatedCountries,
-          });
-
-        if (needsSummary) {
-          setIssueSummaryGenerationStateByIssueId((previousState) => ({
-            ...previousState,
-            [detailTarget.id]: { status: "idle" },
-          }));
-        }
-        if (needsRelatedCountries) {
+          completedRelatedCountriesKeySetRef.current.add(requestKey);
+          useIssueStore.getState().setIssueDetailData(
+            selectedCountryIso,
+            detailTarget.id,
+            {
+              relatedCountries: response.data.map(mapRelatedCountryItem),
+            },
+          );
           setRelatedCountryGenerationStateByIssueId((previousState) => ({
             ...previousState,
             [detailTarget.id]: { status: "idle" },
           }));
-        }
-        requestCountryIssueFeed(selectedCountryIso, { force: true });
-      })
-      .catch((error) => {
-        if (!isMountedRef.current) return;
-        const apiError = parseApiError(error);
-        const failedState = {
-          status: "failed" as const,
-          code: apiError.code,
-          message: apiError.message,
-        };
-        if (needsSummary) {
-          setIssueSummaryGenerationStateByIssueId((previousState) => ({
-            ...previousState,
-            [detailTarget.id]: failedState,
-          }));
-        }
-        if (needsRelatedCountries) {
+        })
+        .catch((error) => {
+          if (!isMountedRef.current) return;
+          const apiError = parseApiError(error);
           setRelatedCountryGenerationStateByIssueId((previousState) => ({
             ...previousState,
-            [detailTarget.id]: failedState,
+            [detailTarget.id]: {
+              status: "failed",
+              code: apiError.code,
+              message: apiError.message,
+            },
           }));
-        }
-      })
-      .finally(() => {
-        requestedDetailIssueIdSetRef.current.delete(requestKey);
-      });
+        })
+        .finally(() => {
+          requestedRelatedCountryKeySetRef.current.delete(requestKey);
+        });
+    }
   }, [
     requestCountryIssueFeed,
+    selectedCountryIso,
+    selectedDateTimeIso,
+    selectedIssue,
+    selectedSubIssue,
+  ]);
+
+  useEffect(() => {
+    const detailTarget = selectedSubIssue ?? selectedIssue;
+    const currentStatus = detailTarget?.summaryStatus?.status;
+    if (
+      !selectedCountryIso ||
+      !detailTarget ||
+      !isUuid(detailTarget.id) ||
+      !isPendingSummaryStatus(currentStatus)
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    let inFlight = false;
+    let attempts = 0;
+    const requestKey = `${selectedCountryIso}:${
+      selectedDateTimeIso ?? "latest"
+    }`;
+
+    const pollSelectedIssueSummary = async () => {
+      if (cancelled || inFlight) return;
+      if (attempts >= SELECTED_ISSUE_SUMMARY_POLL_MAX_ATTEMPTS) return;
+
+      attempts += 1;
+      inFlight = true;
+      try {
+        const feed = await getCountryIssueFeed(
+          selectedCountryIso,
+          { asOf: selectedDateTimeIso },
+          { dedupe: false },
+        );
+        if (cancelled || !isMountedRef.current) return;
+
+        const countryIssueData = mapCountryIssueFeedToCountryIssueData(feed);
+        useIssueStore
+          .getState()
+          .setCountryIssueData(
+            selectedCountryIso,
+            countryIssueData,
+            "success",
+            requestKey,
+          );
+
+        const nextStatus = findIssueSummaryStatus(
+          countryIssueData,
+          detailTarget.id,
+        );
+        if (!isPendingSummaryStatus(nextStatus)) {
+          cancelled = true;
+        }
+      } catch {
+        // Polling is only a freshness aid; the explicit ensure request owns
+        // user-visible error state.
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    const intervalId = window.setInterval(
+      pollSelectedIssueSummary,
+      SELECTED_ISSUE_SUMMARY_POLL_INTERVAL_MS,
+    );
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [
     selectedCountryIso,
     selectedDateTimeIso,
     selectedIssue,
