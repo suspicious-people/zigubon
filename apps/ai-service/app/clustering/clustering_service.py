@@ -459,6 +459,9 @@ async def run_clustering_pipeline(min_article_count: int = 10, run_id: int | Non
                     data = cluster_output.get(country_code)
                     valid_issues_data = [i for i in data['results'] if i.article_count >= 3] if data else []
                     if not valid_issues_data:
+                        if country_id:
+                            save_top_issues_snapshot(cur, run_id, country_id)
+                            refresh_top_issues_pipeline_run(cur, run_id, country_id)
                         conn.commit()
                         if incremental_clusters or active_issues:
                             country_display = COUNTRY_MAP.get(country_code, country_code.upper())

@@ -150,24 +150,29 @@ export function LandingOverlay({ onFinished }: LandingOverlayProps) {
 
         .landing-kicker {
           margin: 0 0 0.18rem;
-          color: rgba(255, 255, 255, 0.9);
-          font-size: clamp(0.52rem, 0.78vw, 0.75rem);
+          color: rgba(255, 255, 255, 0.98);
+          font-size: clamp(0.93rem, 1.41vw, 1.35rem);
           font-weight: 800;
           letter-spacing: 0.3em;
           line-height: 1.25;
-          text-shadow: 0 0 18px rgba(255, 255, 255, 0.3);
+          text-shadow:
+            0 0 10px rgba(255, 255, 255, 0.95),
+            0 0 28px rgba(255, 255, 255, 0.72),
+            0 0 56px rgba(255, 255, 255, 0.42);
         }
 
         .landing-title {
           margin: 0;
           color: #ffffff;
-          font-size: clamp(2.25rem, 6vw, 5.5rem);
+          font-size: clamp(2.7rem, 7.2vw, 6.6rem);
           font-weight: 950;
           letter-spacing: -0.04em;
           line-height: 0.88;
           text-shadow:
-            0 0 40px rgba(255, 255, 255, 0.4),
-            0 0 78px rgba(103, 232, 249, 0.14);
+            0 0 18px rgba(255, 255, 255, 0.96),
+            0 0 48px rgba(255, 255, 255, 0.72),
+            0 0 96px rgba(255, 255, 255, 0.42),
+            0 0 136px rgba(255, 255, 255, 0.26);
         }
 
         .landing-action-stack {

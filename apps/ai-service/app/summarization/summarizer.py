@@ -4,9 +4,11 @@ import json
 import logging
 import re
 import time
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Literal
+from decimal import Decimal, InvalidOperation
+from typing import Callable, Literal
 from uuid import uuid4
 
 import httpx
@@ -3105,12 +3107,138 @@ def _has_unsupported_numeric_claim(
 
 
 def _extract_numeric_tokens(value: str) -> set[str]:
-    tokens = re.findall(
-        r"\d+(?:[.,]\d+)?\s*(?:%|퍼센트|명|건|원|달러|엔|위안|년|월|일|시간|개|차|위|배|km|㎞)?",
-        str(value or ""),
+    normalized = _normalize_numeric_text(value)
+    tokens: set[str] = set()
+    consumed_spans: list[tuple[int, int]] = []
+
+    def add_match(
+        pattern: str,
+        handler: Callable[[re.Match[str]], set[str] | str],
+        flags: int = re.IGNORECASE,
+    ) -> None:
+        for match in re.finditer(pattern, normalized, flags=flags):
+            consumed_spans.append(match.span())
+            produced = handler(match)
+            if isinstance(produced, str):
+                tokens.add(produced)
+            else:
+                tokens.update(produced)
+
+    add_match(
+        r"(?P<num>\d+(?:\.\d+)?)\s*(?P<scale>조|억|만|兆|億|万|billion|bn|b|million|mn|m)\s*(?P<unit>달러|dollars?|usd|\$)",
+        _money_match_handler("usd"),
+    )
+    add_match(
+        r"(?P<unit>\$|usd)\s*(?P<num>\d+(?:\.\d+)?)(?:\s*(?P<scale>billion|bn|b|million|mn|m))?",
+        _money_match_handler("usd"),
+    )
+    add_match(
+        r"(?P<num>\d+(?:\.\d+)?)(?:\s*(?P<scale>billion|bn|b|million|mn|m))?\s*(?P<unit>dollars?|usd)",
+        _money_match_handler("usd"),
+    )
+    add_match(
+        r"(?P<num>\d+(?:\.\d+)?)\s*(?P<scale>조|억|만|兆|億|万)?\s*(?P<unit>엔|円|yen|jpy)",
+        _money_match_handler("jpy"),
+    )
+    add_match(
+        r"(?P<num>\d+(?:\.\d+)?)\s*(?P<unit>%|퍼센트)",
+        lambda match: f"percent:{_canonical_decimal(match.group('num'))}",
+    )
+    add_match(
+        r"(?P<num>\d{2,4})\s*(?P<unit>년|年)",
+        lambda match: f"year:{int(match.group('num'))}",
+    )
+    add_match(
+        r"(?P<num>\d+(?:\.\d+)?)\s*(?P<scale>조|억|만|兆|億|万|billion|bn|million|mn)",
+        lambda match: _scaled_number_tokens(match.group("num"), match.group("scale")),
+    )
+
+    generic_text = _blank_spans(normalized, consumed_spans)
+    generic_tokens = re.findall(
+        r"\d+(?:\.\d+)?\s*(?:명|건|원|위안|월|일|시간|개|차|위|배|km)?",
+        generic_text,
         flags=re.IGNORECASE,
     )
-    return {re.sub(r"\s+", "", token).lower() for token in tokens if token.strip()}
+    for token in generic_tokens:
+        compact = re.sub(r"\s+", "", token).lower()
+        if compact:
+            tokens.add(f"number:{compact}")
+    return tokens
+
+
+def _normalize_numeric_text(value: str) -> str:
+    normalized = unicodedata.normalize("NFKC", str(value or "")).lower()
+    normalized = re.sub(r"(?<=\d),(?=\d)", "", normalized)
+    normalized = normalized.replace("％", "%")
+    return normalized
+
+
+def _money_match_handler(currency: str):
+    def handle(match: re.Match[str]) -> set[str]:
+        amount = _scaled_decimal(match.group("num"), match.groupdict().get("scale"))
+        if amount is None:
+            return set()
+        canonical_amount = _canonical_decimal(amount)
+        return {
+            f"money:{currency}:{canonical_amount}",
+            f"scaled:{canonical_amount}",
+        }
+
+    return handle
+
+
+def _scaled_number_tokens(
+    number: str,
+    scale: str | None,
+) -> set[str]:
+    amount = _scaled_decimal(number, scale)
+    if amount is None:
+        return set()
+    return {f"scaled:{_canonical_decimal(amount)}"}
+
+
+def _scaled_decimal(
+    number: str,
+    scale: str | None,
+) -> Decimal | None:
+    try:
+        value = Decimal(str(number))
+    except InvalidOperation:
+        return None
+
+    normalized_scale = (scale or "").lower()
+    multiplier = {
+        "만": Decimal("10000"),
+        "万": Decimal("10000"),
+        "억": Decimal("100000000"),
+        "億": Decimal("100000000"),
+        "조": Decimal("1000000000000"),
+        "兆": Decimal("1000000000000"),
+        "m": Decimal("1000000"),
+        "mn": Decimal("1000000"),
+        "million": Decimal("1000000"),
+        "b": Decimal("1000000000"),
+        "bn": Decimal("1000000000"),
+        "billion": Decimal("1000000000"),
+    }.get(normalized_scale, Decimal("1"))
+    return value * multiplier
+
+
+def _canonical_decimal(value: Decimal | str) -> str:
+    decimal_value = value if isinstance(value, Decimal) else Decimal(str(value))
+    if decimal_value == decimal_value.to_integral_value():
+        return str(int(decimal_value))
+    return format(decimal_value.normalize(), "f")
+
+
+def _blank_spans(value: str, spans: list[tuple[int, int]]) -> str:
+    if not spans:
+        return value
+    chars = list(value)
+    for start, end in spans:
+        for index in range(start, end):
+            chars[index] = " "
+    return "".join(chars)
 
 
 def _contains_hangul(value: str) -> bool:

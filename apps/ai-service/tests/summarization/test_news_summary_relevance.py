@@ -68,6 +68,92 @@ def test_news_summary_prompt_version_is_bumped_for_compressed_summary_rules():
     assert summarizer.NEWS_SUMMARY_PROMPT_VERSION == "news-summary-v11"
 
 
+def test_numeric_claim_guard_matches_fullwidth_japanese_and_usd_units():
+    request_payload = _custom_request(
+        [
+            {
+                "id": "article-1",
+                "title": "日本の補助金と米国基金",
+                "content": (
+                    "日本では５００万円の補助と3万 엔 지원이 언급됐다. "
+                    "米国の基金は$1.7Bで、制度は2028年まで 이어진다. "
+                    "금리는 20％ 수준으로 소개됐다."
+                ),
+                "language": "ja",
+                "category": "economy",
+            }
+        ]
+    )
+
+    generated_text = (
+        "지원 규모는 500만 엔과 3만 엔으로 설명돼요. "
+        "미국 기금은 17억 달러이고, 2028년까지 이어질 수 있어요. "
+        "금리는 20% 수준으로 언급됐어요."
+    )
+
+    assert not summarizer._has_unsupported_numeric_claim(
+        request_payload,
+        generated_text,
+    )
+
+
+def test_numeric_claim_guard_matches_comma_separated_usd_amounts():
+    request_payload = _custom_request(
+        [
+            {
+                "id": "article-1",
+                "title": "Fund size",
+                "content": "The fund reached 1,700,000,000 dollars this year.",
+                "language": "en",
+                "category": "economy",
+            }
+        ]
+    )
+
+    assert not summarizer._has_unsupported_numeric_claim(
+        request_payload,
+        "기금 규모는 17억 달러로 집계됐어요.",
+    )
+
+
+def test_numeric_claim_guard_does_not_treat_bare_m_as_million_without_money_context():
+    request_payload = _custom_request(
+        [
+            {
+                "id": "article-1",
+                "title": "Road project",
+                "content": "Officials discussed a 5m road section near the station.",
+                "language": "en",
+                "category": "society",
+            }
+        ]
+    )
+
+    assert summarizer._has_unsupported_numeric_claim(
+        request_payload,
+        "도로 구간 예산은 500만 달러로 설명됐어요.",
+    )
+
+
+def test_numeric_claim_guard_still_rejects_numbers_missing_from_sources():
+    request_payload = _custom_request(
+        [
+            {
+                "id": "article-1",
+                "title": "Trump fund",
+                "content": "The fund was announced at $1.7B and runs through 2028.",
+                "language": "en",
+                "category": "politics",
+            }
+        ]
+    )
+
+    assert summarizer._has_unsupported_numeric_claim(
+        request_payload,
+        "지원 기금은 9억 달러이며 2030년까지 이어진다고 설명했어요.",
+    )
+
+
 def test_summarize_news_issue_logs_generation_metrics(monkeypatch):
     _enable_llm(monkeypatch)
 
@@ -1440,6 +1526,8 @@ def _enable_llm(monkeypatch):
             llm_provider="openai",
             gms_key="test-key",
             news_summary_relevance_llm_enabled=True,
+            news_summary_vector_selection_enabled=False,
+            news_summary_vector_expansion_enabled=False,
         ),
     )
 
