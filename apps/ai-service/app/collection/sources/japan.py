@@ -151,11 +151,16 @@ async def _get_article(page, url: str) -> tuple[str, str]:
             if not page_match or int(page_match.group(1)) >= int(page_match.group(2)):
                 break
 
-            # 次へ 버튼 클릭
             next_btn = page.locator("a:has-text('次へ')").first
             if not await next_btn.count():
                 break
-            await next_btn.click()
+            href = await next_btn.get_attribute("href")
+            if not href:
+                break
+            if href.startswith("/"):
+                href = f"https://news.yahoo.co.jp{href}"
+            logger.debug("[japan] 기사 다음 페이지 이동: %s", href)
+            await page.goto(href, wait_until="domcontentloaded", timeout=30000)
             await page.wait_for_timeout(1500)
 
         return " ".join(chunks), pub_str

@@ -88,16 +88,16 @@ async def run_pipeline() -> None:
         await run_clustering_pipeline(run_id=run_id)
         logger.info("[pipeline] 클러스터링 완료 (%s)", _fmt(asyncio.get_event_loop().time() - cluster_start))
 
-        # summary_start = asyncio.get_event_loop().time()
-        # summary_report = await asyncio.to_thread(generate_pipeline_summaries, run_id)
-        # logger.info(
-        #     "[pipeline] 요약 생성 완료 (%s) — total=%d generated=%d skipped=%d failed=%d",
-        #     _fmt(asyncio.get_event_loop().time() - summary_start),
-        #     summary_report.total,
-        #     summary_report.generated,
-        #     summary_report.skipped,
-        #     summary_report.failed,
-        # )
+        summary_start = asyncio.get_event_loop().time()
+        summary_report = await asyncio.to_thread(generate_pipeline_summaries, run_id)
+        logger.info(
+            "[pipeline] 요약 생성 완료 (%s) — total=%d generated=%d skipped=%d failed=%d",
+            _fmt(asyncio.get_event_loop().time() - summary_start),
+            summary_report.total,
+            summary_report.generated,
+            summary_report.skipped,
+            summary_report.failed,
+        )
 
         total = await asyncio.to_thread(count_clustered_articles_for_run, run_id)
         await asyncio.to_thread(complete_pipeline_run, run_id, total)
