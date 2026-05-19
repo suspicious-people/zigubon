@@ -9,7 +9,7 @@ import {
   type PointerEvent,
 } from "react";
 import { Minus, Sparkles, Trash2 } from "lucide-react";
-import { MoonButtonOrb3D } from "@/components/common/MoonButtonOrb3D";
+import { BonyMoonOrb } from "@/components/common/BonyMoonOrb";
 import { parseChatIntentWithAi } from "@/features/main/components/chatbot/ai/chatbot.ai.api";
 import {
   isIssueOverrideNeeded,
@@ -83,6 +83,8 @@ const CHATBOT_SESSION_MESSAGE_LIMIT = 50;
 const SPEECH_PREVIEW_TIMEOUT_MS = 8000;
 const MINIMIZED_CHATBOT_SIZE = 32;
 const CHATBOT_PANEL_WIDTH = 384;
+const MOON_BUTTON_NAV_DOCK_THRESHOLD_X = 88;
+const MOON_BUTTON_NAV_DOCK_VERTICAL_RANGE = 260;
 const COUNTRY_PERSPECTIVE_TYPING_TEXT =
   "국가별 반응을 외부 기사로 검색하고 분석 중입니다. 20초 이상 걸릴 수 있어요.";
 const COUNTRY_PERSPECTIVE_INPUT_REGEX =
@@ -347,7 +349,14 @@ export function MainChatbotPanel() {
     (state) => state.requestSpeechAnswerPreview,
   );
   const isOpen = useUiStore((state) => state.chatbotPanelOpen);
+  const chatbotDockedToNav = useUiStore((state) => state.chatbotDockedToNav);
+  const chatbotUndockRequest = useUiStore(
+    (state) => state.chatbotUndockRequest,
+  );
   const setChatbotPanelOpen = useUiStore((state) => state.setChatbotPanelOpen);
+  const setChatbotDockedToNav = useUiStore(
+    (state) => state.setChatbotDockedToNav,
+  );
   const closeInfoModal = useUiStore((state) => state.closeInfoModal);
   const rightPanel = useUiStore((state) => state.rightPanel);
   const closeRightPanel = useUiStore((state) => state.closeRightPanel);
@@ -416,6 +425,7 @@ export function MainChatbotPanel() {
   const moonOpenOriginRef = useRef(getInitialMoonButtonPosition());
   const panelDragStateRef = useRef<ChatbotPanelDragState | null>(null);
   const moonButtonDragStateRef = useRef<MoonButtonDragState | null>(null);
+  const handledUndockRequestIdRef = useRef(0);
   const suppressNextMoonClickRef = useRef(false);
   const pendingBotMessageIdRef = useRef<string | null>(null);
   const handledSpeechPreviewRequestIdRef = useRef(0);
@@ -1453,6 +1463,50 @@ export function MainChatbotPanel() {
     );
   }, []);
 
+  useEffect(() => {
+    if (isOpen && chatbotDockedToNav) {
+      setChatbotDockedToNav(false);
+    }
+  }, [chatbotDockedToNav, isOpen, setChatbotDockedToNav]);
+
+  useEffect(() => {
+    if (
+      !chatbotUndockRequest ||
+      chatbotUndockRequest.id === handledUndockRequestIdRef.current
+    ) {
+      return undefined;
+    }
+
+    handledUndockRequestIdRef.current = chatbotUndockRequest.id;
+    setMinimizedPosition(
+      clampMinimizedPosition(chatbotUndockRequest.x, chatbotUndockRequest.y),
+    );
+
+    if (!chatbotUndockRequest.dragging) {
+      return undefined;
+    }
+
+    const handlePointerMove = (event: globalThis.PointerEvent) => {
+      setMinimizedPosition(
+        clampMinimizedPosition(
+          event.clientX - MINIMIZED_CHATBOT_SIZE / 2,
+          event.clientY - MINIMIZED_CHATBOT_SIZE / 2,
+        ),
+      );
+    };
+    const stopFollowingPointer = () => {
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", stopFollowingPointer);
+      window.removeEventListener("pointercancel", stopFollowingPointer);
+    };
+
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", stopFollowingPointer);
+    window.addEventListener("pointercancel", stopFollowingPointer);
+
+    return stopFollowingPointer;
+  }, [chatbotUndockRequest]);
+
   function getMoonButtonPosition() {
     if (!isOpen) {
       return minimizedPosition;
@@ -1570,6 +1624,24 @@ export function MainChatbotPanel() {
       window.setTimeout(() => {
         suppressNextMoonClickRef.current = false;
       }, 0);
+
+      const releasePosition = clampMinimizedPosition(
+        dragState.originX + event.clientX - dragState.startX,
+        dragState.originY + event.clientY - dragState.startY,
+      );
+      const isNearNavDock =
+        !dragState.wasOpen &&
+        releasePosition.x <= MOON_BUTTON_NAV_DOCK_THRESHOLD_X &&
+        Math.abs(
+          releasePosition.y +
+            MINIMIZED_CHATBOT_SIZE / 2 -
+            window.innerHeight / 2,
+        ) <= MOON_BUTTON_NAV_DOCK_VERTICAL_RANGE;
+
+      if (isNearNavDock) {
+        setChatbotDockedToNav(true);
+        setChatbotPanelOpen(false);
+      }
     }
 
     moonButtonDragStateRef.current = null;
@@ -1674,6 +1746,7 @@ export function MainChatbotPanel() {
   });
 
   const moonButtonPosition = getMoonButtonPosition();
+  const isMoonButtonDocked = chatbotDockedToNav && !isOpen;
 
   return (
     <>
@@ -1690,35 +1763,19 @@ export function MainChatbotPanel() {
           top: moonButtonPosition.y,
         }}
         className={cn(
-          "group fixed z-50 flex h-8 w-8 touch-none items-center justify-center rounded-full border border-transparent bg-transparent p-0 transition-[opacity,transform,filter] duration-200 active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/45",
-          isOpen
+          "group fixed z-50 flex h-8 w-8 cursor-pointer touch-none items-center justify-center rounded-full border border-transparent bg-transparent p-0 transition-[opacity,transform,filter] duration-200 active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/45",
+          isOpen || isMoonButtonDocked
             ? "pointer-events-none scale-75 opacity-0"
             : "pointer-events-auto opacity-100 hover:scale-105 hover:brightness-105",
           chatMinimizedButtonClassName,
         )}
       >
+        <BonyMoonOrb />
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute inset-[-1rem] overflow-hidden rounded-full"
+          className="pointer-events-none absolute left-1/2 top-[2.05rem] -translate-x-1/2 text-[10px] font-semibold leading-none tracking-[0.08em] text-white/86 [text-shadow:0_0_8px_rgba(255,255,255,0.32),0_1px_5px_rgba(0,0,0,0.55)]"
         >
-          <span className="absolute inset-0 rounded-full bg-[radial-gradient(circle,rgba(255,255,255,0.38),rgba(255,255,255,0.18)_42%,rgba(255,255,255,0.06)_64%,transparent_72%)] opacity-85 transition-opacity duration-300 group-hover:opacity-100" />
-          <span className="absolute inset-[0.35rem] rounded-full bg-white/[0.16] opacity-90 blur-lg transition-opacity duration-300 motion-safe:animate-pulse group-hover:opacity-100" />
-          <span className="absolute inset-[0.8rem] rounded-full bg-white/[0.26] blur-sm transition-opacity duration-300 group-hover:opacity-100" />
-        </span>
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-[-1rem] rounded-full border border-white/24 opacity-90 transition-opacity duration-300 group-hover:opacity-100"
-        />
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-[-0.72rem] rounded-full border border-white/12 opacity-55 transition-opacity duration-300 group-hover:opacity-75"
-        />
-        <span className="relative h-full w-full rounded-full">
-          <MoonButtonOrb3D />
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-[0.08rem] rounded-full ring-1 ring-white/10"
-          />
+          Bony
         </span>
       </button>
 

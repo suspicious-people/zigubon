@@ -132,9 +132,7 @@
   .planet-nav-hint {
     width: 4.15rem;
     height: 11rem;
-    filter: drop-shadow(
-      0 0 12px color-mix(in oklch, var(--primary) 22%, transparent)
-    );
+    filter: drop-shadow(0 0 12px rgba(255, 255, 255, 0.16));
     opacity: 0.82;
   }
 
@@ -146,21 +144,78 @@
 
   .planet-nav-hint-path {
     fill: none;
-    stroke: color-mix(in oklch, var(--primary) 32%, transparent);
+    stroke: rgba(255, 255, 255, 0.28);
     stroke-width: 1;
+    filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.24));
     vector-effect: non-scaling-stroke;
   }
 
   .planet-nav-hint-dot {
-    fill: color-mix(in oklch, var(--primary) 74%, white 18%);
-    filter: drop-shadow(
-      0 0 8px color-mix(in oklch, var(--primary) 42%, transparent)
-    );
+    clip-path: circle(28% at 50% 50%);
+    fill: rgba(255, 255, 255, 0.78);
+    filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.34));
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: planet-nav-dot-twinkle 4.8s ease-in-out infinite;
+  }
+
+  .planet-nav-hint-dot:nth-child(2) {
+    animation-delay: -1.6s;
+  }
+
+  .planet-nav-hint-dot:nth-child(3) {
+    animation-delay: -3.2s;
   }
 
   .planet-nav-hint-static {
-    fill: color-mix(in oklch, var(--primary) 64%, white 14%);
+    fill: rgba(255, 255, 255, 0.72);
     opacity: 0;
+  }
+
+  .planet-nav-hint-static path {
+    animation: planet-nav-dot-twinkle 4.8s ease-in-out infinite;
+    clip-path: circle(28% at 50% 50%);
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+
+  .planet-nav-hint-static path:nth-child(2) {
+    animation-delay: -1.6s;
+  }
+
+  .planet-nav-hint-static path:nth-child(3) {
+    animation-delay: -3.2s;
+  }
+
+  .planet-nav-hint-static path:nth-child(4) {
+    animation-delay: -4.8s;
+  }
+
+  @keyframes planet-nav-dot-twinkle {
+    0%,
+    100% {
+      clip-path: circle(28% at 50% 50%);
+      filter: drop-shadow(0 0 5px rgba(255, 255, 255, 0.24));
+      opacity: 0.68;
+      transform: scale(0.92);
+    }
+
+    45% {
+      clip-path: polygon(
+        50% 0%,
+        70% 40%,
+        100% 50%,
+        70% 60%,
+        50% 100%,
+        30% 60%,
+        0% 50%,
+        30% 40%
+      );
+      filter: drop-shadow(0 0 12px rgba(255, 255, 255, 0.68))
+        drop-shadow(0 0 20px rgba(255, 255, 255, 0.22));
+      opacity: 1;
+      transform: scale(1.18);
+    }
   }
 
   .planet-nav-floating-label {

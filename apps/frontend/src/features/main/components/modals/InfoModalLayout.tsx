@@ -25,7 +25,7 @@ type InfoModalLayoutProps = {
   description?: string;
   children: ReactNode;
   onOpenChange: (open: boolean) => void;
-  variant?: "default" | "weather";
+  variant?: "default" | "fresh" | "weather";
   bodyScrollable?: boolean;
 };
 
@@ -39,6 +39,7 @@ export function InfoModalLayout({
   bodyScrollable = true,
 }: InfoModalLayoutProps) {
   const isWeatherVariant = variant === "weather";
+  const isFreshVariant = variant === "fresh";
   const [isMinimized, setIsMinimized] = useState(false);
 
   useEffect(() => {
@@ -67,7 +68,9 @@ export function InfoModalLayout({
           isWeatherVariant
             ? "top-4 right-4 left-auto max-h-[calc(100vh-2rem)] translate-x-0 translate-y-0 gap-0 overflow-hidden p-0 transition-[width,max-height,box-shadow] duration-300 ease-out sm:top-5 sm:right-6 sm:max-w-none"
             : "max-h-[calc(100vh-1.5rem)] gap-0 overflow-hidden p-0",
-          modalSurfaceMutedClassName,
+          isFreshVariant
+            ? "rounded-[1.65rem] border border-cyan-100/52 bg-[#25313b]/86 text-white shadow-[0_28px_90px_rgba(2,8,23,0.46),0_0_42px_rgba(103,232,249,0.12)] ring-1 ring-white/12 backdrop-blur-xl"
+            : modalSurfaceMutedClassName,
           !isWeatherVariant && surfaceSize.modalLg,
           isWeatherVariant &&
             (isMinimized
@@ -88,9 +91,19 @@ export function InfoModalLayout({
             isWeatherVariant
               ? "text-left"
               : "px-4 py-3 text-left sm:px-6 sm:py-4",
-            modalHeaderDividerClassName,
+            isFreshVariant
+              ? "border-b border-cyan-100/22 bg-slate-700/36"
+              : modalHeaderDividerClassName,
             isWeatherVariant && (isMinimized ? "px-3 py-2" : "px-4 py-3"),
           )}
+          style={
+            isFreshVariant
+              ? {
+                  backgroundImage:
+                    "linear-gradient(180deg, rgba(71,85,105,0.46), rgba(30,41,59,0.28))",
+                }
+              : undefined
+          }
         >
           <div
             className={cn(
@@ -113,7 +126,12 @@ export function InfoModalLayout({
                         "text-base font-semibold tracking-tight text-card-foreground",
                         isMinimized && "leading-none",
                       )
-                    : "text-xl font-semibold tracking-tight text-card-foreground sm:text-2xl"
+                    : cn(
+                        "text-xl font-semibold tracking-tight sm:text-2xl",
+                        isFreshVariant
+                          ? "text-white drop-shadow-[0_0_14px_rgba(255,255,255,0.12)]"
+                          : "text-card-foreground",
+                      )
                 }
               >
                 {title}
@@ -123,7 +141,12 @@ export function InfoModalLayout({
                   className={
                     isWeatherVariant
                       ? cn("text-xs leading-relaxed", modalSubtleTextClassName)
-                      : cn("text-sm", modalSubtleTextClassName)
+                      : cn(
+                          "text-sm",
+                          isFreshVariant
+                            ? "text-white/64"
+                            : modalSubtleTextClassName,
+                        )
                   }
                 >
                   {description}
@@ -152,7 +175,14 @@ export function InfoModalLayout({
                   )}
                 </button>
               ) : null}
-              <DialogClose className={cn("p-2", modalIconButtonClassName)}>
+              <DialogClose
+                className={cn(
+                  "p-2",
+                  isFreshVariant
+                    ? "inline-flex items-center justify-center rounded-full border border-cyan-100/45 bg-white/[0.055] text-cyan-50/72 shadow-[0_0_18px_rgba(103,232,249,0.14)] transition-colors hover:border-cyan-100/80 hover:bg-cyan-100/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200/45"
+                    : modalIconButtonClassName,
+                )}
+              >
                 <X className="h-4 w-4" />
                 <span className="sr-only">닫기</span>
               </DialogClose>
@@ -183,7 +213,20 @@ export function InfoModalLayout({
             </div>
           </div>
         ) : (
-          <div className="themed-scrollbar max-h-[calc(100vh-11rem)] overflow-y-auto px-4 py-4 sm:max-h-[calc(100vh-13rem)] sm:px-6 sm:py-5">
+          <div
+            className={cn(
+              "themed-scrollbar max-h-[calc(100vh-11rem)] overflow-y-auto px-4 py-4 sm:max-h-[calc(100vh-13rem)] sm:px-6 sm:py-5",
+              isFreshVariant && "bg-slate-800/26",
+            )}
+            style={
+              isFreshVariant
+                ? {
+                    backgroundImage:
+                      "radial-gradient(circle at 12% 0%, rgba(125,211,252,0.16), transparent 34%), linear-gradient(180deg, rgba(15,23,42,0.16), rgba(15,23,42,0.38))",
+                  }
+                : undefined
+            }
+          >
             {children}
           </div>
         )}

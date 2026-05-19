@@ -364,20 +364,12 @@ export function PlanetNavOrb3D({
         "pointer-events-none absolute inset-0 block transition-[opacity,transform,filter] duration-500 ease-out",
         visible
           ? active
-            ? "scale-110 opacity-100 brightness-105 contrast-[1.04] saturate-[1.04] drop-shadow-[0_0_28px_rgba(186,230,253,0.62)]"
-            : "scale-100 opacity-100 contrast-[1.03] saturate-[1.03] drop-shadow-[0_0_22px_rgba(186,230,253,0.42)]"
+            ? "scale-110 opacity-100 brightness-110 contrast-[1.04] saturate-[1.04] drop-shadow-[0_0_10px_rgba(255,255,255,0.78)]"
+            : "scale-100 opacity-100 brightness-110 contrast-[1.03] saturate-[1.03] drop-shadow-[0_0_10px_rgba(255,255,255,0.78)]"
           : "scale-75 opacity-0",
         className,
       )}
     >
-      <span
-        aria-hidden="true"
-        className={cn(
-          "absolute inset-[-12%] rounded-full bg-[radial-gradient(circle,rgba(224,242,254,0.36),rgba(56,189,248,0.24)_42%,transparent_74%)] blur-lg transition-opacity duration-500",
-          active ? "opacity-100" : "opacity-85",
-          planet === "saturn" && "scale-x-125 scale-y-90",
-        )}
-      />
       <canvas ref={canvasRef} className="relative h-full w-full" />
     </span>
   );

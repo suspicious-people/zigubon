@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 
 type MoonButtonOrb3DProps = {
   className?: string;
+  glow?: "docked" | "floating" | "none";
   textureSrc?: string;
 };
 
@@ -18,6 +19,7 @@ function toRadians(degrees: number) {
 
 export function MoonButtonOrb3D({
   className,
+  glow = "floating",
   textureSrc = "/textures/8k_moon.jpg",
 }: MoonButtonOrb3DProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -169,7 +171,11 @@ export function MoonButtonOrb3D({
     <span
       aria-hidden="true"
       className={cn(
-        "pointer-events-none absolute inset-0 block brightness-105 drop-shadow-[0_0_14px_rgba(255,255,255,0.58)]",
+        "pointer-events-none absolute inset-0 block",
+        glow === "floating" &&
+          "brightness-110 drop-shadow-[0_0_10px_rgba(255,255,255,0.78)]",
+        glow === "docked" &&
+          "brightness-105 drop-shadow-[0_0_8px_rgba(255,255,255,0.5)]",
         className,
       )}
     >

@@ -29,6 +29,14 @@ export type InfoModalState = {
   payload: InfoModalPayload | null;
 };
 
+export type ChatbotUndockRequest = {
+  dragging: boolean;
+  id: number;
+  open: boolean;
+  x: number;
+  y: number;
+};
+
 export type PendingIssueFocus = {
   countryId: string;
   issueId: string;
@@ -75,6 +83,8 @@ type UiState = {
   chatbotSpeechVolume: number;
   speechAnswerPreviewRequestId: number;
   chatbotPanelOpen: boolean;
+  chatbotDockedToNav: boolean;
+  chatbotUndockRequest: ChatbotUndockRequest | null;
   onboardingModalOpen: boolean;
   onboardingModalView: OnboardingModalView;
   selectedDateIso: string | null;
@@ -100,6 +110,13 @@ type UiState = {
   hydrateClientPreferences: () => void;
   requestSpeechAnswerPreview: () => void;
   setChatbotPanelOpen: (open: boolean) => void;
+  setChatbotDockedToNav: (docked: boolean) => void;
+  requestChatbotUndock: (payload: {
+    dragging?: boolean;
+    open?: boolean;
+    x: number;
+    y: number;
+  }) => void;
   openOnboardingModal: (view?: OnboardingModalView) => void;
   closeOnboardingModal: () => void;
   setSelectedDateIso: (dateIso: string | null) => void;
@@ -331,6 +348,8 @@ export const useUiStore = create<UiState>((set) => ({
   chatbotSpeechVolume: CHATBOT_TTS_DEFAULT_VOLUME,
   speechAnswerPreviewRequestId: 0,
   chatbotPanelOpen: false,
+  chatbotDockedToNav: true,
+  chatbotUndockRequest: null,
   onboardingModalOpen: false,
   onboardingModalView: "survey",
   selectedDateIso: null,
@@ -382,6 +401,19 @@ export const useUiStore = create<UiState>((set) => ({
       speechAnswerPreviewRequestId: state.speechAnswerPreviewRequestId + 1,
     })),
   setChatbotPanelOpen: (open) => set({ chatbotPanelOpen: open }),
+  setChatbotDockedToNav: (docked) => set({ chatbotDockedToNav: docked }),
+  requestChatbotUndock: (payload) =>
+    set((state) => ({
+      chatbotDockedToNav: false,
+      chatbotPanelOpen: Boolean(payload.open),
+      chatbotUndockRequest: {
+        dragging: Boolean(payload.dragging),
+        id: (state.chatbotUndockRequest?.id ?? 0) + 1,
+        open: Boolean(payload.open),
+        x: payload.x,
+        y: payload.y,
+      },
+    })),
   openOnboardingModal: (view = "survey") =>
     set({ onboardingModalOpen: true, onboardingModalView: view }),
   closeOnboardingModal: () =>

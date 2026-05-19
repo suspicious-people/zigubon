@@ -80,7 +80,13 @@ export function InfoModalHost() {
       open={infoModal.open}
       title={content.title}
       description={content.description}
-      variant={infoModal.type === "weather" ? "weather" : "default"}
+      variant={
+        infoModal.type === "weather"
+          ? "weather"
+          : infoModal.type === "personalized_issues"
+            ? "fresh"
+            : "default"
+      }
       bodyScrollable={!isWeatherWithoutSearch}
       onOpenChange={(open) => {
         if (!open) {

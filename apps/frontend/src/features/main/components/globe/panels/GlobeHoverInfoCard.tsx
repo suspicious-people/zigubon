@@ -17,9 +17,9 @@ export function GlobeHoverInfoCard({
 
   const kindStyle =
     kind === "subIssue"
-      ? "bg-[linear-gradient(90deg,rgba(9,41,57,0.96)_0%,rgba(7,23,40,0.9)_68%,rgba(7,23,40,0.58)_100%)]"
+      ? "bg-[linear-gradient(90deg,rgba(9,41,57,0.88)_0%,rgba(7,23,40,0.72)_68%,rgba(7,23,40,0)_100%)]"
       : kind === "issue"
-        ? "bg-[linear-gradient(90deg,rgba(24,48,76,0.95)_0%,rgba(10,24,43,0.88)_68%,rgba(10,24,43,0.56)_100%)]"
+        ? "bg-[linear-gradient(90deg,rgba(24,48,76,0.86)_0%,rgba(10,24,43,0.7)_68%,rgba(10,24,43,0)_100%)]"
         : "bg-transparent";
   const normalizedCountryIso2 =
     countryIso2 && /^[a-z]{2}$/i.test(countryIso2)
@@ -32,7 +32,7 @@ export function GlobeHoverInfoCard({
 
   return (
     <div
-      className={`absolute right-5 top-24 z-40 aspect-[3/2] w-[clamp(188px,13vw,220px)] overflow-hidden rounded-[1.25rem] p-4 shadow-2xl transition-all duration-200 ${kindStyle}`}
+      className={`absolute right-5 top-20 z-40 aspect-[3/2] w-[clamp(188px,13vw,220px)] overflow-hidden rounded-[1.25rem] p-4 shadow-2xl transition-all duration-200 ${kindStyle}`}
     >
       {flagImageUrl && (
         <div

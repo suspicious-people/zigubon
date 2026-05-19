@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
 import {
   Bell,
   ChevronRight,
@@ -14,6 +20,7 @@ import {
   Volume2,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { BonyMoonOrb } from "@/components/common/BonyMoonOrb";
 import { PlanetNavOrb3D } from "@/components/common/PlanetNavOrb3D";
 import { Switch } from "@/components/ui/form/switch";
 import {
@@ -67,7 +74,6 @@ type DetailPanelProps = {
 };
 
 type DetailActionProps = {
-  accent?: "primary";
   description?: string;
   icon: LucideIcon;
   label: string;
@@ -84,39 +90,68 @@ type DetailToggleProps = {
   onCheckedChange: (checked: boolean) => void;
 };
 
+type DockedChatbotDragState = {
+  detached: boolean;
+  pointerId: number;
+  startX: number;
+  startY: number;
+};
+
 const MENU_GROUPS: MenuGroup[] = [
   {
     key: "personalized-issues",
-    label: "내 맞춤 이슈",
-    description: "관심사 기반 추천",
+    label: "맞춤 이슈",
+    description: "추천",
     planet: "mars",
     textureSrc: "/textures/8k_mars.jpg",
   },
   {
     key: "profile-settings",
-    label: "프로필 설정",
-    description: "페르소나 관리",
+    label: "프로필",
+    description: "설정",
     planet: "saturn",
     textureSrc: "/textures/8k_saturn.jpg",
     ringImageSrc: "/textures/8k_saturn_ring_alpha.png",
   },
   {
     key: "other-settings",
-    label: "기타 설정",
-    description: "권한과 사운드",
+    label: "기타",
+    description: "도구",
     planet: "jupiter",
     textureSrc: "/textures/8k_jupiter.jpg",
   },
 ];
 
 const MENU_ARC_POINTS = [
-  { x: "0.85rem", y: "-7rem" },
+  { x: "1.1rem", y: "-7rem" },
   { x: "3.15rem", y: "0rem" },
-  { x: "0.85rem", y: "7rem" },
+  { x: "1.1rem", y: "7rem" },
+];
+
+const DOCKED_MENU_ARC_POINTS = [
+  { x: "1.1rem", y: "-10.5rem" },
+  { x: "3.15rem", y: "-3.5rem" },
+  { x: "3.15rem", y: "3.5rem" },
+  { x: "1.1rem", y: "10.5rem" },
 ];
 
 const HINT_ARC_PATH = "M 3 8 C 54 36 54 140 3 168";
 const HINT_DOT_BEGIN_TIMES = ["0s", "-3s", "-6s"];
+const DOCKED_HINT_DOT_BEGIN_TIMES = ["0s", "-2.25s", "-4.5s", "-6.75s"];
+const HINT_STATIC_DOT_POINTS = [
+  { x: 3, y: 8 },
+  { x: 47, y: 88 },
+  { x: 3, y: 168 },
+];
+const DOCKED_HINT_STATIC_DOT_POINTS = [
+  { x: 3, y: 8 },
+  { x: 40, y: 60 },
+  { x: 40, y: 116 },
+  { x: 3, y: 168 },
+];
+const OPEN_MENU_ORBIT_PATH = "M 36 75 Q 106 192 36 309";
+const DOCKED_OPEN_MENU_ORBIT_PATH =
+  "M 36 17 C 48 56 65 95 71 134 C 77 173 77 211 71 250 C 65 289 48 328 36 367";
 
 const SETTING_STATUS_LABELS: Record<SettingStatus, string> = {
   idle: "",
@@ -172,34 +207,22 @@ function DetailSection({
 }
 
 function DetailAction({
-  accent,
   description,
   icon: Icon,
   label,
   onClick,
   status,
 }: DetailActionProps) {
-  const hasPrimaryAccent = accent === "primary";
-
   return (
     <button
       type="button"
       onClick={onClick}
       className={cn(
         "group flex w-full items-center gap-3 rounded-xl border border-white/9 bg-white/[0.045] px-3 py-2.5 text-left text-white transition-colors focus-visible:outline-none focus-visible:ring-2",
-        hasPrimaryAccent
-          ? "hover:border-primary/28 hover:bg-primary/[0.08] focus-visible:border-primary/45 focus-visible:ring-ring/35"
-          : "hover:border-cyan-200/28 hover:bg-white/[0.09] focus-visible:border-cyan-200/55 focus-visible:ring-cyan-200/25",
+        "hover:border-cyan-200/28 hover:bg-white/[0.09] focus-visible:border-cyan-200/55 focus-visible:ring-cyan-200/25",
       )}
     >
-      <span
-        className={cn(
-          "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border",
-          hasPrimaryAccent
-            ? "border-primary/24 bg-primary/12 text-primary shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
-            : "border-white/12 bg-white/8 text-white/76",
-        )}
-      >
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/12 bg-white/8 text-white/76">
         <Icon className="h-4 w-4" />
       </span>
       <span className="min-w-0 flex-1">
@@ -217,14 +240,7 @@ function DetailAction({
           {status}
         </span>
       ) : (
-        <ChevronRight
-          className={cn(
-            "h-4 w-4 shrink-0 transition-colors",
-            hasPrimaryAccent
-              ? "text-primary/48 group-hover:text-primary/72"
-              : "text-white/28 group-hover:text-white/62",
-          )}
-        />
+        <ChevronRight className="h-4 w-4 shrink-0 text-white/28 transition-colors group-hover:text-white/62" />
       )}
     </button>
   );
@@ -281,6 +297,13 @@ export default function FloatingAuthControls() {
     CHATBOT_TTS_VOICE_OPTIONS,
   );
   const [voiceSettingsStatus, setVoiceSettingsStatus] = useState("");
+  const [myPageModalView, setMyPageModalView] = useState<"account" | "profile">(
+    "profile",
+  );
+  const dockedChatbotDragStateRef = useRef<DockedChatbotDragState | null>(null);
+  const isNavHoveringRef = useRef(false);
+  const wasMenuPinnedRef = useRef(false);
+  const suppressDockedChatbotClickRef = useRef(false);
 
   const isLoggedIn = useAuthStore((state) => state.isLoggedIn);
   const signupStep = useAuthStore((state) => state.signupStep);
@@ -291,6 +314,8 @@ export default function FloatingAuthControls() {
   const infoModal = useUiStore((state) => state.infoModal);
   const onboardingModalOpen = useUiStore((state) => state.onboardingModalOpen);
   const onboardingModalView = useUiStore((state) => state.onboardingModalView);
+  const chatbotPanelOpen = useUiStore((state) => state.chatbotPanelOpen);
+  const chatbotDockedToNav = useUiStore((state) => state.chatbotDockedToNav);
   const speechAnswerEnabled = useUiStore((state) => state.speechAnswerEnabled);
   const chatbotSpeechVoice = useUiStore((state) => state.chatbotSpeechVoice);
   const chatbotSpeechVolume = useUiStore((state) => state.chatbotSpeechVolume);
@@ -309,6 +334,13 @@ export default function FloatingAuthControls() {
   const requestSpeechAnswerPreview = useUiStore(
     (state) => state.requestSpeechAnswerPreview,
   );
+  const setChatbotPanelOpen = useUiStore((state) => state.setChatbotPanelOpen);
+  const setChatbotDockedToNav = useUiStore(
+    (state) => state.setChatbotDockedToNav,
+  );
+  const requestChatbotUndock = useUiStore(
+    (state) => state.requestChatbotUndock,
+  );
   const openInfoModal = useUiStore((state) => state.openInfoModal);
   const openLoginModal = useUiStore((state) => state.openLoginModal);
   const openMyPageModal = useUiStore((state) => state.openMyPageModal);
@@ -318,8 +350,23 @@ export default function FloatingAuthControls() {
   const isLoginModalOpen = activeModal === "login";
   const isMyPageModalOpen = activeModal === "mypage";
   const isSignupModalOpen = isSignupModalActive(activeModal);
+  const isMenuPinnedOpen =
+    activeModal !== "none" || infoModal.open || isVoiceSettingsOpen;
   const activeGroupMeta =
     MENU_GROUPS.find((group) => group.key === activeGroup) ?? null;
+  const shouldShowDockedChatbot = chatbotDockedToNav && !chatbotPanelOpen;
+  const currentMenuArcPoints = shouldShowDockedChatbot
+    ? DOCKED_MENU_ARC_POINTS
+    : MENU_ARC_POINTS;
+  const openMenuOrbitPath = shouldShowDockedChatbot
+    ? DOCKED_OPEN_MENU_ORBIT_PATH
+    : OPEN_MENU_ORBIT_PATH;
+  const hintDotBeginTimes = shouldShowDockedChatbot
+    ? DOCKED_HINT_DOT_BEGIN_TIMES
+    : HINT_DOT_BEGIN_TIMES;
+  const hintStaticDotPoints = shouldShowDockedChatbot
+    ? DOCKED_HINT_STATIC_DOT_POINTS
+    : HINT_STATIC_DOT_POINTS;
   const selectedVoiceOption =
     voiceOptions.find((voice) => voice.id === chatbotSpeechVoice) ??
     voiceOptions[0] ??
@@ -338,6 +385,10 @@ export default function FloatingAuthControls() {
       return "profile-settings";
     }
     if (isLoggedIn && activeModal === "mypage") {
+      if (myPageModalView === "account") {
+        return "other-settings";
+      }
+
       return "profile-settings";
     }
     return null;
@@ -378,14 +429,33 @@ export default function FloatingAuthControls() {
     };
   }, [isLoggedIn, setChatbotSpeechVoice]);
 
+  useEffect(() => {
+    if (isMenuPinnedOpen) {
+      setIsMenuVisible(true);
+      wasMenuPinnedRef.current = true;
+      return;
+    }
+
+    if (wasMenuPinnedRef.current) {
+      wasMenuPinnedRef.current = false;
+      if (!isNavHoveringRef.current) {
+        setIsMenuVisible(false);
+        setActiveGroup(null);
+      }
+    }
+  }, [isMenuPinnedOpen]);
+
   const closeFloatingMenu = () => {
+    if (isMenuPinnedOpen) {
+      return;
+    }
+
     setIsMenuVisible(false);
     setActiveGroup(null);
   };
 
   const runDetailAction = (action: () => void | Promise<void>) => () => {
     void action();
-    closeFloatingMenu();
   };
 
   const handleMemberLogin = (payload: {
@@ -477,6 +547,7 @@ export default function FloatingAuthControls() {
 
   const handleMyPage = () => {
     if (isLoggedIn) {
+      setMyPageModalView("account");
       openMyPageModal();
       return;
     }
@@ -486,6 +557,7 @@ export default function FloatingAuthControls() {
 
   const handleProfile = () => {
     if (isLoggedIn) {
+      setMyPageModalView("profile");
       openMyPageModal();
       return;
     }
@@ -548,6 +620,95 @@ export default function FloatingAuthControls() {
     );
   };
 
+  const handleDockedChatbotClick = () => {
+    if (suppressDockedChatbotClickRef.current) {
+      suppressDockedChatbotClickRef.current = false;
+      return;
+    }
+
+    setChatbotDockedToNav(false);
+    setChatbotPanelOpen(true);
+    closeFloatingMenu();
+  };
+
+  const handleDockedChatbotPointerDown = (
+    event: PointerEvent<HTMLButtonElement>,
+  ) => {
+    if (event.button !== 0) {
+      return;
+    }
+
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dockedChatbotDragStateRef.current = {
+      detached: false,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+    };
+  };
+
+  const handleDockedChatbotPointerMove = (
+    event: PointerEvent<HTMLButtonElement>,
+  ) => {
+    const dragState = dockedChatbotDragStateRef.current;
+
+    if (!dragState || dragState.pointerId !== event.pointerId) {
+      return;
+    }
+
+    const deltaX = event.clientX - dragState.startX;
+    const deltaY = event.clientY - dragState.startY;
+
+    if (
+      dragState.detached ||
+      (Math.abs(deltaX) <= 4 && Math.abs(deltaY) <= 4)
+    ) {
+      return;
+    }
+
+    dragState.detached = true;
+    suppressDockedChatbotClickRef.current = true;
+
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+
+    requestChatbotUndock({
+      dragging: true,
+      open: false,
+      x: event.clientX - 16,
+      y: event.clientY - 16,
+    });
+    closeFloatingMenu();
+  };
+
+  const handleDockedChatbotPointerUp = (
+    event: PointerEvent<HTMLButtonElement>,
+  ) => {
+    const dragState = dockedChatbotDragStateRef.current;
+
+    if (!dragState || dragState.pointerId !== event.pointerId) {
+      return;
+    }
+
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+
+    dockedChatbotDragStateRef.current = null;
+  };
+
+  const handleDockedChatbotPointerCancel = (
+    event: PointerEvent<HTMLButtonElement>,
+  ) => {
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+
+    dockedChatbotDragStateRef.current = null;
+    suppressDockedChatbotClickRef.current = false;
+  };
+
   const renderDetailPanel = () => {
     if (!activeGroupMeta || activeGroup !== "other-settings") {
       return null;
@@ -573,10 +734,18 @@ export default function FloatingAuthControls() {
             status={statusLabel(microphoneStatus)}
             onClick={handleMicrophoneSettings}
           />
+          <DetailToggle
+            id="floating-speech-answer-toggle"
+            icon={Volume2}
+            label="음성답변 설정"
+            description="보니 답변 읽기"
+            checked={speechAnswerEnabled}
+            onCheckedChange={handleSpeechAnswerToggle}
+          />
           <DetailAction
             icon={SlidersHorizontal}
             label="사운드 설정"
-            description="보이스와 음량"
+            description="보니 목소리 고르기"
             onClick={runDetailAction(() => setIsVoiceSettingsOpen(true))}
           />
         </DetailSection>
@@ -604,24 +773,6 @@ export default function FloatingAuthControls() {
             />
           )}
         </DetailSection>
-
-        <DetailSection title="보니">
-          <DetailToggle
-            id="floating-speech-answer-toggle"
-            icon={Volume2}
-            label="음성답변"
-            description="보니 답변 읽기"
-            checked={speechAnswerEnabled}
-            onCheckedChange={handleSpeechAnswerToggle}
-          />
-          <DetailAction
-            accent="primary"
-            icon={Volume2}
-            label="보니 목소리 고르기"
-            description="목소리와 음량 조정"
-            onClick={runDetailAction(() => setIsVoiceSettingsOpen(true))}
-          />
-        </DetailSection>
       </DetailPanel>
     );
   };
@@ -629,16 +780,23 @@ export default function FloatingAuthControls() {
   return (
     <>
       <aside
-        className="pointer-events-none fixed inset-y-0 left-0 z-[45] w-[min(20rem,100vw)] text-white"
+        className="pointer-events-none fixed inset-y-0 left-0 z-[60] w-[min(20rem,100vw)] text-white"
         aria-label="왼쪽 행성 네비게이션"
       >
         <div
           className={cn(
-            "pointer-events-auto absolute left-0 top-1/2 h-[min(32rem,calc(100vh-2rem))] -translate-y-1/2 transition-[width] duration-300 ease-out",
-            isMenuVisible ? "w-[min(19rem,100vw)]" : "w-[3.35rem]",
+            "pointer-events-auto absolute left-0 top-1/2 -translate-y-1/2 transition-[height,width] duration-300 ease-out",
+            isMenuVisible ? "w-[min(19rem,100vw)]" : "w-[4.25rem]",
+            isMenuVisible ? "h-[min(32rem,calc(100vh-2rem))]" : "h-[11rem]",
           )}
-          onMouseEnter={() => setIsMenuVisible(true)}
-          onMouseLeave={closeFloatingMenu}
+          onMouseEnter={() => {
+            isNavHoveringRef.current = true;
+            setIsMenuVisible(true);
+          }}
+          onMouseLeave={() => {
+            isNavHoveringRef.current = false;
+            closeFloatingMenu();
+          }}
           onFocusCapture={() => setIsMenuVisible(true)}
           onBlurCapture={(event) => {
             const nextTarget = event.relatedTarget;
@@ -671,21 +829,28 @@ export default function FloatingAuthControls() {
             >
               <path className="planet-nav-hint-path" d={HINT_ARC_PATH} />
               <g className="planet-nav-hint-motion">
-                {HINT_DOT_BEGIN_TIMES.map((beginTime, index) => (
-                  <circle key={index} className="planet-nav-hint-dot" r="3.1">
+                {hintDotBeginTimes.map((beginTime, index) => (
+                  <path
+                    key={index}
+                    className="planet-nav-hint-dot"
+                    d="M 0 -5.5 C 1.7 -5.5 3.2 -3.8 4.6 -0.2 C 3.2 3.8 1.7 5.5 0 5.5 C -1.7 5.5 -3.2 3.8 -4.6 -0.2 C -3.2 -3.8 -1.7 -5.5 0 -5.5 Z"
+                  >
                     <animateMotion
                       dur="9s"
                       begin={beginTime}
                       repeatCount="indefinite"
                       path={HINT_ARC_PATH}
                     />
-                  </circle>
+                  </path>
                 ))}
               </g>
               <g className="planet-nav-hint-static">
-                <circle cx="3" cy="8" r="3.1" />
-                <circle cx="47" cy="88" r="3.1" />
-                <circle cx="3" cy="168" r="3.1" />
+                {hintStaticDotPoints.map((point, index) => (
+                  <path
+                    key={index}
+                    d={`M ${point.x} ${point.y - 5.5} C ${point.x + 1.7} ${point.y - 5.5} ${point.x + 3.2} ${point.y - 3.8} ${point.x + 4.6} ${point.y - 0.2} C ${point.x + 3.2} ${point.y + 3.8} ${point.x + 1.7} ${point.y + 5.5} ${point.x} ${point.y + 5.5} C ${point.x - 1.7} ${point.y + 5.5} ${point.x - 3.2} ${point.y + 3.8} ${point.x - 4.6} ${point.y - 0.2} C ${point.x - 3.2} ${point.y - 3.8} ${point.x - 1.7} ${point.y - 5.5} ${point.x} ${point.y - 5.5} Z`}
+                  />
+                ))}
               </g>
             </svg>
           </div>
@@ -694,9 +859,76 @@ export default function FloatingAuthControls() {
             className="absolute inset-y-0 left-0 w-[18rem]"
             aria-label="대표 메뉴"
           >
+            <svg
+              aria-hidden="true"
+              className={cn(
+                "pointer-events-none absolute left-0 top-1/2 h-[23rem] w-[5.6rem] -translate-y-1/2 overflow-visible transition-[opacity,filter] duration-500",
+                isMenuVisible ? "opacity-100" : "opacity-0 blur-sm",
+              )}
+              viewBox="0 0 96 384"
+              focusable="false"
+            >
+              <path
+                d={openMenuOrbitPath}
+                fill="none"
+                stroke="rgba(255,255,255,0.065)"
+                strokeWidth="6"
+                strokeLinecap="round"
+              />
+              <path
+                d={openMenuOrbitPath}
+                fill="none"
+                stroke="rgba(255,255,255,0.3)"
+                strokeWidth="1.15"
+                strokeLinecap="round"
+                vectorEffect="non-scaling-stroke"
+              />
+            </svg>
+            {shouldShowDockedChatbot ? (
+              <button
+                type="button"
+                onClick={handleDockedChatbotClick}
+                onPointerDown={handleDockedChatbotPointerDown}
+                onPointerMove={handleDockedChatbotPointerMove}
+                onPointerUp={handleDockedChatbotPointerUp}
+                onPointerCancel={handleDockedChatbotPointerCancel}
+                className={cn(
+                  "group absolute flex h-[5.1rem] w-[9.5rem] touch-none -translate-y-1/2 cursor-pointer items-center gap-2 border border-transparent bg-transparent px-0 py-0 text-left transition-[left,opacity,transform,filter] duration-500 ease-out active:cursor-grabbing focus-visible:outline-none",
+                  isMenuVisible
+                    ? "pointer-events-auto opacity-100 hover:brightness-110"
+                    : "pointer-events-none opacity-0",
+                )}
+                style={{
+                  left: isMenuVisible ? currentMenuArcPoints[0]?.x : "-0.7rem",
+                  top: `calc(50% + ${currentMenuArcPoints[0]?.y ?? "0rem"})`,
+                }}
+                aria-label="Bony 챗봇 열기"
+              >
+                <BonyMoonOrb
+                  className="group-hover:scale-[1.06]"
+                  variant="docked"
+                />
+                <span
+                  className={cn(
+                    "planet-nav-floating-label min-w-0 px-1 py-1 transition-[opacity,transform,filter] duration-300 ease-out",
+                    isMenuVisible
+                      ? "translate-x-0 opacity-100 group-hover:translate-x-1"
+                      : "pointer-events-none -translate-x-3 opacity-0 shadow-none",
+                  )}
+                >
+                  <span className="block truncate text-sm font-bold text-white/92">
+                    Bony
+                  </span>
+                  <span className="mt-0.5 block truncate text-xs font-semibold text-white/38">
+                    챗봇 열기
+                  </span>
+                </span>
+              </button>
+            ) : null}
             {MENU_GROUPS.map((group, index) => {
               const isActive = currentActiveMenuKey === group.key;
-              const arcPoint = MENU_ARC_POINTS[index];
+              const arcPoint =
+                currentMenuArcPoints[index + (shouldShowDockedChatbot ? 1 : 0)];
 
               return (
                 <button
@@ -704,7 +936,7 @@ export default function FloatingAuthControls() {
                   type="button"
                   onClick={() => handleMenuItemClick(group)}
                   className={cn(
-                    "group absolute flex h-[5.1rem] w-[16.25rem] -translate-y-1/2 items-center gap-2.5 border border-transparent bg-transparent px-0 py-0 text-left transition-[left,opacity,transform,filter] duration-500 ease-out focus-visible:outline-none",
+                    "group absolute flex h-[5.1rem] w-[9.5rem] -translate-y-1/2 cursor-pointer items-center gap-2 border border-transparent bg-transparent px-0 py-0 text-left transition-[left,opacity,transform,filter] duration-500 ease-out focus-visible:outline-none",
                     isMenuVisible
                       ? "pointer-events-auto opacity-100 hover:brightness-110"
                       : "pointer-events-none opacity-0",
@@ -726,26 +958,17 @@ export default function FloatingAuthControls() {
                   <span
                     aria-hidden="true"
                     className={cn(
-                      "relative flex h-[2.4rem] w-[2.4rem] shrink-0 items-center justify-center rounded-full transition-[box-shadow,transform] duration-500 ease-out group-focus-visible:ring-2 group-focus-visible:ring-primary/35",
-                      isMenuVisible && isActive
-                        ? "scale-[1.08]"
-                        : isMenuVisible
-                          ? "scale-100 group-hover:scale-[1.04]"
-                          : "scale-95",
+                      "relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-[box-shadow,transform] duration-500 ease-out group-hover:scale-[1.06] group-focus-visible:ring-2 group-focus-visible:ring-primary/35",
+                      isMenuVisible ? "scale-100" : "scale-95",
                     )}
                   >
                     <span
                       aria-hidden="true"
-                      className={cn(
-                        "pointer-events-none absolute inset-[-0.7rem] rounded-full bg-[radial-gradient(circle,rgba(224,242,254,0.36),rgba(56,189,248,0.22)_38%,transparent_70%)] opacity-80 blur-lg transition-opacity duration-500",
-                        isActive
-                          ? "opacity-100"
-                          : "opacity-75 group-hover:opacity-95",
-                      )}
+                      className="pointer-events-none absolute inset-[-1rem] rounded-full border border-white/24 opacity-90 transition-opacity duration-500 group-hover:opacity-100"
                     />
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-[-0.35rem] rounded-full border border-cyan-100/18 opacity-55 shadow-[0_0_22px_rgba(186,230,253,0.28)] transition-opacity duration-500 group-hover:opacity-80"
+                      className="pointer-events-none absolute inset-[-0.72rem] rounded-full border border-white/12 opacity-55 transition-opacity duration-500 group-hover:opacity-75"
                     />
                     <PlanetNavOrb3D
                       active={isActive}
@@ -766,7 +989,7 @@ export default function FloatingAuthControls() {
                     <span className="block truncate text-sm font-bold text-white/92">
                       {group.label}
                     </span>
-                    <span className="mt-1 block truncate text-xs text-white/48">
+                    <span className="mt-0.5 block truncate text-xs font-semibold text-white/38">
                       {group.description}
                     </span>
                   </span>
@@ -793,6 +1016,7 @@ export default function FloatingAuthControls() {
       <MyPageModal
         open={isMyPageModalOpen}
         onOpenChange={(open) => (open ? openMyPageModal() : closeModal())}
+        view={myPageModalView}
       />
       <Dialog
         open={isVoiceSettingsOpen}

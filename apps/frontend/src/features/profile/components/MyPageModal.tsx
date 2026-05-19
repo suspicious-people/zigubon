@@ -46,6 +46,7 @@ import { useAuthStore } from "@/store/auth-store";
 type MyPageModalProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  view?: "account" | "profile";
 };
 
 const SOCIAL_PROVIDER_LABELS: Record<SocialProviderKey, string> = {
@@ -88,6 +89,12 @@ const SOCIAL_PROVIDER_META = {
 } as const;
 
 const SOCIAL_PROVIDER_ORDER: SocialProviderKey[] = ["google", "kakao", "naver"];
+const accountModalSurfaceClassName =
+  "rounded-[1.65rem] border border-cyan-100/52 bg-[#25313b]/86 text-white shadow-[0_28px_90px_rgba(2,8,23,0.46),0_0_42px_rgba(103,232,249,0.12)] ring-1 ring-white/12 backdrop-blur-xl";
+const accountModalPanelClassName =
+  "rounded-[1.35rem] border border-cyan-100/24 bg-slate-700/34 text-white shadow-[0_18px_44px_rgba(2,8,23,0.22)] ring-1 ring-white/8 backdrop-blur-sm";
+const accountModalInteractivePanelClassName =
+  "rounded-[1.35rem] border border-cyan-100/20 bg-slate-700/30 text-white shadow-[0_16px_38px_rgba(2,8,23,0.18)] ring-1 ring-white/7 backdrop-blur-sm transition-all hover:-translate-y-0.5 hover:border-cyan-100/48 hover:bg-cyan-100/[0.075] hover:shadow-[0_20px_46px_rgba(8,145,178,0.13)]";
 
 function resolveProviderStatus(
   socialAccounts: SocialAccountStatus[] | undefined,
@@ -102,13 +109,17 @@ function resolveNickname(nickname: string | null | undefined) {
   return value;
 }
 
-export function MyPageModal({ open, onOpenChange }: MyPageModalProps) {
+export function MyPageModal({
+  open,
+  onOpenChange,
+  view = "profile",
+}: MyPageModalProps) {
   const isLoggedIn = useAuthStore((state) => state.isLoggedIn);
   const { profile, loading, error, unlinkProvider } = useProfileSummary(
     open && isLoggedIn,
   );
   const { settings, loading: onboardingLoading } = useOnboardingSettings(
-    open && isLoggedIn,
+    open && isLoggedIn && view === "profile",
   );
   const openOnboardingModal = useUiStore((state) => state.openOnboardingModal);
   const openLoginModal = useUiStore((state) => state.openLoginModal);
@@ -125,6 +136,8 @@ export function MyPageModal({ open, onOpenChange }: MyPageModalProps) {
   const introText = primaryInterest
     ? `${primaryInterest}에 관심 있는 ${displayNickname}님`
     : "관심사를 설정 중인 사용자님";
+  const isAccountView = view === "account";
+  const HeaderIcon = isAccountView ? ShieldCheck : UserRoundCog;
 
   const handleLink = (provider: SocialProviderKey) => {
     setBusyProvider(provider);
@@ -174,44 +187,68 @@ export function MyPageModal({ open, onOpenChange }: MyPageModalProps) {
       <DialogContent
         className={cn(
           "grid max-h-[90vh] !w-[min(92vw,64rem)] !max-w-[64rem] grid-rows-[auto_minmax(0,1fr)] overflow-hidden p-0 focus:outline-none",
-          modalSurfaceMutedClassName,
+          isAccountView
+            ? accountModalSurfaceClassName
+            : modalSurfaceMutedClassName,
         )}
         onOpenAutoFocus={(event) => event.preventDefault()}
       >
-        <DialogHeader className="px-6 pb-4 pt-8 text-left sm:px-10 sm:pt-10">
+        <DialogHeader
+          className={cn(
+            "px-6 pb-4 pt-8 text-left sm:px-10 sm:pt-10",
+            isAccountView && "border-b border-cyan-100/22 bg-slate-700/36",
+          )}
+          style={
+            isAccountView
+              ? {
+                  backgroundImage:
+                    "linear-gradient(180deg, rgba(71,85,105,0.46), rgba(30,41,59,0.28))",
+                }
+              : undefined
+          }
+        >
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex min-w-0 items-center gap-4">
               <div
                 className={cn(
                   "flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl",
-                  modalAccentIconBadgeClassName,
+                  isAccountView
+                    ? "border border-cyan-100/28 bg-cyan-100/9 text-cyan-50/76 shadow-[0_0_18px_rgba(103,232,249,0.12)]"
+                    : modalAccentIconBadgeClassName,
                 )}
               >
-                <UserRoundCog className="h-6 w-6" />
+                <HeaderIcon className="h-6 w-6" />
               </div>
               <div className="min-w-0">
                 <DialogTitle className="text-3xl font-bold text-white">
-                  프로필 설정
+                  {isAccountView ? "계정 연동 현황" : "프로필 설정"}
                 </DialogTitle>
                 <DialogDescription className="mt-1.5 text-sm text-white/50">
-                  {onboardingLoading
-                    ? "관심사를 확인하는 중입니다."
-                    : introText}
+                  {isAccountView
+                    ? "로그인과 계정 복구에 사용할 소셜 계정을 관리합니다."
+                    : onboardingLoading
+                      ? "관심사를 확인하는 중입니다."
+                      : introText}
                 </DialogDescription>
               </div>
-            </div>
-            <div className="rounded-2xl border border-white/10 bg-white/[0.045] px-4 py-3 text-right">
-              <p className="text-xs font-semibold text-white/45">
-                계정 연동 현황
-              </p>
-              <p className="mt-1 text-sm font-bold text-white/85">
-                {loading ? "확인 중" : `${linkedCount}개 연동`}
-              </p>
             </div>
           </div>
         </DialogHeader>
 
-        <div className="min-h-0 space-y-6 overflow-y-auto px-6 pb-8 pt-4 [scrollbar-color:rgba(255,255,255,0.24)_transparent] [scrollbar-width:thin] sm:px-10 sm:pb-10 [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-white/20 [&::-webkit-scrollbar-track]:bg-transparent">
+        <div
+          className={cn(
+            "min-h-0 space-y-6 overflow-y-auto px-6 pb-8 pt-4 [scrollbar-color:rgba(255,255,255,0.24)_transparent] [scrollbar-width:thin] sm:px-10 sm:pb-10 [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-white/20 [&::-webkit-scrollbar-track]:bg-transparent",
+            isAccountView && "bg-slate-800/26",
+          )}
+          style={
+            isAccountView
+              ? {
+                  backgroundImage:
+                    "radial-gradient(circle at 12% 0%, rgba(125,211,252,0.16), transparent 34%), linear-gradient(180deg, rgba(15,23,42,0.16), rgba(15,23,42,0.38))",
+                }
+              : undefined
+          }
+        >
           {error ? (
             <div className="flex items-center gap-3 rounded-2xl border border-rose-500/20 bg-rose-500/10 p-4 text-sm text-rose-200">
               <AlertCircle className="h-5 w-5 shrink-0" />
@@ -219,202 +256,208 @@ export function MyPageModal({ open, onOpenChange }: MyPageModalProps) {
             </div>
           ) : null}
 
-          <section className="space-y-3">
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              <div>
-                <h3 className="text-xl font-bold text-white">연동 현황</h3>
-                <p className="mt-1 text-sm text-white/45">
-                  로그인과 계정 복구에 사용할 소셜 계정입니다.
-                </p>
+          {isAccountView ? (
+            <section
+              className={cn(accountModalPanelClassName, "space-y-4 p-5")}
+            >
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h3 className="text-xl font-bold text-white">연동 현황</h3>
+                  <p className="mt-1 text-sm text-white/45">
+                    로그인과 계정 복구에 사용할 소셜 계정입니다.
+                  </p>
+                </div>
+                <ShieldCheck className="h-5 w-5 text-primary/70" />
               </div>
-              <ShieldCheck className="h-5 w-5 text-primary/70" />
-            </div>
 
-            <div className="grid gap-3 md:grid-cols-3">
-              {SOCIAL_PROVIDER_ORDER.map((provider) => {
-                const status = resolveProviderStatus(
-                  profile?.socialAccounts,
-                  provider,
-                );
-                const linked = Boolean(status?.linked);
-                const nickname = resolveNickname(status?.providerNickname);
-                const meta = SOCIAL_PROVIDER_META[provider];
-                const BrandIcon = meta.icon;
-                const isBusy = busyProvider === provider;
-                const cannotUnlinkLast = linked && linkedCount <= 1;
+              <div className="grid gap-3 md:grid-cols-3">
+                {SOCIAL_PROVIDER_ORDER.map((provider) => {
+                  const status = resolveProviderStatus(
+                    profile?.socialAccounts,
+                    provider,
+                  );
+                  const linked = Boolean(status?.linked);
+                  const nickname = resolveNickname(status?.providerNickname);
+                  const meta = SOCIAL_PROVIDER_META[provider];
+                  const BrandIcon = meta.icon;
+                  const isBusy = busyProvider === provider;
+                  const cannotUnlinkLast = linked && linkedCount <= 1;
 
-                return (
-                  <div
-                    key={provider}
-                    className={cn(
-                      "group relative flex min-h-[13rem] flex-col overflow-hidden rounded-3xl border p-5 transition-all duration-300",
-                      linked
-                        ? cn(
-                            meta.activeClasses,
-                            "hover:-translate-y-1 hover:shadow-2xl",
-                          )
-                        : "border-white/10 bg-muted/25 hover:-translate-y-1 hover:bg-muted/45",
-                    )}
-                  >
-                    <BrandIcon className="absolute -right-6 -top-6 h-32 w-32 opacity-[0.025] transition-all duration-500 group-hover:scale-105 group-hover:opacity-[0.045]" />
-
-                    <div className="relative z-10 flex items-start justify-between">
-                      <div
-                        className={cn(
-                          "flex h-12 w-12 items-center justify-center rounded-2xl transition-all duration-500",
-                          linked
-                            ? meta.iconContainerActive
-                            : "border border-primary/14 bg-primary/[0.07] text-primary/45",
-                        )}
-                      >
-                        <BrandIcon className="h-5 w-5" />
-                      </div>
-
-                      <div
-                        className={cn(
-                          "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium backdrop-blur-md transition-colors",
-                          linked
-                            ? "border-white/10 bg-white/5 text-white/90"
-                            : "border-white/5 bg-white/5 text-white/40",
-                        )}
-                      >
-                        {loading ? (
-                          <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
-                        ) : linked ? (
-                          <CheckCircle2
-                            className={cn("h-3.5 w-3.5", meta.textClass)}
-                          />
-                        ) : (
-                          <CircleOff className="h-3.5 w-3.5" />
-                        )}
-                        {linked ? "연동됨" : "미연동"}
-                      </div>
-                    </div>
-
-                    <div className="relative z-10 mt-auto flex flex-col pt-4">
-                      <h4 className="text-lg font-semibold text-white/90">
-                        {SOCIAL_PROVIDER_LABELS[provider]}
-                      </h4>
-                      <p
-                        className={cn(
-                          "mt-1 truncate text-xl font-bold",
-                          linked ? "text-white" : "text-white/20",
-                        )}
-                      >
-                        {loading
-                          ? "-"
-                          : linked
-                            ? nickname || "닉네임 없음"
-                            : "연동 필요"}
-                      </p>
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={
-                        loading || isBusy || (linked && cannotUnlinkLast)
-                      }
-                      onClick={() =>
-                        linked
-                          ? void handleUnlink(provider)
-                          : handleLink(provider)
-                      }
+                  return (
+                    <div
+                      key={provider}
                       className={cn(
-                        "group/btn relative z-10 mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border text-sm font-semibold transition-all duration-300 disabled:cursor-not-allowed disabled:opacity-40",
+                        "group relative flex min-h-[13rem] flex-col overflow-hidden p-5",
                         linked
-                          ? "border-white/10 bg-white/5 text-white/70 hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-400"
-                          : cn(meta.buttonActive, "hover:shadow-lg"),
+                          ? cn(
+                              accountModalInteractivePanelClassName,
+                              "border-cyan-100/28 bg-cyan-100/[0.085]",
+                            )
+                          : accountModalInteractivePanelClassName,
                       )}
                     >
-                      {isBusy ? (
-                        <LoaderCircle className="h-4 w-4 animate-spin" />
-                      ) : linked ? (
-                        <Unlink className="h-4 w-4 transition-transform group-hover/btn:scale-110 group-hover/btn:text-rose-400" />
-                      ) : (
-                        <Plus className="h-4 w-4 transition-transform group-hover/btn:scale-110 group-hover/btn:rotate-90" />
-                      )}
-                      {linked
-                        ? cannotUnlinkLast
-                          ? "최소 1개의 계정 필요"
-                          : "연동 해제"
-                        : "계정 연동하기"}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
+                      <BrandIcon className="absolute -right-6 -top-6 h-32 w-32 opacity-[0.025] transition-all duration-500 group-hover:scale-105 group-hover:opacity-[0.045]" />
 
-          <section className="space-y-3">
-            <div>
-              <h3 className="text-xl font-bold text-white">
-                프로필들/페르소나 관리
-              </h3>
-              <p className="mt-1 text-sm text-white/45">
-                개인 페르소나는 닉네임을, 기업 페르소나는 기업명을 기준으로
-                관리합니다.
-              </p>
-            </div>
-            <PersonaProfilePanel
-              open={open}
-              defaultPersonName={displayNickname}
-            />
-          </section>
+                      <div className="relative z-10 flex items-start justify-between">
+                        <div
+                          className={cn(
+                            "flex h-12 w-12 items-center justify-center rounded-2xl transition-all duration-500",
+                            linked
+                              ? meta.iconContainerActive
+                              : "border border-primary/14 bg-primary/[0.07] text-primary/45",
+                          )}
+                        >
+                          <BrandIcon className="h-5 w-5" />
+                        </div>
 
-          <section className="space-y-3">
-            <div>
-              <h3 className="text-xl font-bold text-white">온보딩 관리</h3>
-              <p className="mt-1 text-sm text-white/45">
-                처음 설정한 기준과 고급 개인화 기준을 조정합니다.
-              </p>
-            </div>
-            <div className="grid gap-3 md:grid-cols-2">
-              <button
-                type="button"
-                onClick={handleOpenInitialOnboarding}
-                className="flex items-center gap-4 rounded-3xl border border-white/10 bg-white/[0.045] px-5 py-4 text-left transition hover:border-primary/28 hover:bg-primary/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45"
-              >
-                <span
-                  className={cn(
-                    "flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-primary/85",
-                    modalAccentIconBadgeClassName,
-                  )}
-                >
-                  <Compass className="h-5 w-5" />
-                </span>
-                <span>
-                  <span className="block text-base font-bold text-white">
-                    초기 온보딩 관리
-                  </span>
-                  <span className="mt-1 block text-sm text-white/45">
-                    기본 관점과 관심사를 다시 설정합니다.
-                  </span>
-                </span>
-              </button>
-              <div className="flex items-center gap-4 rounded-3xl border border-white/10 bg-white/[0.045] px-5 py-4">
-                <span
-                  className={cn(
-                    "flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-primary/85",
-                    modalAccentIconBadgeClassName,
-                  )}
-                >
-                  <Sparkles className="h-5 w-5" />
-                </span>
-                <span>
-                  <span className="block text-base font-bold text-white">
-                    고급 온보딩 관리
-                  </span>
-                  <span className="mt-1 block text-sm text-white/45">
-                    아래 세부 항목에서 바로 조정합니다.
-                  </span>
-                </span>
+                        <div
+                          className={cn(
+                            "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium backdrop-blur-md transition-colors",
+                            linked
+                              ? "border-white/10 bg-white/5 text-white/90"
+                              : "border-white/5 bg-white/5 text-white/40",
+                          )}
+                        >
+                          {loading ? (
+                            <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+                          ) : linked ? (
+                            <CheckCircle2
+                              className={cn("h-3.5 w-3.5", meta.textClass)}
+                            />
+                          ) : (
+                            <CircleOff className="h-3.5 w-3.5" />
+                          )}
+                          {linked ? "연동됨" : "미연동"}
+                        </div>
+                      </div>
+
+                      <div className="relative z-10 mt-auto flex flex-col pt-4">
+                        <h4 className="text-lg font-semibold text-white/90">
+                          {SOCIAL_PROVIDER_LABELS[provider]}
+                        </h4>
+                        <p
+                          className={cn(
+                            "mt-1 truncate text-xl font-bold",
+                            linked ? "text-white" : "text-white/20",
+                          )}
+                        >
+                          {loading
+                            ? "-"
+                            : linked
+                              ? nickname || "닉네임 없음"
+                              : "연동 필요"}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={
+                          loading || isBusy || (linked && cannotUnlinkLast)
+                        }
+                        onClick={() =>
+                          linked
+                            ? void handleUnlink(provider)
+                            : handleLink(provider)
+                        }
+                        className={cn(
+                          "group/btn relative z-10 mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border text-sm font-semibold transition-all duration-300 disabled:cursor-not-allowed disabled:opacity-40",
+                          linked
+                            ? "border-white/10 bg-white/5 text-white/70 hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-400"
+                            : cn(meta.buttonActive, "hover:shadow-lg"),
+                        )}
+                      >
+                        {isBusy ? (
+                          <LoaderCircle className="h-4 w-4 animate-spin" />
+                        ) : linked ? (
+                          <Unlink className="h-4 w-4 transition-transform group-hover/btn:scale-110 group-hover/btn:text-rose-400" />
+                        ) : (
+                          <Plus className="h-4 w-4 transition-transform group-hover/btn:scale-110 group-hover/btn:rotate-90" />
+                        )}
+                        {linked
+                          ? cannotUnlinkLast
+                            ? "최소 1개의 계정 필요"
+                            : "연동 해제"
+                          : "계정 연동하기"}
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
-            </div>
-            <OnboardingPreferencesSection
-              open={open}
-              hideError={Boolean(error)}
-            />
-          </section>
+            </section>
+          ) : (
+            <>
+              <section className="space-y-3">
+                <div>
+                  <h3 className="text-xl font-bold text-white">
+                    프로필들/페르소나 관리
+                  </h3>
+                  <p className="mt-1 text-sm text-white/45">
+                    개인 페르소나는 닉네임을, 기업 페르소나는 기업명을 기준으로
+                    관리합니다.
+                  </p>
+                </div>
+                <PersonaProfilePanel
+                  open={open}
+                  defaultPersonName={displayNickname}
+                />
+              </section>
+
+              <section className="space-y-3">
+                <div>
+                  <h3 className="text-xl font-bold text-white">온보딩 관리</h3>
+                  <p className="mt-1 text-sm text-white/45">
+                    처음 설정한 기준과 고급 개인화 기준을 조정합니다.
+                  </p>
+                </div>
+                <div className="grid gap-3 md:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={handleOpenInitialOnboarding}
+                    className="flex items-center gap-4 rounded-3xl border border-white/10 bg-white/[0.045] px-5 py-4 text-left transition hover:border-primary/28 hover:bg-primary/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45"
+                  >
+                    <span
+                      className={cn(
+                        "flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-primary/85",
+                        modalAccentIconBadgeClassName,
+                      )}
+                    >
+                      <Compass className="h-5 w-5" />
+                    </span>
+                    <span>
+                      <span className="block text-base font-bold text-white">
+                        초기 온보딩 관리
+                      </span>
+                      <span className="mt-1 block text-sm text-white/45">
+                        기본 관점과 관심사를 다시 설정합니다.
+                      </span>
+                    </span>
+                  </button>
+                  <div className="flex items-center gap-4 rounded-3xl border border-white/10 bg-white/[0.045] px-5 py-4">
+                    <span
+                      className={cn(
+                        "flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-primary/85",
+                        modalAccentIconBadgeClassName,
+                      )}
+                    >
+                      <Sparkles className="h-5 w-5" />
+                    </span>
+                    <span>
+                      <span className="block text-base font-bold text-white">
+                        고급 온보딩 관리
+                      </span>
+                      <span className="mt-1 block text-sm text-white/45">
+                        아래 세부 항목에서 바로 조정합니다.
+                      </span>
+                    </span>
+                  </div>
+                </div>
+                <OnboardingPreferencesSection
+                  open={open}
+                  hideError={Boolean(error)}
+                />
+              </section>
+            </>
+          )}
         </div>
       </DialogContent>
     </Dialog>

@@ -154,7 +154,7 @@ export function GlobeCountrySidebar({
 
   return (
     <div
-      className="pointer-events-auto absolute bottom-10 right-2 top-[53%] z-30 hidden w-[clamp(189px,14vw,209px)] translate-y-[2vh] overflow-hidden rounded-[1.75rem] bg-black/12 shadow-[0_20px_44px_rgba(2,8,20,0.14)] backdrop-blur-xl lg:flex"
+      className="pointer-events-auto absolute bottom-10 right-2 top-[53%] z-30 hidden w-[clamp(189px,14vw,209px)] translate-y-[2vh] overflow-hidden rounded-[1.75rem] bg-black/12 shadow-[0_20px_44px_rgba(2,8,20,0.14)] lg:flex"
       style={{
         WebkitMaskImage: panelVerticalFadeMask,
         maskImage: panelVerticalFadeMask,
@@ -162,10 +162,10 @@ export function GlobeCountrySidebar({
     >
       <aside className="relative flex h-full w-full flex-col overflow-hidden bg-transparent">
         <div className="relative z-10 rounded-t-[1.75rem] px-3 pt-3 pb-2">
-          <div className="mx-auto mb-4 flex w-[92%] items-center justify-start gap-4 text-cyan-50">
+          <div className="mx-auto mb-4 flex w-full items-center justify-center gap-4 px-3 text-cyan-50">
             <div className="flex min-w-0 items-center gap-1">
               <ActiveSearchIcon className="h-[18px] w-[18px] shrink-0 text-cyan-200" />
-              <h2 className="truncate text-lg font-extrabold leading-none text-cyan-50/88 drop-shadow-[0_0_10px_rgba(207,250,254,0.18)]">
+              <h2 className="truncate text-[17px] font-extrabold leading-none text-cyan-50/88 drop-shadow-[0_0_10px_rgba(207,250,254,0.18)]">
                 {activeSearchLabel}
               </h2>
             </div>
