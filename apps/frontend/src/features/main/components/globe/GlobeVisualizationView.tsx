@@ -132,6 +132,7 @@ type GlobeVisualizationViewProps = {
   landingVariant: "default" | "home";
   landingApproachActive: boolean;
   landingEntryActive: boolean;
+  hideInterface: boolean;
   hoverD: RenderPolygonFeature | null;
   hoverCountryIso2: string | null;
   hoverLayer: "country" | "issue" | "subIssue";
@@ -210,6 +211,7 @@ export function GlobeVisualizationView({
   landingVariant,
   landingApproachActive,
   landingEntryActive,
+  hideInterface,
   hoverD,
   hoverCountryIso2,
   hoverLayer,
@@ -336,6 +338,7 @@ export function GlobeVisualizationView({
   const mapsApiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
   const solarTime = selectedDate;
   const isHomeLanding = isLanding && landingVariant === "home";
+  const showInterface = !isLanding && !hideInterface;
   const mainGlobeTransform = `translate3d(-${totalGlobeShiftPx}px, 0, 0)`;
   const globeStageTransform =
     isLanding && !isHomeLanding ? "translateY(45vh)" : mainGlobeTransform;
@@ -1176,20 +1179,20 @@ export function GlobeVisualizationView({
         }}
       />
       <GlobeHoverInfoCard
-        visible={!isLanding && Boolean(hoverD)}
+        visible={showInterface && Boolean(hoverD)}
         kind={hoverLayer}
         countryIso2={hoverCountryIso2}
         title={hoverTitle}
         subtitle={hoverSubtitle}
       />
       <GlobeDateNavigator
-        visible={!isLanding}
+        visible={showInterface}
         date={selectedDate}
         isSubdued={isIssuePanelOpen || zoomAltitude < 0.8}
         availableRuns={pipelineRuns}
         onDateChange={setSelectedDate}
       />
-      {canUseMapView && (
+      {canUseMapView && showInterface && (
         <div className="pointer-events-auto absolute left-4 top-4 z-40">
           <ToggleGroup
             type="single"
@@ -1333,7 +1336,7 @@ export function GlobeVisualizationView({
       </div>
 
       <GlobeIssuePanelSection
-        isVisible={!isLanding && isIssuePanelOpen}
+        isVisible={showInterface && isIssuePanelOpen}
         selectedCountry={selectedCountry}
         selectedCountryIssue={selectedCountryIssue}
         selectedIssue={selectedIssue}
@@ -1360,7 +1363,7 @@ export function GlobeVisualizationView({
       />
 
       <GlobeCountrySidebar
-        visible={!isLanding}
+        visible={showInterface}
         countryQuery={countryQuery}
         filteredCountries={filteredCountries}
         placeQuery={placeQuery}
@@ -1381,7 +1384,7 @@ export function GlobeVisualizationView({
         onCountryFocus={onCountryFocus}
       />
 
-      <GlobeBottomGuide visible={!isLanding} />
+      <GlobeBottomGuide visible={showInterface} />
     </div>
   );
 }

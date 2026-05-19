@@ -14,7 +14,7 @@ export type ActiveModal =
   | "signup_step2"
   | "signup_step3"
   | "mypage";
-export type OnboardingModalView = "survey" | "profiles";
+export type OnboardingModalView = "survey" | "profile-create";
 export type InfoModalType = "personalized_issues" | "weather";
 export type InfoModalPayload = {
   weatherLocationName?: string | null;

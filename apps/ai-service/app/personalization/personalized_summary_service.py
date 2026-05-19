@@ -17,8 +17,12 @@ PERSONALIZED_SUMMARY_PROMPT_VERSION = "personalized-impact-v2"
 DEFAULT_MAX_CHARS = 320
 LLM_PERSONALIZED_SUMMARY_SOURCE = "llm-personalized-impact-v2"
 FALLBACK_RULE_SOURCE = "fallback-rule-v2"
-PERSONALIZED_SUMMARY_MAX_COMPLETION_TOKENS = 512
+PERSONALIZED_SUMMARY_MAX_COMPLETION_TOKENS = 900
+PERSONALIZED_SUMMARY_RETRY_MAX_COMPLETION_TOKENS = 1200
 PERSONALIZED_SUMMARY_REASONING_EFFORT = "low"
+PERSONALIZED_SUMMARY_RETRY_REASONING_EFFORT = "minimal"
+PERSONALIZED_SUMMARY_MAX_ATTEMPTS = 2
+EMPTY_LLM_CONTENT_ERROR = "LLM response content is empty."
 
 IssueType = Literal["ROOT", "SUB"]
 ExplanationLevel = Literal["EASY", "GENERAL"]
@@ -208,17 +212,10 @@ def generate_personalized_summary(
     if not settings.gms_key.strip():
         raise PersonalizedSummaryServiceError("GMS_KEY is not configured.")
 
-    response_payload = _request_chat_completion(request_payload, trace_id=trace_id)
-    content = _extract_message_content(response_payload)
-
-    try:
-        parsed = json.loads(_cleanup_json_text(content))
-        generated_content = _cleanup_generated_text(parsed.get("content", ""))
-    except (json.JSONDecodeError, AttributeError) as exc:
-        raise PersonalizedSummaryServiceError("Invalid LLM JSON response.") from exc
-
-    if not generated_content:
-        raise PersonalizedSummaryServiceError("LLM response content is empty.")
+    generated_content = _generate_llm_personalized_content(
+        request_payload,
+        trace_id=trace_id,
+    )
 
     warnings = _inspect_generated_content(request_payload, generated_content)
     result = PersonalizedSummaryResponse(
@@ -342,11 +339,15 @@ def _build_company_stub_content(
 def _request_chat_completion(
     request_payload: PersonalizedSummaryRequest,
     trace_id: str | None = None,
+    *,
+    attempt: int = 1,
+    max_completion_tokens: int = PERSONALIZED_SUMMARY_MAX_COMPLETION_TOKENS,
+    reasoning_effort: str = PERSONALIZED_SUMMARY_REASONING_EFFORT,
 ) -> dict[str, object]:
     payload = {
         "model": settings.openai_explanation_model,
-        "reasoning_effort": PERSONALIZED_SUMMARY_REASONING_EFFORT,
-        "max_completion_tokens": PERSONALIZED_SUMMARY_MAX_COMPLETION_TOKENS,
+        "reasoning_effort": reasoning_effort,
+        "max_completion_tokens": max_completion_tokens,
         "response_format": {
             "type": "json_schema",
             "json_schema": _personalized_summary_response_schema(),
@@ -374,6 +375,7 @@ def _request_chat_completion(
         response.raise_for_status()
         response_payload = response.json()
         usage = response_payload.get("usage")
+        finish_reason = _first_choice_finish_reason(response_payload)
         completion_details = {}
         if isinstance(usage, dict):
             raw_completion_details = usage.get("completion_tokens_details")
@@ -381,12 +383,15 @@ def _request_chat_completion(
                 completion_details = raw_completion_details
 
         logger.info(
-            "[personalized-summary][%s] llm_http_done status=%s elapsed_ms=%.1f model=%s reasoning_effort=%s total_tokens=%s reasoning_tokens=%s",
+            "[personalized-summary][%s] llm_http_done status=%s elapsed_ms=%.1f model=%s reasoning_effort=%s max_completion_tokens=%s attempt=%s finish_reason=%s total_tokens=%s reasoning_tokens=%s",
             trace_id or "-",
             response.status_code,
             (time.perf_counter() - started_at) * 1000,
             settings.openai_explanation_model,
-            PERSONALIZED_SUMMARY_REASONING_EFFORT,
+            reasoning_effort,
+            max_completion_tokens,
+            attempt,
+            finish_reason,
             usage.get("total_tokens") if isinstance(usage, dict) else "-",
             completion_details.get("reasoning_tokens", "-"),
         )
@@ -406,6 +411,69 @@ def _request_chat_completion(
         raise PersonalizedSummaryServiceError(
             "LLM returned malformed JSON payload."
         ) from exc
+
+
+def _generate_llm_personalized_content(
+    request_payload: PersonalizedSummaryRequest,
+    trace_id: str | None = None,
+) -> str:
+    last_empty_error: PersonalizedSummaryServiceError | None = None
+
+    for attempt in range(1, PERSONALIZED_SUMMARY_MAX_ATTEMPTS + 1):
+        is_retry = attempt > 1
+        response_payload = _request_chat_completion(
+            request_payload,
+            trace_id=trace_id,
+            attempt=attempt,
+            max_completion_tokens=(
+                PERSONALIZED_SUMMARY_RETRY_MAX_COMPLETION_TOKENS
+                if is_retry
+                else PERSONALIZED_SUMMARY_MAX_COMPLETION_TOKENS
+            ),
+            reasoning_effort=(
+                PERSONALIZED_SUMMARY_RETRY_REASONING_EFFORT
+                if is_retry
+                else PERSONALIZED_SUMMARY_REASONING_EFFORT
+            ),
+        )
+
+        try:
+            content = _extract_message_content(response_payload)
+            parsed = json.loads(_cleanup_json_text(content))
+            generated_content = _cleanup_generated_text(parsed.get("content", ""))
+        except PersonalizedSummaryServiceError as exc:
+            if str(exc) != EMPTY_LLM_CONTENT_ERROR:
+                raise
+            generated_content = ""
+            last_empty_error = exc
+        except (json.JSONDecodeError, AttributeError) as exc:
+            raise PersonalizedSummaryServiceError("Invalid LLM JSON response.") from exc
+
+        if generated_content:
+            return generated_content
+
+        last_empty_error = PersonalizedSummaryServiceError(EMPTY_LLM_CONTENT_ERROR)
+        if attempt < PERSONALIZED_SUMMARY_MAX_ATTEMPTS:
+            logger.warning(
+                "[personalized-summary][%s] llm_empty_content_retry issue_id=%s attempt=%s next_attempt=%s",
+                trace_id or "-",
+                request_payload.issue.issue_id,
+                attempt,
+                attempt + 1,
+            )
+
+    raise last_empty_error or PersonalizedSummaryServiceError(EMPTY_LLM_CONTENT_ERROR)
+
+
+def _first_choice_finish_reason(response_payload: dict[str, object]) -> str:
+    choices = response_payload.get("choices")
+    if not isinstance(choices, list) or not choices:
+        return "-"
+    first_choice = choices[0]
+    if not isinstance(first_choice, dict):
+        return "-"
+    finish_reason = first_choice.get("finish_reason")
+    return str(finish_reason).strip() if finish_reason is not None else "-"
 
 
 def _build_messages(

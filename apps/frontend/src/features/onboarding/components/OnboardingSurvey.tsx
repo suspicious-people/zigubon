@@ -82,9 +82,9 @@ function OptionChip({
     sm: "min-h-8 px-2.5 py-1 text-[10.5px]",
     md: "min-h-8 px-3.5 py-1.5 text-xs",
     lg: "min-h-9 px-4 py-2 text-[12.5px]",
-    status: "min-h-11 gap-2 px-4 py-2 text-sm",
-    role: "min-h-9 gap-1.5 px-3 py-1.5 text-[11px]",
-    asset: "min-h-9 w-full px-2.5 py-1.5 text-[10.5px]",
+    status: "min-h-12 gap-2 px-3 py-2 text-[18px]",
+    role: "min-h-12 gap-2 px-3 py-2 text-[18px]",
+    asset: "min-h-11 w-full px-3 py-2 text-[18px]",
   }[size];
 
   return (
@@ -100,7 +100,15 @@ function OptionChip({
       )}
     >
       {option.emoji ? (
-        <span className="text-base leading-none" aria-hidden="true">
+        <span
+          className={cn(
+            "leading-none",
+            size === "status" || size === "role"
+              ? "text-[20px]"
+              : "text-base",
+          )}
+          aria-hidden="true"
+        >
           {option.emoji}
         </span>
       ) : null}
@@ -124,18 +132,18 @@ function InterestOptionButton({
       onClick={onClick}
       title={option.description}
       className={cn(
-        "group relative inline-flex min-h-11 items-center gap-2 rounded-full border px-3.5 py-2 text-left font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition",
+        "group relative inline-flex min-h-12 items-center gap-2 rounded-full border px-4 py-2 text-left text-[18px] font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition",
         selected
           ? "border-cyan-100/90 bg-cyan-100/[0.18] text-white shadow-[0_0_22px_rgba(125,211,252,0.26),inset_0_1px_0_rgba(255,255,255,0.16)]"
           : "border-cyan-100/28 bg-white/[0.065] text-cyan-50/72 hover:border-cyan-100/58 hover:bg-cyan-100/[0.11] hover:text-white",
       )}
     >
-      <span className="text-base leading-none" aria-hidden="true">
+      <span className="text-[20px] leading-none" aria-hidden="true">
         {option.emoji}
       </span>
-      <span className="break-keep text-xs leading-snug">{option.label}</span>
+      <span className="break-keep leading-snug">{option.label}</span>
       {option.description ? (
-        <span className="pointer-events-none absolute left-1/2 top-[calc(100%+0.45rem)] z-30 hidden w-max max-w-[220px] -translate-x-1/2 rounded-xl border border-cyan-100/42 bg-slate-900/96 px-3 py-2 text-center text-[10.5px] font-semibold leading-snug text-cyan-50 shadow-[0_16px_40px_rgba(2,8,23,0.55),0_0_18px_rgba(125,211,252,0.18)] group-hover:block group-focus-visible:block">
+        <span className="pointer-events-none absolute left-1/2 top-[calc(100%+0.45rem)] z-30 hidden w-max max-w-[260px] -translate-x-1/2 rounded-xl border border-cyan-100/42 bg-slate-900/96 px-4 py-2.5 text-center text-sm font-semibold leading-snug text-cyan-50 shadow-[0_16px_40px_rgba(2,8,23,0.55),0_0_18px_rgba(125,211,252,0.18)] group-hover:block group-focus-visible:block">
           {option.description}
         </span>
       ) : null}
@@ -155,39 +163,63 @@ function SurveyPanel({
   return (
     <section
       className={cn(
-        "relative grid h-full min-h-0 grid-rows-[auto_1fr] overflow-hidden border border-cyan-50/74 bg-cyan-50/[0.13] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18),inset_0_0_54px_rgba(224,242,254,0.045),0_0_34px_rgba(186,230,253,0.26),0_0_92px_rgba(56,189,248,0.16)] backdrop-blur-xl transition",
+        "relative grid h-full min-h-0 grid-rows-[auto_1fr] overflow-hidden border border-cyan-50/62 bg-cyan-50/[0.12] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_0_34px_rgba(186,230,253,0.2)] backdrop-blur-xl transition",
         "rounded-[18px]",
       )}
     >
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -inset-px rounded-[18px] opacity-90 shadow-[0_0_24px_rgba(224,242,254,0.28),inset_0_0_28px_rgba(186,230,253,0.12)]"
+        className="pointer-events-none absolute -inset-px rounded-[18px] opacity-85 shadow-[inset_0_0_32px_rgba(186,230,253,0.1),0_0_28px_rgba(186,230,253,0.18)]"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 opacity-95"
+        className="pointer-events-none absolute inset-0 opacity-90"
         style={{
           backgroundImage:
-            "linear-gradient(180deg, rgba(224,242,254,0.18), rgba(186,230,253,0.055) 30%, rgba(8,47,73,0.12) 100%), radial-gradient(circle at 12% 8%, rgba(255,255,255,0.16), transparent 28%), repeating-linear-gradient(180deg, rgba(255,255,255,0.045) 0 1px, transparent 1px 7px)",
+            "linear-gradient(180deg, rgba(224,242,254,0.12), rgba(186,230,253,0.035) 44%, rgba(8,47,73,0.1) 100%), radial-gradient(circle at 16% 10%, rgba(255,255,255,0.16), transparent 32%), radial-gradient(circle at 72% 34%, rgba(125,211,252,0.1), transparent 38%)",
         }}
       />
-      <header className="relative z-10 border-b border-cyan-50/22 bg-white/[0.035] px-3.5 py-2.5">
+      <header className="relative z-10 border-b border-cyan-50/18 bg-white/[0.035] px-3.5 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
-          <Icon className="size-4 shrink-0 text-cyan-50 drop-shadow-[0_0_8px_rgba(186,230,253,0.45)]" />
-          <h2 className="truncate text-[15px] font-bold text-cyan-50 drop-shadow-[0_0_10px_rgba(186,230,253,0.24)]">
+          <Icon className="size-5 shrink-0 text-cyan-50 drop-shadow-[0_0_8px_rgba(186,230,253,0.45)]" />
+          <h2 className="truncate text-[20px] font-bold text-cyan-50 drop-shadow-[0_0_10px_rgba(186,230,253,0.24)]">
             {step.label}
           </h2>
         </div>
       </header>
       <div
         className={cn(
-          "relative z-10 min-h-0 px-3.5 py-3 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-          "overflow-y-auto",
+          "relative z-10 min-h-0 overflow-hidden px-3.5 py-3 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
         )}
       >
         {children}
       </div>
     </section>
+  );
+}
+
+function SurveyStepContent({
+  title,
+  description,
+  children,
+  trailing,
+}: {
+  title: string;
+  description: string;
+  children: ReactNode;
+  trailing?: ReactNode;
+}) {
+  return (
+    <div className="space-y-3">
+      <div>
+        <p className="text-[18px] font-bold text-white">{title}</p>
+        <p className="mt-0.5 text-[16px] font-medium text-cyan-50/68">
+          {description}
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-2 pt-1">{children}</div>
+      {trailing}
+    </div>
   );
 }
 
@@ -281,7 +313,7 @@ export function ExplanationLevelToggle({
   const isEasy = value === "EASY";
 
   return (
-    <div className="relative grid w-full max-w-[270px] grid-cols-2 overflow-hidden rounded-full border border-cyan-50/24 bg-slate-950/18 p-0.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),inset_0_0_18px_rgba(186,230,253,0.035)]">
+    <div className="relative grid min-h-12 w-full grid-cols-2 overflow-hidden rounded-full border border-cyan-50/24 bg-slate-950/18 p-0.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),inset_0_0_18px_rgba(186,230,253,0.035)]">
       <span
         aria-hidden="true"
         className={cn(
@@ -302,13 +334,13 @@ export function ExplanationLevelToggle({
             aria-pressed={selected}
             onClick={() => onChange(option.code)}
             className={cn(
-              "relative z-10 inline-flex min-h-7 items-center justify-center gap-1.5 rounded-full px-2.5 text-[10.5px] font-bold transition",
+              "relative z-10 inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-4 text-[16px] font-bold transition",
               selected
                 ? "text-white drop-shadow-[0_0_8px_rgba(186,230,253,0.34)]"
                 : "text-cyan-50/48 hover:text-cyan-50/78",
             )}
           >
-            <Icon className="size-3 shrink-0" />
+            <Icon className="size-4 shrink-0" />
             <span>{label}</span>
           </button>
         );
@@ -395,7 +427,7 @@ export function OnboardingSurvey({
     <div
       className={cn(
         "relative flex w-full flex-col items-start",
-        isHud ? "max-w-[94vw] gap-3" : "max-w-[96vw] gap-4",
+        isHud ? "max-w-[96vw] gap-3" : "max-w-[96vw] gap-4",
       )}
     >
       {onExit ? (
@@ -489,7 +521,7 @@ export function OnboardingSurvey({
           className={cn(
             "relative z-10 grid content-center grid-rows-[auto_auto_auto]",
             isHud
-              ? "h-[66vh] min-h-[520px] max-h-[650px]"
+              ? "h-auto min-h-0"
               : "h-[78vh] min-h-[580px] max-h-[780px]",
           )}
         >
@@ -501,10 +533,15 @@ export function OnboardingSurvey({
 
           <main
             className={cn(
-              "mx-auto flex w-full max-w-[min(68vw,650px)] items-stretch justify-center gap-3",
+              "mx-auto flex w-full items-stretch justify-center gap-3",
+              isHud ? "max-w-[min(94vw,1040px)]" : "max-w-[min(68vw,650px)]",
               step === 3
-                ? "h-[min(36vh,320px)] min-h-[300px]"
-                : "h-[min(48vh,420px)] min-h-[390px]",
+                ? isHud
+                  ? "h-auto min-h-0"
+                  : "h-[min(36vh,320px)] min-h-[300px]"
+                : isHud
+                  ? "h-[min(64vh,540px)] min-h-[500px]"
+                  : "h-[min(48vh,420px)] min-h-[390px]",
             )}
           >
             <StepArrowButton
@@ -515,7 +552,12 @@ export function OnboardingSurvey({
               onActiveChange={setActiveArrowDirection}
             />
 
-            <div className="relative min-h-0 w-[min(54vw,520px)] shrink-0">
+            <div
+              className={cn(
+                "relative min-h-0 shrink-0",
+                isHud ? "w-[min(88vw,940px)]" : "w-[min(54vw,520px)]",
+              )}
+            >
               <div
                 aria-hidden="true"
                 className={cn(
@@ -556,101 +598,79 @@ export function OnboardingSurvey({
                       : "6px 0 14px rgba(186,230,253,0.24)",
                 }}
               />
-              <div className="relative z-10 h-full">
+              <div className={cn("relative z-10", step !== 3 && "h-full")}>
                 <SurveyPanel step={currentSurveyStep}>
                   {step === 1 ? (
-                    <div className="space-y-3">
-                      <div>
-                        <p className="text-[13px] font-bold text-white">
-                          지금 어떤 상황에 가까우세요?
-                        </p>
-                        <p className="mt-0.5 text-[11px] font-medium text-cyan-50/68">
-                          정확하지 않아도 괜찮아요. 나중에 언제든 바꿀 수
-                          있어요.
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap gap-3 pt-1">
-                        {CAREER_STATUS_OPTIONS.map((option) => (
-                          <OptionChip
-                            key={option.code}
-                            option={option}
-                            selected={profile.careerStatus === option.code}
-                            onClick={() => setCareerStatus(option.code)}
-                            size="status"
-                          />
-                        ))}
-                      </div>
-                    </div>
+                    <SurveyStepContent
+                      title="지금 어떤 상황에 가까우세요?"
+                      description="정확하지 않아도 괜찮아요. 나중에 언제든 바꿀 수 있어요."
+                    >
+                      {CAREER_STATUS_OPTIONS.map((option) => (
+                        <OptionChip
+                          key={option.code}
+                          option={option}
+                          selected={profile.careerStatus === option.code}
+                          onClick={() => setCareerStatus(option.code)}
+                          size="status"
+                        />
+                      ))}
+                    </SurveyStepContent>
                   ) : null}
 
                   {step === 2 ? (
-                    <div className="space-y-3">
-                      <div>
-                        <p className="text-[13px] font-bold text-white">
-                          나와 가까운 분야를 골라주세요.
-                        </p>
-                        <p className="mt-0.5 text-[11px] font-medium text-cyan-50/68">
-                          가장 가까운 분야를 1~2개만 골라도 충분해요.
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        {ROLE_OPTIONS.map((option) => (
-                          <OptionChip
-                            key={option.code}
-                            option={option}
-                            selected={profile.roleCategoryCodes.includes(
-                              option.code,
-                            )}
-                            onClick={() => toggleRoleCategory(option.code)}
-                            size="role"
-                          />
-                        ))}
-                      </div>
-                    </div>
+                    <SurveyStepContent
+                      title="나와 가까운 분야를 골라주세요."
+                      description="가장 가까운 분야를 1~2개만 골라도 충분해요."
+                    >
+                      {ROLE_OPTIONS.map((option) => (
+                        <OptionChip
+                          key={option.code}
+                          option={option}
+                          selected={profile.roleCategoryCodes.includes(
+                            option.code,
+                          )}
+                          onClick={() => toggleRoleCategory(option.code)}
+                          size="role"
+                        />
+                      ))}
+                    </SurveyStepContent>
                   ) : null}
 
                   {step === 3 ? (
-                    <div>
-                      <section className="space-y-2.5">
-                        <div>
-                          <p className="text-[13px] font-bold text-white">
-                            관심 이슈
-                          </p>
-                          <p className="mt-0.5 text-[11px] font-medium text-cyan-50/68">
-                            보고 싶은 이슈 주제를 1~3개 골라주세요.
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {INITIAL_INTEREST_OPTIONS.map((option) => (
-                            <InterestOptionButton
-                              key={option.code}
-                              option={option}
-                              selected={profile.interestTopicCodes.includes(
-                                option.code,
-                              )}
-                              onClick={() => toggleInterestTopic(option.code)}
+                    <SurveyStepContent
+                      title="관심 이슈"
+                      description="보고 싶은 이슈 주제를 1~3개 골라주세요."
+                      trailing={
+                        <>
+                          <div className="h-px bg-cyan-50/20" />
+                          <section className="grid grid-cols-[minmax(180px,0.46fr)_minmax(360px,1fr)] items-center gap-4">
+                            <div className="min-w-0">
+                              <p className="text-[18px] font-bold text-white">
+                                설명 방식
+                              </p>
+                              <p className="mt-0.5 text-[16px] font-medium text-cyan-50/62">
+                                이슈를 어떤 톤으로 볼까요?
+                              </p>
+                            </div>
+                            <ExplanationLevelToggle
+                              value={profile.explanationLevel}
+                              onChange={setExplanationLevel}
                             />
-                          ))}
-                        </div>
-                      </section>
-
-                      <div className="my-3 h-px bg-cyan-50/20" />
-
-                      <section className="flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-white">
-                            설명 방식
-                          </p>
-                          <p className="mt-0.5 text-[10.5px] font-medium text-cyan-50/62">
-                            이슈를 어떤 톤으로 볼까요?
-                          </p>
-                        </div>
-                        <ExplanationLevelToggle
-                          value={profile.explanationLevel}
-                          onChange={setExplanationLevel}
+                          </section>
+                        </>
+                      }
+                    >
+                      {INITIAL_INTEREST_OPTIONS.map((option) => (
+                        <InterestOptionButton
+                          key={option.code}
+                          option={option}
+                          selected={profile.interestTopicCodes.includes(
+                            option.code,
+                          )}
+                          onClick={() => toggleInterestTopic(option.code)}
                         />
-                      </section>
-                    </div>
+                      ))}
+                    </SurveyStepContent>
                   ) : null}
                 </SurveyPanel>
               </div>
@@ -667,10 +687,11 @@ export function OnboardingSurvey({
 
           <section
             className={cn(
-              "relative z-20 mx-auto mt-1.5 w-[min(54vw,520px)] overflow-hidden rounded-2xl border border-cyan-50/48 bg-cyan-50/[0.095] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_0_28px_rgba(186,230,253,0.2),0_0_62px_rgba(56,189,248,0.12)] backdrop-blur-md transition-all duration-300 ease-out",
+              "relative z-20 mx-auto mt-1.5 overflow-hidden rounded-[18px] border border-cyan-50/62 bg-cyan-50/[0.12] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_0_34px_rgba(186,230,253,0.2)] backdrop-blur-xl transition-all duration-300 ease-out",
+              isHud ? "w-[min(88vw,940px)]" : "w-[min(54vw,520px)]",
               step === 3
                 ? "pointer-events-auto translate-y-0 opacity-100"
-                : "pointer-events-none translate-y-3 opacity-0",
+                : "hidden pointer-events-none translate-y-3 opacity-0",
             )}
             aria-hidden={step !== 3}
           >
@@ -678,15 +699,15 @@ export function OnboardingSurvey({
               type="button"
               onClick={() => setAssetOpen((open) => !open)}
               disabled={step !== 3}
-              className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-cyan-50/[0.07] disabled:pointer-events-none"
+              className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition hover:bg-cyan-50/[0.07] disabled:pointer-events-none"
             >
               <span className="flex min-w-0 items-center gap-2">
                 <WalletCards className="size-4 shrink-0 text-cyan-50" />
                 <span className="min-w-0">
-                  <span className="block text-xs font-bold text-cyan-50">
+                  <span className="block text-[18px] font-bold text-cyan-50">
                     투자/자산 관점도 설정할까요?
                   </span>
-                  <span className="mt-0.5 block text-[11px] font-medium text-cyan-50/58">
+                  <span className="mt-0.5 block text-[16px] font-medium text-cyan-50/58">
                     선택하지 않아도 바로 시작할 수 있어요.
                   </span>
                 </span>
@@ -718,7 +739,7 @@ export function OnboardingSurvey({
               )}
             >
               <div className="min-h-0 overflow-hidden">
-                <div className="border-t border-cyan-50/16 px-4 py-3">
+                <div className="border-t border-cyan-50/16 px-4 py-2.5">
                   <div className="grid grid-cols-3 gap-2">
                     {INITIAL_ASSET_OPTIONS.map((option) => (
                       <OptionChip
@@ -737,10 +758,11 @@ export function OnboardingSurvey({
 
           <footer
             className={cn(
-              "mx-auto flex w-[min(54vw,520px)] justify-end transition-all duration-300 ease-out",
+              "mx-auto flex justify-end transition-all duration-300 ease-out",
+              isHud ? "w-[min(88vw,940px)]" : "w-[min(54vw,520px)]",
               step === 3
                 ? "pointer-events-auto translate-y-0 opacity-100"
-                : "pointer-events-none translate-y-3 opacity-0",
+                : "hidden pointer-events-none translate-y-3 opacity-0",
               isHud ? "mt-2" : "mt-5",
             )}
             aria-hidden={step !== 3}

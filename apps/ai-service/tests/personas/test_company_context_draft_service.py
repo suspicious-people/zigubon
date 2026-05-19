@@ -9,6 +9,7 @@ from app.personas.company_context_draft_service import (
     SOURCE_TYPE_OFFICIAL,
     _build_search_queries,
     _classify_source,
+    _extract_heuristic_context,
     _rank_and_dedupe_results,
     generate_company_context_draft,
 )
@@ -242,3 +243,29 @@ def test_generate_company_context_draft_uses_heuristic_when_llm_unavailable(monk
     assert response.sources[0].sourceType == SOURCE_TYPE_OFFICIAL
     assert "플랫폼" in response.extractedContext.industries
     assert any("LLM" in warning for warning in response.warnings)
+
+
+def test_extract_heuristic_context_detects_game_company_keywords():
+    context = _extract_heuristic_context(
+        [
+            CompanySearchResult(
+                title="크래프톤 게임 개발사 신작 출시",
+                url="https://example.com/krafton",
+                description=(
+                    "모바일게임과 라이브 서비스를 운영하며 게이머와 스트리머 커뮤니티를 "
+                    "대상으로 확률형 아이템 규제와 게임 서버 장애에 대응합니다."
+                ),
+                sourceType=SOURCE_TYPE_NEWS,
+                score=30,
+            )
+        ]
+    )
+
+    assert "게임" in context.industries
+    assert "게임 개발/퍼블리싱" in context.businessModel
+    assert "라이브 서비스 운영" in context.businessModel
+    assert "게이머/플레이어" in context.customers
+    assert "크리에이터/스트리머" in context.customers
+    assert "확률형 아이템/게임 규제" in context.sensitiveIssues
+    assert "라이브 서비스 장애 리스크" in context.businessRisks
+    assert "신작 출시" in context.opportunities

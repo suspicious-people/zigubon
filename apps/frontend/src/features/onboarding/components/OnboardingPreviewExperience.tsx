@@ -3,11 +3,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
-  ArrowLeft,
   Building2,
   ExternalLink,
   LoaderCircle,
-  Plus,
   RefreshCcw,
   Search,
   UserRound,
@@ -20,7 +18,11 @@ import {
   type SignupProfile,
   type UserRole,
 } from "@/store/auth-store";
-import { isSignupModalActive, useUiStore } from "@/store/ui-store";
+import {
+  isSignupModalActive,
+  useUiStore,
+  type OnboardingModalView,
+} from "@/store/ui-store";
 import { toast } from "@/hooks/use-toast";
 import { API_BASE_URL } from "@/lib/constants";
 import { cn } from "@/lib/utils";
@@ -38,7 +40,6 @@ import {
   OnboardingSurvey,
   type OnboardingStep,
 } from "@/features/onboarding/components/OnboardingSurvey";
-import { PersonaProfilePanel } from "@/features/profile/components/PersonaProfileModal";
 import {
   SOCIAL_LINK_CONFIRM_STORAGE_KEY,
   SOCIAL_LINK_INTENT_STORAGE_KEY,
@@ -252,7 +253,7 @@ const toSignupProfile = (onboarding: OnboardingResponse): SignupProfile => {
 
 type OnboardingPreviewExperienceProps = {
   mode?: "page" | "modal";
-  initialView?: "survey" | "profiles";
+  initialView?: OnboardingModalView;
   onRequestClose?: () => void;
 };
 
@@ -289,11 +290,23 @@ function OnboardingGlassPanel({
   return (
     <div
       className={cn(
-        "w-[min(92vw,45rem)] rounded-[18px] border border-cyan-50/62 bg-cyan-50/[0.12] p-6 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_0_34px_rgba(186,230,253,0.2)] backdrop-blur-xl",
+        "relative w-[min(92vw,45rem)] overflow-hidden rounded-[18px] border border-cyan-50/62 bg-cyan-50/[0.12] p-6 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_0_34px_rgba(186,230,253,0.2)] backdrop-blur-xl",
         className,
       )}
     >
-      {children}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -inset-px rounded-[18px] opacity-85 shadow-[inset_0_0_32px_rgba(186,230,253,0.1),0_0_28px_rgba(186,230,253,0.18)]"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 opacity-90"
+        style={{
+          backgroundImage:
+            "linear-gradient(180deg, rgba(224,242,254,0.12), rgba(186,230,253,0.035) 44%, rgba(8,47,73,0.1) 100%), radial-gradient(circle at 16% 10%, rgba(255,255,255,0.16), transparent 32%), radial-gradient(circle at 72% 34%, rgba(125,211,252,0.1), transparent 38%)",
+        }}
+      />
+      <div className="relative z-10">{children}</div>
     </div>
   );
 }
@@ -589,15 +602,17 @@ function CompanyDraftStep({
   }, [keywordSignature, keywords, onKeywordsChange]);
 
   return (
-    <OnboardingGlassPanel className="max-h-[68vh] overflow-y-auto [scrollbar-width:thin]">
+    <OnboardingGlassPanel className="h-[min(78vh,46rem)] max-h-[calc(100vh-8rem)] overflow-y-auto [scrollbar-width:thin]">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-sm font-semibold text-cyan-50/62">
+          <h2 className="text-2xl font-black text-white">
             {companyName} 기업 관점
-          </p>
-          <h2 className="mt-1 text-3xl font-black text-white">
-            키워드를 확인해주세요.
           </h2>
+          <p className="mt-2 text-base font-semibold text-cyan-50/70">
+            {isManual
+              ? "입력한 회사 특징만 기준으로 키워드를 매핑합니다."
+              : "회사명 검색 결과를 기준으로 키워드를 자동 매핑했습니다."}
+          </p>
         </div>
         <button
           type="button"
@@ -618,12 +633,6 @@ function CompanyDraftStep({
           </span>
         </div>
       ) : null}
-
-      <div className="mt-5 rounded-2xl border border-cyan-100/18 bg-white/[0.045] px-4 py-3 text-sm font-semibold text-cyan-50/64">
-        {isManual
-          ? "입력한 회사 특징만 기준으로 키워드를 매핑합니다."
-          : "회사명 검색 결과를 기준으로 키워드를 자동 매핑했습니다."}
-      </div>
 
       <section className="mt-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -730,9 +739,6 @@ export function OnboardingPreviewExperience({
   const closeModal = useUiStore((state) => state.closeModal);
   const [step, setStep] = useState<OnboardingStep>(1);
   const [profile, setProfile] = useState<SignupProfile>(initialPreviewProfile);
-  const [profileManagementMode, setProfileManagementMode] = useState<
-    "list" | "create"
-  >("list");
   const [signupPersonaStage, setSignupPersonaStage] =
     useState<SignupPersonaStage>("perspective");
   const [companyDraft, setCompanyDraft] =
@@ -755,13 +761,11 @@ export function OnboardingPreviewExperience({
   const [linkErrorMessage, setLinkErrorMessage] = useState<string | null>(null);
   const isSignupModalOpen = isSignupModalActive(activeModal);
   const isSignupPending = authStatus === "social_authed_new";
-  const isProfileManagementView =
+  const isProfileCreateFlow =
     mode === "modal" &&
     authStatus === "member" &&
     !isSignupPending &&
-    initialView === "profiles";
-  const isProfileCreateFlow =
-    isProfileManagementView && profileManagementMode === "create";
+    initialView === "profile-create";
   const usesPersonaCreationFlow = isSignupPending || isProfileCreateFlow;
   const defaultPersonPersonaName =
     (isSignupPending ? userDisplayName : memberDisplayName)?.trim() ?? "";
@@ -917,7 +921,7 @@ export function OnboardingPreviewExperience({
   }, [authStatus]);
 
   useEffect(() => {
-    if (!isProfileManagementView) {
+    if (!isProfileCreateFlow) {
       setMemberDisplayName(null);
       return;
     }
@@ -946,7 +950,7 @@ export function OnboardingPreviewExperience({
     return () => {
       ignore = true;
     };
-  }, [isProfileManagementView]);
+  }, [isProfileCreateFlow]);
 
   const resetPersonaCreationFlow = () => {
     setProfile(initialPreviewProfile);
@@ -957,14 +961,9 @@ export function OnboardingPreviewExperience({
     setIsGeneratingCompanyDraft(false);
   };
 
-  const startProfileCreation = () => {
-    resetPersonaCreationFlow();
-    setProfileManagementMode("create");
-  };
-
   const cancelProfileCreation = () => {
     resetPersonaCreationFlow();
-    setProfileManagementMode("list");
+    goMain();
   };
 
   const canComplete =
@@ -984,7 +983,9 @@ export function OnboardingPreviewExperience({
       profile.interestTopicCodes.length > 0 &&
       profile.explanationLevel.trim().length > 0);
 
-  const handleGenerateCompanyDraft = async () => {
+  const handleGenerateCompanyDraft = async (
+    options?: { forceRefresh?: boolean },
+  ) => {
     const companyName = profile.companyName.trim();
     if (!companyName || isGeneratingCompanyDraft) return;
 
@@ -995,7 +996,7 @@ export function OnboardingPreviewExperience({
         isProfileCreateFlow
           ? createCompanyContextDraft
           : createSignupCompanyContextDraft
-      )({ companyName });
+      )({ companyName }, options);
       setCompanyDraft(draft);
       setProfile((currentProfile) => ({
         ...currentProfile,
@@ -1292,7 +1293,7 @@ export function OnboardingPreviewExperience({
             }
             onRetry={() => {
               setSignupPersonaStage("company-name");
-              void handleGenerateCompanyDraft();
+              void handleGenerateCompanyDraft({ forceRefresh: true });
             }}
             onPrev={() => setSignupPersonaStage("company-name")}
             onComplete={handleComplete}
@@ -1338,47 +1339,11 @@ export function OnboardingPreviewExperience({
       />
     );
 
-  const framedBody =
-    isProfileManagementView && !isProfileCreateFlow ? (
-      <OnboardingGlassPanel className="flex h-[min(82vh,50rem)] max-h-[calc(100vh-2rem)] w-full max-w-[72rem] flex-col overflow-hidden p-4 sm:p-5">
-        <div className="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-cyan-100/18 pb-3">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => goMain()}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-cyan-100/28 bg-white/[0.055] text-cyan-50/72 transition hover:border-cyan-100/52 hover:bg-white/[0.1] hover:text-white"
-              aria-label="프로필 관리 뒤로가기"
-            >
-              <ArrowLeft className="h-4 w-4" />
-            </button>
-            <div>
-              <p className="text-xs font-semibold text-cyan-50/58">
-                개인화 설정
-              </p>
-              <h2 className="text-2xl font-black text-white">프로필 관리</h2>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={startProfileCreation}
-            className="inline-flex h-9 items-center gap-2 rounded-full border border-cyan-100/32 bg-cyan-100/[0.13] px-3 text-xs font-black text-cyan-50 transition hover:border-cyan-100/58 hover:bg-cyan-100/[0.2] disabled:opacity-45"
-          >
-            <Plus className="h-3.5 w-3.5" />새 프로필 추가
-          </button>
-        </div>
-        <PersonaProfilePanel
-          open={mode === "modal"}
-          compact
-          defaultPersonName={defaultPersonPersonaName}
-        />
-      </OnboardingGlassPanel>
-    ) : (
-      onboardingBody
-    );
-
   const content = (
     <>
-      <OnboardingCockpitFrame>{framedBody}</OnboardingCockpitFrame>
+      <OnboardingCockpitFrame>
+        {isSignupModalOpen ? null : onboardingBody}
+      </OnboardingCockpitFrame>
       <SignupModal
         open={isSignupModalOpen}
         onOpenChange={(open) =>
@@ -1536,7 +1501,7 @@ export function OnboardingPreviewExperience({
         role="dialog"
         aria-modal="true"
         aria-label="온보딩"
-        className="pointer-events-auto fixed inset-0 z-[80] min-h-screen overflow-hidden bg-background/80 text-card-foreground backdrop-blur-[2px]"
+        className="pointer-events-auto fixed inset-0 z-[80] min-h-screen overflow-hidden text-card-foreground"
       >
         {content}
       </div>

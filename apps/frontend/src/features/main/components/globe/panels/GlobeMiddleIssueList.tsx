@@ -38,6 +38,13 @@ function getIssueFeedStatusTitle(status: CountryIssueFeedStatus | undefined) {
 }
 
 function getIssueFeedStatusMessage(status: CountryIssueFeedStatus | undefined) {
+  if (status?.kind === "not-found") {
+    return (
+      status.message ??
+      "아직 이 국가의 이슈 데이터를 준비하지 못했어요. 다른 국가를 선택해 보세요."
+    );
+  }
+
   return status?.message ?? "지금은 이 국가에 대해 보여드릴 이슈가 없습니다.";
 }
 

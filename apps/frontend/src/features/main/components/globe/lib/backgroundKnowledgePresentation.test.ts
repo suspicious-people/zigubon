@@ -54,4 +54,21 @@ describe("backgroundKnowledgePresentation", () => {
     expect(blocks[1]?.body).toContain("최근 수요 증가");
     expect(blocks[1]?.body).toContain("공급과 가격 부담");
   });
+
+  it("extractive fallback의 템플릿 배경 문구는 표시하지 않는다", () => {
+    const blocks = parseBackgroundKnowledge(
+      [
+        "일본 '조종 인형' 범죄 조직이 주목받은 배경 - 배경",
+        "관련 보도는 현재는 일본 '조종 인형' 범죄 조직과 관련된 상황을 차분히 살펴볼 필요가 있어요 흐름을 배경으로 다루고 있어요.",
+        "",
+        "일본 '조종 인형' 범죄 조직을 둘러싼 전개 - 전개",
+        "보도에서는 일본 '조종 인형' 범죄 조직 내용을 중심으로 이 이슈가 전개되고 있어요.",
+        "",
+        "일본 '조종 인형' 범죄 조직의 현재 쟁점 - 현재 상황",
+        "현재는 현재는 일본 '조종 인형' 범죄 조직과 관련된 상황을 차분히 살펴볼 필요가 있어요 부분을 중심으로 살펴볼 수 있어요.",
+      ].join("\n"),
+    );
+
+    expect(blocks).toHaveLength(0);
+  });
 });

@@ -400,7 +400,7 @@ export function useGlobeIssueModel({
                 kind: "not-found",
                 code: apiError.code ?? "HTTP-404",
                 message:
-                  "백엔드 국가 테이블에 이 국가가 없어 이슈 API가 404를 반환했습니다.",
+                  "아직 이 국가의 이슈 데이터를 준비하지 못했어요. 다른 국가를 선택해 보세요.",
               }
             : {
                 kind: "error",

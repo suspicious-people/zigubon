@@ -5,6 +5,7 @@ from app.personalization.personalized_summary_service import (
     PersonalizedCompanyProfile,
     PersonalizedIssuePayload,
     PersonalizedPersona,
+    PersonalizedSummaryResponse,
     PersonalizedSummaryRequest,
     generate_personalized_summary,
 )
@@ -62,3 +63,94 @@ def test_company_stub_keeps_company_impact_for_related_issue(monkeypatch):
 
     assert "비용 구조" in response.content
     assert "직접 연결할 만한 근거가 부족" not in response.content
+
+
+def test_llm_retries_once_when_content_is_empty(monkeypatch):
+    monkeypatch.setattr(
+        service,
+        "settings",
+        SimpleNamespace(
+            llm_provider="openai",
+            gms_key="test-key",
+            openai_explanation_model="gpt-5-mini",
+        ),
+    )
+
+    calls: list[dict[str, object]] = []
+
+    def fake_request_chat_completion(
+        request_payload,
+        trace_id=None,
+        *,
+        attempt=1,
+        max_completion_tokens=0,
+        reasoning_effort="",
+    ):
+        calls.append(
+            {
+                "attempt": attempt,
+                "max_completion_tokens": max_completion_tokens,
+                "reasoning_effort": reasoning_effort,
+            }
+        )
+        if attempt == 1:
+            return {"choices": [{"message": {"content": ""}}]}
+        return {
+            "choices": [
+                {
+                    "message": {
+                        "content": '{"content":"반도체 직무에 관심이 있다면 공급망 리스크를 함께 확인해 보세요."}'
+                    }
+                }
+            ]
+        }
+
+    monkeypatch.setattr(
+        service,
+        "_request_chat_completion",
+        fake_request_chat_completion,
+    )
+
+    response = generate_personalized_summary(
+        PersonalizedSummaryRequest(
+            issue=PersonalizedIssuePayload(
+                issue_id="issue-1",
+                title_ko="삼성전자 노조 파업 강행",
+                summary_ko="삼성전자 노조가 파업을 예고했습니다.",
+                background_ko="반도체 공급망 영향이 함께 거론됩니다.",
+            ),
+            persona=PersonalizedPersona(
+                persona_id="persona-1",
+                name="취업 페르소나",
+                perspective_type="PERSON",
+                explanation_level="GENERAL",
+                person_profile={
+                    "career_status": {"code": "JOB_SEEKER", "label": "취업준비생"},
+                    "roles": [{"code": "DEV", "label": "개발"}],
+                    "industries": [{"code": "SEMICONDUCTOR", "label": "반도체"}],
+                    "interest_topics": [],
+                    "asset_topics": [],
+                },
+            ),
+        )
+    )
+
+    assert response == PersonalizedSummaryResponse(
+        content="반도체 직무에 관심이 있다면 공급망 리스크를 함께 확인해 보세요.",
+        prompt_version="personalized-impact-v2",
+        model="gpt-5-mini",
+        source="llm-personalized-impact-v2",
+        warnings=[],
+    )
+    assert calls == [
+        {
+            "attempt": 1,
+            "max_completion_tokens": 900,
+            "reasoning_effort": "low",
+        },
+        {
+            "attempt": 2,
+            "max_completion_tokens": 1200,
+            "reasoning_effort": "minimal",
+        },
+    ]

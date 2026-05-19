@@ -226,6 +226,15 @@ function summaryLabels(values: string[], fallback = "미설정") {
   }개`;
 }
 
+function compactSummaryLabels(values: string[], fallback = "미설정") {
+  const normalizedValues = Array.from(
+    new Set(values.map((value) => value.trim()).filter(Boolean)),
+  );
+  if (normalizedValues.length === 0) return fallback;
+  if (normalizedValues.length === 1) return normalizedValues[0];
+  return `${normalizedValues[0]} 외 ${normalizedValues.length - 1}개`;
+}
+
 function explanationLabel(value: "EASY" | "GENERAL") {
   return value === "EASY" ? "쉽게 풀어 설명" : "핵심 일반 설명";
 }
@@ -656,7 +665,8 @@ function PersonaCard({
   const derivedCompanyKeywords = toCompanyKeywordSelections(
     mapCompanyFeatureTextToKeywords(companyContext),
   );
-  const companyKeywords = persona.companyProfile?.keywords ?? derivedCompanyKeywords;
+  const companyKeywords =
+    persona.companyProfile?.keywords ?? derivedCompanyKeywords;
   const companyIndustrySummary = summaryLabels(
     companyKeywords.industries.map((keyword) => keyword.label),
   );
@@ -669,15 +679,30 @@ function PersonaCard({
   const companyOpportunitySummary = summaryLabels(
     companyKeywords.opportunities.map((keyword) => keyword.label),
   );
+  const companyHeadlineIndustrySummary = compactSummaryLabels(
+    companyKeywords.industries.map((keyword) => keyword.label),
+  );
+  const companyHeadlineCustomerSummary = compactSummaryLabels(
+    companyKeywords.customers.map((keyword) => keyword.label),
+  );
+  const companyHeadlineRiskSummary = compactSummaryLabels(
+    companyKeywords.risks.map((keyword) => keyword.label),
+  );
   const personalSummaryParts = [
     careerStatus !== "미설정" ? careerStatus : null,
     roleSummary !== "미설정" ? roleSummary : null,
     interestSummary !== "미설정" ? `${interestSummary} 중심` : null,
   ].filter(Boolean);
   const companySummaryParts = [
-    companyIndustrySummary !== "미설정" ? companyIndustrySummary : null,
-    companyCustomerSummary !== "미설정" ? `${companyCustomerSummary} 대상` : null,
-    companyRiskSummary !== "미설정" ? `${companyRiskSummary} 점검` : null,
+    companyHeadlineIndustrySummary !== "미설정"
+      ? companyHeadlineIndustrySummary
+      : null,
+    companyHeadlineCustomerSummary !== "미설정"
+      ? `${companyHeadlineCustomerSummary} 대상`
+      : null,
+    companyHeadlineRiskSummary !== "미설정"
+      ? `${companyHeadlineRiskSummary} 점검`
+      : null,
   ].filter(Boolean);
   const headline = isCompany
     ? companySummaryParts.length > 0
@@ -728,8 +753,8 @@ function PersonaCard({
         persona.isDefault && "border-primary/38 bg-primary/[0.065]",
       )}
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 gap-3">
+      <div className="flex items-start gap-3">
+        <div className="flex min-w-0 flex-1 gap-3">
           <span
             className={cn(
               "flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-primary/85",
@@ -747,14 +772,14 @@ function PersonaCard({
                 {PERSONA_TYPE_LABELS[persona.perspectiveType]} 관점
               </span>
             </div>
-            <p className="mt-1 line-clamp-1 text-sm font-semibold leading-relaxed text-white/58">
+            <p className="mt-1 truncate text-sm font-semibold leading-relaxed text-white/58">
               {headline}
             </p>
           </div>
         </div>
 
         {!editing && !confirmingDelete ? (
-          <div className="relative ml-auto flex shrink-0 items-center gap-2">
+          <div className="relative ml-3 flex shrink-0 items-center gap-2">
             {persona.isDefault ? (
               <span className="inline-flex h-8 items-center gap-1.5 rounded-full border border-primary/32 bg-primary/15 px-2.5 text-xs font-bold text-primary">
                 <CheckCircle2 className="h-3.5 w-3.5" />

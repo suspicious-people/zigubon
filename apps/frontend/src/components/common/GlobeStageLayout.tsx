@@ -5,6 +5,7 @@ import {
   LANDING_APPROACH_START_EVENT,
   LANDING_COMPLETE_EVENT,
 } from "@/features/landing/lib/landing.constants";
+import { useUiStore } from "@/store/ui-store";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -39,6 +40,7 @@ function getMainLandingRequest() {
 
 export default function GlobeStageLayout({ children }: GlobeStageLayoutProps) {
   const pathname = usePathname();
+  const onboardingModalOpen = useUiStore((state) => state.onboardingModalOpen);
   const [hasMainLandingRequest, setHasMainLandingRequest] = useState(false);
   const [isMainLandingFinished, setIsMainLandingFinished] = useState(false);
   const isMainLanding = hasMainLandingRequest && !isMainLandingFinished;
@@ -96,6 +98,7 @@ export default function GlobeStageLayout({ children }: GlobeStageLayoutProps) {
             isLanding={isLanding}
             landingVariant={isHomeLanding ? "home" : "default"}
             landingApproachActive={isHomeLanding && landingApproachActive}
+            hideInterface={onboardingModalOpen}
           />
         </div>
         {isLanding ? (

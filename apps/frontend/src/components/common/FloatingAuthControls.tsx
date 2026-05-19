@@ -380,7 +380,7 @@ export default function FloatingAuthControls() {
     if (
       isLoggedIn &&
       onboardingModalOpen &&
-      onboardingModalView === "profiles"
+      onboardingModalView === "profile-create"
     ) {
       return "profile-settings";
     }
@@ -893,7 +893,7 @@ export default function FloatingAuthControls() {
                 onPointerUp={handleDockedChatbotPointerUp}
                 onPointerCancel={handleDockedChatbotPointerCancel}
                 className={cn(
-                  "group absolute flex h-[5.1rem] w-[9.5rem] touch-none -translate-y-1/2 cursor-pointer items-center gap-2 border border-transparent bg-transparent px-0 py-0 text-left transition-[left,opacity,transform,filter] duration-500 ease-out active:cursor-grabbing focus-visible:outline-none",
+                  "group absolute flex h-[5.1rem] w-fit touch-none -translate-y-1/2 cursor-pointer items-center gap-2 border border-transparent bg-transparent px-0 py-0 pr-1 text-left transition-[left,opacity,transform,filter] duration-500 ease-out active:cursor-grabbing focus-visible:outline-none",
                   isMenuVisible
                     ? "pointer-events-auto opacity-100 hover:brightness-110"
                     : "pointer-events-none opacity-0",
@@ -910,7 +910,7 @@ export default function FloatingAuthControls() {
                 />
                 <span
                   className={cn(
-                    "planet-nav-floating-label min-w-0 px-1 py-1 transition-[opacity,transform,filter] duration-300 ease-out",
+                    "planet-nav-floating-label min-w-0 max-w-[6.75rem] px-1 py-1 transition-[opacity,transform,filter] duration-300 ease-out",
                     isMenuVisible
                       ? "translate-x-0 opacity-100 group-hover:translate-x-1"
                       : "pointer-events-none -translate-x-3 opacity-0 shadow-none",
@@ -936,7 +936,7 @@ export default function FloatingAuthControls() {
                   type="button"
                   onClick={() => handleMenuItemClick(group)}
                   className={cn(
-                    "group absolute flex h-[5.1rem] w-[9.5rem] -translate-y-1/2 cursor-pointer items-center gap-2 border border-transparent bg-transparent px-0 py-0 text-left transition-[left,opacity,transform,filter] duration-500 ease-out focus-visible:outline-none",
+                    "group absolute flex h-[5.1rem] w-fit -translate-y-1/2 cursor-pointer items-center gap-2 border border-transparent bg-transparent px-0 py-0 pr-1 text-left transition-[left,opacity,transform,filter] duration-500 ease-out focus-visible:outline-none",
                     isMenuVisible
                       ? "pointer-events-auto opacity-100 hover:brightness-110"
                       : "pointer-events-none opacity-0",
@@ -980,7 +980,7 @@ export default function FloatingAuthControls() {
                   </span>
                   <span
                     className={cn(
-                      "planet-nav-floating-label min-w-0 px-1 py-1 transition-[opacity,transform,filter] duration-300 ease-out",
+                      "planet-nav-floating-label min-w-0 max-w-[6.75rem] px-1 py-1 transition-[opacity,transform,filter] duration-300 ease-out",
                       isMenuVisible
                         ? "translate-x-0 opacity-100 group-hover:translate-x-1"
                         : "pointer-events-none -translate-x-3 opacity-0 shadow-none",
@@ -1007,12 +1007,14 @@ export default function FloatingAuthControls() {
         onMemberLogin={handleMemberLogin}
         onNewSignupStart={handleNewSignupStart}
       />
-      <SignupModal
-        open={isSignupModalOpen}
-        onOpenChange={(open) =>
-          open ? openSignupStepModal(signupStep) : closeModal()
-        }
-      />
+      {!onboardingModalOpen ? (
+        <SignupModal
+          open={isSignupModalOpen}
+          onOpenChange={(open) =>
+            open ? openSignupStepModal(signupStep) : closeModal()
+          }
+        />
+      ) : null}
       <MyPageModal
         open={isMyPageModalOpen}
         onOpenChange={(open) => (open ? openMyPageModal() : closeModal())}

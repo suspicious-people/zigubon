@@ -82,6 +82,7 @@ type GlobeVisualizationProps = {
   isLanding?: boolean;
   landingVariant?: LandingVariant;
   landingApproachActive?: boolean;
+  hideInterface?: boolean;
 };
 
 const LANDING_HOME_INITIAL_VIEW = { lat: 18, lng: -128, altitude: 129 };
@@ -163,6 +164,7 @@ export default function GlobeVisualization({
   isLanding = false,
   landingVariant = "default",
   landingApproachActive = false,
+  hideInterface = false,
 }: GlobeVisualizationProps = {}) {
   const globeEl = useRef<GlobeMethods | undefined>(undefined);
   const globeStageRef = useRef<HTMLDivElement | null>(null);
@@ -1690,7 +1692,8 @@ export default function GlobeVisualization({
       onPolygonClick={handlePolygonClick}
       onGlobeBackgroundClick={handleGlobeBackgroundClick}
       onZoom={handleZoom}
-      displayLabels={scaledDisplayLabels}
+      hideInterface={hideInterface}
+      displayLabels={hideInterface ? [] : scaledDisplayLabels}
       renderCountryLabelElement={renderCountryLabelElement}
       isIssuePanelOpen={isIssuePanelOpen}
       selectedCountry={selectedCountry}

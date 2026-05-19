@@ -169,6 +169,11 @@ export function MyPageModal({
     window.setTimeout(() => openOnboardingModal(), 0);
   };
 
+  const handleOpenProfileCreate = () => {
+    onOpenChange(false);
+    window.setTimeout(() => openOnboardingModal("profile-create"), 0);
+  };
+
   useEffect(() => {
     if (!open || isLoggedIn) {
       return;
@@ -387,14 +392,23 @@ export function MyPageModal({
           ) : (
             <>
               <section className="space-y-3">
-                <div>
-                  <h3 className="text-xl font-bold text-white">
-                    프로필들/페르소나 관리
-                  </h3>
-                  <p className="mt-1 text-sm text-white/45">
-                    개인 페르소나는 닉네임을, 기업 페르소나는 기업명을 기준으로
-                    관리합니다.
-                  </p>
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                  <div>
+                    <h3 className="text-xl font-bold text-white">
+                      프로필 관리
+                    </h3>
+                    <p className="mt-1 text-sm text-white/45">
+                      개인 프로필과 기업 프로필을 한 곳에서 관리합니다.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleOpenProfileCreate}
+                    className="inline-flex h-10 items-center gap-2 rounded-full border border-primary/32 bg-primary/12 px-4 text-sm font-bold text-primary transition hover:border-primary/48 hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45"
+                  >
+                    <Plus className="h-4 w-4" />
+                    프로필 추가
+                  </button>
                 </div>
                 <PersonaProfilePanel
                   open={open}

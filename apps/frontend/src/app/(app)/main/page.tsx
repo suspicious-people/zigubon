@@ -35,9 +35,10 @@ function MainPageContent() {
     (state) => state.closeOnboardingModal,
   );
   const isSignupModalOpen = isSignupModalActive(activeModal);
+  const isProfileOnboardingView = onboardingModalView === "profile-create";
   const shouldRenderOnboardingModal =
     onboardingModalOpen &&
-    (onboardingModalView !== "profiles" || authStatus === "member");
+    (!isProfileOnboardingView || authStatus === "member");
   const isBlockingModalOpen =
     isLandingOverlayOpen ||
     isLandingSettling ||
@@ -45,7 +46,7 @@ function MainPageContent() {
     isSignupModalOpen;
 
   useEffect(() => {
-    if (!onboardingModalOpen || onboardingModalView !== "profiles") {
+    if (!onboardingModalOpen || !isProfileOnboardingView) {
       return;
     }
 
@@ -58,8 +59,8 @@ function MainPageContent() {
   }, [
     authStatus,
     closeOnboardingModal,
+    isProfileOnboardingView,
     onboardingModalOpen,
-    onboardingModalView,
     openLoginModal,
   ]);
 
@@ -95,17 +96,18 @@ function MainPageContent() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const shouldOpenSignup = params.get("signup") === "1";
-    const shouldOpenOnboarding =
-      !shouldOpenSignup && params.get("onboarding") === "1";
+    const shouldOpenOnboarding = params.get("onboarding") === "1";
 
     if (!shouldOpenSignup && !shouldOpenOnboarding) {
       return;
     }
 
+    if (shouldOpenOnboarding) {
+      openOnboardingModal();
+    }
+
     if (shouldOpenSignup) {
       openSignupStepModal(signupStep);
-    } else {
-      openOnboardingModal();
     }
 
     window.history.replaceState(null, "", "/main");

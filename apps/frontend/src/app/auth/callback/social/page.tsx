@@ -3,7 +3,7 @@
 import { useEffect, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { CircleAlert, LoaderCircle } from "lucide-react";
+import { CircleAlert, Lightbulb } from "lucide-react";
 import { Button } from "@/components/ui/action/button";
 import { modalSurfaceMutedClassName } from "@/components/ui/overlay/modal-styles";
 import GlobeVisualization from "@/features/main/components/globe/GlobeVisualization";
@@ -32,6 +32,12 @@ const SOCIAL_PROVIDER_LABEL: Record<SocialProvider, string> = {
   kakao: "Kakao",
   naver: "Naver",
 };
+const GLOBE_WAITING_TIPS = [
+  "국가를 선택하면 해당 지역의 최신 이슈 흐름을 바로 살펴볼 수 있어요.",
+  "맞춤 이슈를 설정하면 내 관심 분야에 가까운 소식을 더 먼저 볼 수 있어요.",
+  "지구본은 드래그로 돌리고, 스크롤로 가까이 보거나 멀리 볼 수 있어요.",
+  "보니에게 국가명과 궁금한 주제를 함께 말하면 더 정확한 답을 받을 수 있어요.",
+];
 
 function isSocialProvider(value: string | null): value is SocialProvider {
   return value !== null && SOCIAL_PROVIDER_SET.has(value as SocialProvider);
@@ -39,6 +45,29 @@ function isSocialProvider(value: string | null): value is SocialProvider {
 
 function isUserRole(value: string | null): value is UserRole {
   return value !== null && USER_ROLE_SET.has(value as UserRole);
+}
+
+function getWaitingTip(provider: string | null) {
+  const seed = provider ?? "ziguBon";
+  const total = Array.from(seed).reduce(
+    (sum, char) => sum + char.charCodeAt(0),
+    0,
+  );
+
+  return GLOBE_WAITING_TIPS[total % GLOBE_WAITING_TIPS.length];
+}
+
+function SocialCallbackWaitingView({ provider }: { provider?: string | null }) {
+  const tip = getWaitingTip(provider ?? null);
+
+  return (
+    <div className="pointer-events-auto fixed inset-0 z-[100] flex min-h-screen w-screen items-center justify-center overflow-hidden bg-black px-6 text-white">
+      <div className="flex max-w-2xl items-center justify-center gap-3 text-center text-base font-medium leading-7 text-white/58 md:text-lg">
+        <Lightbulb className="size-4 shrink-0 text-cyan-100/60" />
+        <p className="break-keep">{tip}</p>
+      </div>
+    </div>
+  );
 }
 
 function SocialCallbackContent() {
@@ -125,7 +154,7 @@ function SocialCallbackContent() {
       login({ userId, userRole, displayName: providerNickname });
     }
 
-    router.replace(isNewUser ? "/main?signup=1" : "/main");
+    router.replace(isNewUser ? "/main?onboarding=1&signup=1" : "/main");
   }, [
     isNewUser,
     login,
@@ -138,27 +167,24 @@ function SocialCallbackContent() {
     userRole,
   ]);
 
+  if (status === "success") {
+    return <SocialCallbackWaitingView provider={provider} />;
+  }
+
   const title =
-    status === "success"
-      ? "로그인 처리 중입니다..."
-      : status === "cancel"
-        ? "소셜 로그인이 취소되었습니다."
-        : "소셜 로그인에 실패했습니다.";
+    status === "cancel"
+      ? "소셜 로그인이 취소되었습니다."
+      : "소셜 로그인에 실패했습니다.";
 
   const description =
     message ??
-    (status === "success"
-      ? isNewUser
-        ? "회원가입 화면으로 이동하고 있습니다."
-        : "서비스 화면으로 이동하고 있습니다."
-      : status === "cancel"
-        ? "다시 로그인 버튼을 눌러 재시도할 수 있습니다."
-        : "잠시 후 다시 시도해 주세요.");
+    (status === "cancel"
+      ? "다시 로그인 버튼을 눌러 재시도할 수 있습니다."
+      : "잠시 후 다시 시도해 주세요.");
 
   const providerLabel = isSocialProvider(provider)
     ? SOCIAL_PROVIDER_LABEL[provider]
     : "Social";
-  const isProcessing = status === "success";
 
   return (
     <div className="pointer-events-auto fixed inset-0 z-[100] flex min-h-screen w-screen items-center justify-center overflow-hidden bg-background px-6 text-card-foreground">
@@ -175,11 +201,7 @@ function SocialCallbackContent() {
             )}
           >
             <div className="mb-8 flex h-16 w-16 items-center justify-center rounded-2xl border border-white/16 bg-white/8 text-primary shadow-[0_18px_45px_rgba(2,6,23,0.2)]">
-              {isProcessing ? (
-                <LoaderCircle className="h-7 w-7 animate-spin" />
-              ) : (
-                <CircleAlert className="h-7 w-7" />
-              )}
+              <CircleAlert className="h-7 w-7" />
             </div>
 
             <p className="mb-4 text-sm font-semibold text-muted-foreground uppercase">
@@ -192,17 +214,11 @@ function SocialCallbackContent() {
               {description}
             </p>
 
-            {isProcessing ? (
-              <div className="mt-10 h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-white/10">
-                <div className="h-full w-1/2 animate-[pulse_1.2s_ease-in-out_infinite] rounded-full bg-primary/80" />
-              </div>
-            ) : (
-              <div className="mt-10">
-                <Button asChild size="lg">
-                  <Link href="/main">메인으로 돌아가기</Link>
-                </Button>
-              </div>
-            )}
+            <div className="mt-10">
+              <Button asChild size="lg">
+                <Link href="/main">메인으로 돌아가기</Link>
+              </Button>
+            </div>
           </div>
         </OnboardingCockpitFrame>
       </div>
@@ -212,7 +228,7 @@ function SocialCallbackContent() {
 
 export default function SocialCallbackPage() {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<SocialCallbackWaitingView />}>
       <SocialCallbackContent />
     </Suspense>
   );

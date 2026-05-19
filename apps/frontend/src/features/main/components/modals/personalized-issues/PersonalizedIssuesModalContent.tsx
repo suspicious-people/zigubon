@@ -99,7 +99,7 @@ export default function PersonalizedIssuesModalContent({
 }: PersonalizedIssuesModalContentProps) {
   const isLoggedIn = useAuthStore((state) => state.isLoggedIn);
   const openLoginModal = useUiStore((state) => state.openLoginModal);
-  const openOnboardingModal = useUiStore((state) => state.openOnboardingModal);
+  const openMyPageModal = useUiStore((state) => state.openMyPageModal);
   const closeInfoModal = useUiStore((state) => state.closeInfoModal);
   const personaPreferenceVersion = useUiStore(
     (state) => state.personaPreferenceVersion,
@@ -218,7 +218,7 @@ export default function PersonalizedIssuesModalContent({
 
   const handleOpenOnboardingSettings = () => {
     closeInfoModal();
-    openOnboardingModal("profiles");
+    openMyPageModal();
   };
 
   if (!isLoggedIn) {

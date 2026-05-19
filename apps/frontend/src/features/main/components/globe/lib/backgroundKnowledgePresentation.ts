@@ -155,6 +155,30 @@ function mergeStageBlocks(blocks: BackgroundKnowledgeBlock[]) {
       }));
 }
 
+function isFallbackPlaceholderBody(value: string) {
+  const normalized = value.replace(/\s+/g, " ").trim();
+  if (!normalized) return false;
+
+  return (
+    /^관련 보도는 .+ 흐름을 배경으로 다루고 있어요\.?$/.test(normalized) ||
+    /^보도에서는 .+ 내용을 중심으로 이 이슈가 전개되고 있어요\.?$/.test(
+      normalized,
+    ) ||
+    /^현재는 .+ 부분을 중심으로 살펴볼 수 있어요\.?$/.test(normalized) ||
+    /^.+이 이 사안을 이해하는 출발점으로 다뤄지고 있어요\.?$/.test(
+      normalized,
+    ) ||
+    /^.+을 둘러싼 흐름이 주요 쟁점으로 언급되고 있어요\.?$/.test(normalized) ||
+    /^현재는 .+과 관련된 상황을 차분히 살펴볼 필요가 있어요\.?$/.test(
+      normalized,
+    )
+  );
+}
+
+function isFallbackPlaceholderBlock(block: BackgroundKnowledgeBlock) {
+  return isFallbackPlaceholderBody(block.body);
+}
+
 export function parseBackgroundKnowledge(
   value: string,
 ): BackgroundKnowledgeBlock[] {
@@ -165,7 +189,8 @@ export function parseBackgroundKnowledge(
     .map(normalizeBackgroundKnowledgeBlock)
     .filter((block): block is BackgroundKnowledgeBlock => block !== null);
 
-  return mergeStageBlocks(parsedBlocks).filter((block) =>
-    Boolean(block.title || block.body),
+  return mergeStageBlocks(parsedBlocks).filter(
+    (block) =>
+      Boolean(block.title || block.body) && !isFallbackPlaceholderBlock(block),
   );
 }
