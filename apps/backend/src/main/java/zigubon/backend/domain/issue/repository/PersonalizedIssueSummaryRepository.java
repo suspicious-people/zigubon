@@ -33,32 +33,6 @@ public class PersonalizedIssueSummaryRepository {
     this.jdbcTemplate = jdbcTemplate;
   }
 
-  public Optional<String> findContent(
-    UUID issueId,
-    String onboardingHash,
-    String promptVersion
-  ) {
-    String sql = """
-      SELECT content
-      FROM personalized_issue_summaries
-      WHERE issue_id = :issueId
-        AND onboarding_hash = :onboardingHash
-        AND prompt_version = :promptVersion
-      """;
-
-    return jdbcTemplate
-      .query(
-        sql,
-        new MapSqlParameterSource()
-          .addValue(PARAM_ISSUE_ID, issueId)
-          .addValue("onboardingHash", onboardingHash)
-          .addValue("promptVersion", promptVersion),
-        (rs, rowNum) -> rs.getString("content")
-      )
-      .stream()
-      .findFirst();
-  }
-
   public Optional<CachedPersonaContentRow> findPersonaContent(
     UUID personaId,
     UUID issueId,
@@ -128,45 +102,6 @@ public class PersonalizedIssueSummaryRepository {
       )
       .stream()
       .findFirst();
-  }
-
-  public void upsertContent(
-    UUID issueId,
-    String onboardingHash,
-    String content,
-    String promptVersion
-  ) {
-    String sql = """
-      INSERT INTO personalized_issue_summaries (
-        issue_id,
-        onboarding_hash,
-        content,
-        prompt_version,
-        created_at,
-        updated_at
-      )
-      VALUES (
-        :issueId,
-        :onboardingHash,
-        :content,
-        :promptVersion,
-        NOW(),
-        NOW()
-      )
-      ON CONFLICT (issue_id, onboarding_hash, prompt_version) DO UPDATE
-      SET
-        content = EXCLUDED.content,
-        updated_at = NOW()
-      """;
-
-    jdbcTemplate.update(
-      sql,
-      new MapSqlParameterSource()
-        .addValue(PARAM_ISSUE_ID, issueId)
-        .addValue("onboardingHash", onboardingHash)
-        .addValue("content", content)
-        .addValue("promptVersion", promptVersion)
-    );
   }
 
   public void upsertPersonaContent(

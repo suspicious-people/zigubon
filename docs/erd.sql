@@ -64,39 +64,6 @@ CREATE TABLE country_aliases ( -- 국가명/수도/약칭 등 국가 판별용 �
     UNIQUE (country_id, normalized_alias, language_code, alias_type) -- 국가별 동일 정규화 별칭 중복 방지
 );
 
-CREATE TABLE user_profiles ( -- 사용자 1:1 프로필 테이블
-    user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, -- 사용자 PK이자 FK, 사용자 삭제 시 프로필도 삭제
-    age_group VARCHAR(20) CHECK (age_group IN ('TEENS', '20S', '30S', '40S', '50S', '60S_PLUS')), -- 사용자 연령대, 현재 온보딩에서는 미사용
-    explanation_level VARCHAR(20) NOT NULL DEFAULT 'GENERAL'
-        CHECK (explanation_level IN ('EASY', 'GENERAL')), -- 개인화 설명 난이도: EASY=쉽게 풀어서, GENERAL=핵심 중심
-    career_status VARCHAR(30) NOT NULL CHECK (
-        career_status IN (
-            'STUDENT', -- 학생
-            'JOB_SEEKER', -- 취업준비생
-            'EMPLOYED', -- 직장인
-            'FREELANCER', -- 프리랜서
-            'SELF_EMPLOYED', -- 자영업자
-            'STARTUP_PREPARING', -- 창업 준비 중
-            'STARTUP_EMPLOYEE', -- 스타트업 종사자
-            'UNEMPLOYED', -- 무직
-            'ON_LEAVE', -- 휴직
-            'CAREER_TRANSITION', -- 이직/커리어 전환 준비 중
-            'CAREGIVING_HOMEMAKER', -- 돌봄/가사 중심 상태
-            'RETIRED', -- 은퇴
-            'OTHER' -- 기타
-        )
-    ), -- 현재 커리어 상태
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 프로필 생성 시각
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW() -- 프로필 마지막 수정 시각
-);
-
-CREATE TABLE user_job_categories ( -- 사용자가 선택한 직업/산업군 매핑 테이블
-    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, -- 직업/산업군을 선택한 사용자
-    job_category_id BIGINT NOT NULL REFERENCES job_categories(id) ON DELETE CASCADE, -- 선택된 직업/산업군 카테고리
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 선택/등록 시각
-    PRIMARY KEY (user_id, job_category_id) -- 사용자별 동일 직업/산업군 중복 선택 방지
-);
-
 CREATE TABLE topics ( -- 관심사/자산/이슈 토픽 마스터 테이블
     id BIGSERIAL PRIMARY KEY, -- 토픽 PK
     code VARCHAR(100), -- 프론트/시드/백엔드 매핑용 안정 식별자, 예: INTEREST_GENERATIVE_AI_REGULATION
@@ -106,31 +73,6 @@ CREATE TABLE topics ( -- 관심사/자산/이슈 토픽 마스터 테이블
     name_en VARCHAR(100), -- 영문 토픽명
     sort_order INT NOT NULL DEFAULT 0, -- 화면 노출 순서
     is_active BOOLEAN NOT NULL DEFAULT TRUE -- 서비스에서 사용/노출 여부
-);
-
-CREATE TABLE user_asset_topics ( -- 사용자가 보유하거나 관심 있는 자산 토픽 매핑 테이블
-    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, -- 자산 토픽을 가진 사용자
-    topic_id BIGINT NOT NULL REFERENCES topics(id) ON DELETE CASCADE, -- 자산 관련 토픽
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 등록 시각
-    PRIMARY KEY (user_id, topic_id) -- 사용자별 동일 자산 토픽 중복 등록 방지
-);
-
-CREATE TABLE user_interest_topics ( -- 사용자의 일반 관심 토픽 매핑 테이블
-    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, -- 관심사를 가진 사용자
-    topic_id BIGINT NOT NULL REFERENCES topics(id) ON DELETE CASCADE, -- 관심 토픽
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 등록 시각
-    PRIMARY KEY (user_id, topic_id) -- 사용자별 동일 관심 토픽 중복 등록 방지
-);
-
-CREATE TABLE user_onboarding_embeddings ( -- 사용자 온보딩 답변 기반 개인화 임베딩 캐시 테이블
-    user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, -- 사용자 PK이자 FK
-    embedding VECTOR(1024), -- 온보딩 프로필 텍스트 임베딩, 재생성 전에는 NULL 가능
-    embedding_text TEXT NOT NULL, -- 임베딩 생성에 사용한 정규화 텍스트
-    embedding_hash CHAR(64) NOT NULL, -- 임베딩 입력 변경 감지용 해시
-    embedding_version VARCHAR(50) NOT NULL, -- 임베딩 생성 로직/프롬프트 버전
-    embedding_model VARCHAR(100) NOT NULL, -- 임베딩 모델명
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 임베딩 생성 시각
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW() -- 임베딩 마지막 갱신 시각
 );
 
 CREATE TABLE user_personas ( -- 사용자별 개인/회사 관점 페르소나 테이블
@@ -375,13 +317,6 @@ CREATE TABLE article_countries ( -- 기사와 관련 국가를 연결하는 매�
     PRIMARY KEY (article_id, country_id) -- 기사-국가 조합 중복 방지
 );
 
-CREATE TABLE article_topics ( -- 기사와 토픽을 연결하는 매핑 테이블
-    article_id UUID NOT NULL REFERENCES articles(id) ON DELETE CASCADE, -- 연결 기사
-    topic_id BIGINT NOT NULL REFERENCES topics(id) ON DELETE CASCADE, -- 연결 토픽
-    score NUMERIC(10, 4) NOT NULL DEFAULT 0, -- 기사와 토픽의 관련도 점수
-    PRIMARY KEY (article_id, topic_id) -- 기사-토픽 중복 연결 방지
-);
-
 CREATE TABLE issue_topics ( -- 이슈와 토픽을 연결하는 매핑 테이블
     issue_id UUID NOT NULL REFERENCES issues(id) ON DELETE CASCADE, -- 연결 이슈
     topic_id BIGINT NOT NULL REFERENCES topics(id) ON DELETE CASCADE, -- 연결 토픽
@@ -412,18 +347,6 @@ CREATE TABLE issue_summary_articles ( -- 이슈 요약 생성에 사용된 기�
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 연결 생성 시각
     PRIMARY KEY (issue_id, article_id), -- 같은 이슈 요약에 동일 기사 중복 연결 방지
     UNIQUE (issue_id, source_rank) -- 이슈별 근거 기사 순위 중복 방지
-);
-
-CREATE TABLE personalized_issue_summaries ( -- 사용자 온보딩 정보 기반 개인화 이슈 요약 캐시 테이블
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(), -- 개인화 요약 PK
-    issue_id UUID NOT NULL REFERENCES issues(id) ON DELETE CASCADE, -- 개인화 요약 대상 이슈
-    onboarding_hash CHAR(64) NOT NULL, -- 온보딩 응답/프로필 조합 해시
-    content TEXT NOT NULL, -- 개인화된 이슈 요약 내용
-    prompt_version VARCHAR(50) NOT NULL DEFAULT 'v1', -- 요약 생성에 사용한 프롬프트 버전
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 개인화 요약 생성 시각
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 개인화 요약 마지막 수정 시각
-    CONSTRAINT ux_personalized_issue_summaries_issue_onboarding_prompt
-        UNIQUE (issue_id, onboarding_hash, prompt_version) -- 같은 이슈/온보딩/프롬프트 버전 중복 방지
 );
 
 CREATE TABLE persona_issue_summaries ( -- 페르소나 기준 개인화 이슈 요약 캐시 테이블
@@ -516,9 +439,6 @@ CREATE TABLE tts_audio_caches ( -- TTS 생성 결과 오디오 파일 캐시 테
    4. Indexes
    ========================================================= */
 
-CREATE INDEX idx_user_job_categories_job_category_id
-    ON user_job_categories (job_category_id, user_id); -- 직업/산업군 기준 사용자 조회 최적화
-
 CREATE UNIQUE INDEX ux_job_categories_code
     ON job_categories (code)
     WHERE code IS NOT NULL; -- 직업/산업군 코드 중복 방지, NULL 기존 데이터 허용
@@ -528,15 +448,6 @@ CREATE INDEX idx_country_aliases_normalized_alias
 
 CREATE INDEX idx_country_aliases_country_id
     ON country_aliases (country_id); -- 국가별 별칭 목록 조회 최적화
-
-CREATE INDEX idx_user_interest_topics_user_id
-    ON user_interest_topics (user_id); -- 사용자 기준 관심 토픽 조회 최적화
-
-CREATE INDEX idx_user_interest_topics_topic_id
-    ON user_interest_topics (topic_id, user_id); -- 관심 토픽 기준 사용자 조회 최적화
-
-CREATE INDEX idx_user_asset_topics_topic_id
-    ON user_asset_topics (topic_id, user_id); -- 자산 토픽 기준 사용자 조회 최적화
 
 CREATE UNIQUE INDEX ux_topics_code
     ON topics (code)
@@ -615,9 +526,6 @@ CREATE INDEX idx_articles_title_translation_status
 
 CREATE INDEX idx_article_countries_country_id
     ON article_countries (country_id, article_id); -- 국가 기준 기사 조회 최적화
-
-CREATE INDEX idx_article_topics_topic_id
-    ON article_topics (topic_id, article_id); -- 토픽 기준 기사 조회 최적화
 
 CREATE INDEX idx_issue_topics_topic_id
     ON issue_topics (topic_id, issue_id); -- 토픽 기준 이슈 조회 최적화
