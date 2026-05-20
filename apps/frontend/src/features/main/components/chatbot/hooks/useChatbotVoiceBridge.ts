@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useEffectEvent, useRef } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import type { MutableRefObject } from "react";
 import type { ChatbotRequest } from "@/features/main/components/chatbot/core/chatbot.types";
 import {
@@ -51,6 +57,19 @@ async function hasGrantedMicrophonePermission() {
   }
 }
 
+function isTypingTarget(target: EventTarget | null) {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+
+  return (
+    target.isContentEditable ||
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement
+  );
+}
+
 export function useChatbotVoiceBridge({
   onWakeCommand,
   speechAnswerEnabled,
@@ -64,11 +83,13 @@ export function useChatbotVoiceBridge({
   voiceModeEnabled,
 }: UseChatbotVoiceBridgeParams) {
   const handledVoiceTranscriptVersionRef = useRef(0);
+  const [directVoiceModeEnabled, setDirectVoiceModeEnabled] = useState(false);
   const setVoiceWakeStandbyActive = useUiStore(
     (state) => state.setVoiceWakeStandbyActive,
   );
   const hasAttemptedWakeStandbyRestoreRef = useRef(false);
   const isSpeechPlaybackActiveRef = useRef(false);
+  const speechPlaybackSessionRef = useRef(0);
   const lastVoiceCommandRef = useRef<{
     action: "close" | "wake";
     at: number;
@@ -97,14 +118,24 @@ export function useChatbotVoiceBridge({
         force?: boolean;
       },
     ) => {
+      const sessionId = speechPlaybackSessionRef.current + 1;
+      speechPlaybackSessionRef.current = sessionId;
       isSpeechPlaybackActiveRef.current = true;
       const speak = options?.force ? forceSpeakChatbotReply : speakChatbotReply;
       return speak(text).finally(() => {
-        isSpeechPlaybackActiveRef.current = false;
+        if (speechPlaybackSessionRef.current === sessionId) {
+          isSpeechPlaybackActiveRef.current = false;
+        }
       });
     },
     [forceSpeakChatbotReply, speakChatbotReply],
   );
+
+  const interruptSpeechPlayback = useEffectEvent(() => {
+    speechPlaybackSessionRef.current += 1;
+    isSpeechPlaybackActiveRef.current = false;
+    stopChatbotSpeech();
+  });
 
   const acknowledgeWakeCommand = useEffectEvent(async () => {
     if (speechAnswerEnabled) {
@@ -135,9 +166,33 @@ export function useChatbotVoiceBridge({
 
   const stopVoiceMode = useCallback(() => {
     stopChatbotSpeech();
+    setDirectVoiceModeEnabled(false);
     setVoiceModeEnabled(false);
     exitVoiceMode();
   }, [exitVoiceMode, setVoiceModeEnabled, stopChatbotSpeech]);
+
+  const toggleDirectVoiceMode = useEffectEvent(() => {
+    interruptSpeechPlayback();
+
+    if (directVoiceModeEnabled || (isVoiceMode && !isStandbyMode)) {
+      setDirectVoiceModeEnabled(false);
+
+      if (voiceModeEnabled) {
+        enterStandbyMode({ restartDelayMs: 0 });
+        return;
+      }
+
+      exitVoiceMode();
+      return;
+    }
+
+    setChatbotPanelOpen(true);
+    setDirectVoiceModeEnabled(true);
+
+    if (isVoiceMode) {
+      resumeActiveMode({ restartDelayMs: 0 });
+    }
+  });
 
   const shouldRunVoiceCommand = useEffectEvent(
     (action: "close" | "wake", normalizedTranscript: string) => {
@@ -176,7 +231,7 @@ export function useChatbotVoiceBridge({
         : isVoiceCloseCommand(normalizedTranscript);
       const isWakeCommand = isContextualAlias
         ? isStandbyMode
-        : isVoiceWakeCommand(normalizedTranscript);
+        : isStandbyMode && isVoiceWakeCommand(normalizedTranscript);
 
       console.info("[voice][wake-check]", {
         rawTranscript: nextTranscript,
@@ -284,15 +339,21 @@ export function useChatbotVoiceBridge({
     let isCancelled = false;
 
     const syncVoiceMode = async () => {
-      if (voiceModeEnabled) {
+      if (voiceModeEnabled || directVoiceModeEnabled) {
         if (isVoiceMode) {
+          if (directVoiceModeEnabled && isStandbyMode) {
+            resumeActiveMode({ restartDelayMs: 0 });
+          }
           return;
         }
 
         stopChatbotSpeech();
-        const started = await enterVoiceMode({ startInStandby: true });
+        const started = await enterVoiceMode({
+          startInStandby: voiceModeEnabled && !directVoiceModeEnabled,
+        });
         if (!started && !isCancelled) {
           setVoiceModeEnabled(false);
+          setDirectVoiceModeEnabled(false);
         }
         return;
       }
@@ -309,12 +370,38 @@ export function useChatbotVoiceBridge({
     };
   }, [
     enterVoiceMode,
+    enterStandbyMode,
+    directVoiceModeEnabled,
+    isStandbyMode,
     isVoiceMode,
+    resumeActiveMode,
     setVoiceModeEnabled,
     stopVoiceMode,
     stopChatbotSpeech,
     voiceModeEnabled,
   ]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.repeat ||
+        event.code !== "Backquote" ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        isTypingTarget(event.target)
+      ) {
+        return;
+      }
+
+      event.preventDefault();
+      toggleDirectVoiceMode();
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [toggleDirectVoiceMode]);
 
   useEffect(() => {
     setVoiceWakeStandbyActive(isVoiceMode && isStandbyMode);

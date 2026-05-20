@@ -60,6 +60,11 @@ const COUNTRY_ISSUE_SUBJECT_STOPWORDS = [
   "세부",
 ];
 const ISSUE_LIST_SCAFFOLD_WORDS = [
+  "보니야",
+  "하이보니",
+  "하이",
+  "보니",
+  "좀",
   "이슈",
   "목록",
   "브리핑",
@@ -81,6 +86,9 @@ const ISSUE_LIST_SCAFFOLD_WORDS = [
   "알려줘",
   "열어",
   "열어줘",
+  "해줘",
+  "해주세요",
+  "부탁",
   "줘",
 ];
 
@@ -250,7 +258,11 @@ export function extractUnsupportedCountryNamesFromIssueRequest(
   return Array.from(new Set(unsupportedNames));
 }
 
-function hasIssueTitleToken(input: string, normalizedInput: string, token: string) {
+function hasIssueTitleToken(
+  input: string,
+  normalizedInput: string,
+  token: string,
+) {
   if (/^[a-z]{1,2}$/.test(token)) {
     return new RegExp(`(^|[^a-z0-9])${token}([^a-z0-9]|$)`, "i").test(input);
   }

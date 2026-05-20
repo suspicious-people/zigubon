@@ -30,6 +30,18 @@ type GlobeMiddleIssueListProps = {
   issueFeedStatus?: CountryIssueFeedStatus;
 };
 
+const ISSUE_LIST_TITLE_PREVIEW_LENGTH = 17;
+
+function getTextPreview(value: string, maxLength: number) {
+  const characters = Array.from(value.trim());
+
+  if (characters.length <= maxLength) {
+    return value;
+  }
+
+  return `${characters.slice(0, maxLength).join("").trimEnd()}...`;
+}
+
 function getIssueFeedStatusTitle(status: CountryIssueFeedStatus | undefined) {
   if (status?.kind === "not-found") return "아직 지원하지 않는 국가예요";
   if (status?.kind === "empty") return "아직 이슈가 없어요";
@@ -304,7 +316,7 @@ export function GlobeMiddleIssueList({
                     }`}
                   />
                   <span
-                    className={`min-w-0 flex-1 truncate text-base leading-6 transition-all ${
+                    className={`min-w-0 w-[216px] max-w-[calc(100%-7rem)] truncate text-base leading-6 transition-all ${
                       isActive
                         ? "font-semibold text-cyan-50 [text-shadow:0_0_42px_rgba(103,232,249,0.68),0_0_72px_rgba(103,232,249,0.34)]"
                         : "text-cyan-50/76 drop-shadow-[0_0_10px_rgba(103,232,249,0.16)] group-hover:text-cyan-50 group-hover:drop-shadow-[0_0_14px_rgba(103,232,249,0.34)]"
@@ -374,6 +386,10 @@ export function GlobeMiddleIssueList({
               const isActive = issue.id === activeIssueId;
               const displayRank =
                 issueDisplayRankById.get(issue.id) ?? index + 1;
+              const displayTitle = getTextPreview(
+                issue.title,
+                ISSUE_LIST_TITLE_PREVIEW_LENGTH,
+              );
               return (
                 <button
                   key={issue.id}
@@ -402,8 +418,9 @@ export function GlobeMiddleIssueList({
                             ? "font-semibold text-cyan-100"
                             : "text-white/85 group-hover:text-white"
                         }`}
+                        title={issue.title}
                       >
-                        {issue.title}
+                        {displayTitle}
                       </span>
                     </span>
                     <IssueFreshnessBadge

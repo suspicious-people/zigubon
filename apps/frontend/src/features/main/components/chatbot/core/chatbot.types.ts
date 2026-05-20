@@ -89,6 +89,12 @@ export type ChatRelatedVideoPlaybackState = {
   requestId: number;
 };
 
+export type ChatDinnerMenuEasterEgg = {
+  type: "dinner-menu";
+  menus: string[];
+  selectedMenu: string;
+};
+
 export type ChatMessage = {
   id: string;
   role: "bot" | "user";
@@ -96,6 +102,7 @@ export type ChatMessage = {
   status?: "typing";
   speechText?: string;
   actions?: ChatAction[];
+  easterEgg?: ChatDinnerMenuEasterEgg;
   exampleCards?: ChatExampleCard[];
   relatedVideos?: ChatRelatedVideo[];
   source?: ChatInputSource;
@@ -103,7 +110,12 @@ export type ChatMessage = {
 
 export type ChatbotReply = Pick<
   ChatMessage,
-  "text" | "actions" | "exampleCards" | "relatedVideos" | "speechText"
+  | "text"
+  | "actions"
+  | "easterEgg"
+  | "exampleCards"
+  | "relatedVideos"
+  | "speechText"
 >;
 
 export type ChatbotRunResult = {

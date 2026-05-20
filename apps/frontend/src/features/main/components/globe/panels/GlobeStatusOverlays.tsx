@@ -55,9 +55,7 @@ export function GlobeBottomGuide({ visible }: GlobeBottomGuideProps) {
 
   return (
     <div className="absolute bottom-6 left-6 z-10 lg:left-10">
-      <p className="text-xs text-muted-foreground lg:text-sm">
-        드래그로 회전 | 스크롤로 확대/축소
-      </p>
+
     </div>
   );
 }

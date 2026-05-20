@@ -59,7 +59,7 @@ import type { PersonaProfile } from "@/features/profile/types";
 import { useAuthStore } from "@/store/auth-store";
 import { useUiStore } from "@/store/ui-store";
 import { surfaceWidth } from "@/lib/surface-size";
-import type { MouseEvent, PointerEvent } from "react";
+import type { PointerEvent } from "react";
 
 type RelatedCountryInfo = {
   iso: string;
@@ -141,13 +141,6 @@ type CountryReactionState = {
   entries: Record<string, CountryReactionEntry>;
 };
 
-type BackFacePointerState = {
-  iso: string;
-  x: number;
-  y: number;
-  moved: boolean;
-};
-
 type TextFlipPointerState = {
   x: number;
   y: number;
@@ -160,6 +153,7 @@ type BackgroundViewState = "display" | "loading" | "empty" | "failed";
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RELATED_COUNTRY_ARTICLE_SCROLL_THRESHOLD = 5;
+const RELATED_COUNTRY_DESCRIPTION_PREVIEW_LENGTH = 40;
 const ARTICLE_TITLE_TRANSLATION_POLL_INTERVAL_MS = 2500;
 const ARTICLE_TITLE_TRANSLATION_POLL_MAX_ATTEMPTS = 12;
 
@@ -171,6 +165,22 @@ function toggleStringValue(values: string[], value: string) {
   return values.includes(value)
     ? values.filter((item) => item !== value)
     : [...values, value];
+}
+
+function getTextPreview(value: string, maxLength: number) {
+  const characters = Array.from(value);
+
+  if (characters.length <= maxLength) {
+    return {
+      preview: value,
+      isTruncated: false,
+    };
+  }
+
+  return {
+    preview: characters.slice(0, maxLength).join("").trimEnd(),
+    isTruncated: true,
+  };
 }
 
 function getCountryFlagIconUrl(countryCode: string | null | undefined) {
@@ -623,6 +633,9 @@ export default function CountryIssueRightPanel({
   const selectedDateTimeIso = useUiStore((state) => state.selectedDateTimeIso);
   const openLoginModal = useUiStore((state) => state.openLoginModal);
   const openMyPageModal = useUiStore((state) => state.openMyPageModal);
+  const rightPanelScrollRequest = useUiStore(
+    (state) => state.rightPanelScrollRequest,
+  );
   const personaPreferenceVersion = useUiStore(
     (state) => state.personaPreferenceVersion,
   );
@@ -879,16 +892,16 @@ export default function CountryIssueRightPanel({
   const [flippedBackgroundBlockKeys, setFlippedBackgroundBlockKeys] = useState<
     string[]
   >([]);
-  const [flippedRelatedCountryIsoList, setFlippedRelatedCountryIsoList] =
+  const [expandedRelatedCountryIsoList, setExpandedRelatedCountryIsoList] =
     useState<string[]>([]);
   const relatedVideoScrollRef = useRef<HTMLDivElement | null>(null);
+  const summarySectionRef = useRef<HTMLDivElement | null>(null);
+  const backgroundSectionRef = useRef<HTMLDivElement | null>(null);
+  const personalizedSectionRef = useRef<HTMLDivElement | null>(null);
   const summaryCardPointerRef = useRef<TextFlipPointerState | null>(null);
   const summaryFrontFaceRef = useRef<HTMLDivElement | null>(null);
   const summaryBackFaceRef = useRef<HTMLDivElement | null>(null);
   const requestedArticleTitleTranslationIdsRef = useRef(new Set<string>());
-  const relatedCountryBackPointerRef = useRef<BackFacePointerState | null>(
-    null,
-  );
   const [relatedVideoState, setRelatedVideoState] = useState<RelatedVideoState>(
     {
       status: "idle",
@@ -934,8 +947,6 @@ export default function CountryIssueRightPanel({
     "absolute inset-x-0 top-0 rounded-xl border border-indigo-200/15 bg-background/20 px-3.5 py-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] [backface-visibility:hidden] [transform:rotateY(180deg)]";
   const flipInteractiveBackFaceClassName =
     "absolute inset-0 overflow-hidden rounded-xl border border-indigo-200/15 bg-background/20 px-3.5 py-3 shadow-[0_14px_32px_rgba(2,6,23,0.24),inset_0_1px_0_rgba(255,255,255,0.04)] [backface-visibility:hidden] [transform:rotateY(180deg)]";
-  const flipInteractiveRelativeBackFaceClassName =
-    "relative col-start-1 row-start-1 overflow-hidden rounded-xl border border-indigo-200/15 bg-background/20 px-3.5 py-3 shadow-[0_14px_32px_rgba(2,6,23,0.24),inset_0_1px_0_rgba(255,255,255,0.04)] [backface-visibility:hidden] [transform:rotateY(180deg)]";
   const flipFrontHitAreaClassName =
     "rounded-xl text-left [backface-visibility:hidden]";
   const flipFrontSurfaceClassName =
@@ -1011,7 +1022,7 @@ export default function CountryIssueRightPanel({
     setIsSummaryDetailOpen(false);
     setIsPersonaMenuOpen(false);
     setFlippedBackgroundBlockKeys([]);
-    setFlippedRelatedCountryIsoList([]);
+    setExpandedRelatedCountryIsoList([]);
     setSelectedVideoId(null);
     setRelatedVideoState({
       status: "idle",
@@ -1046,6 +1057,32 @@ export default function CountryIssueRightPanel({
         setPerspectiveSearchCountriesStatus("error");
       });
   }, [perspectiveSearchCountriesStatus, selectedIssue]);
+
+  useEffect(() => {
+    if (!rightPanelScrollRequest || !selectedIssue) {
+      return;
+    }
+
+    const targetRef =
+      rightPanelScrollRequest.target === "background"
+        ? backgroundSectionRef
+        : rightPanelScrollRequest.target === "personalized"
+          ? personalizedSectionRef
+          : summarySectionRef;
+
+    setIsArticleListOpen(false);
+    setIsRelatedVideoListOpen(false);
+    setIsCountryReactionListOpen(false);
+
+    const frameId = window.requestAnimationFrame(() => {
+      targetRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    });
+
+    return () => window.cancelAnimationFrame(frameId);
+  }, [rightPanelScrollRequest, selectedIssue]);
 
   const articleTitleTranslationStatusKey = useMemo(
     () =>
@@ -1365,51 +1402,6 @@ export default function CountryIssueRightPanel({
     setIsSummaryDetailOpen((isOpen) => !isOpen);
   };
 
-  const handleRelatedCountryBackPointerDown = (
-    countryIso: string,
-    event: PointerEvent<HTMLDivElement>,
-  ) => {
-    if (event.button !== 0) return;
-
-    relatedCountryBackPointerRef.current = {
-      iso: countryIso,
-      x: event.clientX,
-      y: event.clientY,
-      moved: false,
-    };
-  };
-
-  const handleRelatedCountryBackPointerMove = (
-    countryIso: string,
-    event: PointerEvent<HTMLDivElement>,
-  ) => {
-    const pointer = relatedCountryBackPointerRef.current;
-    if (!pointer || pointer.iso !== countryIso) return;
-
-    const distanceX = Math.abs(event.clientX - pointer.x);
-    const distanceY = Math.abs(event.clientY - pointer.y);
-    if (distanceX > 6 || distanceY > 6) {
-      pointer.moved = true;
-    }
-  };
-
-  const handleRelatedCountryBackClick = (
-    countryIso: string,
-    event: MouseEvent<HTMLDivElement>,
-  ) => {
-    const pointer = relatedCountryBackPointerRef.current;
-    relatedCountryBackPointerRef.current = null;
-
-    const target = event.target;
-    if (target instanceof Element && target.closest("a")) return;
-    if (pointer?.iso === countryIso && pointer.moved) return;
-    if (window.getSelection()?.toString().trim()) return;
-
-    setFlippedRelatedCountryIsoList((isoList) =>
-      toggleStringValue(isoList, countryIso),
-    );
-  };
-
   return (
     <aside
       className="absolute bottom-6 right-6 top-6 z-40 hidden flex-col overflow-hidden rounded-[1.5rem] border border-indigo-200/15 bg-[rgb(15_23_42/0.92)] p-5 shadow-[0_24px_70px_rgba(2,6,23,0.36)] ring-1 ring-white/5 lg:flex"
@@ -1677,7 +1669,7 @@ export default function CountryIssueRightPanel({
         </div>
       ) : (
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          <div className={panelSectionClassName}>
+          <div ref={summarySectionRef} className={panelSectionClassName}>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <h4 className="min-w-0 flex-[0_1_auto] text-lg font-semibold leading-7 text-foreground">
                 {selectedSubIssue
@@ -1871,7 +1863,7 @@ export default function CountryIssueRightPanel({
           </div>
 
           {!selectedSubIssue && (
-            <div className={panelSectionClassName}>
+            <div ref={backgroundSectionRef} className={panelSectionClassName}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className={sectionLabelClassName}>배경지식</p>
               </div>
@@ -1971,7 +1963,7 @@ export default function CountryIssueRightPanel({
             </div>
           )}
 
-          <div className={panelSectionClassName}>
+          <div ref={personalizedSectionRef} className={panelSectionClassName}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <p className={sectionLabelClassName}>
@@ -2003,7 +1995,7 @@ export default function CountryIssueRightPanel({
               <div className="mt-2 space-y-2">
                 {relatedCountries.map((country) => {
                   const flagIconUrl = getCountryFlagIconUrl(country.iso);
-                  const isFlipped = flippedRelatedCountryIsoList.includes(
+                  const isExpanded = expandedRelatedCountryIsoList.includes(
                     country.iso,
                   );
                   const detailId = `related-country-${country.iso}`;
@@ -2011,115 +2003,75 @@ export default function CountryIssueRightPanel({
                   const shouldScrollArticleList =
                     relatedCountryArticles.length >
                     RELATED_COUNTRY_ARTICLE_SCROLL_THRESHOLD;
+                  const description = country.description?.trim() ?? "";
+                  const {
+                    preview: descriptionPreview,
+                    isTruncated: isDescriptionTruncated,
+                  } = getTextPreview(
+                    description,
+                    RELATED_COUNTRY_DESCRIPTION_PREVIEW_LENGTH,
+                  );
 
                   return (
-                    <div key={country.iso} className={flipSceneClassName}>
-                      <div
-                        className={`${flipCardBaseClassName} ${
-                          isFlipped ? "[transform:rotateY(180deg)]" : ""
-                        }`}
+                    <div
+                      key={country.iso}
+                      className="overflow-hidden rounded-xl border border-indigo-200/15 bg-background/18 shadow-[0_14px_32px_rgba(2,6,23,0.22),inset_0_1px_0_rgba(255,255,255,0.04)] transition-[background-color,border-color,box-shadow] duration-300 hover:border-cyan-100/25 hover:bg-background/30 hover:shadow-[0_22px_48px_rgba(2,6,23,0.42),0_0_0_1px_rgba(125,211,252,0.10)]"
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedRelatedCountryIsoList((isoList) =>
+                            toggleStringValue(isoList, country.iso),
+                          )
+                        }
+                        aria-expanded={isExpanded}
+                        aria-controls={detailId}
+                        className="group flex min-h-[52px] w-full items-center gap-2 border-b border-indigo-200/10 px-3.5 py-2 text-left"
                       >
+                        {flagIconUrl ? (
+                          <img
+                            alt=""
+                            aria-hidden="true"
+                            className="h-4 w-5 shrink-0 rounded-[2px] object-cover ring-1 ring-white/15"
+                            draggable={false}
+                            src={flagIconUrl}
+                            onError={(event) => {
+                              event.currentTarget.style.display = "none";
+                            }}
+                          />
+                        ) : null}
+                        <span className="min-w-0 flex-1 text-sm font-semibold text-foreground">
+                          {country.name}
+                        </span>
+                        <span className="flex items-center gap-1 text-xs font-semibold text-cyan-100/80">
+                          {isExpanded ? "접기" : "더보기"}
+                          <ChevronDown
+                            aria-hidden="true"
+                            className={`h-3.5 w-3.5 transition-transform ${
+                              isExpanded ? "rotate-180" : ""
+                            }`}
+                          />
+                        </span>
+                      </button>
+                      {!isExpanded && description ? (
                         <button
                           type="button"
                           onClick={() =>
-                            setFlippedRelatedCountryIsoList((isoList) =>
+                            setExpandedRelatedCountryIsoList((isoList) =>
                               toggleStringValue(isoList, country.iso),
                             )
                           }
-                          aria-expanded={isFlipped}
-                          aria-controls={detailId}
-                          tabIndex={isFlipped ? -1 : 0}
-                          className={`${
-                            isFlipped
-                              ? `absolute inset-0 ${flipFrontHitAreaClassName}`
-                              : `relative col-start-1 row-start-1 ${flipFrontHitAreaClassName}`
-                          } ${
-                            isFlipped
-                              ? "pointer-events-none z-0"
-                              : "pointer-events-auto z-10 min-h-[68px]"
-                          } group w-full`}
+                          className="block w-full px-3.5 py-2 text-left text-xs leading-relaxed text-muted-foreground"
                         >
-                          <span
-                            className={`${flipFrontSurfaceClassName} flex items-center gap-2 pr-5`}
-                          >
-                            {flagIconUrl ? (
-                              <img
-                                alt=""
-                                aria-hidden="true"
-                                className="h-4 w-5 shrink-0 rounded-[2px] object-cover ring-1 ring-white/15"
-                                draggable={false}
-                                src={flagIconUrl}
-                                onError={(event) => {
-                                  event.currentTarget.style.display = "none";
-                                }}
-                              />
-                            ) : null}
-                            <span className="min-w-0 flex-1 text-sm font-semibold text-foreground">
-                              {country.name}
-                            </span>
-                          </span>
+                          {descriptionPreview}
+                          {isDescriptionTruncated ? "..." : ""}
                         </button>
-                        <div
-                          id={detailId}
-                          onClick={(event) =>
-                            handleRelatedCountryBackClick(country.iso, event)
-                          }
-                          onPointerCancel={() => {
-                            relatedCountryBackPointerRef.current = null;
-                          }}
-                          onPointerDown={(event) =>
-                            handleRelatedCountryBackPointerDown(
-                              country.iso,
-                              event,
-                            )
-                          }
-                          onPointerMove={(event) =>
-                            handleRelatedCountryBackPointerMove(
-                              country.iso,
-                              event,
-                            )
-                          }
-                          className={`${
-                            isFlipped
-                              ? flipInteractiveRelativeBackFaceClassName
-                              : flipInteractiveBackFaceClassName
-                          } ${
-                            isFlipped
-                              ? "pointer-events-auto z-10"
-                              : "pointer-events-none z-0"
-                          } ${flipBackHoverClassName} group flex flex-col items-start justify-start`}
-                        >
-                          <button
-                            type="button"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              setFlippedRelatedCountryIsoList((isoList) =>
-                                toggleStringValue(isoList, country.iso),
-                              );
-                            }}
-                            aria-expanded={isFlipped}
-                            tabIndex={isFlipped ? 0 : -1}
-                            className="flex w-full items-center gap-2 text-left"
-                          >
-                            {flagIconUrl ? (
-                              <img
-                                alt=""
-                                aria-hidden="true"
-                                className="h-4 w-5 shrink-0 rounded-[2px] object-cover ring-1 ring-white/15"
-                                draggable={false}
-                                src={flagIconUrl}
-                                onError={(event) => {
-                                  event.currentTarget.style.display = "none";
-                                }}
-                              />
-                            ) : null}
-                            <span className="min-w-0 flex-1 text-sm font-semibold text-foreground">
-                              {country.name}
-                            </span>
-                          </button>
-                          {country.description?.trim() ? (
-                            <p className="text-muted-foreground mt-1 text-xs leading-relaxed">
-                              {country.description}
+                      ) : null}
+                      {isExpanded ? (
+                        <div id={detailId} className="px-3.5 pb-2 pt-2">
+                          {description ? (
+                            <p className="text-muted-foreground text-xs leading-relaxed">
+                              {description}
                             </p>
                           ) : (
                             <div className="text-muted-foreground mt-2 flex items-center gap-2 text-xs">
@@ -2129,7 +2081,7 @@ export default function CountryIssueRightPanel({
                           )}
                           {relatedCountryArticles.length > 0 ? (
                             <div
-                              className={`mt-3 w-full space-y-2 ${
+                              className={`mt-2 w-full space-y-1.5 ${
                                 shouldScrollArticleList
                                   ? "themed-scrollbar max-h-[430px] overflow-y-auto pr-1"
                                   : ""
@@ -2142,10 +2094,9 @@ export default function CountryIssueRightPanel({
                                   target="_blank"
                                   rel="noreferrer"
                                   onClick={(event) => event.stopPropagation()}
-                                  tabIndex={isFlipped ? 0 : -1}
-                                  className="block min-h-[72px] w-full rounded-lg border border-indigo-200/15 bg-background/20 px-3 py-2.5 text-xs transition-colors hover:border-indigo-200/30 hover:bg-background/35"
+                                  className="block min-h-[56px] w-full rounded-lg border border-indigo-200/15 bg-background/20 px-3 py-2 text-xs transition-colors hover:border-indigo-200/30 hover:bg-background/35"
                                 >
-                                  <span className="line-clamp-2 font-medium leading-5 text-foreground">
+                                  <span className="line-clamp-2 font-medium leading-4 text-foreground">
                                     {article.title}
                                   </span>
                                   <span className="mt-0.5 block text-[11px] text-muted-foreground">
@@ -2158,7 +2109,7 @@ export default function CountryIssueRightPanel({
                             </div>
                           ) : null}
                         </div>
-                      </div>
+                      ) : null}
                     </div>
                   );
                 })}
@@ -2324,9 +2275,7 @@ export default function CountryIssueRightPanel({
                 ) : selectedCountryReactionEntry?.status === "ready" ? (
                   <div>
                     <div className="flex items-center gap-2">
-                      {getCountryFlagIconUrl(
-                        selectedReactionCountry.iso2,
-                      ) ? (
+                      {getCountryFlagIconUrl(selectedReactionCountry.iso2) ? (
                         <img
                           alt=""
                           aria-hidden="true"
@@ -2391,11 +2340,11 @@ export default function CountryIssueRightPanel({
           </div>
 
           <div className={panelSectionClassName}>
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0 flex-1 space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
                 <p className={sectionLabelClassName}>맞춤 분석</p>
                 {isLoggedIn ? (
-                  <h3 className="text-base font-bold leading-snug text-foreground sm:text-lg">
+                  <h3 className="flex min-w-0 justify-end text-base font-bold leading-snug text-foreground sm:text-lg">
                     <DropdownMenu
                       open={isPersonaMenuOpen}
                       onOpenChange={setIsPersonaMenuOpen}
@@ -2418,7 +2367,7 @@ export default function CountryIssueRightPanel({
                         </button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent
-                        align="start"
+                        align="end"
                         side="bottom"
                         sideOffset={8}
                         collisionPadding={12}

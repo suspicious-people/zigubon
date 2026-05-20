@@ -17,7 +17,7 @@ public record AiPersonalizedIssueRecommendationReasonResponse(
   public static AiPersonalizedIssueRecommendationReasonResponse empty() {
     return new AiPersonalizedIssueRecommendationReasonResponse(
       List.of(),
-      "recommendation-reason-v1",
+      "recommendation-reason-v2",
       null,
       "fallback-empty",
       List.of("empty_response")

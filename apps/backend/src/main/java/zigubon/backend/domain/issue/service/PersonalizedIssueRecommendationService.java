@@ -52,10 +52,10 @@ public class PersonalizedIssueRecommendationService {
   private static final BigDecimal SCORE_MIN = BigDecimal.ZERO;
   private static final String GENERIC_CATEGORY = "일반";
   private static final String RECOMMENDATION_REASON_PROMPT_VERSION =
-    "recommendation-reason-v1";
+    "recommendation-reason-v2";
   private static final String RECOMMENDATION_ALGORITHM_VERSION =
     "personalized-recommendation-v1";
-  private static final int MAX_RECOMMENDATION_REASON_CHARS = 150;
+  private static final int MAX_RECOMMENDATION_REASON_CHARS = 80;
   private static final String PERSON = "PERSON";
   private static final String COMPANY = "COMPANY";
   private static final Map<String, String> CAREER_STATUS_LABELS = Map.ofEntries(
@@ -609,22 +609,22 @@ public class PersonalizedIssueRecommendationService {
     String category = displayCategory(row.category());
 
     if (!matchedLabel.isBlank() && !category.isBlank()) {
-      return "%s %s와 %s 흐름이 함께 연결되는 이슈예요.".formatted(
+      return "%s %s와 %s 흐름이 맞닿아 추천했어요.".formatted(
           matchGroup,
           matchedLabel,
           category
         );
     }
     if (!matchedLabel.isBlank()) {
-      return "%s %s와 연결해서 살펴볼 만한 이슈예요.".formatted(
+      return "%s %s와 연결돼 추천했어요.".formatted(
           matchGroup,
           matchedLabel
         );
     }
     if (!category.isBlank()) {
-      return "%s 흐름에서 주목도가 높은 이슈예요.".formatted(category);
+      return "%s 흐름에서 주목할 만해 추천했어요.".formatted(category);
     }
-    return "최근 주요 이슈 중 확인해볼 만한 흐름이에요.";
+    return "현재 프로필과 가까운 주요 이슈라 추천했어요.";
   }
 
   private String buildCompanyRecommendationReason(RecommendedIssueRow row) {
@@ -633,24 +633,24 @@ public class PersonalizedIssueRecommendationService {
     String category = displayCategory(row.category());
 
     if (!matchedLabel.isBlank() && !category.isBlank()) {
-      return "회사 %s인 %s와 %s 흐름이 함께 연결된 이슈입니다.".formatted(
+      return "회사 %s인 %s와 %s 흐름이 맞닿아 추천했어요.".formatted(
           matchGroup,
           matchedLabel,
           category
         );
     }
     if (!matchedLabel.isBlank()) {
-      return "회사 %s인 %s와 연결해서 살펴볼 만한 이슈입니다.".formatted(
+      return "회사 %s인 %s와 연결돼 추천했어요.".formatted(
           matchGroup,
           matchedLabel
         );
     }
     if (!category.isBlank()) {
-      return "회사 관점에서 %s 흐름의 리스크와 기회를 점검해볼 만한 이슈입니다.".formatted(
+      return "회사 관점에서 %s 흐름을 점검해볼 만해 추천했어요.".formatted(
           category
         );
     }
-    return "회사 관점에서 시장 변화와 리스크를 함께 확인해볼 만한 이슈입니다.";
+    return "회사 관점에서 리스크나 기회 신호를 볼 만해 추천했어요.";
   }
 
   private String displayPersonalMatchGroup(String matchGroup) {

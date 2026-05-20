@@ -198,7 +198,7 @@ export function usePersonas(enabled = true) {
     setSaving(true);
     try {
       const persona = await createPersona(payload);
-      await refetch();
+      setPersonas((items) => [...items, persona]);
       return persona;
     } finally {
       setSaving(false);
@@ -212,7 +212,9 @@ export function usePersonas(enabled = true) {
     setSaving(true);
     try {
       const persona = await updatePersona(personaId, payload);
-      await refetch();
+      setPersonas((items) =>
+        items.map((item) => (item.id === personaId ? persona : item)),
+      );
       return persona;
     } finally {
       setSaving(false);
@@ -223,7 +225,7 @@ export function usePersonas(enabled = true) {
     setSaving(true);
     try {
       await deletePersona(personaId);
-      await refetch();
+      setPersonas((items) => items.filter((item) => item.id !== personaId));
     } finally {
       setSaving(false);
     }
@@ -233,7 +235,16 @@ export function usePersonas(enabled = true) {
     setSaving(true);
     try {
       const persona = await setDefaultPersona(personaId);
-      await refetch();
+      setPersonas((items) =>
+        items.map((item) =>
+          item.id === personaId
+            ? persona
+            : {
+                ...item,
+                isDefault: false,
+              },
+        ),
+      );
       return persona;
     } finally {
       setSaving(false);

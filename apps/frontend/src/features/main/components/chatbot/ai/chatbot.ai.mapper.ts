@@ -3,8 +3,24 @@ import type { ChatbotContext } from "@/features/main/components/chatbot/core/cha
 import type {
   ChatIntent,
   CountryCatalogItem,
+  IssueQaMode,
 } from "@/features/main/components/chatbot/intent/chatbot.intent.types";
 import { resolveWeatherDateRequest } from "@/features/weather/date-utils";
+
+const ISSUE_BACKGROUND_REQUEST_REGEX = /(배경|원인|왜|이유|전개|일어난)/;
+const ISSUE_VIDEO_REQUEST_REGEX = /(영상|동영상|비디오|유튜브|youtube)/i;
+const ISSUE_PERSPECTIVE_REQUEST_REGEX =
+  /(반응|관점|시각|입장|대응|어떻게\s*(봐|보는|생각)|에서는|에선)/;
+const ISSUE_PERSONALIZED_REQUEST_REGEX =
+  /((나|내|나에게|내게|나한테|사용자|개인|맞춤).*(영향|입장|관점|맞춤\s*요약|요약|해석|의미|중요|관련)|(영향|입장|관점|맞춤\s*요약|요약).*(나|내|나에게|내게|나한테|사용자|개인|맞춤))/;
+
+function getIssueQaMode(input: string): IssueQaMode {
+  if (ISSUE_PERSONALIZED_REQUEST_REGEX.test(input)) return "personalized";
+  if (ISSUE_VIDEO_REQUEST_REGEX.test(input)) return "video";
+  if (ISSUE_PERSPECTIVE_REQUEST_REGEX.test(input)) return "perspective";
+  if (ISSUE_BACKGROUND_REQUEST_REGEX.test(input)) return "background";
+  return "summary";
+}
 
 export function toLlmChatbotContext(context: ChatbotContext) {
   return {
@@ -203,6 +219,7 @@ export function toChatIntentFromLlmAction(
       country,
       issue,
       issueNumber: issueNumber ?? action.params.issue_number ?? null,
+      qaMode: getIssueQaMode(rawInput),
       referenceType:
         issueNumber !== null || action.params.issue_number !== null
           ? "number"

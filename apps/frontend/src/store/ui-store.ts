@@ -23,6 +23,7 @@ export type InfoModalPayload = {
   weatherSelectedDateKey?: string | null;
 };
 export type RightPanelMode = "issue" | "subissue";
+export type RightPanelScrollTarget = "summary" | "background" | "personalized";
 export type InfoModalState = {
   open: boolean;
   type: InfoModalType | null;
@@ -65,6 +66,11 @@ export type RightPanelState = {
   mode: RightPanelMode;
 };
 
+export type RightPanelScrollRequest = {
+  id: number;
+  target: RightPanelScrollTarget;
+};
+
 export type MapViewContext = {
   selectedPlace: PlaceSearchResult | null;
   center: {
@@ -73,6 +79,15 @@ export type MapViewContext = {
   } | null;
   countryName: string | null;
 };
+
+function blurActiveElementBeforeModalOpen() {
+  if (typeof document === "undefined") return;
+
+  const activeElement = document.activeElement;
+  if (activeElement instanceof HTMLElement && activeElement !== document.body) {
+    activeElement.blur();
+  }
+}
 
 type UiState = {
   activeModal: ActiveModal;
@@ -102,6 +117,7 @@ type UiState = {
   mapDisplayMode: MapDisplayMode;
   issuePanelVisible: boolean;
   rightPanel: RightPanelState;
+  rightPanelScrollRequest: RightPanelScrollRequest | null;
   mapViewContext: MapViewContext;
   setActiveModal: (modal: ActiveModal) => void;
   setVoiceModeEnabled: (enabled: boolean) => void;
@@ -156,6 +172,7 @@ type UiState = {
     subIssueId: string;
   }) => void;
   closeRightPanel: () => void;
+  requestRightPanelScroll: (target: RightPanelScrollTarget) => void;
   setMapViewContext: (payload: MapViewContext) => void;
 };
 
@@ -178,6 +195,15 @@ const initialMapViewContext: MapViewContext = {
   center: null,
   countryName: null,
 };
+
+function isSameMapViewContext(current: MapViewContext, next: MapViewContext) {
+  return (
+    current.selectedPlace?.id === next.selectedPlace?.id &&
+    Object.is(current.center?.lat, next.center?.lat) &&
+    Object.is(current.center?.lng, next.center?.lng) &&
+    current.countryName === next.countryName
+  );
+}
 
 export const VOICE_WAKE_STANDBY_STORAGE_KEY =
   "earth:voice-wake-standby-enabled:v1";
@@ -340,7 +366,7 @@ function isSameInfoModalPayload(
   );
 }
 
-export const useUiStore = create<UiState>((set) => ({
+export const useUiStore = create<UiState>((set, get) => ({
   activeModal: "none",
   infoModal: initialInfoModal,
   voiceModeEnabled: false,
@@ -368,6 +394,7 @@ export const useUiStore = create<UiState>((set) => ({
   mapDisplayMode: "globe",
   issuePanelVisible: false,
   rightPanel: initialRightPanel,
+  rightPanelScrollRequest: null,
   mapViewContext: initialMapViewContext,
   setActiveModal: (modal) => set({ activeModal: modal }),
   setVoiceModeEnabled: (enabled) => {
@@ -419,8 +446,10 @@ export const useUiStore = create<UiState>((set) => ({
         y: payload.y,
       },
     })),
-  openOnboardingModal: (view = "survey") =>
-    set({ onboardingModalOpen: true, onboardingModalView: view }),
+  openOnboardingModal: (view = "survey") => {
+    blurActiveElementBeforeModalOpen();
+    set({ onboardingModalOpen: true, onboardingModalView: view });
+  },
   closeOnboardingModal: () =>
     set({ onboardingModalOpen: false, onboardingModalView: "survey" }),
   setSelectedDateIso: (dateIso) => set({ selectedDateIso: dateIso }),
@@ -431,7 +460,8 @@ export const useUiStore = create<UiState>((set) => ({
       chatbotPanelOpen: !state.chatbotPanelOpen,
     })),
   closeModal: () => set({ activeModal: "none" }),
-  openInfoModal: (type, payload) =>
+  openInfoModal: (type, payload) => {
+    blurActiveElementBeforeModalOpen();
     set((state) => {
       const normalizedPayload = normalizeInfoModalPayload(payload);
 
@@ -449,7 +479,8 @@ export const useUiStore = create<UiState>((set) => ({
           payload: normalizedPayload,
         },
       };
-    }),
+    });
+  },
   closeInfoModal: () =>
     set((state) => {
       if (!state.infoModal.open && state.infoModal.type === null) {
@@ -558,9 +589,18 @@ export const useUiStore = create<UiState>((set) => ({
 
       return { issuePanelVisible: visible };
     }),
-  openLoginModal: () => set({ activeModal: "login" }),
-  openMyPageModal: () => set({ activeModal: "mypage" }),
-  openSignupStepModal: (step) => set({ activeModal: toSignupModal(step) }),
+  openLoginModal: () => {
+    blurActiveElementBeforeModalOpen();
+    set({ activeModal: "login" });
+  },
+  openMyPageModal: () => {
+    blurActiveElementBeforeModalOpen();
+    set({ activeModal: "mypage" });
+  },
+  openSignupStepModal: (step) => {
+    blurActiveElementBeforeModalOpen();
+    set({ activeModal: toSignupModal(step) });
+  },
   setRightPanelCountry: (countryId) =>
     set((state) => {
       if (state.rightPanel.countryId === countryId && !state.rightPanel.open)
@@ -639,24 +679,22 @@ export const useUiStore = create<UiState>((set) => ({
         },
       };
     }),
-  setMapViewContext: (payload) =>
-    set((state) => {
-      const samePlaceId =
-        state.mapViewContext.selectedPlace?.id === payload.selectedPlace?.id;
-      const sameCenter =
-        state.mapViewContext.center?.lat === payload.center?.lat &&
-        state.mapViewContext.center?.lng === payload.center?.lng;
-      const sameCountryName =
-        state.mapViewContext.countryName === payload.countryName;
+  requestRightPanelScroll: (target) =>
+    set((state) => ({
+      rightPanelScrollRequest: {
+        id: (state.rightPanelScrollRequest?.id ?? 0) + 1,
+        target,
+      },
+    })),
+  setMapViewContext: (payload) => {
+    if (isSameMapViewContext(get().mapViewContext, payload)) {
+      return;
+    }
 
-      if (samePlaceId && sameCenter && sameCountryName) {
-        return state;
-      }
-
-      return {
-        mapViewContext: payload,
-      };
-    }),
+    set({
+      mapViewContext: payload,
+    });
+  },
 }));
 
 export const isSignupModalActive = (modal: ActiveModal) =>

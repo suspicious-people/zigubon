@@ -36,7 +36,7 @@ const sauIssues = [
 ];
 
 const jpnIssues = [
-  issue("jpn-1", "샤프 3분기 이익 30%↑"),
+  issue("jpn-1", "일본 '조종 인형' 범죄 조직"),
   issue("jpn-2", "아우디 신형 Q9 공개"),
   issue("jpn-3", "특수사기 이용 카드 절도범"),
 ];
@@ -134,6 +134,7 @@ describe("detectChatIntent", () => {
 
     expect(intent).toMatchObject({
       type: "ISSUE_QA",
+      qaMode: "perspective",
       targetCountryCode: "CHL",
       targetCountryName: "칠레",
     });
@@ -159,6 +160,7 @@ describe("detectChatIntent", () => {
       type: "ISSUE_QA",
       country: countryCatalog[2],
       issue: korIssues[1],
+      qaMode: "perspective-guide",
     });
   });
 
@@ -182,6 +184,7 @@ describe("detectChatIntent", () => {
       type: "ISSUE_QA",
       country: countryCatalog[2],
       issue: korIssues[1],
+      qaMode: "perspective-guide",
     });
   });
 
@@ -196,6 +199,7 @@ describe("detectChatIntent", () => {
       country: countryCatalog[2],
       issue: korIssues[1],
       issueNumber: 2,
+      qaMode: "perspective-guide",
     });
   });
 
@@ -383,6 +387,7 @@ describe("detectChatIntent", () => {
     ["하이 보니", "CAPABILITY_HELP"],
     ["하이 빅스비", "CAPABILITY_HELP"],
     ["바이 보니", "CAPABILITY_HELP"],
+    ["저녁메뉴 추천해줘", "DINNER_MENU"],
     ["음성모드 켜줘", "ENABLE_VOICE_MODE"],
     ["음성답변 켜줘", "ENABLE_SPEECH_ANSWER"],
     ["마이크 권한 확인해줘", "REQUEST_MICROPHONE_PERMISSION"],
@@ -475,6 +480,45 @@ describe("detectChatIntent", () => {
     expect(intent.country?.countryId).toBe("SAU");
   });
 
+  it("호출어와 완충어가 붙은 국가 이슈 요청은 제목 매칭보다 목록 조회를 우선한다", () => {
+    const intent = detectChatIntent(
+      normalizeVoiceChatTranscript("보니야 일본 이슈 좀 보여 줘"),
+      createOptions(),
+    );
+
+    expect(intent.type).toBe("COUNTRY_ISSUE_LIST");
+    if (intent.type !== "COUNTRY_ISSUE_LIST") {
+      return;
+    }
+
+    expect(intent.country?.countryId).toBe("JPN");
+  });
+
+  it("국가 이동 표현은 이슈 제목 토큰보다 국가 목록 열기를 우선한다", () => {
+    const intent = detectChatIntent("일본으로가 볼래", createOptions());
+
+    expect(intent.type).toBe("COUNTRY_ISSUE_LIST");
+    if (intent.type !== "COUNTRY_ISSUE_LIST") {
+      return;
+    }
+
+    expect(intent.country?.countryId).toBe("JPN");
+  });
+
+  it("언니야 호출어 오인식이 붙은 국가 이동 표현도 국가 목록 열기로 분류한다", () => {
+    const intent = detectChatIntent(
+      normalizeVoiceChatTranscript("언니야 일본어로 가자"),
+      createOptions(),
+    );
+
+    expect(intent.type).toBe("COUNTRY_ISSUE_LIST");
+    if (intent.type !== "COUNTRY_ISSUE_LIST") {
+      return;
+    }
+
+    expect(intent.country?.countryId).toBe("JPN");
+  });
+
   it("음성 보정된 이수 요청은 특정 이슈 제목이 아니라 국가 이슈 목록으로 분류한다", () => {
     const intent = detectChatIntent(
       normalizeVoiceChatTranscript("사우디의 이수 알려 줘"),
@@ -536,6 +580,7 @@ describe("detectChatIntent", () => {
 
     expect(intent.country?.countryId).toBe("SAU");
     expect(intent.issue?.id).toBe("sau-6");
+    expect(intent.qaMode).toBe("summary");
   });
 
   it("나라명과 번호가 있는 이수역 음성 보정 요청은 해당 국가 이슈 요약으로 분류한다", () => {
@@ -554,6 +599,7 @@ describe("detectChatIntent", () => {
     expect(intent.country?.countryId).toBe("JPN");
     expect(intent.issueNumber).toBe(2);
     expect(intent.issue?.id).toBe("jpn-2");
+    expect(intent.qaMode).toBe("summary");
   });
 
   it("현재 국가 문맥에서 이번 이슈 연락해 오인식은 2번 이슈 요약으로 분류한다", () => {
@@ -577,6 +623,7 @@ describe("detectChatIntent", () => {
     expect(intent.country?.countryId).toBe("JPN");
     expect(intent.issueNumber).toBe(2);
     expect(intent.issue?.id).toBe("jpn-2");
+    expect(intent.qaMode).toBe("summary");
   });
 
   it("현재 선택 이슈가 있으면 이슈 요약 부탁은 현재 이슈 Q&A로 분류한다", () => {
@@ -602,7 +649,69 @@ describe("detectChatIntent", () => {
 
     expect(intent.country?.countryId).toBe("JPN");
     expect(intent.issue?.id).toBe("jpn-2");
+    expect(intent.qaMode).toBe("summary");
   });
+
+  it("현재 선택 이슈가 있으면 배경 요청은 이슈 Q&A의 배경 루트로 분류한다", () => {
+    const intent = detectChatIntent(
+      "배경 알려줘",
+      createOptions({
+        activeCountryId: "JPN",
+        context: {
+          selectedCountry: {
+            countryId: "JPN",
+          },
+          selectedIssue: {
+            issueId: "jpn-2",
+          },
+        },
+      }),
+    );
+
+    expect(intent.type).toBe("ISSUE_QA");
+    if (intent.type !== "ISSUE_QA") {
+      return;
+    }
+
+    expect(intent.country?.countryId).toBe("JPN");
+    expect(intent.issue?.id).toBe("jpn-2");
+    expect(intent.qaMode).toBe("background");
+  });
+
+  it.each([
+    ["나한테 어떤 영향이 가?"],
+    ["내 맞춤 요약 알려줘"],
+    ["내 입장에서 알려줘"],
+    ["내일 아침 예약 알려 줘"],
+    ["내일 아침 요약 알려 줘"],
+  ])(
+    "현재 선택 이슈가 있으면 개인화 관점 요청을 현재 이슈 Q&A로 분류한다: %s",
+    (input) => {
+      const intent = detectChatIntent(
+        input,
+        createOptions({
+          activeCountryId: "JPN",
+          context: {
+            selectedCountry: {
+              countryId: "JPN",
+            },
+            selectedIssue: {
+              issueId: "jpn-2",
+            },
+          },
+        }),
+      );
+
+      expect(intent.type).toBe("ISSUE_QA");
+      if (intent.type !== "ISSUE_QA") {
+        return;
+      }
+
+      expect(intent.country?.countryId).toBe("JPN");
+      expect(intent.issue?.id).toBe("jpn-2");
+      expect(intent.qaMode).toBe("personalized");
+    },
+  );
 
   it("지금 보고 있는 이슈 표현은 보고있는을 국가명으로 오해하지 않는다", () => {
     const intent = detectChatIntent(
@@ -627,6 +736,7 @@ describe("detectChatIntent", () => {
 
     expect(intent.country?.countryId).toBe("JPN");
     expect(intent.issue?.id).toBe("jpn-1");
+    expect(intent.qaMode).toBe("summary");
     expect(intent.requestedIssueName).toBeNull();
   });
 
@@ -653,6 +763,7 @@ describe("detectChatIntent", () => {
 
     expect(intent.country?.countryId).toBe("KOR");
     expect(intent.issue?.id).toBe("kor-2");
+    expect(intent.qaMode).toBe("perspective");
     expect(intent.targetCountryCode).toBe("USA");
     expect(intent.targetCountryName).toBe("미국");
   });
@@ -670,6 +781,7 @@ describe("detectChatIntent", () => {
 
     expect(intent.country?.countryId).toBe("KOR");
     expect(intent.issueNumber).toBe(2);
+    expect(intent.qaMode).toBe("perspective");
     expect(intent.targetCountryCode).toBe("USA");
   });
 
@@ -694,6 +806,7 @@ describe("detectChatIntent", () => {
     expect(intent.country?.countryId).toBe("JPN");
     expect(intent.issue).toBeNull();
     expect(intent.issueNumber).toBeNull();
+    expect(intent.qaMode).toBe("summary");
   });
 
   it("현재 국가 문맥에서 순번 설명 요청은 해당 순번 이슈 QA로 분류한다", () => {
@@ -717,6 +830,7 @@ describe("detectChatIntent", () => {
     expect(intent.country?.countryId).toBe("JPN");
     expect(intent.issueNumber).toBe(2);
     expect(intent.issue?.id).toBe("jpn-2");
+    expect(intent.qaMode).toBe("summary");
   });
 
   it("이건 무슨 이슈야 같은 지시어 질문은 현재 선택 이슈를 유지한다", () => {
@@ -743,6 +857,7 @@ describe("detectChatIntent", () => {
     expect(intent.country?.countryId).toBe("SAU");
     expect(intent.issueNumber).toBe(6);
     expect(intent.issue?.id).toBe("sau-6");
+    expect(intent.qaMode).toBe("summary");
   });
 
   it("영상 재생 요청은 확대 재생 intent로 분류하고 이번 영상은 2번으로 본다", () => {
@@ -793,6 +908,7 @@ describe("detectChatIntent", () => {
     }
 
     expect(intent.issueNumber).toBe(2);
+    expect(intent.qaMode).toBe("video");
   });
 
   it("사우디아라비아 이슈 번호가 있는 관련 영상 요청도 이슈 Q&A로 분류한다", () => {
@@ -808,6 +924,7 @@ describe("detectChatIntent", () => {
 
     expect(intent.country?.countryId).toBe("SAU");
     expect(intent.issueNumber).toBe(4);
+    expect(intent.qaMode).toBe("video");
   });
 
   it("현재 국가 문맥의 이슈 영상 요청도 이슈 Q&A로 분류한다", () => {
@@ -830,6 +947,7 @@ describe("detectChatIntent", () => {
 
     expect(intent.country?.countryId).toBe("KOR");
     expect(intent.issueNumber).toBe(2);
+    expect(intent.qaMode).toBe("video");
   });
 
   it("짧은 요약 버튼 문구도 현재 선택 이슈 Q&A로 처리한다", () => {
@@ -855,6 +973,7 @@ describe("detectChatIntent", () => {
 
     expect(intent.country?.countryId).toBe("KOR");
     expect(intent.issue?.id).toBe("kor-2");
+    expect(intent.qaMode).toBe("summary");
   });
 
   it("짧은 이슈 관련 영상 문구도 현재 선택 이슈 Q&A로 처리한다", () => {
@@ -880,6 +999,7 @@ describe("detectChatIntent", () => {
 
     expect(intent.country?.countryId).toBe("SAU");
     expect(intent.issue?.id).toBe("sau-4");
+    expect(intent.qaMode).toBe("video");
   });
 
   it("현재 선택 이슈가 있으면 짧은 영상 보기 요청도 이슈 관련 영상 Q&A로 처리한다", () => {
@@ -905,6 +1025,7 @@ describe("detectChatIntent", () => {
 
     expect(intent.country?.countryId).toBe("KOR");
     expect(intent.issue?.id).toBe("kor-2");
+    expect(intent.qaMode).toBe("video");
   });
 
   it("현재 선택 이슈가 있으면 관련 영상 보기 요청도 최신 영상 목록 대신 이슈 Q&A로 처리한다", () => {
@@ -930,6 +1051,41 @@ describe("detectChatIntent", () => {
 
     expect(intent.country?.countryId).toBe("KOR");
     expect(intent.issue?.id).toBe("kor-2");
+    expect(intent.qaMode).toBe("video");
+  });
+
+  it("방금 연 이슈만 기억된 상태의 관련 영상 요청도 국가 목록 대신 이슈 Q&A로 처리한다", () => {
+    const intent = detectChatIntent(
+      "관련 영상 보여 줄래",
+      createOptions({
+        activeCountryId: "JPN",
+        context: {
+          activePanel: {
+            isOpen: true,
+            type: "issueDetail",
+          },
+          selectedCountry: {
+            countryId: "JPN",
+          },
+          lastExecutedAction: {
+            actionId: "OPEN_ISSUE_DETAIL",
+            params: {
+              countryId: "JPN",
+              issueId: "jpn-3",
+            },
+          },
+        },
+      }),
+    );
+
+    expect(intent.type).toBe("ISSUE_QA");
+    if (intent.type !== "ISSUE_QA") {
+      return;
+    }
+
+    expect(intent.country?.countryId).toBe("JPN");
+    expect(intent.issue?.id).toBe("jpn-3");
+    expect(intent.qaMode).toBe("video");
   });
 
   it("국가 이슈 목록 화면의 번호 영상 요청은 해당 번호 이슈의 관련 영상 요청으로 분류한다", () => {
@@ -957,6 +1113,7 @@ describe("detectChatIntent", () => {
     expect(intent.country?.countryId).toBe("SAU");
     expect(intent.issueNumber).toBe(6);
     expect(intent.issue?.id).toBe("sau-6");
+    expect(intent.qaMode).toBe("video");
   });
 
   it("이슈 상세 화면의 번호 영상 요청도 해당 번호 이슈의 관련 영상 요청으로 분류한다", () => {
@@ -987,6 +1144,7 @@ describe("detectChatIntent", () => {
     expect(intent.country?.countryId).toBe("SAU");
     expect(intent.issueNumber).toBe(6);
     expect(intent.issue?.id).toBe("sau-6");
+    expect(intent.qaMode).toBe("video");
   });
 
   it("관련 영상 모달 맥락의 번호 영상 요청은 추천 영상 번호 재생으로 유지한다", () => {

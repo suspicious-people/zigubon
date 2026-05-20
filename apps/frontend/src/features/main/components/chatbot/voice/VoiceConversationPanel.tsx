@@ -15,6 +15,8 @@ type VoiceConversationPanelProps = {
   countryAliases?: string[];
   errorMessage: string | null;
   interimTranscript: string;
+  isProcessing?: boolean;
+  isSpeaking?: boolean;
   isVoiceMode: boolean;
   onExit: () => void;
   onStart: () => void;
@@ -30,7 +32,7 @@ type StatusMeta = {
 
 const STATUS_META: Record<VoiceAgentStatus, StatusMeta> = {
   IDLE: {
-    label: "인식 대기",
+    label: "인식 중",
     icon: Mic,
     className: "border-white/14 bg-white/10 text-white/80",
   },
@@ -40,32 +42,32 @@ const STATUS_META: Record<VoiceAgentStatus, StatusMeta> = {
     className: "border-amber-200/35 bg-amber-300/14 text-amber-50",
   },
   STANDBY: {
-    label: "인식한 메시지",
+    label: "인식 중",
     icon: Mic,
     className: "border-cyan-200/35 bg-cyan-300/14 text-cyan-50",
   },
   WAITING: {
-    label: "인식 대기",
+    label: "인식 중",
     icon: Mic,
     className: "border-cyan-200/35 bg-cyan-300/14 text-cyan-50",
   },
   LISTENING: {
-    label: "인식한 메시지",
+    label: "인식 중",
     icon: Mic,
     className: "border-emerald-200/35 bg-emerald-300/14 text-emerald-50",
   },
   PROCESSING_TRANSCRIPT: {
-    label: "인식한 메시지",
+    label: "인식 중",
     icon: Brain,
     className: "border-cyan-200/35 bg-cyan-300/14 text-cyan-50",
   },
   TRANSCRIPT_READY: {
-    label: "인식한 메시지",
+    label: "인식 중",
     icon: LoaderCircle,
     className: "border-cyan-200/35 bg-cyan-300/14 text-cyan-50",
   },
   FAILED: {
-    label: "인식한 메시지",
+    label: "인식 중",
     icon: TriangleAlert,
     className: "border-rose-200/35 bg-rose-300/14 text-rose-50",
   },
@@ -142,12 +144,22 @@ function getDisplayTranscript({
 
 function shouldShowVoiceBar({
   interimTranscript,
+  isProcessing,
+  isSpeaking,
   status,
   transcript,
 }: Pick<
   VoiceConversationPanelProps,
-  "interimTranscript" | "status" | "transcript"
+  "interimTranscript" | "isProcessing" | "isSpeaking" | "status" | "transcript"
 >) {
+  if (isSpeaking) {
+    return true;
+  }
+
+  if (isProcessing) {
+    return true;
+  }
+
   if (interimTranscript.trim() || transcript.trim()) {
     return true;
   }
@@ -163,12 +175,16 @@ export function VoiceConversationPanel({
   countryAliases,
   errorMessage,
   interimTranscript,
+  isProcessing = false,
+  isSpeaking = false,
   status,
   transcript,
 }: VoiceConversationPanelProps) {
   if (
     !shouldShowVoiceBar({
       interimTranscript,
+      isProcessing,
+      isSpeaking,
       status,
       transcript,
     })
@@ -176,7 +192,19 @@ export function VoiceConversationPanel({
     return null;
   }
 
-  const meta = STATUS_META[status];
+  const meta: StatusMeta = isSpeaking
+    ? {
+        label: "대답 중",
+        icon: Brain,
+        className: "border-violet-200/35 bg-violet-300/14 text-violet-50",
+      }
+    : isProcessing
+      ? {
+          label: "검색 중",
+          icon: LoaderCircle,
+          className: "border-cyan-200/35 bg-cyan-300/14 text-cyan-50",
+        }
+      : STATUS_META[status];
   const Icon = meta.icon;
   const displayTranscript = getDisplayTranscript({
     countryAliases,
@@ -187,7 +215,13 @@ export function VoiceConversationPanel({
   });
   const message =
     displayTranscript ||
-    (status === "LISTENING" ? "말씀을 인식하는 중..." : "");
+    (isSpeaking
+      ? "보니가 대답하는 중..."
+      : isProcessing
+        ? "요청을 처리하는 중..."
+        : status === "LISTENING"
+          ? "음성을 인식하는 중..."
+          : "");
 
   return (
     <div
@@ -203,7 +237,7 @@ export function VoiceConversationPanel({
           "flex shrink-0 items-center justify-center rounded-full border shadow-[inset_0_1px_0_rgba(255,255,255,0.10)]",
           "h-10 w-10",
           meta.className,
-          status === "LISTENING" && "animate-pulse",
+          (status === "LISTENING" || isSpeaking) && "animate-pulse",
         )}
         aria-hidden="true"
       >
@@ -211,7 +245,8 @@ export function VoiceConversationPanel({
           className={cn(
             "h-5 w-5",
             (status === "REQUESTING_PERMISSION" ||
-              status === "TRANSCRIPT_READY") &&
+              status === "TRANSCRIPT_READY" ||
+              isProcessing) &&
               "animate-spin",
           )}
         />

@@ -21,6 +21,7 @@ export type IntentType =
   | "REQUEST_NOTIFICATION_PERMISSION"
   | "READ_TEXT_ALOUD"
   | "CLEAR_CHAT_MESSAGES"
+  | "DINNER_MENU"
   | "PLAY_RELATED_VIDEO"
   | "SHOW_RELATED_VIDEO_LIST"
   | "MAP_VIEW"
@@ -48,6 +49,13 @@ export type CountryCatalogItem = {
 };
 
 export type IssueReferenceType = "number" | "title" | "none";
+export type IssueQaMode =
+  | "summary"
+  | "background"
+  | "video"
+  | "perspective"
+  | "perspective-guide"
+  | "personalized";
 
 export type IssueMatchResult = {
   issue: IssueData | null;
@@ -134,6 +142,10 @@ export type ClearChatMessagesIntent = BaseIntent & {
   type: "CLEAR_CHAT_MESSAGES";
 };
 
+export type DinnerMenuIntent = BaseIntent & {
+  type: "DINNER_MENU";
+};
+
 export type PlayRelatedVideoIntent = BaseIntent & {
   type: "PLAY_RELATED_VIDEO";
   playbackMode: "inline" | "modal" | "close-modal";
@@ -177,6 +189,7 @@ export type IssueQaIntent = BaseIntent & {
   country: CountryCatalogItem | null;
   issue: IssueData | null;
   issueNumber: number | null;
+  qaMode: IssueQaMode;
   referenceType: IssueReferenceType;
   requestedIssueName: string | null;
   subIssue: SubIssueData | null;
@@ -259,6 +272,7 @@ export type ChatIntent =
   | RequestNotificationPermissionIntent
   | ReadTextAloudIntent
   | ClearChatMessagesIntent
+  | DinnerMenuIntent
   | PlayRelatedVideoIntent
   | ShowRelatedVideoListIntent
   | MapViewIntent

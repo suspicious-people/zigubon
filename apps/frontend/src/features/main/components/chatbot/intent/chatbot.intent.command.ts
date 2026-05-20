@@ -7,6 +7,7 @@ import {
   CLOSE_CHATBOT_PANEL_REGEX,
   CLOSE_MODAL_REGEX,
   CURRENT_TIME_VIEW_REGEX,
+  DINNER_MENU_REGEX,
   DISABLE_SPEECH_ANSWER_REGEX,
   DISABLE_VOICE_MODE_REGEX,
   ENABLE_SPEECH_ANSWER_REGEX,
@@ -48,6 +49,7 @@ type CommandIntent = Extract<
       | "REQUEST_MICROPHONE_PERMISSION"
       | "REQUEST_NOTIFICATION_PERMISSION"
       | "CLEAR_CHAT_MESSAGES"
+      | "DINNER_MENU"
       | "PLAY_RELATED_VIDEO"
       | "SHOW_RELATED_VIDEO_LIST"
       | "MAP_VIEW"
@@ -162,6 +164,13 @@ export function detectCommandIntent(input: string): CommandIntent | null {
   if (CLEAR_CHAT_MESSAGES_REGEX.test(trimmedInput)) {
     return {
       type: "CLEAR_CHAT_MESSAGES",
+      rawInput: trimmedInput,
+    };
+  }
+
+  if (DINNER_MENU_REGEX.test(trimmedInput)) {
+    return {
+      type: "DINNER_MENU",
       rawInput: trimmedInput,
     };
   }

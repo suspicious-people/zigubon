@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   chatbotSpeechAdapter,
   type SpeechPlaybackOptions,
@@ -12,6 +12,14 @@ export function useChatbotSpeech(
 ) {
   const adapter = useMemo(() => chatbotSpeechAdapter, []);
   const [isSupported, setIsSupported] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [audioLevel, setAudioLevel] = useState(0);
+  const playbackOptionsRef = useRef(playbackOptions);
+  const speakingPlaybackCountRef = useRef(0);
+
+  useEffect(() => {
+    playbackOptionsRef.current = playbackOptions;
+  }, [playbackOptions]);
 
   useEffect(() => {
     setIsSupported(adapter.isSupported());
@@ -20,6 +28,9 @@ export function useChatbotSpeech(
   useEffect(() => {
     if (!enabled) {
       adapter.stop();
+      speakingPlaybackCountRef.current = 0;
+      setIsSpeaking(false);
+      setAudioLevel(0);
     }
   }, [adapter, enabled]);
 
@@ -31,7 +42,45 @@ export function useChatbotSpeech(
 
   const stop = useCallback(() => {
     adapter.stop();
+    speakingPlaybackCountRef.current = 0;
+    setIsSpeaking(false);
+    setAudioLevel(0);
   }, [adapter]);
+
+  const mergedPlaybackOptions = useMemo<SpeechPlaybackOptions>(
+    () => ({
+      onAudioLevelChange: (level) => {
+        playbackOptionsRef.current?.onAudioLevelChange?.(level);
+        setAudioLevel((current) =>
+          Math.abs(current - level) < 0.015 ? current : level,
+        );
+      },
+      onPlaybackEnd: () => {
+        playbackOptionsRef.current?.onPlaybackEnd?.();
+        speakingPlaybackCountRef.current = Math.max(
+          0,
+          speakingPlaybackCountRef.current - 1,
+        );
+
+        if (speakingPlaybackCountRef.current === 0) {
+          setIsSpeaking(false);
+          setAudioLevel(0);
+        }
+      },
+      onPlaybackStart: () => {
+        playbackOptionsRef.current?.onPlaybackStart?.();
+        speakingPlaybackCountRef.current += 1;
+        setIsSpeaking(true);
+      },
+      get voice() {
+        return playbackOptionsRef.current?.voice;
+      },
+      get volume() {
+        return playbackOptionsRef.current?.volume;
+      },
+    }),
+    [],
+  );
 
   const speak = useCallback(
     (text: string | null | undefined) => {
@@ -44,9 +93,9 @@ export function useChatbotSpeech(
         return Promise.resolve();
       }
 
-      return adapter.speak(text ?? "", playbackOptions);
+      return adapter.speak(text ?? "", mergedPlaybackOptions);
     },
-    [adapter, enabled, playbackOptions],
+    [adapter, enabled, mergedPlaybackOptions],
   );
 
   const forceSpeak = useCallback(
@@ -59,13 +108,15 @@ export function useChatbotSpeech(
         return Promise.resolve();
       }
 
-      return adapter.speak(text ?? "", playbackOptions);
+      return adapter.speak(text ?? "", mergedPlaybackOptions);
     },
-    [adapter, playbackOptions],
+    [adapter, mergedPlaybackOptions],
   );
 
   return {
+    audioLevel,
     forceSpeak,
+    isSpeaking,
     isSupported,
     speak,
     stop,

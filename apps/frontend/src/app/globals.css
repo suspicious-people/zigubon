@@ -40,8 +40,12 @@
 }
 
 @theme inline {
-  --font-sans: "Geist", "Geist Fallback";
-  --font-mono: "Geist Mono", "Geist Mono Fallback";
+  --font-sans:
+    "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Malgun Gothic",
+    "Segoe UI", sans-serif;
+  --font-mono:
+    var(--font-geist-mono), "Geist Mono", "Geist Mono Fallback", ui-monospace,
+    SFMono-Regular, Consolas, monospace;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -99,6 +103,68 @@
 }
 
 @layer utilities {
+  .login-starfield-overlay {
+    overflow: hidden;
+    background-color: #020617;
+    background-image:
+      radial-gradient(
+        circle at 50% 42%,
+        rgba(125, 211, 252, 0.18),
+        transparent 30%
+      ),
+      radial-gradient(
+        circle at 20% 20%,
+        rgba(255, 255, 255, 0.08),
+        transparent 24%
+      ),
+      linear-gradient(180deg, rgba(2, 6, 23, 0.38), rgba(2, 6, 23, 0.74)),
+      url("/textures/night-sky.png");
+    background-position: center, center, center, center;
+    background-size:
+      120% 120%,
+      100% 100%,
+      100% 100%,
+      cover;
+  }
+
+  .login-starfield-overlay::before {
+    content: "";
+    position: absolute;
+    inset: -18%;
+    pointer-events: none;
+    background:
+      radial-gradient(
+        circle at 28% 34%,
+        rgba(255, 255, 255, 0.42) 0 1px,
+        transparent 2px
+      ),
+      radial-gradient(
+        circle at 76% 22%,
+        rgba(186, 230, 253, 0.52) 0 1px,
+        transparent 2px
+      ),
+      radial-gradient(
+        circle at 62% 72%,
+        rgba(255, 255, 255, 0.32) 0 1px,
+        transparent 2px
+      );
+    background-size:
+      180px 180px,
+      240px 240px,
+      320px 320px;
+    opacity: 0.7;
+    animation: login-starfield-drift 28s linear infinite;
+  }
+
+  @keyframes login-starfield-drift {
+    from {
+      transform: translate3d(0, 0, 0);
+    }
+    to {
+      transform: translate3d(3%, -4%, 0);
+    }
+  }
+
   .summary-keyword-highlight {
     -webkit-box-decoration-break: clone;
     box-decoration-break: clone;

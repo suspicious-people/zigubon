@@ -67,7 +67,7 @@ import {
   LANDING_ENTRY_STORAGE_KEY,
 } from "@/features/landing/lib/landing.constants";
 import { searchPlacesByText } from "@/features/main/place-search.api";
-import { useUiStore } from "@/store/ui-store";
+import { useUiStore, type MapViewContext } from "@/store/ui-store";
 
 type SubIssueViewMode = "zoom" | "drilldown" | null;
 type CountryTop10FocusOptions = {
@@ -108,6 +108,18 @@ function getLandingViewCenter(view: { lat: number; lng: number }) {
     lat: view.lat,
     lng: normalizeLongitude(view.lng),
   };
+}
+
+function isSameMapViewContext(
+  left: MapViewContext | null,
+  right: MapViewContext,
+) {
+  return (
+    left?.selectedPlace?.id === right.selectedPlace?.id &&
+    Object.is(left?.center?.lat, right.center?.lat) &&
+    Object.is(left?.center?.lng, right.center?.lng) &&
+    left?.countryName === right.countryName
+  );
 }
 
 type LandingCameraView = {
@@ -268,6 +280,8 @@ export default function GlobeVisualization({
     (state) => state.openSubIssueRightPanel,
   );
   const closeRightPanel = useUiStore((state) => state.closeRightPanel);
+  const mapViewContextRef = useRef<MapViewContext | null>(null);
+  const mapViewContextTimerRef = useRef<number | null>(null);
   const previousRightPanelRef = useRef(rightPanel);
   const isDesktopViewport = viewportSize.width >= 1024;
   const isHomeLanding = isLanding && landingVariant === "home";
@@ -626,13 +640,27 @@ export default function GlobeVisualization({
   }, [selectedCountry?.properties.ISO_A3, setRightPanelCountry]);
 
   useEffect(() => {
-    setMapViewContext({
+    const nextMapViewContext = {
       selectedPlace,
       center: viewCenter,
       countryName: selectedCountry
         ? getLocalizedCountryName(selectedCountry)
         : null,
-    });
+    };
+
+    if (isSameMapViewContext(mapViewContextRef.current, nextMapViewContext)) {
+      return;
+    }
+
+    mapViewContextRef.current = nextMapViewContext;
+    if (mapViewContextTimerRef.current !== null) {
+      window.clearTimeout(mapViewContextTimerRef.current);
+    }
+
+    mapViewContextTimerRef.current = window.setTimeout(() => {
+      mapViewContextTimerRef.current = null;
+      setMapViewContext(nextMapViewContext);
+    }, 0);
   }, [
     getLocalizedCountryName,
     selectedCountry,
@@ -640,6 +668,15 @@ export default function GlobeVisualization({
     setMapViewContext,
     viewCenter,
   ]);
+
+  useEffect(() => {
+    return () => {
+      if (mapViewContextTimerRef.current !== null) {
+        window.clearTimeout(mapViewContextTimerRef.current);
+        mapViewContextTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const previousRightPanel = previousRightPanelRef.current;
@@ -1540,19 +1577,22 @@ export default function GlobeVisualization({
       clearTimeout(modalIssueFocusTimerRef.current);
     }
 
-    modalIssueFocusTimerRef.current = setTimeout(() => {
-      if (pendingModalIssueFocus.subIssueId) {
-        setSelectedIssueId(pendingModalIssueFocus.issueId);
-        setSelectedSubIssueId(pendingModalIssueFocus.subIssueId);
-        handleSubIssueSelectRef.current(pendingModalIssueFocus.subIssueId);
-      } else if (pendingModalIssueFocus.openSubIssueList) {
-        handleIssueDrillDownRef.current(pendingModalIssueFocus.issueId);
-      } else {
-        handleIssueSelectRef.current(pendingModalIssueFocus.issueId);
-      }
-      setPendingModalIssueFocus(null);
-      modalIssueFocusTimerRef.current = null;
-    }, pendingModalIssueFocus.waitForCountryFocus ? 980 : 0);
+    modalIssueFocusTimerRef.current = setTimeout(
+      () => {
+        if (pendingModalIssueFocus.subIssueId) {
+          setSelectedIssueId(pendingModalIssueFocus.issueId);
+          setSelectedSubIssueId(pendingModalIssueFocus.subIssueId);
+          handleSubIssueSelectRef.current(pendingModalIssueFocus.subIssueId);
+        } else if (pendingModalIssueFocus.openSubIssueList) {
+          handleIssueDrillDownRef.current(pendingModalIssueFocus.issueId);
+        } else {
+          handleIssueSelectRef.current(pendingModalIssueFocus.issueId);
+        }
+        setPendingModalIssueFocus(null);
+        modalIssueFocusTimerRef.current = null;
+      },
+      pendingModalIssueFocus.waitForCountryFocus ? 980 : 0,
+    );
   }, [
     pendingModalIssueFocus,
     selectedCountry?.properties.ISO_A3,

@@ -179,7 +179,7 @@ function PersonalizedIssueCard({ issue, onClick }: PersonalizedIssueCardProps) {
         {issue.recommendationReason ? (
           <div className="mt-2">
             <p className="text-[11px] font-bold text-cyan-50/70">추천 이유</p>
-            <p className="mt-1 text-sm leading-relaxed text-white/66">
+            <p className="mt-1 line-clamp-2 text-sm leading-relaxed text-white/66">
               {issue.recommendationReason}
             </p>
           </div>

@@ -61,8 +61,8 @@ function SocialCallbackWaitingView({ provider }: { provider?: string | null }) {
   const tip = getWaitingTip(provider ?? null);
 
   return (
-    <div className="pointer-events-auto fixed inset-0 z-[100] flex min-h-screen w-screen items-center justify-center overflow-hidden bg-black px-6 text-white">
-      <div className="flex max-w-2xl items-center justify-center gap-3 text-center text-base font-medium leading-7 text-white/58 md:text-lg">
+    <div className="login-starfield-overlay pointer-events-auto fixed inset-0 z-[100] flex min-h-screen w-screen items-center justify-center overflow-hidden px-6 text-white">
+      <div className="relative z-10 flex max-w-2xl items-center justify-center gap-3 text-center text-base font-medium leading-7 text-white/58 md:text-lg">
         <Lightbulb className="size-4 shrink-0 text-cyan-100/60" />
         <p className="break-keep">{tip}</p>
       </div>

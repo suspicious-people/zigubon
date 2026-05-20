@@ -48,6 +48,7 @@ export function canHandleIntentDeterministically(intent: ChatIntent) {
     intent.type === "REQUEST_NOTIFICATION_PERMISSION" ||
     intent.type === "READ_TEXT_ALOUD" ||
     intent.type === "CLEAR_CHAT_MESSAGES" ||
+    intent.type === "DINNER_MENU" ||
     intent.type === "PLAY_RELATED_VIDEO" ||
     intent.type === "SHOW_RELATED_VIDEO_LIST" ||
     intent.type === "MAP_VIEW" ||

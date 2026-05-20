@@ -46,6 +46,65 @@ describe("voice command aliases", () => {
     ).toBe("하이 보니");
   });
 
+  it("보니야 단독 호출은 보니 호출어로 처리한다", () => {
+    const wakeCommand = normalizeVoiceCommand("보니야");
+
+    expect(isVoiceWakeCommand(wakeCommand)).toBe(true);
+    expect(isVoiceCloseCommand(wakeCommand)).toBe(false);
+    expect(
+      toVoiceCommandDisplayTranscript("보니야", {
+        isStandbyMode: true,
+      }),
+    ).toBe("하이 보니");
+  });
+
+  it("듣기 모드의 보니야 단독 발화는 하이 보니로 표시하지 않는다", () => {
+    expect(
+      toVoiceCommandDisplayTranscript("보니야", {
+        isStandbyMode: false,
+      }),
+    ).toBe("보니야");
+  });
+
+  it("듣기 모드에서 보니야로 시작하는 명령은 하이 보니로 바꾸지 않는다", () => {
+    const command = normalizeVoiceCommand("보니야 일본 이슈 알려줘");
+
+    expect(isVoiceWakeCommand(command)).toBe(false);
+    expect(isVoiceCloseCommand(command)).toBe(false);
+    expect(
+      toVoiceCommandDisplayTranscript("보니야 일본 이슈 알려줘", {
+        isStandbyMode: false,
+      }),
+    ).toBe("보니야 일본 이슈 알려줘");
+  });
+
+  it("언니야 단독 호출은 보니 호출어로 처리한다", () => {
+    const wakeCommand = normalizeVoiceCommand("언니야");
+
+    expect(isVoiceWakeCommand(wakeCommand)).toBe(true);
+    expect(isVoiceCloseCommand(wakeCommand)).toBe(false);
+    expect(
+      toVoiceCommandDisplayTranscript("언니야", {
+        isStandbyMode: true,
+      }),
+    ).toBe("하이 보니");
+  });
+
+  it("듣기 모드에서 언니야로 시작하는 명령은 보니야 명령으로 보정한다", () => {
+    const command = normalizeVoiceCommand("언니야 일본어로 가자");
+
+    expect(isVoiceWakeCommand(command)).toBe(false);
+    expect(isVoiceCloseCommand(command)).toBe(false);
+    expect(normalizeVoiceChatTranscript("언니야 일본어로 가자")).toBe(
+      "보니야 일본어로 가자",
+    );
+    expect(
+      toVoiceCommandDisplayTranscript("언니야 일본어로 가자", {
+        isStandbyMode: false,
+      }),
+    ).toBe("보니야 일본어로 가자");
+  });
+
   it("바이오니아 음성 오인식은 바이 보니 종료 명령으로 처리한다", () => {
     const closeCommand = normalizeVoiceCommand("바이오니아");
 
@@ -118,4 +177,11 @@ describe("voice command aliases", () => {
       "이번 이슈 요약해 주면 안 돼",
     );
   });
+
+  it.each([["내일 아침 예약 알려 줘"], ["내일 아침 요약 알려 줘"]])(
+    "내일 아침 오인식은 내 맞춤 요약으로 보정한다: %s",
+    (input) => {
+      expect(normalizeVoiceChatTranscript(input)).toBe("내 맞춤 요약 알려 줘");
+    },
+  );
 });

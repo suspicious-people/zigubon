@@ -18,6 +18,7 @@ const VOICE_WAKE_PHRASES = [
   "하이보닝",
   "아이보닝",
   "보니야",
+  "언니야",
 ];
 
 const VOICE_WAKE_EXACT_PHRASES = ["하이빅스비", "하이빅스비야"];
@@ -41,9 +42,11 @@ const VOICE_CLOSE_PHRASES = [
 ];
 
 const VOICE_CONTEXTUAL_COMMAND_ALIASES = ["아이보리"];
+const VOICE_BONI_NAME_TYPO_REGEX = /^(\s*)언니\s*야(?=\s|$|[?!.,~])/;
 const VOICE_ISSUE_TYPO_REGEX =
   /(^|[^가-힣])이\s*수(?=\s*(?:좀\s*)?(?:알려|보여|열어|목록|브리핑|현황|소식|뉴스|요약|배경|관련|설명|\d+\s*번|[일이삼사오육칠팔구십한두세네넷다섯여섯일곱여덟아홉열]\s*번|$|[?!.,~]))/g;
 const VOICE_ISSUE_SUMMARY_TYPO_REGEX = /((?:이슈|문제|항목).{0,14})연락\s*해/g;
+const VOICE_PERSONALIZED_MORNING_TYPO_REGEX = /내일\s*아침\s*(예약|요약)?/g;
 const KOREAN_ORDINAL_PATTERN =
   "[일이삼사오육칠팔구십한두세네넷다섯여섯일곱여덟아홉열]+";
 
@@ -128,8 +131,16 @@ export function normalizeVoiceChatTranscript(
   const issueSummaryNormalized = issueSummaryTypoRegex
     ? countryIssueNormalized.replace(issueSummaryTypoRegex, "$1이슈 요약")
     : countryIssueNormalized;
+  const boniNameNormalized = issueSummaryNormalized.replace(
+    VOICE_BONI_NAME_TYPO_REGEX,
+    "$1보니야",
+  );
+  const personalizedMorningNormalized = boniNameNormalized.replace(
+    VOICE_PERSONALIZED_MORNING_TYPO_REGEX,
+    "내 맞춤 요약",
+  );
 
-  return issueSummaryNormalized
+  return personalizedMorningNormalized
     .replace(VOICE_ISSUE_SUMMARY_TYPO_REGEX, "$1요약해")
     .replace(VOICE_ISSUE_TYPO_REGEX, "$1이슈");
 }
@@ -172,7 +183,7 @@ function matchesVoicePhrase(
     return false;
   }
 
-  if (phrases.some((phrase) => normalizedInput.includes(phrase))) {
+  if (phrases.some((phrase) => normalizedInput === phrase)) {
     return true;
   }
 
@@ -190,7 +201,7 @@ function matchesExactVoicePhrase(normalizedInput: string, phrases: string[]) {
     return false;
   }
 
-  return phrases.some((phrase) => normalizedInput.includes(phrase));
+  return phrases.some((phrase) => normalizedInput === phrase);
 }
 
 export function isContextualVoiceCommandAlias(normalizedInput: string) {
@@ -240,7 +251,7 @@ export function toVoiceCommandDisplayTranscript(
     return options.isStandbyMode ? "하이 보니" : "바이 보니";
   }
 
-  if (isVoiceWakeCommand(normalizedInput)) {
+  if (options.isStandbyMode && isVoiceWakeCommand(normalizedInput)) {
     return "하이 보니";
   }
 

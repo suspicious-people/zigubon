@@ -4,6 +4,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type MouseEvent,
   type PointerEvent,
   type ReactNode,
 } from "react";
@@ -334,10 +335,6 @@ export default function FloatingAuthControls() {
   const requestSpeechAnswerPreview = useUiStore(
     (state) => state.requestSpeechAnswerPreview,
   );
-  const setChatbotPanelOpen = useUiStore((state) => state.setChatbotPanelOpen);
-  const setChatbotDockedToNav = useUiStore(
-    (state) => state.setChatbotDockedToNav,
-  );
   const requestChatbotUndock = useUiStore(
     (state) => state.requestChatbotUndock,
   );
@@ -620,14 +617,19 @@ export default function FloatingAuthControls() {
     );
   };
 
-  const handleDockedChatbotClick = () => {
+  const handleDockedChatbotClick = (event: MouseEvent<HTMLButtonElement>) => {
     if (suppressDockedChatbotClickRef.current) {
       suppressDockedChatbotClickRef.current = false;
       return;
     }
 
-    setChatbotDockedToNav(false);
-    setChatbotPanelOpen(true);
+    const buttonRect = event.currentTarget.getBoundingClientRect();
+
+    requestChatbotUndock({
+      open: true,
+      x: buttonRect.left,
+      y: buttonRect.top + buttonRect.height / 2 - 16,
+    });
     closeFloatingMenu();
   };
 

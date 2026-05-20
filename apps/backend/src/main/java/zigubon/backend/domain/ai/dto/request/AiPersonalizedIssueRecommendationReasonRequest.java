@@ -13,7 +13,7 @@ public record AiPersonalizedIssueRecommendationReasonRequest(
     issues = issues == null ? List.of() : List.copyOf(issues);
     generation =
       generation == null
-        ? new GenerationPayload("ko", "recommendation-reason-v1", 150)
+        ? new GenerationPayload("ko", "recommendation-reason-v2", 80)
         : generation;
   }
 
@@ -48,9 +48,9 @@ public record AiPersonalizedIssueRecommendationReasonRequest(
       language = normalizeOrDefault(language, "ko");
       prompt_version = normalizeOrDefault(
         prompt_version,
-        "recommendation-reason-v1"
+        "recommendation-reason-v2"
       );
-      max_chars = max_chars == null ? 150 : max_chars;
+      max_chars = max_chars == null ? 80 : max_chars;
     }
   }
 

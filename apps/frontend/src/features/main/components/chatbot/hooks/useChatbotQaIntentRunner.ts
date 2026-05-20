@@ -1,5 +1,6 @@
 import { isIssueCapabilityQuestion } from "@/features/main/components/chatbot/intent/chatbot.intent";
 import { getCountryPerspectiveSearchCountriesFromApi } from "@/features/country/api.client";
+import { fetchPersonalizedIssueSummary } from "@/features/issue/api.client";
 import type { CountryPerspectiveSearchCountry } from "@/features/country/types";
 import {
   answerGeneralQuestion,
@@ -19,9 +20,6 @@ import {
   resolveIssueQaIntentTarget,
 } from "@/features/main/components/chatbot/hooks/useChatbotIssueRunner.helpers";
 
-const ISSUE_BACKGROUND_REQUEST_REGEX = /(배경|원인|왜|이유|전개|일어난)/;
-const ISSUE_VIDEO_REQUEST_REGEX =
-  /((?:이슈\s*)?관련\s*(영상|동영상|비디오|유튜브|youtube)\s*$|(관련|추천|이슈|해당\s*이슈|이\s*이슈|그\s*이슈).*(영상|동영상|비디오|유튜브|youtube).*(보여줘|보여\s*줘|열어줘|열어\s*줘|찾아줘|찾아\s*줘|틀어줘|틀어\s*줘|재생해줘|재생해\s*줘|추천해줘|추천해\s*줘|목록|리스트|더보기|더\s*보기)|(?:영상|동영상|비디오|유튜브|youtube).*(관련|추천|이슈|해당\s*이슈|이\s*이슈|그\s*이슈).*(보여줘|보여\s*줘|열어줘|열어\s*줘|찾아줘|찾아\s*줘|틀어줘|틀어\s*줘|재생해줘|재생해\s*줘|추천해줘|추천해\s*줘|목록|리스트|더보기|더\s*보기)|(?:영상|동영상|비디오|유튜브|youtube).*(보여줘|보여\s*줘|열어줘|열어\s*줘|찾아줘|찾아\s*줘|틀어줘|틀어\s*줘|재생해줘|재생해\s*줘|추천해줘|추천해\s*줘|목록|리스트|더보기|더\s*보기))/i;
 const RELATED_VIDEO_DISPLAY_LIMIT = 10;
 const DEFAULT_PERSPECTIVE_COUNTRIES = [
   { countryCode: "USA", countryName: "미국" },
@@ -29,10 +27,6 @@ const DEFAULT_PERSPECTIVE_COUNTRIES = [
   { countryCode: "CHN", countryName: "중국" },
   { countryCode: "TWN", countryName: "대만" },
 ];
-const ISSUE_PERSPECTIVE_REQUEST_REGEX =
-  /(반응|관점|시각|입장|대응|어떻게\s*(봐|보는|생각)|에서는|에선)/;
-const ISSUE_PERSPECTIVE_GUIDE_REQUEST_REGEX =
-  /((각국|국가별|나라별|여러\s*나라|다른\s*나라).*(반응|관점|시각|입장|대응)|(반응|관점|시각|입장|대응).*(명령어|예시|지원|나라|국가|목록)|(지원\s*(국가|나라)|국가\s*목록|나라\s*목록).*(보기|보여|알려|목록|리스트)?)/;
 const ISSUE_PERSPECTIVE_COUNTRY_LIST_REQUEST_REGEX =
   /(지원\s*(국가|나라)|국가\s*목록|나라\s*목록)/;
 const PERSPECTIVE_COUNTRY_GUIDE_FALLBACK: CountryPerspectiveSearchCountry[] = [
@@ -124,7 +118,9 @@ function buildPerspectiveGuideActions(
 
   const issuePrefix = `${resolvedIntent.country.countryName} ${formatKoreanOrdinalNumber(resolvedIntent.issueNumber)} 이슈`;
   const countryReactionActions = [...countries]
-    .filter((country) => country.countryCode !== resolvedIntent.country?.countryId)
+    .filter(
+      (country) => country.countryCode !== resolvedIntent.country?.countryId,
+    )
     .sort((left, right) => {
       const leftIndex = PERSPECTIVE_GUIDE_ACTION_COUNTRY_PRIORITY.indexOf(
         left.countryCode,
@@ -151,7 +147,10 @@ function buildPerspectiveGuideActions(
   }
 
   return [
-    createIssueFollowUpAction("지원 국가 보기", `${issuePrefix} 지원 국가 보기`),
+    createIssueFollowUpAction(
+      "지원 국가 보기",
+      `${issuePrefix} 지원 국가 보기`,
+    ),
     ...countryReactionActions,
   ];
 }
@@ -160,7 +159,9 @@ async function buildPerspectiveGuideReply(
   resolvedIntent: Extract<ChatIntent, { type: "ISSUE_QA" }>,
 ): Promise<ChatbotRunResult> {
   const targetTitle =
-    resolvedIntent.subIssue?.title ?? resolvedIntent.issue?.title ?? "선택한 이슈";
+    resolvedIntent.subIssue?.title ??
+    resolvedIntent.issue?.title ??
+    "선택한 이슈";
   const issuePrefix =
     resolvedIntent.country && resolvedIntent.issueNumber
       ? `${resolvedIntent.country.countryName} ${formatKoreanOrdinalNumber(resolvedIntent.issueNumber)} 이슈`
@@ -283,6 +284,10 @@ function compactIssueText(value?: string | null) {
     : normalized;
 }
 
+function buildPersonalizedImpactFallbackText(targetTitle: string) {
+  return `"${targetTitle}"에 대한 내 맞춤 분석을 아직 준비하지 못했습니다. 로그인 상태와 프로필 설정을 확인한 뒤 다시 물어봐 주세요.`;
+}
+
 function formatPerspectiveSourceLinks(
   sources: Array<{
     title: string;
@@ -328,16 +333,76 @@ export async function runIssueQaIntent(
   const targetTitle =
     resolvedIntent.subIssue?.title ?? resolvedIntent.issue.title;
   const targetPerspectiveCountry = resolvePerspectiveCountry(resolvedIntent);
-  const isBackgroundRequest = ISSUE_BACKGROUND_REQUEST_REGEX.test(
-    intent.rawInput,
-  );
-  const isVideoRequest = ISSUE_VIDEO_REQUEST_REGEX.test(intent.rawInput);
-  const isPerspectiveRequest = ISSUE_PERSPECTIVE_REQUEST_REGEX.test(
-    intent.rawInput,
-  );
+  const isBackgroundRequest = resolvedIntent.qaMode === "background";
+  const isPersonalizedImpactRequest = resolvedIntent.qaMode === "personalized";
+  const isVideoRequest = resolvedIntent.qaMode === "video";
+  const isPerspectiveRequest = resolvedIntent.qaMode === "perspective";
   const isPerspectiveGuideRequest =
-    ISSUE_PERSPECTIVE_GUIDE_REQUEST_REGEX.test(intent.rawInput) &&
+    resolvedIntent.qaMode === "perspective-guide" &&
     !resolvedIntent.targetCountryCode;
+
+  if (isPersonalizedImpactRequest) {
+    options.requestIssueFocus({
+      countryId: resolvedIntent.country.countryId,
+      issueId: resolvedIntent.issue.id,
+    });
+    options.requestRightPanelScroll("personalized");
+    options.setActiveCountryId(resolvedIntent.country.countryId);
+    options.rememberIntentContext(resolvedIntent);
+
+    if (!options.isLoggedIn) {
+      return {
+        handled: true,
+        botReply: {
+          text: "내 맞춤 분석은 로그인 후 사용할 수 있어요.\n\n오른쪽 패널의 맞춤 분석 영역을 열어둘게요.",
+          speechText: "내 맞춤 분석은 로그인 후 사용할 수 있어요.",
+        },
+      };
+    }
+
+    try {
+      const startedAt = performance.now();
+      const response = await fetchPersonalizedIssueSummary(
+        resolvedIntent.subIssue?.id ?? resolvedIntent.issue.id,
+      );
+      options.logChatbotTiming(traceId, "personalized_issue_summary_done", {
+        elapsed_ms: (performance.now() - startedAt).toFixed(1),
+        success: response.success,
+        has_data: Boolean(response.data?.content),
+      });
+
+      const content = response.data?.content?.trim();
+      if (!response.success || !content) {
+        const fallbackText = buildPersonalizedImpactFallbackText(targetTitle);
+        return {
+          handled: true,
+          botReply: {
+            text: fallbackText,
+            speechText: fallbackText,
+          },
+        };
+      }
+
+      return {
+        handled: true,
+        botReply: {
+          text: `"${targetTitle}" 내 맞춤 분석입니다.\n\n${content}`,
+          speechText: `${targetTitle} 내 맞춤 분석입니다. ${content}`,
+          actions: buildIssueQaFollowUpActions(resolvedIntent, "summary"),
+        },
+      };
+    } catch {
+      options.logChatbotTiming(traceId, "personalized_issue_summary_failed");
+      const fallbackText = buildPersonalizedImpactFallbackText(targetTitle);
+      return {
+        handled: true,
+        botReply: {
+          text: fallbackText,
+          speechText: fallbackText,
+        },
+      };
+    }
+  }
 
   if (isPerspectiveGuideRequest) {
     options.requestIssueFocus({
@@ -391,6 +456,7 @@ export async function runIssueQaIntent(
         countryId: resolvedIntent.country.countryId,
         issueId: resolvedIntent.issue.id,
       });
+      options.requestRightPanelScroll("summary");
       options.setActiveCountryId(resolvedIntent.country.countryId);
       options.rememberIntentContext(resolvedIntent);
 
@@ -443,6 +509,9 @@ export async function runIssueQaIntent(
       countryId: resolvedIntent.country.countryId,
       issueId: resolvedIntent.issue.id,
     });
+    options.requestRightPanelScroll(
+      isBackgroundRequest ? "background" : "summary",
+    );
     options.setActiveCountryId(resolvedIntent.country.countryId);
     options.rememberIntentContext(resolvedIntent);
 
@@ -452,7 +521,9 @@ export async function runIssueQaIntent(
       return {
         handled: true,
         botReply: {
-          text: sourceLinks ? `${answer}\n\n참고 기사:\n${sourceLinks}` : answer,
+          text: sourceLinks
+            ? `${answer}\n\n참고 기사:\n${sourceLinks}`
+            : answer,
           speechText: answer,
         },
       };

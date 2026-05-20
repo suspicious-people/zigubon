@@ -13,10 +13,10 @@ from app.core.config import settings
 from app.personalization.personalized_summary_service import PersonalizedPersona
 
 
-RECOMMENDATION_REASON_PROMPT_VERSION = "recommendation-reason-v1"
-LLM_RECOMMENDATION_REASON_SOURCE = "llm-recommendation-reason-v1"
+RECOMMENDATION_REASON_PROMPT_VERSION = "recommendation-reason-v2"
+LLM_RECOMMENDATION_REASON_SOURCE = "llm-recommendation-reason-v2"
 FALLBACK_RULE_SOURCE = "fallback-rule-v1"
-RECOMMENDATION_REASON_MAX_CHARS = 150
+RECOMMENDATION_REASON_MAX_CHARS = 80
 RECOMMENDATION_REASON_MAX_COMPLETION_TOKENS = 1400
 RECOMMENDATION_REASON_REASONING_EFFORT = "low"
 EMPTY_LLM_CONTENT_ERROR = "LLM response content is empty."
@@ -84,7 +84,7 @@ class RecommendationReasonGeneration(BaseModel):
             self.language = "ko"
         if not self.prompt_version:
             self.prompt_version = RECOMMENDATION_REASON_PROMPT_VERSION
-        self.max_chars = min(max(self.max_chars, 80), 220)
+        self.max_chars = min(max(self.max_chars, 45), 120)
         return self
 
 
@@ -189,14 +189,14 @@ def _build_stub_reason(
     category = issue.category if issue.category not in {"일반", "기타"} else ""
     if persona.perspective_type == "COMPANY":
         if matched_label and category:
-            return f"회사 프로필의 {matched_label} 키워드와 {category} 흐름이 함께 보여 추천했어요."
+            return f"{matched_label} 키워드와 {category} 흐름이 맞닿아 추천했어요."
         if matched_label:
-            return f"회사 프로필의 {matched_label} 키워드와 연결해볼 만해 추천했어요."
-        return "회사 관점에서 리스크나 기회 신호를 점검해볼 만해 추천했어요."
+            return f"{matched_label} 키워드와 연결돼 추천했어요."
+        return "회사 관점의 리스크나 기회 신호라 추천했어요."
     if matched_label and category:
         return f"{matched_label} 관심사와 {category} 흐름이 맞닿아 추천했어요."
     if matched_label:
-        return f"{matched_label} 관심사와 연결해서 살펴볼 만해 추천했어요."
+        return f"{matched_label} 관심사와 연결돼 추천했어요."
     return "현재 프로필과 가까운 최근 주요 이슈라 추천했어요."
 
 
@@ -352,7 +352,7 @@ def _build_messages(
 
 출력은 JSON만 반환하세요.
 issues 배열의 각 issue_id마다 reasons 항목을 1개씩 작성하세요.
-recommendation_reason은 한국어 한 문장, 80~150자 이내로 작성하세요.
+recommendation_reason은 한국어 한 문장, 45~80자 이내로 작성하세요.
 추천 이유는 "왜 이 사용자/회사 프로필에 이 이슈가 추천됐는지"를 설명해야 합니다.
 이슈 제목이나 요약을 그대로 반복하지 말고, 프로필의 관심 축과 이슈의 관찰 포인트가 어떻게 이어지는지 말하세요.
 PERSON 관점에서는 커리어 상태, 직무/산업 관심, 일반 관심 topic, 자산 topic 중 관련성이 가장 높은 축을 1개만 고르세요.
@@ -360,7 +360,7 @@ COMPANY 관점에서는 비용, 규제, 고객 수요, 공급망, 사업 리스�
 관련성이 약하면 "직접 연결은 크지 않지만"처럼 조심스럽게 표현하세요.
 추천 점수나 중요도 점수를 그대로 언급하지 마세요.
 사용자를 "당신"이라고 부르지 마세요.
-문체는 차분한 존댓말로 쓰되, 카드 안의 짧은 설명처럼 자연스럽게 작성하세요.
+문체는 차분한 존댓말로 쓰되, 카드 안의 짧은 한 줄 근거처럼 군더더기 없이 작성하세요.
 마크다운, 번호 목록, 이모지, 출처 URL은 쓰지 마세요.
 """.strip()
     user_prompt = json.dumps(

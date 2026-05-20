@@ -10,7 +10,7 @@ import {
   type PointerEvent,
   type RefObject,
 } from "react";
-import { Minus, Sparkles, Trash2, X } from "lucide-react";
+import { Minus, Trash2, X } from "lucide-react";
 import { BonyMoonOrb } from "@/components/common/BonyMoonOrb";
 import { parseChatIntentWithAi } from "@/features/main/components/chatbot/ai/chatbot.ai.api";
 import {
@@ -67,10 +67,8 @@ import { useChatbotVoiceBridge } from "@/features/main/components/chatbot/hooks/
 import {
   chatControlButtonClassName,
   chatHeaderClassName,
-  chatIconBadgeClassName,
   chatMinimizedButtonClassName,
   chatSurfaceClassName,
-  chatSubtleTextClassName,
 } from "@/features/main/components/chatbot/chatbot-panel-styles";
 import { surfaceSize } from "@/lib/surface-size";
 import { cn } from "@/lib/utils";
@@ -86,6 +84,10 @@ const CHATBOT_SESSION_MESSAGE_LIMIT = 50;
 const SPEECH_PREVIEW_TIMEOUT_MS = 8000;
 const MINIMIZED_CHATBOT_SIZE = 32;
 const CHATBOT_PANEL_WIDTH = 384;
+const CHATBOT_HEADER_ICON_OFFSET = {
+  x: 32,
+  y: 12,
+};
 const VOICE_ANSWER_MODAL_WIDTH = 480;
 const VOICE_ANSWER_MODAL_HEIGHT = 280;
 const VOICE_ANSWER_MODAL_INITIAL_TOP = 18;
@@ -152,8 +154,8 @@ function logChatbotTiming(
 ) {
   const formattedDetails = details
     ? Object.entries(details)
-      .map(([key, value]) => `${key}=${String(value)}`)
-      .join(" ")
+        .map(([key, value]) => `${key}=${String(value)}`)
+        .join(" ")
     : "";
   console.info(
     `[chatbot][frontend][${traceId}] ${stage}${formattedDetails ? ` ${formattedDetails}` : ""}`,
@@ -511,6 +513,9 @@ export function MainChatbotPanel() {
   const requestCurrentTimeFocus = useUiStore(
     (state) => state.requestCurrentTimeFocus,
   );
+  const requestRightPanelScroll = useUiStore(
+    (state) => state.requestRightPanelScroll,
+  );
   const mapDisplayMode = useUiStore((state) => state.mapDisplayMode);
   const mapViewContext = useUiStore((state) => state.mapViewContext);
   const selectedDateIso = useUiStore((state) => state.selectedDateIso);
@@ -533,6 +538,7 @@ export function MainChatbotPanel() {
     useState<PendingChatbotConfirmation | null>(null);
   const [pendingCountryChoice, setPendingCountryChoice] =
     useState<PendingCountryChoice | null>(null);
+  const [isVoiceProcessing, setIsVoiceProcessing] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
   const [relatedVideoPlaybackRequest, setRelatedVideoPlaybackRequest] =
     useState<ChatRelatedVideoPlaybackRequest | null>(null);
@@ -551,10 +557,7 @@ export function MainChatbotPanel() {
     x: 150,
     y: VOICE_ANSWER_MODAL_INITIAL_TOP,
   });
-  const [
-    completedVoiceAnswerSpeech,
-    setCompletedVoiceAnswerSpeech,
-  ] = useState<{
+  const [completedVoiceAnswerSpeech, setCompletedVoiceAnswerSpeech] = useState<{
     finishedAt: number;
     messageId: string;
   } | null>(null);
@@ -568,10 +571,10 @@ export function MainChatbotPanel() {
   const voiceAnswerModalRef = useRef<HTMLElement | null>(null);
   const messageListRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
-  const moonOpenOriginRef = useRef(getInitialMoonButtonPosition());
   const panelDragStateRef = useRef<ChatbotPanelDragState | null>(null);
-  const voiceAnswerModalDragStateRef =
-    useRef<ChatbotPanelDragState | null>(null);
+  const voiceAnswerModalDragStateRef = useRef<ChatbotPanelDragState | null>(
+    null,
+  );
   const moonButtonDragStateRef = useRef<MoonButtonDragState | null>(null);
   const handledUndockRequestIdRef = useRef(0);
   const suppressNextMoonClickRef = useRef(false);
@@ -579,7 +582,7 @@ export function MainChatbotPanel() {
   const handledSpeechPreviewRequestIdRef = useRef(0);
   const submitChatRequestRef = useRef<
     (request: ChatbotRequest) => Promise<void>
-  >(async () => { });
+  >(async () => {});
   const setChatbotPanelOpenForVoice = useCallback(
     (open: boolean) => {
       setChatbotPanelOpen(open && !voiceOnlyConversation);
@@ -587,14 +590,20 @@ export function MainChatbotPanel() {
     [setChatbotPanelOpen, voiceOnlyConversation],
   );
 
+  const chatbotSpeechPlaybackOptions = useMemo(
+    () => ({
+      voice: chatbotSpeechVoice,
+      volume: chatbotSpeechVolume,
+    }),
+    [chatbotSpeechVoice, chatbotSpeechVolume],
+  );
   const {
+    audioLevel: chatbotSpeechAudioLevel,
     forceSpeak: forceSpeakChatbotReply,
+    isSpeaking: isChatbotSpeaking,
     speak: speakChatbotReply,
     stop: stopChatbotSpeech,
-  } = useChatbotSpeech(speechAnswerEnabled, {
-    voice: chatbotSpeechVoice,
-    volume: chatbotSpeechVolume,
-  });
+  } = useChatbotSpeech(speechAnswerEnabled, chatbotSpeechPlaybackOptions);
   const { countryCatalog, countryCatalogById } =
     useChatbotCountryCatalog(selectedDateTimeIso);
   const voiceTranscriptCountryAliases = useMemo(
@@ -812,13 +821,13 @@ export function MainChatbotPanel() {
   };
 
   const closeChatbotPanelFromIntent = () => {
-    setMinimizedPosition(moonOpenOriginRef.current);
+    setMinimizedPosition(getMinimizedPositionFromPanel());
     setIsMinimized(false);
     setChatbotPanelOpen(false);
   };
 
   const minimizeChatbotPanelFromIntent = () => {
-    setMinimizedPosition(moonOpenOriginRef.current);
+    setMinimizedPosition(getMinimizedPositionFromPanel());
     setIsMinimized(true);
     setChatbotPanelOpen(false);
   };
@@ -980,6 +989,7 @@ export function MainChatbotPanel() {
     requestCountryFocus,
     requestIssueFocus,
     requestMapLocationFocus,
+    requestRightPanelScroll,
     requestSubIssueFocus,
     rightPanel,
     selectedDateTimeIso,
@@ -1048,9 +1058,11 @@ export function MainChatbotPanel() {
   };
 
   const createBotMessageFromReply = (reply: ChatbotReply) => {
-    const speechText = reply.speechText?.trim() || buildSpeechFallback(reply.text);
+    const speechText =
+      reply.speechText?.trim() || buildSpeechFallback(reply.text);
 
     return createMessage("bot", reply.text, reply.actions, {
+      easterEgg: reply.easterEgg,
       exampleCards: reply.exampleCards,
       relatedVideos: reply.relatedVideos,
       speechText,
@@ -1116,17 +1128,16 @@ export function MainChatbotPanel() {
       await delay(options.delayBeforeSpeechMs);
     }
 
-    const speech = voiceBridge.speakWithPlaybackTracking(
-      botMessage.speechText,
-      {
+    const speech = voiceBridge
+      .speakWithPlaybackTracking(botMessage.speechText, {
         force: options?.forceSpeech,
-      },
-    ).finally(() => {
-      setCompletedVoiceAnswerSpeech({
-        finishedAt: Date.now(),
-        messageId: botMessage.id,
+      })
+      .finally(() => {
+        setCompletedVoiceAnswerSpeech({
+          finishedAt: Date.now(),
+          messageId: botMessage.id,
+        });
       });
-    });
 
     if (options?.waitForSpeech) {
       await speech;
@@ -1165,6 +1176,9 @@ export function MainChatbotPanel() {
       await voiceBridge.pauseListeningForSpeech();
     }
     setIsSubmitting(true);
+    if (source === "VOICE") {
+      setIsVoiceProcessing(true);
+    }
     const userMessage = createMessage("user", trimmedInput, undefined, {
       source,
     });
@@ -1228,11 +1242,11 @@ export function MainChatbotPanel() {
         await appendBotReply(result.botReply, mode, {
           afterMessageAppend: result.relatedVideoPlayback
             ? (messageToOpen) => {
-              requestRelatedVideoPlayback({
-                messageId: messageToOpen.id,
-                ...result.relatedVideoPlayback,
-              });
-            }
+                requestRelatedVideoPlayback({
+                  messageId: messageToOpen.id,
+                  ...result.relatedVideoPlayback,
+                });
+              }
             : undefined,
           forceSpeech: result.forceSpeech || shouldForceClearSpeechFeedback,
           resetMessagesBeforeAppend: result.resetMessagesBeforeAppend,
@@ -1511,6 +1525,9 @@ export function MainChatbotPanel() {
       pendingBotMessageIdRef.current = null;
       setIsSubmitting(false);
       if (source === "VOICE") {
+        setIsVoiceProcessing(false);
+      }
+      if (source === "VOICE") {
         voiceBridge.completeVoiceTurn();
       }
     }
@@ -1551,7 +1568,7 @@ export function MainChatbotPanel() {
   };
 
   const handleClosePanel = () => {
-    setMinimizedPosition(moonOpenOriginRef.current);
+    setMinimizedPosition(getMinimizedPositionFromPanel());
     setIsMinimized(false);
     setChatbotPanelOpen(false);
   };
@@ -1611,6 +1628,20 @@ export function MainChatbotPanel() {
     };
   }
 
+  function getMinimizedPositionFromPanel(position = panelPosition) {
+    return clampMinimizedPosition(
+      position.x + CHATBOT_HEADER_ICON_OFFSET.x,
+      position.y + CHATBOT_HEADER_ICON_OFFSET.y,
+    );
+  }
+
+  function getPanelPositionFromMinimizedPosition(position = minimizedPosition) {
+    return clampPanelPosition(
+      position.x - CHATBOT_HEADER_ICON_OFFSET.x,
+      position.y - CHATBOT_HEADER_ICON_OFFSET.y,
+    );
+  }
+
   function clampVoiceAnswerModalPosition(
     x: number,
     y: number,
@@ -1631,6 +1662,19 @@ export function MainChatbotPanel() {
       x: Math.min(Math.max(margin, x), maxX),
       y: Math.min(Math.max(margin, y), maxY),
     };
+  }
+
+  function isNearNavDockPosition(position: { x: number; y: number }) {
+    if (typeof window === "undefined") {
+      return false;
+    }
+
+    return (
+      position.x <= MOON_BUTTON_NAV_DOCK_THRESHOLD_X &&
+      Math.abs(
+        position.y + MINIMIZED_CHATBOT_SIZE / 2 - window.innerHeight / 2,
+      ) <= MOON_BUTTON_NAV_DOCK_VERTICAL_RANGE
+    );
   }
 
   useEffect(() => {
@@ -1686,9 +1730,19 @@ export function MainChatbotPanel() {
     }
 
     handledUndockRequestIdRef.current = chatbotUndockRequest.id;
-    setMinimizedPosition(
-      clampMinimizedPosition(chatbotUndockRequest.x, chatbotUndockRequest.y),
+    const requestedPosition = clampMinimizedPosition(
+      chatbotUndockRequest.x,
+      chatbotUndockRequest.y,
     );
+    setMinimizedPosition(requestedPosition);
+
+    if (chatbotUndockRequest.open) {
+      const nextPanelPosition =
+        getPanelPositionFromMinimizedPosition(requestedPosition);
+
+      setPanelPosition(nextPanelPosition);
+      setMinimizedPosition(getMinimizedPositionFromPanel(nextPanelPosition));
+    }
 
     if (!chatbotUndockRequest.dragging) {
       return undefined;
@@ -1704,39 +1758,54 @@ export function MainChatbotPanel() {
     };
     const stopFollowingPointer = () => {
       window.removeEventListener("pointermove", handlePointerMove);
-      window.removeEventListener("pointerup", stopFollowingPointer);
+      window.removeEventListener("pointerup", handlePointerUp);
       window.removeEventListener("pointercancel", stopFollowingPointer);
+    };
+    const handlePointerUp = (event: globalThis.PointerEvent) => {
+      const releasePosition = clampMinimizedPosition(
+        event.clientX - MINIMIZED_CHATBOT_SIZE / 2,
+        event.clientY - MINIMIZED_CHATBOT_SIZE / 2,
+      );
+
+      setMinimizedPosition(releasePosition);
+
+      if (
+        !chatbotUndockRequest.open &&
+        isNearNavDockPosition(releasePosition)
+      ) {
+        setChatbotDockedToNav(true);
+        setChatbotPanelOpen(false);
+      }
+
+      stopFollowingPointer();
     };
 
     window.addEventListener("pointermove", handlePointerMove);
-    window.addEventListener("pointerup", stopFollowingPointer);
+    window.addEventListener("pointerup", handlePointerUp);
     window.addEventListener("pointercancel", stopFollowingPointer);
 
     return stopFollowingPointer;
-  }, [chatbotUndockRequest]);
+  }, [chatbotUndockRequest, setChatbotDockedToNav, setChatbotPanelOpen]);
 
   function getMoonButtonPosition() {
     if (!isOpen) {
       return minimizedPosition;
     }
 
-    return {
-      x: Math.max(12, panelPosition.x - MINIMIZED_CHATBOT_SIZE - 12),
-      y: Math.max(12, panelPosition.y + 8),
-    };
+    return getMinimizedPositionFromPanel();
   }
 
   const handleMinimizePanel = () => {
-    setMinimizedPosition(moonOpenOriginRef.current);
+    setMinimizedPosition(getMinimizedPositionFromPanel());
     setIsMinimized(true);
     setChatbotPanelOpen(false);
   };
 
   const handleRestorePanel = () => {
-    moonOpenOriginRef.current = minimizedPosition;
-    setPanelPosition(
-      clampPanelPosition(minimizedPosition.x, minimizedPosition.y),
-    );
+    const nextPanelPosition = getPanelPositionFromMinimizedPosition();
+
+    setPanelPosition(nextPanelPosition);
+    setMinimizedPosition(getMinimizedPositionFromPanel(nextPanelPosition));
     setIsMinimized(false);
     setChatbotPanelOpen(true);
   };
@@ -1838,13 +1907,7 @@ export function MainChatbotPanel() {
         dragState.originY + event.clientY - dragState.startY,
       );
       const isNearNavDock =
-        !dragState.wasOpen &&
-        releasePosition.x <= MOON_BUTTON_NAV_DOCK_THRESHOLD_X &&
-        Math.abs(
-          releasePosition.y +
-            MINIMIZED_CHATBOT_SIZE / 2 -
-            window.innerHeight / 2,
-        ) <= MOON_BUTTON_NAV_DOCK_VERTICAL_RANGE;
+        !dragState.wasOpen && isNearNavDockPosition(releasePosition);
 
       if (isNearNavDock) {
         setChatbotDockedToNav(true);
@@ -2098,7 +2161,10 @@ export function MainChatbotPanel() {
           chatMinimizedButtonClassName,
         )}
       >
-        <BonyMoonOrb />
+        <BonyMoonOrb
+          audioLevel={chatbotSpeechAudioLevel}
+          isSpeaking={isChatbotSpeaking}
+        />
         <span
           aria-hidden="true"
           className="pointer-events-none absolute left-1/2 top-[2.05rem] -translate-x-1/2 text-[10px] font-semibold leading-none tracking-[0.08em] text-white/86 [text-shadow:0_0_8px_rgba(255,255,255,0.32),0_1px_5px_rgba(0,0,0,0.55)]"
@@ -2136,25 +2202,15 @@ export function MainChatbotPanel() {
         >
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div
-                className={cn(
-                  "flex h-10 w-10 items-center justify-center rounded-2xl",
-                  chatIconBadgeClassName,
-                )}
-              >
-                <Sparkles className="h-5 w-5" />
-              </div>
+              <BonyMoonOrb
+                audioLevel={chatbotSpeechAudioLevel}
+                className="ml-4"
+                isSpeaking={isChatbotSpeaking}
+                variant="docked"
+              />
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold">
                   글로벌 이슈 도우미: 보니!
-                </p>
-                <p
-                  className={cn(
-                    "line-clamp-2 break-keep text-xs",
-                    chatSubtleTextClassName,
-                  )}
-                >
-                  지구를 보면서 궁금한 점은 무엇이든 물어보세요
                 </p>
               </div>
             </div>
@@ -2220,7 +2276,11 @@ export function MainChatbotPanel() {
       ) : null}
 
       {voiceBridge.isVoiceMode ? (
-        <VoiceConversationPanel {...voiceBridge.voicePanelProps} />
+        <VoiceConversationPanel
+          {...voiceBridge.voicePanelProps}
+          isProcessing={isVoiceProcessing}
+          isSpeaking={isChatbotSpeaking}
+        />
       ) : null}
     </>
   );

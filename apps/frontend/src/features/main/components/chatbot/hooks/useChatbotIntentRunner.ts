@@ -40,6 +40,7 @@ import type {
   PendingIssueFocus,
   PendingMapLocationFocus,
   PendingSubIssueFocus,
+  RightPanelScrollTarget,
   RightPanelState,
 } from "@/store/ui-store";
 import type { InfoModalPayload } from "@/store/ui-store";
@@ -57,6 +58,7 @@ import {
   runGeneralQaIntent,
   runIssueQaIntent,
 } from "@/features/main/components/chatbot/hooks/useChatbotQaIntentRunner";
+import { fetchPersonalizedIssueRecommendations } from "@/features/main/components/modals/personalized-issues/personalized-issues.api";
 import {
   runWeatherIntent,
   runWeatherQaIntent,
@@ -111,6 +113,7 @@ export type UseChatbotIntentRunnerOptions = {
   requestCountryFocus: (payload: PendingCountryFocus) => void;
   requestIssueFocus: (payload: PendingIssueFocus) => void;
   requestMapLocationFocus: (payload: PendingMapLocationFocus) => void;
+  requestRightPanelScroll: (target: RightPanelScrollTarget) => void;
   requestSubIssueFocus: (payload: PendingSubIssueFocus) => void;
   rightPanel: RightPanelState;
   selectedDateTimeIso: string | null;
@@ -130,6 +133,76 @@ export type PermissionRequestResult = "granted" | "denied" | "unsupported";
 type RunIntentOptions = {
   skipConfirmation?: boolean;
 };
+
+const PERSONALIZED_ISSUE_SPEECH_LIMIT = 3;
+
+function compactSpeechText(value: string, maxLength = 120) {
+  const normalized = value.replace(/\s+/g, " ").trim();
+  if (normalized.length <= maxLength) {
+    return normalized;
+  }
+
+  return `${normalized.slice(0, maxLength).trimEnd()}...`;
+}
+
+async function buildPersonalizedIssueReadingReply(
+  fallbackReply: ChatbotReply,
+  isLoggedIn: boolean,
+  traceId: string,
+  logChatbotTiming: ChatbotTimingLogger,
+): Promise<ChatbotReply> {
+  if (!isLoggedIn) {
+    return {
+      ...fallbackReply,
+      text: "로그인 후 맞춤 이슈를 확인할 수 있어요.\n\n맞춤 이슈 화면을 열어둘게요.",
+      speechText: "로그인 후 맞춤 이슈를 확인할 수 있어요.",
+    };
+  }
+
+  const startedAt = performance.now();
+
+  try {
+    const result = await fetchPersonalizedIssueRecommendations(
+      PERSONALIZED_ISSUE_SPEECH_LIMIT,
+    );
+    logChatbotTiming(traceId, "personalized_issue_recommendations_done", {
+      elapsed_ms: (performance.now() - startedAt).toFixed(1),
+      issue_count: result.issues.length,
+    });
+
+    if (result.issues.length === 0) {
+      return {
+        ...fallbackReply,
+        text: "지금은 내 관심사와 충분히 가까운 맞춤 이슈가 없습니다.\n\n새 이슈가 수집되면 다시 추천해드릴게요.",
+        speechText:
+          "지금은 내 관심사와 충분히 가까운 맞춤 이슈가 없습니다. 새 이슈가 수집되면 다시 추천해드릴게요.",
+      };
+    }
+
+    const personaName = result.persona?.name?.trim() || "현재 프로필";
+    const issueLines = result.issues.map((issue, index) => {
+      const reason = compactSpeechText(
+        issue.recommendationReason || issue.summary || "",
+      );
+      return `${index + 1}. ${issue.country.name} ${issue.title}${reason ? ` - ${reason}` : ""}`;
+    });
+    const speechLines = result.issues.map((issue, index) => {
+      const reason = compactSpeechText(
+        issue.recommendationReason || issue.summary || "",
+      );
+      return `${index + 1}번, ${issue.country.name}의 ${issue.title}.${reason ? ` ${reason}` : ""}`;
+    });
+
+    return {
+      ...fallbackReply,
+      text: `${personaName} 기준 맞춤 이슈 ${result.issues.length}개를 읽어드릴게요.\n\n${issueLines.join("\n")}`,
+      speechText: `${personaName} 기준 맞춤 이슈를 읽어드릴게요. ${speechLines.join(" ")}`,
+    };
+  } catch {
+    logChatbotTiming(traceId, "personalized_issue_recommendations_failed");
+    return fallbackReply;
+  }
+}
 
 function buildPermissionReply(
   kind: "microphone" | "notification",
@@ -167,7 +240,9 @@ function buildRelatedVideoTitle(video: ChatRelatedVideo) {
   return video.title.replace(/\s+/g, " ").trim() || "추천 영상";
 }
 
-function buildRelatedVideoCommandActions(hasPlayableVideo: boolean): ChatAction[] {
+function buildRelatedVideoCommandActions(
+  hasPlayableVideo: boolean,
+): ChatAction[] {
   const actions: ChatAction[] = [];
 
   if (hasPlayableVideo) {
@@ -231,11 +306,12 @@ export function useChatbotIntentRunner(options: UseChatbotIntentRunnerOptions) {
       return runWeatherIntent(options, intent, traceId);
     }
 
-    return runNonWeatherIntent(intent, runOptions);
+    return runNonWeatherIntent(intent, traceId, runOptions);
   };
 
   const runNonWeatherIntent = async (
     intent: ChatIntent,
+    traceId: string,
     runOptions?: RunIntentOptions,
   ): Promise<ChatbotRunResult> => {
     const infoModalRequest = resolveChatbotInfoModalRequest(intent);
@@ -854,6 +930,14 @@ export function useChatbotIntentRunner(options: UseChatbotIntentRunnerOptions) {
           issueId: intent.issue.id,
         });
       }
+    } else if (intent.type === "PERSONAL_ISSUE") {
+      botReply = await buildPersonalizedIssueReadingReply(
+        buildModalReply(intent),
+        options.isLoggedIn,
+        traceId,
+        options.logChatbotTiming,
+      );
+      handled = true;
     } else {
       botReply = buildModalReply(intent);
       handled =
@@ -862,7 +946,7 @@ export function useChatbotIntentRunner(options: UseChatbotIntentRunnerOptions) {
         intent.type === "BOT_STATUS" ||
         intent.type === "CAPABILITY_HELP" ||
         intent.type === "THANKS" ||
-        intent.type === "PERSONAL_ISSUE" ||
+        intent.type === "DINNER_MENU" ||
         (intent.type === "WEATHER" && !intent.needsLocation);
     }
 

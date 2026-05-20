@@ -5,41 +5,37 @@ import {
   CheckCircle2,
   CircleOff,
   Chrome,
-  Compass,
   LoaderCircle,
   MessageCircle,
   Plus,
   Search,
   ShieldCheck,
-  Sparkles,
   Unlink,
   UserRoundCog,
+  X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/overlay/dialog";
 import { cn } from "@/lib/utils";
-import {
-  useOnboardingSettings,
-  useProfileSummary,
-} from "@/features/profile/hooks";
+import { useProfileSummary } from "@/features/profile/hooks";
 import { toast } from "@/hooks/use-toast";
 import { API_BASE_URL } from "@/lib/constants";
 import { PersonaProfilePanel } from "@/features/profile/components/PersonaProfileModal";
-import { OnboardingPreferencesSection } from "@/features/profile/components/OnboardingPreferencesSection";
 import { useUiStore } from "@/store/ui-store";
 import type {
   SocialAccountStatus,
   SocialProviderKey,
 } from "@/features/profile/types";
 import {
-  modalAccentIconBadgeClassName,
-  modalSurfaceMutedClassName,
+  modalFreshHeaderClassName,
+  modalFreshSurfaceClassName,
 } from "@/components/ui/overlay/modal-styles";
 import { useAuthStore } from "@/store/auth-store";
 
@@ -118,9 +114,6 @@ export function MyPageModal({
   const { profile, loading, error, unlinkProvider } = useProfileSummary(
     open && isLoggedIn,
   );
-  const { settings, loading: onboardingLoading } = useOnboardingSettings(
-    open && isLoggedIn && view === "profile",
-  );
   const openOnboardingModal = useUiStore((state) => state.openOnboardingModal);
   const openLoginModal = useUiStore((state) => state.openLoginModal);
   const [busyProvider, setBusyProvider] = useState<SocialProviderKey | null>(
@@ -128,14 +121,6 @@ export function MyPageModal({
   );
   const linkedCount =
     profile?.socialAccounts.filter((account) => account.linked).length ?? 0;
-  const displayNickname =
-    profile?.socialAccounts
-      .map((account) => resolveNickname(account.providerNickname))
-      .find(Boolean) ?? "사용자";
-  const primaryInterest = settings?.interestTopics[0]?.label?.trim() || null;
-  const introText = primaryInterest
-    ? `${primaryInterest}에 관심 있는 ${displayNickname}님`
-    : "관심사를 설정 중인 사용자님";
   const isAccountView = view === "account";
   const HeaderIcon = isAccountView ? ShieldCheck : UserRoundCog;
 
@@ -164,11 +149,6 @@ export function MyPageModal({
     }
   };
 
-  const handleOpenInitialOnboarding = () => {
-    onOpenChange(false);
-    window.setTimeout(() => openOnboardingModal(), 0);
-  };
-
   const handleOpenProfileCreate = () => {
     onOpenChange(false);
     window.setTimeout(() => openOnboardingModal("profile-create"), 0);
@@ -190,18 +170,31 @@ export function MyPageModal({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        showCloseButton={isAccountView}
         className={cn(
           "grid max-h-[90vh] !w-[min(92vw,64rem)] !max-w-[64rem] grid-rows-[auto_minmax(0,1fr)] overflow-hidden p-0 focus:outline-none",
           isAccountView
             ? accountModalSurfaceClassName
-            : modalSurfaceMutedClassName,
+            : modalFreshSurfaceClassName,
         )}
+        style={
+          isAccountView
+            ? undefined
+            : {
+                backgroundImage:
+                  "radial-gradient(circle at 0% 0%, rgba(255,255,255,0.18), rgba(255,255,255,0.08) 18%, transparent 42%)",
+              }
+        }
         onOpenAutoFocus={(event) => event.preventDefault()}
       >
         <DialogHeader
           className={cn(
-            "px-6 pb-4 pt-8 text-left sm:px-10 sm:pt-10",
-            isAccountView && "border-b border-cyan-100/22 bg-slate-700/36",
+            isAccountView
+              ? "px-6 pb-4 pt-8 text-left sm:px-10 sm:pt-10"
+              : "px-4 py-3 text-left sm:px-6 sm:py-4",
+            isAccountView
+              ? "border-b border-cyan-100/22 bg-slate-700/36"
+              : modalFreshHeaderClassName,
           )}
           style={
             isAccountView
@@ -212,38 +205,51 @@ export function MyPageModal({
               : undefined
           }
         >
-          <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 items-center gap-4">
-              <div
-                className={cn(
-                  "flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl",
-                  isAccountView
-                    ? "border border-cyan-100/28 bg-cyan-100/9 text-cyan-50/76 shadow-[0_0_18px_rgba(103,232,249,0.12)]"
-                    : modalAccentIconBadgeClassName,
-                )}
-              >
-                <HeaderIcon className="h-6 w-6" />
-              </div>
+              {isAccountView ? (
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-cyan-100/28 bg-cyan-100/9 text-cyan-50/76 shadow-[0_0_18px_rgba(103,232,249,0.12)]">
+                  <HeaderIcon className="h-6 w-6" />
+                </div>
+              ) : null}
               <div className="min-w-0">
-                <DialogTitle className="text-3xl font-bold text-white">
+                <DialogTitle
+                  className={cn(
+                    "font-bold tracking-tight text-white drop-shadow-[0_0_14px_rgba(255,255,255,0.12)]",
+                    isAccountView ? "text-3xl" : "text-lg sm:text-xl",
+                  )}
+                >
                   {isAccountView ? "계정 연동 현황" : "프로필 설정"}
                 </DialogTitle>
-                <DialogDescription className="mt-1.5 text-sm text-white/50">
+                <DialogDescription
+                  className={cn(
+                    "text-sm",
+                    isAccountView
+                      ? "mt-1.5 text-white/50"
+                      : "mt-1 text-white/64",
+                  )}
+                >
                   {isAccountView
                     ? "로그인과 계정 복구에 사용할 소셜 계정을 관리합니다."
-                    : onboardingLoading
-                      ? "관심사를 확인하는 중입니다."
-                      : introText}
+                    : "개인 프로필과 기업 프로필을 한 곳에서 관리합니다."}
                 </DialogDescription>
               </div>
             </div>
+            {!isAccountView ? (
+              <DialogClose className="inline-flex shrink-0 items-center justify-center p-2 text-cyan-50/72 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200/45">
+                <X className="h-4 w-4" />
+                <span className="sr-only">닫기</span>
+              </DialogClose>
+            ) : null}
           </div>
         </DialogHeader>
 
         <div
           className={cn(
-            "min-h-0 space-y-6 overflow-y-auto px-6 pb-8 pt-4 [scrollbar-color:rgba(255,255,255,0.24)_transparent] [scrollbar-width:thin] sm:px-10 sm:pb-10 [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-white/20 [&::-webkit-scrollbar-track]:bg-transparent",
-            isAccountView && "bg-slate-800/26",
+            "min-h-0 space-y-6 overflow-y-auto",
+            isAccountView
+              ? "bg-slate-800/26 px-6 pb-8 pt-4 [scrollbar-color:rgba(255,255,255,0.24)_transparent] [scrollbar-width:thin] sm:px-10 sm:pb-10 [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-white/20 [&::-webkit-scrollbar-track]:bg-transparent"
+              : "bg-slate-950/[0.08] px-4 py-4 sm:px-6 sm:py-5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
           )}
           style={
             isAccountView
@@ -392,82 +398,9 @@ export function MyPageModal({
           ) : (
             <>
               <section className="space-y-3">
-                <div className="flex flex-wrap items-end justify-between gap-3">
-                  <div>
-                    <h3 className="text-xl font-bold text-white">
-                      프로필 관리
-                    </h3>
-                    <p className="mt-1 text-sm text-white/45">
-                      개인 프로필과 기업 프로필을 한 곳에서 관리합니다.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleOpenProfileCreate}
-                    className="inline-flex h-10 items-center gap-2 rounded-full border border-primary/32 bg-primary/12 px-4 text-sm font-bold text-primary transition hover:border-primary/48 hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45"
-                  >
-                    <Plus className="h-4 w-4" />
-                    프로필 추가
-                  </button>
-                </div>
                 <PersonaProfilePanel
                   open={open}
-                  defaultPersonName={displayNickname}
-                />
-              </section>
-
-              <section className="space-y-3">
-                <div>
-                  <h3 className="text-xl font-bold text-white">온보딩 관리</h3>
-                  <p className="mt-1 text-sm text-white/45">
-                    처음 설정한 기준과 고급 개인화 기준을 조정합니다.
-                  </p>
-                </div>
-                <div className="grid gap-3 md:grid-cols-2">
-                  <button
-                    type="button"
-                    onClick={handleOpenInitialOnboarding}
-                    className="flex items-center gap-4 rounded-3xl border border-white/10 bg-white/[0.045] px-5 py-4 text-left transition hover:border-primary/28 hover:bg-primary/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45"
-                  >
-                    <span
-                      className={cn(
-                        "flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-primary/85",
-                        modalAccentIconBadgeClassName,
-                      )}
-                    >
-                      <Compass className="h-5 w-5" />
-                    </span>
-                    <span>
-                      <span className="block text-base font-bold text-white">
-                        초기 온보딩 관리
-                      </span>
-                      <span className="mt-1 block text-sm text-white/45">
-                        기본 관점과 관심사를 다시 설정합니다.
-                      </span>
-                    </span>
-                  </button>
-                  <div className="flex items-center gap-4 rounded-3xl border border-white/10 bg-white/[0.045] px-5 py-4">
-                    <span
-                      className={cn(
-                        "flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-primary/85",
-                        modalAccentIconBadgeClassName,
-                      )}
-                    >
-                      <Sparkles className="h-5 w-5" />
-                    </span>
-                    <span>
-                      <span className="block text-base font-bold text-white">
-                        고급 온보딩 관리
-                      </span>
-                      <span className="mt-1 block text-sm text-white/45">
-                        아래 세부 항목에서 바로 조정합니다.
-                      </span>
-                    </span>
-                  </div>
-                </div>
-                <OnboardingPreferencesSection
-                  open={open}
-                  hideError={Boolean(error)}
+                  onCreateProfile={handleOpenProfileCreate}
                 />
               </section>
             </>

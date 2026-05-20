@@ -128,8 +128,8 @@ def test_llm_recommendation_reasons_keep_requested_issue_order(monkeypatch):
                 recommendation_reason="반도체 산업 관심과 공급망 리스크가 이어져 확인해볼 만해 추천했어요.",
             ),
         ],
-        prompt_version="recommendation-reason-v1",
+        prompt_version="recommendation-reason-v2",
         model="gpt-5-mini",
-        source="llm-recommendation-reason-v1",
+        source="llm-recommendation-reason-v2",
         warnings=[],
     )

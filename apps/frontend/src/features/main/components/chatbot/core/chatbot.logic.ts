@@ -2,6 +2,7 @@ import type { ChatIntent } from "@/features/main/components/chatbot/intent/chatb
 import type { InfoModalType } from "@/store/ui-store";
 import type {
   ChatAction,
+  ChatDinnerMenuEasterEgg,
   ChatExampleCard,
   ChatInputSource,
   ChatMessage,
@@ -177,6 +178,24 @@ const BOT_STATUS_ACTIONS: ChatAction[] = [
   },
 ];
 
+const DINNER_MENUS = [
+  "치킨",
+  "피자",
+  "탕수육",
+  "햄버거",
+  "부대찌개",
+  "닭갈비",
+  "샌드위치",
+  "김밥",
+  "떡볶이",
+  "돈까스",
+  "라멘",
+  "라면",
+  "파스타",
+  "삼각김밥",
+  "칼국수",
+];
+
 export const INFO_MODAL_LABELS: Record<InfoModalType, string> = {
   personalized_issues: "맞춤 이슈",
   weather: "날씨",
@@ -213,6 +232,7 @@ export function createMessage(
   text: string,
   actions?: ChatAction[],
   options?: {
+    easterEgg?: ChatMessage["easterEgg"];
     exampleCards?: ChatExampleCard[];
     relatedVideos?: ChatMessage["relatedVideos"];
     source?: ChatInputSource;
@@ -227,9 +247,45 @@ export function createMessage(
     status: options?.status,
     speechText: options?.speechText,
     actions,
+    easterEgg: options?.easterEgg,
     exampleCards: options?.exampleCards,
     relatedVideos: options?.relatedVideos,
     source: options?.source,
+  };
+}
+
+function shuffleDinnerMenus() {
+  const menus = [...DINNER_MENUS];
+
+  for (let index = menus.length - 1; index > 0; index -= 1) {
+    const randomIndex = Math.floor(Math.random() * (index + 1));
+    [menus[index], menus[randomIndex]] = [menus[randomIndex], menus[index]];
+  }
+
+  return menus;
+}
+
+function buildDinnerMenuReply(): Pick<
+  ChatMessage,
+  "text" | "actions" | "easterEgg" | "speechText"
+> {
+  const menus = shuffleDinnerMenus();
+  const selectedMenu =
+    menus[Math.floor(Math.random() * menus.length)] ?? menus[0];
+  const easterEgg: ChatDinnerMenuEasterEgg = {
+    type: "dinner-menu",
+    menus,
+    selectedMenu,
+  };
+
+  return {
+    text: "보니 메뉴게임을 시작합니다. 결과는 게임판에서 확인해 주세요.",
+    speechText: "저녁 메뉴를 뽑아볼게요.",
+    easterEgg,
+    actions: [
+      createFollowUpIntentAction("다시 뽑기", "저녁메뉴 추천해줘"),
+      createFollowUpIntentAction("날씨 보고 정하기", "서울 날씨 어때?"),
+    ],
   };
 }
 
@@ -553,6 +609,10 @@ export function summarizeIntent(intent: ChatIntent) {
     return "채팅 기록 삭제";
   }
 
+  if (intent.type === "DINNER_MENU") {
+    return "저녁 메뉴 추천";
+  }
+
   if (intent.type === "PLAY_RELATED_VIDEO") {
     const actionText =
       intent.playbackMode === "close-modal" ? "확대 닫기" : "확대 재생";
@@ -676,7 +736,10 @@ export function buildMultiIntentReply(params: {
 
 export function buildModalReply(
   intent: ChatIntent,
-): Pick<ChatMessage, "text" | "actions" | "exampleCards" | "speechText"> {
+): Pick<
+  ChatMessage,
+  "text" | "actions" | "easterEgg" | "exampleCards" | "speechText"
+> {
   if (intent.type === "CAPABILITY_HELP") {
     if (isWakeGreetingInput(intent.rawInput)) {
       return buildGreetingCapabilityReply();
@@ -807,6 +870,10 @@ export function buildModalReply(
       text: "채팅 기록 삭제 요청을 확인했습니다.",
       speechText: "채팅 기록 삭제 요청을 확인했습니다.",
     };
+  }
+
+  if (intent.type === "DINNER_MENU") {
+    return buildDinnerMenuReply();
   }
 
   if (intent.type === "MAP_VIEW") {

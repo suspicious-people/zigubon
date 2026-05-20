@@ -2,6 +2,7 @@ import type {
   ChatIntent,
   ChatIntentDetector,
   DetectChatIntentOptions,
+  IssueQaMode,
 } from "@/features/main/components/chatbot/intent/chatbot.intent.types";
 import {
   hasSubIssueIntent,
@@ -61,6 +62,10 @@ function isPersonalIssueIntent(input: string) {
   return PERSONAL_ISSUE_REGEX.test(input);
 }
 
+function normalizePersonalizedMorningTypo(input: string) {
+  return input.replace(/내일\s*아침\s*(예약|요약)?/g, "내 맞춤 요약");
+}
+
 function isGeneralQaQuestion(input: string) {
   return (
     GENERAL_QA_TRIGGER_REGEX.test(input) &&
@@ -83,10 +88,19 @@ function isContextualIssueVideoRequest(input: string) {
   );
 }
 
+function isPersonalizedIssueQaRequest(input: string) {
+  return /((나|내|나에게|내게|나한테|사용자|개인|맞춤).*(영향|입장|관점|맞춤\s*요약|요약|해석|의미|중요|관련)|(영향|입장|관점|맞춤\s*요약|요약).*(나|내|나에게|내게|나한테|사용자|개인|맞춤))/.test(
+    input,
+  );
+}
+
 const ISSUE_PERSPECTIVE_REQUEST_REGEX =
   /(반응|관점|시각|입장|대응|어떻게\s*(봐|보는|생각)|에서는|에선)/;
 const ISSUE_PERSPECTIVE_GUIDE_REQUEST_REGEX =
   /((각국|국가별|나라별|여러\s*나라|다른\s*나라).*(반응|관점|시각|입장|대응)|(반응|관점|시각|입장|대응).*(명령어|예시|지원|나라|국가|목록)|(지원\s*(국가|나라)|국가\s*목록|나라\s*목록).*(보기|보여|알려|목록|리스트)?)/;
+const ISSUE_BACKGROUND_REQUEST_REGEX = /(배경|원인|왜|이유|전개|일어난)/;
+const ISSUE_VIDEO_REQUEST_REGEX =
+  /((?:이슈\s*)?관련\s*(영상|동영상|비디오|유튜브|youtube)\s*$|(관련|추천|이슈|해당\s*이슈|이\s*이슈|그\s*이슈).*(영상|동영상|비디오|유튜브|youtube).*(보여줘|보여\s*줘|보여줄래|보여\s*줄래|열어줘|열어\s*줘|열어줄래|열어\s*줄래|찾아줘|찾아\s*줘|찾아줄래|찾아\s*줄래|틀어줘|틀어\s*줘|틀어줄래|틀어\s*줄래|재생해줘|재생해\s*줘|재생해줄래|재생해\s*줄래|추천해줘|추천해\s*줘|추천해줄래|추천해\s*줄래|목록|리스트|더보기|더\s*보기)|(?:영상|동영상|비디오|유튜브|youtube).*(관련|추천|이슈|해당\s*이슈|이\s*이슈|그\s*이슈).*(보여줘|보여\s*줘|보여줄래|보여\s*줄래|열어줘|열어\s*줘|열어줄래|열어\s*줄래|찾아줘|찾아\s*줘|찾아줄래|찾아\s*줄래|틀어줘|틀어\s*줘|틀어줄래|틀어\s*줄래|재생해줘|재생해\s*줘|재생해줄래|재생해\s*줄래|추천해줘|추천해\s*줘|추천해줄래|추천해\s*줄래|목록|리스트|더보기|더\s*보기)|(?:영상|동영상|비디오|유튜브|youtube).*(보여줘|보여\s*줘|보여줄래|보여\s*줄래|열어줘|열어\s*줘|열어줄래|열어\s*줄래|찾아줘|찾아\s*줘|찾아줄래|찾아\s*줄래|틀어줘|틀어\s*줘|틀어줄래|틀어\s*줄래|재생해줘|재생해\s*줘|재생해줄래|재생해\s*줄래|추천해줘|추천해\s*줘|추천해줄래|추천해\s*줄래|목록|리스트|더보기|더\s*보기))/i;
 
 const TARGET_PERSPECTIVE_COUNTRIES = [
   {
@@ -129,20 +143,44 @@ const TARGET_PERSPECTIVE_COUNTRIES = [
   { countryCode: "GBR", countryName: "영국", aliases: ["영국", "GBR", "UK"] },
   { countryCode: "IND", countryName: "인도", aliases: ["인도", "IND"] },
   { countryCode: "VNM", countryName: "베트남", aliases: ["베트남", "VNM"] },
-  { countryCode: "ARG", countryName: "아르헨티나", aliases: ["아르헨티나", "ARG"] },
-  { countryCode: "AUS", countryName: "호주", aliases: ["호주", "AUS", "Australia"] },
-  { countryCode: "AUT", countryName: "오스트리아", aliases: ["오스트리아", "AUT"] },
+  {
+    countryCode: "ARG",
+    countryName: "아르헨티나",
+    aliases: ["아르헨티나", "ARG"],
+  },
+  {
+    countryCode: "AUS",
+    countryName: "호주",
+    aliases: ["호주", "AUS", "Australia"],
+  },
+  {
+    countryCode: "AUT",
+    countryName: "오스트리아",
+    aliases: ["오스트리아", "AUT"],
+  },
   { countryCode: "BEL", countryName: "벨기에", aliases: ["벨기에", "BEL"] },
   { countryCode: "BRA", countryName: "브라질", aliases: ["브라질", "BRA"] },
   { countryCode: "CAN", countryName: "캐나다", aliases: ["캐나다", "CAN"] },
-  { countryCode: "CHL", countryName: "칠레", aliases: ["칠레", "CHL", "Chile"] },
+  {
+    countryCode: "CHL",
+    countryName: "칠레",
+    aliases: ["칠레", "CHL", "Chile"],
+  },
   { countryCode: "DNK", countryName: "덴마크", aliases: ["덴마크", "DNK"] },
   { countryCode: "FIN", countryName: "핀란드", aliases: ["핀란드", "FIN"] },
   { countryCode: "GRC", countryName: "그리스", aliases: ["그리스", "GRC"] },
   { countryCode: "HKG", countryName: "홍콩", aliases: ["홍콩", "HKG"] },
-  { countryCode: "IDN", countryName: "인도네시아", aliases: ["인도네시아", "IDN"] },
+  {
+    countryCode: "IDN",
+    countryName: "인도네시아",
+    aliases: ["인도네시아", "IDN"],
+  },
   { countryCode: "ITA", countryName: "이탈리아", aliases: ["이탈리아", "ITA"] },
-  { countryCode: "MYS", countryName: "말레이시아", aliases: ["말레이시아", "MYS"] },
+  {
+    countryCode: "MYS",
+    countryName: "말레이시아",
+    aliases: ["말레이시아", "MYS"],
+  },
   { countryCode: "MEX", countryName: "멕시코", aliases: ["멕시코", "MEX"] },
   { countryCode: "NZL", countryName: "뉴질랜드", aliases: ["뉴질랜드", "NZL"] },
   { countryCode: "NOR", countryName: "노르웨이", aliases: ["노르웨이", "NOR"] },
@@ -150,11 +188,19 @@ const TARGET_PERSPECTIVE_COUNTRIES = [
   { countryCode: "PRT", countryName: "포르투갈", aliases: ["포르투갈", "PRT"] },
   { countryCode: "PHL", countryName: "필리핀", aliases: ["필리핀", "PHL"] },
   { countryCode: "SGP", countryName: "싱가포르", aliases: ["싱가포르", "SGP"] },
-  { countryCode: "ZAF", countryName: "남아프리카공화국", aliases: ["남아공", "남아프리카공화국", "ZAF"] },
+  {
+    countryCode: "ZAF",
+    countryName: "남아프리카공화국",
+    aliases: ["남아공", "남아프리카공화국", "ZAF"],
+  },
   { countryCode: "ESP", countryName: "스페인", aliases: ["스페인", "ESP"] },
   { countryCode: "SWE", countryName: "스웨덴", aliases: ["스웨덴", "SWE"] },
   { countryCode: "CHE", countryName: "스위스", aliases: ["스위스", "CHE"] },
-  { countryCode: "TUR", countryName: "튀르키예", aliases: ["튀르키예", "터키", "TUR"] },
+  {
+    countryCode: "TUR",
+    countryName: "튀르키예",
+    aliases: ["튀르키예", "터키", "TUR"],
+  },
   { countryCode: "MMR", countryName: "미얀마", aliases: ["미얀마", "MMR"] },
   { countryCode: "VUT", countryName: "바누아투", aliases: ["바누아투", "VUT"] },
   { countryCode: "BHS", countryName: "바하마", aliases: ["바하마", "BHS"] },
@@ -162,6 +208,36 @@ const TARGET_PERSPECTIVE_COUNTRIES = [
 
 function isIssuePerspectiveRequest(input: string) {
   return ISSUE_PERSPECTIVE_REQUEST_REGEX.test(input);
+}
+
+function isCountryNavigationRequest(input: string) {
+  return /((로|으로)\s*(가\s*볼래|가볼래|가\s*보자|가보자|갈래|가자|가\s*줘|가줘|이동|옮겨|열어\s*줘|열어줘|보여\s*줘|보여줘|보러\s*가)|(가\s*볼래|가볼래|가\s*보자|가보자|갈래|가자|가\s*줘|가줘|이동|옮겨).*(로|으로))/i.test(
+    input,
+  );
+}
+
+function getIssueQaMode(input: string): IssueQaMode {
+  if (isPersonalizedIssueQaRequest(input)) {
+    return "personalized";
+  }
+
+  if (ISSUE_PERSPECTIVE_GUIDE_REQUEST_REGEX.test(input)) {
+    return "perspective-guide";
+  }
+
+  if (ISSUE_VIDEO_REQUEST_REGEX.test(input)) {
+    return "video";
+  }
+
+  if (isIssuePerspectiveRequest(input)) {
+    return "perspective";
+  }
+
+  if (ISSUE_BACKGROUND_REQUEST_REGEX.test(input)) {
+    return "background";
+  }
+
+  return "summary";
 }
 
 function resolveTargetPerspectiveCountry(input: string) {
@@ -227,7 +303,7 @@ export function detectChatIntent(
   input: string,
   options: DetectChatIntentOptions,
 ): ChatIntent {
-  const trimmedInput = input.trim();
+  const trimmedInput = normalizePersonalizedMorningTypo(input.trim());
   const resolvedCountries = resolveCountriesFromInput(
     trimmedInput,
     options.countryCatalog,
@@ -248,6 +324,10 @@ export function detectChatIntent(
       options.countryCatalog,
       resolvedCountries,
     );
+  const contextualIssue = getSelectedIssueFromContext(
+    options,
+    contextualCountry,
+  );
 
   const commandIntent = detectCommandIntent(trimmedInput);
   const shouldDeferCapabilityHelpToWeather =
@@ -257,14 +337,14 @@ export function detectChatIntent(
   const shouldDeferRelatedVideoListToIssueQa =
     commandIntent?.type === "SHOW_RELATED_VIDEO_LIST" &&
     (getExplicitIssueReference(trimmedInput).referenceType !== "none" ||
-      (Boolean(options.context?.selectedIssue?.issueId) &&
+      (Boolean(contextualIssue.issue) &&
         (isContextualIssueVideoRequest(trimmedInput) ||
           isGenericIssueVideoLookupRequest(trimmedInput))));
   const shouldDeferGenericVideoLookupToIssueQa =
     commandIntent?.type === "PLAY_RELATED_VIDEO" &&
     commandIntent.playbackMode !== "close-modal" &&
     commandIntent.videoNumber === null &&
-    Boolean(options.context?.selectedIssue?.issueId) &&
+    Boolean(contextualIssue.issue) &&
     isGenericIssueVideoLookupRequest(trimmedInput);
   const shouldDeferNumberedVideoLookupToIssueQa =
     commandIntent?.type === "PLAY_RELATED_VIDEO" &&
@@ -289,10 +369,6 @@ export function detectChatIntent(
     };
   }
 
-  const contextualIssue = getSelectedIssueFromContext(
-    options,
-    contextualCountry,
-  );
   const stateCountry = getCountryFromContext(
     options.context?.selectedCountry?.countryId ?? options.activeCountryId,
     options.countryCatalogById,
@@ -300,6 +376,41 @@ export function detectChatIntent(
   const stateIssue = getSelectedIssueFromContext(options, stateCountry);
   const targetPerspectiveCountry =
     resolveTargetPerspectiveCountry(trimmedInput);
+
+  if (
+    !hasMultipleResolvedCountries &&
+    resolvedCountry &&
+    getExplicitIssueReference(trimmedInput).referenceType === "none" &&
+    !isWeatherIntent(trimmedInput) &&
+    isCountryNavigationRequest(trimmedInput)
+  ) {
+    return {
+      type: "COUNTRY_ISSUE_LIST",
+      rawInput: trimmedInput,
+      country: resolvedCountry,
+      candidateCountries: [],
+      unsupportedCountryNames: [],
+      dateText: issueDateText,
+    };
+  }
+
+  if (
+    stateCountry &&
+    stateIssue.issue &&
+    isPersonalizedIssueQaRequest(trimmedInput)
+  ) {
+    return {
+      type: "ISSUE_QA",
+      rawInput: trimmedInput,
+      country: stateCountry,
+      issue: stateIssue.issue,
+      issueNumber: stateIssue.issueNumber,
+      qaMode: getIssueQaMode(trimmedInput),
+      referenceType: "none",
+      requestedIssueName: null,
+      subIssue: getSelectedSubIssueFromContext(options, stateIssue.issue),
+    };
+  }
 
   if (
     stateCountry &&
@@ -312,6 +423,7 @@ export function detectChatIntent(
       country: stateCountry,
       issue: stateIssue.issue,
       issueNumber: stateIssue.issueNumber,
+      qaMode: getIssueQaMode(trimmedInput),
       referenceType: "none",
       requestedIssueName: null,
       subIssue: getSelectedSubIssueFromContext(options, stateIssue.issue),
@@ -330,6 +442,7 @@ export function detectChatIntent(
       country: stateCountry,
       issue: stateIssue.issue,
       issueNumber: stateIssue.issueNumber,
+      qaMode: getIssueQaMode(trimmedInput),
       referenceType: "none",
       requestedIssueName: null,
       subIssue: getSelectedSubIssueFromContext(options, stateIssue.issue),
@@ -349,6 +462,7 @@ export function detectChatIntent(
       country: contextualCountry,
       issue: contextualIssue.issue,
       issueNumber: contextualIssue.issueNumber,
+      qaMode: getIssueQaMode(trimmedInput),
       referenceType: "none",
       requestedIssueName: null,
       subIssue: getSelectedSubIssueFromContext(options, contextualIssue.issue),
@@ -366,6 +480,7 @@ export function detectChatIntent(
       country: contextualCountry,
       issue: contextualIssue.issue,
       issueNumber: contextualIssue.issueNumber,
+      qaMode: getIssueQaMode(trimmedInput),
       referenceType: "none",
       requestedIssueName: null,
       subIssue: getSelectedSubIssueFromContext(options, contextualIssue.issue),
@@ -384,6 +499,7 @@ export function detectChatIntent(
       country: contextualCountry,
       issue: contextualIssue.issue,
       issueNumber: contextualIssue.issueNumber,
+      qaMode: getIssueQaMode(trimmedInput),
       referenceType: "none",
       requestedIssueName: null,
       subIssue: getSelectedSubIssueFromContext(options, contextualIssue.issue),
@@ -402,6 +518,7 @@ export function detectChatIntent(
       country: contextualCountry,
       issue: null,
       issueNumber: null,
+      qaMode: getIssueQaMode(trimmedInput),
       referenceType: "none",
       requestedIssueName: null,
       subIssue: null,
@@ -425,6 +542,7 @@ export function detectChatIntent(
         country: resolvedCountry,
         issue: matchedIssue.issue,
         issueNumber: explicitReference.issueNumber,
+        qaMode: getIssueQaMode(trimmedInput),
         referenceType: explicitReference.referenceType,
         requestedIssueName: explicitReference.requestedIssueName,
         subIssue: getSelectedSubIssueFromContext(options, matchedIssue.issue),
@@ -447,6 +565,7 @@ export function detectChatIntent(
         country: resolvedCountry,
         issue: matchedIssue.issue,
         issueNumber: explicitReference.issueNumber,
+        qaMode: getIssueQaMode(trimmedInput),
         referenceType: explicitReference.referenceType,
         requestedIssueName: explicitReference.requestedIssueName,
         subIssue: getSelectedSubIssueFromContext(options, matchedIssue.issue),
@@ -579,6 +698,7 @@ export function detectChatIntent(
         country: sourceCountry,
         issue: matchedIssue?.issue ?? null,
         issueNumber: explicitReference.issueNumber,
+        qaMode: getIssueQaMode(trimmedInput),
         referenceType: explicitReference.referenceType,
         requestedIssueName: explicitReference.requestedIssueName,
         subIssue: getSelectedSubIssueFromContext(
@@ -642,6 +762,7 @@ export function detectChatIntent(
       country: contextualCountry,
       issue: matchedIssue.issue,
       issueNumber: explicitIssueReferenceForQa.issueNumber,
+      qaMode: getIssueQaMode(trimmedInput),
       referenceType: explicitIssueReferenceForQa.referenceType,
       requestedIssueName: explicitIssueReferenceForQa.requestedIssueName,
       subIssue: getSelectedSubIssueFromContext(options, matchedIssue.issue),
@@ -796,6 +917,7 @@ export function detectChatIntent(
       country,
       issue,
       issueNumber: issueNumber && issueNumber > 0 ? issueNumber : null,
+      qaMode: getIssueQaMode(trimmedInput),
       referenceType:
         matchedIssueForQa?.referenceType ?? (issue ? "title" : "none"),
       requestedIssueName: matchedIssueForQa?.matchedTitle ?? null,
