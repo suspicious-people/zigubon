@@ -349,7 +349,7 @@ async def run_clustering_pipeline(min_article_count: int = 10, run_id: int | Non
                         old_count = existing["article_count"]
                         new_count = old_count + len(new_arts)
                         new_centroid = (existing["embedding"] * old_count + np.sum(new_embs, axis=0)) / new_count
-                        hot_score = 0.63 * new_count + 0.37 * len(new_arts)
+                        hot_score = 0.37 * new_count + 0.63 * len(new_arts)
 
                         update_root_issue_after_increment(cur, issue_id, new_centroid, new_count, run_id, hot_score)
 
