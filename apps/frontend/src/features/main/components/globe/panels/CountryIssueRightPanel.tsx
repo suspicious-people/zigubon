@@ -877,7 +877,9 @@ export default function CountryIssueRightPanel({
     ? issues.findIndex((issue) => issue.id === selectedIssue.id) + 1
     : 0;
   const selectedIssueDisplayTitle = selectedIssue?.title.trim() || "메인이슈";
-  const issueModeRankLabel =
+  const issueModeRankOrdinalLabel =
+    selectedIssueRank > 0 ? `${selectedIssueRank}번째` : null;
+  const issueModeRankBadgeLabel =
     selectedIssueRank > 0 ? `TOP${selectedIssueRank} 이슈` : "TOP N 이슈";
 
   const [isArticleListOpen, setIsArticleListOpen] = useState(false);
@@ -1449,9 +1451,22 @@ export default function CountryIssueRightPanel({
           </span>
         </div>
       ) : (
-        <div className="mb-4 flex items-center text-xs leading-5">
+        <div className="mb-4 flex items-center gap-2 text-xs leading-5">
+          <span className="text-xs font-medium text-muted-foreground">
+            {countryName} 내 현지 뉴스들을 기준으로{" "}
+            {issueModeRankOrdinalLabel ? (
+              <>
+                <span className="font-bold text-cyan-50">
+                  {issueModeRankOrdinalLabel}
+                </span>
+                로 뜨거운 이슈예요
+              </>
+            ) : (
+              "뜨거운 이슈예요"
+            )}
+          </span>
           <span className="inline-flex h-6 shrink-0 items-center rounded-full border border-cyan-200/25 bg-cyan-300/10 px-2.5 text-[11px] font-bold tracking-[0.08em] text-cyan-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
-            {issueModeRankLabel}
+            {issueModeRankBadgeLabel}
           </span>
         </div>
       )}

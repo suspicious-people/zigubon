@@ -22,7 +22,7 @@ function formatDurationLabel(durationMs: number) {
   const hours = Math.max(1, Math.round(durationMs / HOUR_MS));
 
   if (hours < 24) {
-    return `${hours}시간🔥`;
+    return `${hours}시간째🔥`;
   }
 
   const days = Math.max(1, Math.round(hours / 24));
