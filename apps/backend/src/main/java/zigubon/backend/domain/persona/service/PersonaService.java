@@ -213,9 +213,7 @@ public class PersonaService {
 
     jdbcTemplate.update(
       """
-        UPDATE user_personas
-        SET is_active = FALSE,
-            updated_at = NOW()
+        DELETE FROM user_personas
         WHERE id = :personaId
           AND user_id = :userId
         """,

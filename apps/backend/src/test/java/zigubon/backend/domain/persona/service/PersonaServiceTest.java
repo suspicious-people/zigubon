@@ -186,6 +186,83 @@ class PersonaServiceTest {
   }
 
   @Test
+  void deletePersonaRemovesPersonaAndRelatedRows() {
+    UUID userId = insertUser();
+    String suffix = UUID
+      .randomUUID()
+      .toString()
+      .replace("-", "")
+      .toUpperCase(java.util.Locale.ROOT);
+    String roleCode = "ROLE_DELETE_" + suffix;
+    String industryCode = "INDUSTRY_DELETE_" + suffix;
+    String interestCode = "INTEREST_DELETE_" + suffix;
+    String assetCode = "ASSET_DELETE_" + suffix;
+    insertJobCategory(roleCode, "ROLE", "삭제 테스트 역할");
+    insertJobCategory(industryCode, "INDUSTRY", "삭제 테스트 산업");
+    insertTopic(interestCode, "INTEREST", "삭제 테스트 관심사");
+    insertTopic(assetCode, "ASSET", "삭제 테스트 자산");
+
+    personaService.createPersona(
+      userId,
+      new PersonaRequest(
+        "기본 페르소나",
+        "PERSON",
+        "GENERAL",
+        new PersonProfileRequest(null, "EMPLOYED"),
+        null,
+        new JobCategoriesRequest(List.of(), List.of()),
+        List.of(),
+        List.of()
+      )
+    );
+    PersonaRequest request = new PersonaRequest(
+      "삭제 대상 페르소나",
+      "PERSON",
+      "EASY",
+      new PersonProfileRequest("30S", "JOB_SEEKER"),
+      null,
+      new JobCategoriesRequest(
+        List.of(new SelectedOptionRequest(roleCode, "삭제 테스트 역할")),
+        List.of(new SelectedOptionRequest(industryCode, "삭제 테스트 산업"))
+      ),
+      List.of(new SelectedOptionRequest(interestCode, "삭제 테스트 관심사")),
+      List.of(new SelectedOptionRequest(assetCode, "삭제 테스트 자산"))
+    );
+    PersonaResponse target = personaService.createPersona(userId, request);
+    UUID personaId = UUID.fromString(target.id());
+
+    assertThat(countPersonaRows(personaId)).isEqualTo(1);
+    assertThat(countRowsByPersonaId("person_persona_profiles", personaId))
+      .isEqualTo(1);
+    assertThat(countRowsByPersonaId("persona_job_categories", personaId))
+      .isEqualTo(2);
+    assertThat(countRowsByPersonaId("persona_interest_topics", personaId))
+      .isEqualTo(1);
+    assertThat(countRowsByPersonaId("persona_asset_topics", personaId))
+      .isEqualTo(1);
+    assertThat(countRowsByPersonaId("persona_embeddings", personaId))
+      .isEqualTo(1);
+
+    personaService.deletePersona(userId, personaId);
+
+    assertThat(countPersonaRows(personaId)).isZero();
+    assertThat(countRowsByPersonaId("person_persona_profiles", personaId))
+      .isZero();
+    assertThat(countRowsByPersonaId("persona_job_categories", personaId))
+      .isZero();
+    assertThat(countRowsByPersonaId("persona_interest_topics", personaId))
+      .isZero();
+    assertThat(countRowsByPersonaId("persona_asset_topics", personaId))
+      .isZero();
+    assertThat(countRowsByPersonaId("persona_embeddings", personaId))
+      .isZero();
+
+    PersonaResponse recreated = personaService.createPersona(userId, request);
+    assertThat(recreated.name()).isEqualTo("삭제 대상 페르소나");
+    assertThat(recreated.id()).isNotEqualTo(target.id());
+  }
+
+  @Test
   void savesDefaultPersonOnboardingWithCustomPersonaName() {
     UUID userId = insertUser();
     String suffix = UUID
@@ -376,6 +453,30 @@ class PersonaServiceTest {
         """,
       Map.of("personaId", personaId),
       String.class
+    );
+  }
+
+  private long countPersonaRows(UUID personaId) {
+    return jdbcTemplate.queryForObject(
+      """
+        SELECT COUNT(*)
+        FROM user_personas
+        WHERE id = :personaId
+        """,
+      Map.of("personaId", personaId),
+      Long.class
+    );
+  }
+
+  private long countRowsByPersonaId(String tableName, UUID personaId) {
+    return jdbcTemplate.queryForObject(
+      """
+        SELECT COUNT(*)
+        FROM %s
+        WHERE persona_id = :personaId
+        """.formatted(tableName),
+      Map.of("personaId", personaId),
+      Long.class
     );
   }
 }
