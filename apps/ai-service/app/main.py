@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from app.api.articles import router as articles_router
 from app.api.chat import router as chat_router
+from app.api.clustering_reports import router as clustering_reports_router
 from app.api.embeddings import router as embeddings_router
 from app.api.issues import router as issues_router
 from app.api.personas import router as personas_router
@@ -101,6 +102,7 @@ app.add_middleware(
 
 app.include_router(articles_router)
 app.include_router(chat_router)
+app.include_router(clustering_reports_router)
 app.include_router(embeddings_router)
 app.include_router(issues_router)
 app.include_router(personas_router)
