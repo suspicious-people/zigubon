@@ -64,6 +64,11 @@ export function AdminClusteringReportsPanel() {
   const [selectedFileName, setSelectedFileName] = useState<string>("");
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [reportHtml, setReportHtml] = useState("");
+  const [isReportLoading, setIsReportLoading] = useState(false);
+  const [reportErrorMessage, setReportErrorMessage] = useState<string | null>(
+    null,
+  );
 
   const selectedRun = useMemo(
     () => runs.find((run) => run.name === selectedRunName) ?? null,
@@ -134,6 +139,52 @@ export function AdminClusteringReportsPanel() {
       setSelectedFileName(selectedRun.files[0]?.name ?? "");
     }
   }, [selectedFileName, selectedRun]);
+
+  useEffect(() => {
+    if (!selectedReportUrl) {
+      setReportHtml("");
+      setReportErrorMessage(null);
+      setIsReportLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setIsReportLoading(true);
+    setReportErrorMessage(null);
+
+    fetch(selectedReportUrl, {
+      cache: "no-store",
+      credentials: "include",
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error(`HTML 리포트 조회 실패 (${response.status})`);
+        }
+        return response.text();
+      })
+      .then((html) => {
+        setReportHtml(html);
+      })
+      .catch((error) => {
+        if (error instanceof DOMException && error.name === "AbortError") {
+          return;
+        }
+        setReportHtml("");
+        setReportErrorMessage(
+          error instanceof Error
+            ? error.message
+            : "HTML 리포트를 불러오지 못했습니다.",
+        );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setIsReportLoading(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [selectedReportUrl]);
 
   if (userRole === null) {
     return (
@@ -275,12 +326,22 @@ export function AdminClusteringReportsPanel() {
                   </a>
                 </Button>
               </div>
-              <iframe
-                title="클러스터링 HTML 리포트"
-                src={selectedReportUrl}
-                sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
-                className="h-[720px] w-full bg-white"
-              />
+              {isReportLoading ? (
+                <div className="flex h-[720px] items-center justify-center px-4 text-sm text-muted-foreground">
+                  HTML 리포트를 불러오는 중입니다.
+                </div>
+              ) : reportErrorMessage ? (
+                <div className="flex h-[720px] items-center justify-center px-4 text-sm text-destructive">
+                  {reportErrorMessage}
+                </div>
+              ) : (
+                <iframe
+                  title="클러스터링 HTML 리포트"
+                  srcDoc={reportHtml}
+                  sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+                  className="h-[720px] w-full bg-white"
+                />
+              )}
             </>
           ) : (
             <div className="flex h-[640px] items-center justify-center px-4 text-sm text-muted-foreground">

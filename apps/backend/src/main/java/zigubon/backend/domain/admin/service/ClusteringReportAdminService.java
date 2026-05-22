@@ -1,5 +1,6 @@
 package zigubon.backend.domain.admin.service;
 
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -52,7 +53,7 @@ public class ClusteringReportAdminService {
     try {
       ResponseEntity<String> response = restClient
         .get()
-        .uri(aiServiceUrlResolver.buildUrl(path))
+        .uri(URI.create(aiServiceUrlResolver.buildUrl(path)))
         .accept(accept)
         .retrieve()
         .toEntity(String.class);
