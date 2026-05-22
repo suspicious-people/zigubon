@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
+import { loadOrbTexture } from "@/components/common/orb3dTexture";
 import { cn } from "@/lib/utils";
 
 export type PlanetNavOrbKey = "mars" | "venus" | "saturn" | "jupiter";
@@ -77,6 +78,10 @@ const PLANET_RENDER_CONFIG: Record<PlanetNavOrbKey, PlanetRenderConfig> = {
   },
 };
 
+const ORB_FRAME_INTERVAL_MS = 1000 / 24;
+const ORB_MAX_TEXTURE_WIDTH = 1024;
+const ORB_PIXEL_RATIO = 1.25;
+
 function toRadians(degrees: number) {
   return (degrees * Math.PI) / 180;
 }
@@ -114,6 +119,11 @@ export function PlanetNavOrb3D({
   visible = true,
 }: PlanetNavOrb3DProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const visibleRef = useRef(visible);
+
+  useEffect(() => {
+    visibleRef.current = visible;
+  }, [visible]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -128,6 +138,10 @@ export function PlanetNavOrb3D({
     let planetMesh: THREE.Mesh | null = null;
     let ringBackMesh: THREE.Mesh | null = null;
     let ringFrontMesh: THREE.Mesh | null = null;
+    let isIntersecting = true;
+    let isPageVisible = document.visibilityState !== "hidden";
+    let lastRenderAt = 0;
+    let renderSize = 0;
     const createdGeometries: THREE.BufferGeometry[] = [];
     const createdMaterials: THREE.Material[] = [];
     const createdTextures: THREE.Texture[] = [];
@@ -140,11 +154,12 @@ export function PlanetNavOrb3D({
       antialias: true,
       canvas,
       powerPreference: "high-performance",
-      preserveDrawingBuffer: true,
     });
     renderer.setClearColor(0x000000, 0);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(
+      Math.min(window.devicePixelRatio || 1, ORB_PIXEL_RATIO),
+    );
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 100);
@@ -166,6 +181,11 @@ export function PlanetNavOrb3D({
 
     const resize = () => {
       const size = Math.max(canvas.clientWidth, canvas.clientHeight, 80);
+      if (size === renderSize) {
+        return;
+      }
+
+      renderSize = size;
       renderer.setSize(size, size, false);
       camera.aspect = 1;
       camera.updateProjectionMatrix();
@@ -175,25 +195,39 @@ export function PlanetNavOrb3D({
       renderer.render(scene, camera);
     };
 
-    const animate = () => {
-      if (!reduceMotion) {
-        if (planetMesh) {
-          planetMesh.rotation.y += config.spinSpeed;
+    const animate = (time: number) => {
+      const shouldRender =
+        visibleRef.current && isIntersecting && isPageVisible && !disposed;
+
+      if (
+        shouldRender &&
+        (!lastRenderAt || time - lastRenderAt >= ORB_FRAME_INTERVAL_MS)
+      ) {
+        const frameScale = lastRenderAt
+          ? Math.min((time - lastRenderAt) / (1000 / 60), 3)
+          : 1;
+
+        if (!reduceMotion) {
+          if (planetMesh) {
+            planetMesh.rotation.y += config.spinSpeed * frameScale;
+          }
+          if (ringBackMesh && config.ringSpinSpeed) {
+            ringBackMesh.rotation.z += config.ringSpinSpeed * frameScale;
+          }
+          if (ringFrontMesh && config.ringSpinSpeed) {
+            ringFrontMesh.rotation.z += config.ringSpinSpeed * frameScale;
+          }
         }
-        if (ringBackMesh && config.ringSpinSpeed) {
-          ringBackMesh.rotation.z += config.ringSpinSpeed;
-        }
-        if (ringFrontMesh && config.ringSpinSpeed) {
-          ringFrontMesh.rotation.z += config.ringSpinSpeed;
-        }
+
+        render();
+        lastRenderAt = time;
       }
 
-      render();
       frameId = window.requestAnimationFrame(animate);
     };
 
     const createFallbackPlanet = () => {
-      const geometry = new THREE.SphereGeometry(config.radius, 96, 64);
+      const geometry = new THREE.SphereGeometry(config.radius, 48, 32);
       const material = new THREE.MeshPhongMaterial({
         color: new THREE.Color(config.fallbackColor),
         shininess: 2,
@@ -209,22 +243,21 @@ export function PlanetNavOrb3D({
 
     const initialisePlanet = async () => {
       try {
-        const planetTexture = await textureLoader.loadAsync(textureSrc);
+        const planetTexture = await loadOrbTexture({
+          maxAnisotropy: renderer.capabilities.getMaxAnisotropy(),
+          maxWidth: ORB_MAX_TEXTURE_WIDTH,
+          src: textureSrc,
+        });
 
         if (disposed) {
           planetTexture.dispose();
           return;
         }
 
-        planetTexture.colorSpace = THREE.SRGBColorSpace;
-        planetTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
-        planetTexture.needsUpdate = true;
         createdTextures.push(planetTexture);
 
-        const geometry = new THREE.SphereGeometry(config.radius, 128, 96);
+        const geometry = new THREE.SphereGeometry(config.radius, 64, 48);
         const material = new THREE.MeshPhongMaterial({
-          bumpMap: planetTexture,
-          bumpScale: config.bumpScale,
           color: new THREE.Color("#ffffff"),
           map: planetTexture,
           shininess: 2,
@@ -258,8 +291,8 @@ export function PlanetNavOrb3D({
           const ringBackGeometry = new THREE.RingGeometry(
             config.ringInnerRadius,
             config.ringOuterRadius,
-            384,
-            16,
+            192,
+            8,
             Math.PI,
             Math.PI,
           );
@@ -272,8 +305,8 @@ export function PlanetNavOrb3D({
           const ringFrontGeometry = new THREE.RingGeometry(
             config.ringInnerRadius,
             config.ringOuterRadius,
-            384,
-            16,
+            192,
+            8,
             0,
             Math.PI,
           );
@@ -344,12 +377,27 @@ export function PlanetNavOrb3D({
             render();
           });
     resizeObserver?.observe(canvas);
-    animate();
+    const intersectionObserver =
+      typeof IntersectionObserver === "undefined"
+        ? null
+        : new IntersectionObserver(([entry]) => {
+            isIntersecting = entry?.isIntersecting ?? true;
+          });
+    intersectionObserver?.observe(canvas);
+
+    const handleVisibilityChange = () => {
+      isPageVisible = document.visibilityState !== "hidden";
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    frameId = window.requestAnimationFrame(animate);
 
     return () => {
       disposed = true;
       window.cancelAnimationFrame(frameId);
       resizeObserver?.disconnect();
+      intersectionObserver?.disconnect();
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       createdGeometries.forEach((geometry) => geometry.dispose());
       createdMaterials.forEach((material) => material.dispose());
       createdTextures.forEach((texture) => texture.dispose());

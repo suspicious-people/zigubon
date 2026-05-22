@@ -37,6 +37,7 @@ type UseGlobePolygonsParams = {
   selectedIssueId: string | null;
   selectedSubIssueId: string | null;
   isFocusTransitioning: boolean;
+  isLabelButtonHoveringRef: MutableRefObject<boolean>;
   setHoverD: Dispatch<SetStateAction<RenderPolygonFeature | null>>;
   getFeatureKey: (feature: RenderPolygonFeature | null) => string | null;
   relatedCountryCodesRef: MutableRefObject<Set<string>>;
@@ -93,6 +94,7 @@ export function useGlobePolygons({
   selectedIssueId,
   selectedSubIssueId,
   isFocusTransitioning,
+  isLabelButtonHoveringRef,
   setHoverD,
   getFeatureKey,
   relatedCountryCodesRef,
@@ -145,6 +147,11 @@ export function useGlobePolygons({
     },
     [getFeatureKey, setHoverD],
   );
+  const clearCountryHover = useCallback(() => {
+    setHoverD((current) =>
+      (current?.properties.__layer ?? "country") === "country" ? null : current,
+    );
+  }, [setHoverD]);
 
   const displayPolygons = useMemo(() => {
     const baseCountries = countries as RenderPolygonFeature[];
@@ -435,6 +442,11 @@ export function useGlobePolygons({
       }
 
       const layer = feature.properties.__layer ?? "country";
+      if (isLabelButtonHoveringRef.current && layer === "country") {
+        clearCountryHover();
+        return;
+      }
+
       if (isCountryInteractionDisabled && layer === "country") {
         commitHover(null);
         return;
@@ -452,9 +464,11 @@ export function useGlobePolygons({
     },
     [
       clearHoverTimers,
+      clearCountryHover,
       commitHover,
       isCountryInteractionDisabled,
       isFocusTransitioning,
+      isLabelButtonHoveringRef,
     ],
   );
 

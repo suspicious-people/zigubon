@@ -1,11 +1,11 @@
 import { addHours, format, isSameHour, startOfHour } from "date-fns";
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
-  type WheelEvent as ReactWheelEvent,
 } from "react";
 import {
   Popover,
@@ -88,7 +88,9 @@ function resolveRunForDate(
   runs: Array<PipelineRun & { runDate: Date }>,
   targetDate: Date,
 ) {
-  const sameDayRuns = runs.filter((run) => isSameLocalDate(run.runDate, targetDate));
+  const sameDayRuns = runs.filter((run) =>
+    isSameLocalDate(run.runDate, targetDate),
+  );
   if (sameDayRuns.length === 0) {
     return null;
   }
@@ -123,6 +125,7 @@ export function GlobeDateNavigator({
     appliedOffset: number;
   } | null>(null);
   const wheelAccumulatorRef = useRef(0);
+  const timelineSvgRef = useRef<SVGSVGElement | null>(null);
   const currentHour = startOfHour(new Date());
   const parsedAvailableRuns = useMemo(
     () =>
@@ -133,10 +136,10 @@ export function GlobeDateNavigator({
             ? null
             : { ...run, runDate: startOfHour(runDate) };
         })
-        .filter((run): run is PipelineRun & { runDate: Date } =>
-          Boolean(run),
-        )
-        .sort((left, right) => left.runDate.getTime() - right.runDate.getTime()),
+        .filter((run): run is PipelineRun & { runDate: Date } => Boolean(run))
+        .sort(
+          (left, right) => left.runDate.getTime() - right.runDate.getTime(),
+        ),
     [availableRuns],
   );
   const hasAvailableRuns = parsedAvailableRuns.length > 0;
@@ -145,11 +148,15 @@ export function GlobeDateNavigator({
       return undefined;
     }
 
-    return new Set(parsedAvailableRuns.map((run) => formatLocalDateKey(run.runDate)));
+    return new Set(
+      parsedAvailableRuns.map((run) => formatLocalDateKey(run.runDate)),
+    );
   }, [hasAvailableRuns, parsedAvailableRuns]);
 
   const currentDayRuns = useMemo(() => {
-    return parsedAvailableRuns.filter((run) => isSameLocalDate(run.runDate, date));
+    return parsedAvailableRuns.filter((run) =>
+      isSameLocalDate(run.runDate, date),
+    );
   }, [parsedAvailableRuns, date]);
 
   const hasCurrentDayRuns = currentDayRuns.length > 0;
@@ -166,33 +173,29 @@ export function GlobeDateNavigator({
       to: endOfLocalDay(lastRun),
     };
   }, [hasAvailableRuns, parsedAvailableRuns, weatherDateRange]);
-  const visibleHourItems = useMemo(
-    () => {
-      if (!hasCurrentDayRuns) {
-        return Array.from({ length: HOUR_ARC_HALF_RANGE * 2 + 1 }, (_, index) =>
-          ({
-            item: addHours(date, index - HOUR_ARC_HALF_RANGE),
-            hourOffset: index - HOUR_ARC_HALF_RANGE,
-          }),
-        );
-      }
-
-      const selectedRunIndex = findClosestRunIndex(currentDayRuns, date);
-      const startIndex = Math.max(0, selectedRunIndex - HOUR_ARC_HALF_RANGE);
-      const endIndex = Math.min(
-        currentDayRuns.length,
-        selectedRunIndex + HOUR_ARC_HALF_RANGE + 1,
+  const visibleHourItems = useMemo(() => {
+    if (!hasCurrentDayRuns) {
+      return Array.from(
+        { length: HOUR_ARC_HALF_RANGE * 2 + 1 },
+        (_, index) => ({
+          item: addHours(date, index - HOUR_ARC_HALF_RANGE),
+          hourOffset: index - HOUR_ARC_HALF_RANGE,
+        }),
       );
+    }
 
-      return currentDayRuns
-        .slice(startIndex, endIndex)
-        .map((run, index) => ({
-          item: run.runDate,
-          hourOffset: startIndex + index - selectedRunIndex,
-        }));
-    },
-    [date, hasCurrentDayRuns, currentDayRuns],
-  );
+    const selectedRunIndex = findClosestRunIndex(currentDayRuns, date);
+    const startIndex = Math.max(0, selectedRunIndex - HOUR_ARC_HALF_RANGE);
+    const endIndex = Math.min(
+      currentDayRuns.length,
+      selectedRunIndex + HOUR_ARC_HALF_RANGE + 1,
+    );
+
+    return currentDayRuns.slice(startIndex, endIndex).map((run, index) => ({
+      item: run.runDate,
+      hourOffset: startIndex + index - selectedRunIndex,
+    }));
+  }, [date, hasCurrentDayRuns, currentDayRuns]);
   const arcPoints = useMemo(() => {
     const centerX = 290;
     const centerY = -22;
@@ -200,8 +203,7 @@ export function GlobeDateNavigator({
     const radiusY = 116;
 
     return visibleHourItems.map(({ item, hourOffset }) => {
-      const angle =
-        Math.PI * (0.5 - (hourOffset / HOUR_ARC_HALF_RANGE) * 0.39);
+      const angle = Math.PI * (0.5 - (hourOffset / HOUR_ARC_HALF_RANGE) * 0.39);
       const x = centerX + radiusX * Math.cos(angle);
       const y = centerY + radiusY * Math.sin(angle);
       const distanceFromCenter = Math.abs(hourOffset);
@@ -253,48 +255,58 @@ export function GlobeDateNavigator({
     visible,
   ]);
 
-  if (!visible || !isMounted) return null;
+  const commitDateChange = useCallback(
+    (nextDate: Date) => {
+      if (hasAvailableRuns) {
+        const nextRun = resolveRunForDate(parsedAvailableRuns, nextDate);
+        if (!nextRun) {
+          return false;
+        }
 
-  const commitDateChange = (nextDate: Date) => {
-    if (hasAvailableRuns) {
-      const nextRun = resolveRunForDate(parsedAvailableRuns, nextDate);
-      if (!nextRun) {
+        onDateChange(nextRun.runDate);
+        return true;
+      }
+
+      const latestAvailableTime = getLatestAvailableTime(parsedAvailableRuns);
+
+      if (
+        !isWeatherDateInRange(nextDate, availableDateRange) ||
+        nextDate > latestAvailableTime
+      ) {
         return false;
       }
 
-      onDateChange(nextRun.runDate);
+      onDateChange(nextDate);
       return true;
-    }
+    },
+    [availableDateRange, hasAvailableRuns, onDateChange, parsedAvailableRuns],
+  );
 
-    const latestAvailableTime = getLatestAvailableTime(parsedAvailableRuns);
-
-    if (
-      !isWeatherDateInRange(nextDate, availableDateRange) ||
-      nextDate > latestAvailableTime
-    ) {
-      return false;
-    }
-
-    onDateChange(nextDate);
-    return true;
-  };
-
-  const commitHourOffset = (baseDate: Date, offset: number) => {
-    if (hasCurrentDayRuns) {
-      const currentIndex = findClosestRunIndex(currentDayRuns, baseDate);
-      const nextIndex = Math.min(
-        currentDayRuns.length - 1,
-        Math.max(0, currentIndex + offset),
-      );
-      const nextRun = currentDayRuns[nextIndex];
-      if (nextRun && !isSameHour(nextRun.runDate, date)) {
-        onDateChange(nextRun.runDate);
+  const commitHourOffset = useCallback(
+    (baseDate: Date, offset: number) => {
+      if (hasAvailableRuns) {
+        const currentIndex = findClosestRunIndex(parsedAvailableRuns, baseDate);
+        const nextIndex = Math.min(
+          parsedAvailableRuns.length - 1,
+          Math.max(0, currentIndex + offset),
+        );
+        const nextRun = parsedAvailableRuns[nextIndex];
+        if (nextRun && !isSameHour(nextRun.runDate, date)) {
+          onDateChange(nextRun.runDate);
+        }
+        return;
       }
-      return;
-    }
 
-    commitDateChange(startOfHour(addHours(baseDate, offset)));
-  };
+      commitDateChange(startOfHour(addHours(baseDate, offset)));
+    },
+    [
+      commitDateChange,
+      date,
+      hasAvailableRuns,
+      onDateChange,
+      parsedAvailableRuns,
+    ],
+  );
 
   const handlePointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
     dragStateRef.current = {
@@ -324,30 +336,47 @@ export function GlobeDateNavigator({
     event.currentTarget.releasePointerCapture(event.pointerId);
   };
 
-  const handleWheel = (event: ReactWheelEvent<SVGSVGElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
+  const handleWheel = useCallback(
+    (event: WheelEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
 
-    const delta = event.deltaY || event.deltaX;
-    if (delta === 0) return;
+      const delta = event.deltaY || event.deltaX;
+      if (delta === 0) return;
 
-    const direction = delta > 0 ? 1 : -1;
-    const isMouseWheelInput = event.deltaMode !== 0 || Math.abs(delta) >= 50;
+      const direction = delta > 0 ? 1 : -1;
+      const isMouseWheelInput = event.deltaMode !== 0 || Math.abs(delta) >= 50;
 
-    if (isMouseWheelInput) {
+      if (isMouseWheelInput) {
+        wheelAccumulatorRef.current = 0;
+        commitHourOffset(date, direction);
+        return;
+      }
+
+      wheelAccumulatorRef.current += delta;
+      if (Math.abs(wheelAccumulatorRef.current) < TRACKPAD_WHEEL_THRESHOLD) {
+        return;
+      }
+
+      commitHourOffset(date, wheelAccumulatorRef.current > 0 ? 1 : -1);
       wheelAccumulatorRef.current = 0;
-      commitHourOffset(date, direction);
-      return;
-    }
+    },
+    [commitHourOffset, date],
+  );
 
-    wheelAccumulatorRef.current += delta;
-    if (Math.abs(wheelAccumulatorRef.current) < TRACKPAD_WHEEL_THRESHOLD) {
-      return;
-    }
+  useEffect(() => {
+    const timelineSvg = timelineSvgRef.current;
+    if (!timelineSvg || !visible || !isMounted) return;
 
-    commitHourOffset(date, wheelAccumulatorRef.current > 0 ? 1 : -1);
-    wheelAccumulatorRef.current = 0;
-  };
+    timelineSvg.addEventListener("wheel", handleWheel, { passive: false });
+
+    return () => {
+      timelineSvg.removeEventListener("wheel", handleWheel);
+    };
+  }, [handleWheel, isMounted, visible]);
+
+  if (!visible || !isMounted) return null;
+
   const returnToCurrentHour = () => {
     commitDateChange(getLatestAvailableTime(parsedAvailableRuns));
   };
@@ -369,7 +398,7 @@ export function GlobeDateNavigator({
 
   return (
     <div className="pointer-events-none fixed inset-x-0 top-2 z-[120] flex justify-center px-4">
-      <div 
+      <div
         className="group pointer-events-auto relative w-full max-w-[500px]"
         data-calendar-open={isCalendarOpen}
       >
@@ -377,6 +406,7 @@ export function GlobeDateNavigator({
           className={`relative px-3 pb-2 pt-0 transition-transform duration-300 ease-out ${restingClassName} group-hover:translate-y-0 group-focus-within:translate-y-0 group-data-[calendar-open=true]:translate-y-0`}
         >
           <svg
+            ref={timelineSvgRef}
             viewBox="0 0 580 160"
             className={`h-[92px] w-full drop-shadow-[0_2px_9px_rgba(0,0,0,0.92)] transition-opacity duration-300 ${orbitClassName}`}
             aria-label="시간 선택 타임라인"
@@ -384,7 +414,6 @@ export function GlobeDateNavigator({
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
-            onWheel={handleWheel}
             style={{ touchAction: "none" }}
           >
             <defs>

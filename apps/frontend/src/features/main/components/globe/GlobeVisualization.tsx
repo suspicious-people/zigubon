@@ -372,6 +372,13 @@ export default function GlobeVisualization({
   const setLabelButtonHoverState = useCallback(
     (hovered: boolean) => {
       isLabelButtonHoveringRef.current = hovered;
+      if (hovered) {
+        setHoverD((current) =>
+          (current?.properties.__layer ?? "country") === "country"
+            ? null
+            : current,
+        );
+      }
       if (!hovered) {
         applyAutoRotateByAltitude(zoomAltitude);
       } else if (!isLanding && globeEl.current) {
@@ -1202,6 +1209,7 @@ export default function GlobeVisualization({
     selectedIssueId,
     selectedSubIssueId,
     isFocusTransitioning,
+    isLabelButtonHoveringRef,
     setHoverD,
     getFeatureKey,
     relatedCountryCodesRef,

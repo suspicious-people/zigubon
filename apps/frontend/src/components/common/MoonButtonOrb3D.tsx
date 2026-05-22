@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
+import { loadOrbTexture } from "@/components/common/orb3dTexture";
 import { cn } from "@/lib/utils";
 
 type MoonButtonOrb3DProps = {
@@ -12,6 +13,9 @@ type MoonButtonOrb3DProps = {
 
 const MOON_AXIS_TILT_DEG = 6.68;
 const MOON_SPIN_SPEED = 0.017;
+const ORB_FRAME_INTERVAL_MS = 1000 / 24;
+const ORB_MAX_TEXTURE_WIDTH = 1024;
+const ORB_PIXEL_RATIO = 1.25;
 
 function toRadians(degrees: number) {
   return (degrees * Math.PI) / 180;
@@ -20,7 +24,7 @@ function toRadians(degrees: number) {
 export function MoonButtonOrb3D({
   className,
   glow = "floating",
-  textureSrc = "/textures/8k_moon.jpg",
+  textureSrc = "/textures/moon-1024-sharp.jpg",
 }: MoonButtonOrb3DProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -34,6 +38,10 @@ export function MoonButtonOrb3D({
     let disposed = false;
     let frameId = 0;
     let moonMesh: THREE.Mesh | null = null;
+    let isIntersecting = true;
+    let isPageVisible = document.visibilityState !== "hidden";
+    let lastRenderAt = 0;
+    let renderSize = 0;
     const createdGeometries: THREE.BufferGeometry[] = [];
     const createdMaterials: THREE.Material[] = [];
     const createdTextures: THREE.Texture[] = [];
@@ -50,7 +58,9 @@ export function MoonButtonOrb3D({
     });
     renderer.setClearColor(0x000000, 0);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(
+      Math.min(window.devicePixelRatio || 1, ORB_PIXEL_RATIO),
+    );
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 100);
@@ -70,10 +80,13 @@ export function MoonButtonOrb3D({
     moonGroup.rotation.z = toRadians(MOON_AXIS_TILT_DEG);
     scene.add(moonGroup);
 
-    const textureLoader = new THREE.TextureLoader();
-
     const resize = () => {
       const size = Math.max(canvas.clientWidth, canvas.clientHeight, 80);
+      if (size === renderSize) {
+        return;
+      }
+
+      renderSize = size;
       renderer.setSize(size, size, false);
       camera.aspect = 1;
       camera.updateProjectionMatrix();
@@ -83,17 +96,30 @@ export function MoonButtonOrb3D({
       renderer.render(scene, camera);
     };
 
-    const animate = () => {
-      if (!reduceMotion && moonMesh) {
-        moonMesh.rotation.y += MOON_SPIN_SPEED;
+    const animate = (time: number) => {
+      const shouldRender = isIntersecting && isPageVisible && !disposed;
+
+      if (
+        shouldRender &&
+        (!lastRenderAt || time - lastRenderAt >= ORB_FRAME_INTERVAL_MS)
+      ) {
+        const frameScale = lastRenderAt
+          ? Math.min((time - lastRenderAt) / (1000 / 60), 3)
+          : 1;
+
+        if (!reduceMotion && moonMesh) {
+          moonMesh.rotation.y += MOON_SPIN_SPEED * frameScale;
+        }
+
+        render();
+        lastRenderAt = time;
       }
 
-      render();
       frameId = window.requestAnimationFrame(animate);
     };
 
     const createFallbackMoon = () => {
-      const geometry = new THREE.SphereGeometry(1, 96, 64);
+      const geometry = new THREE.SphereGeometry(1, 48, 32);
       const material = new THREE.MeshStandardMaterial({
         color: new THREE.Color("#dfe1dc"),
         emissive: new THREE.Color("#ffffff"),
@@ -109,22 +135,21 @@ export function MoonButtonOrb3D({
 
     const initialiseMoon = async () => {
       try {
-        const moonTexture = await textureLoader.loadAsync(textureSrc);
+        const moonTexture = await loadOrbTexture({
+          maxAnisotropy: renderer.capabilities.getMaxAnisotropy(),
+          maxWidth: ORB_MAX_TEXTURE_WIDTH,
+          src: textureSrc,
+        });
 
         if (disposed) {
           moonTexture.dispose();
           return;
         }
 
-        moonTexture.colorSpace = THREE.SRGBColorSpace;
-        moonTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
-        moonTexture.needsUpdate = true;
         createdTextures.push(moonTexture);
 
-        const geometry = new THREE.SphereGeometry(1, 128, 96);
+        const geometry = new THREE.SphereGeometry(1, 64, 48);
         const material = new THREE.MeshStandardMaterial({
-          bumpMap: moonTexture,
-          bumpScale: 0.035,
           color: new THREE.Color("#f0f1ec"),
           emissive: new THREE.Color("#ffffff"),
           emissiveIntensity: 0.016,
@@ -154,12 +179,27 @@ export function MoonButtonOrb3D({
             render();
           });
     resizeObserver?.observe(canvas);
-    animate();
+    const intersectionObserver =
+      typeof IntersectionObserver === "undefined"
+        ? null
+        : new IntersectionObserver(([entry]) => {
+            isIntersecting = entry?.isIntersecting ?? true;
+          });
+    intersectionObserver?.observe(canvas);
+
+    const handleVisibilityChange = () => {
+      isPageVisible = document.visibilityState !== "hidden";
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    frameId = window.requestAnimationFrame(animate);
 
     return () => {
       disposed = true;
       window.cancelAnimationFrame(frameId);
       resizeObserver?.disconnect();
+      intersectionObserver?.disconnect();
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       createdGeometries.forEach((geometry) => geometry.dispose());
       createdMaterials.forEach((material) => material.dispose());
       createdTextures.forEach((texture) => texture.dispose());

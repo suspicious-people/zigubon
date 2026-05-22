@@ -105,6 +105,22 @@ describe("voice command aliases", () => {
     ).toBe("보니야 일본어로 가자");
   });
 
+  it.each([
+    ["폰이야", "보니야"],
+    ["폰이 한국 보고 싶어", "보니야 한국 보고 싶어"],
+    ["아로니아 한 곡 보여 줘", "보니야 한국 보여 줘"],
+    ["전이 한곡 보여 줘", "보니야 한국 보여 줘"],
+    ["소니 한국 보여 줘", "보니야 한국 보여 줘"],
+    ["보디아 한국 보여 줘", "보니야 한국 보여 줘"],
+  ])("보니야/한국 음성 오인식은 표시 문구도 보정한다: %s", (input, output) => {
+    expect(normalizeVoiceChatTranscript(input)).toBe(output);
+    expect(
+      toVoiceCommandDisplayTranscript(input, {
+        isStandbyMode: false,
+      }),
+    ).toBe(output);
+  });
+
   it("바이오니아 음성 오인식은 바이 보니 종료 명령으로 처리한다", () => {
     const closeCommand = normalizeVoiceCommand("바이오니아");
 

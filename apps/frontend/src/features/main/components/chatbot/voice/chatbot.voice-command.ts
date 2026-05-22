@@ -42,7 +42,10 @@ const VOICE_CLOSE_PHRASES = [
 ];
 
 const VOICE_CONTEXTUAL_COMMAND_ALIASES = ["아이보리"];
-const VOICE_BONI_NAME_TYPO_REGEX = /^(\s*)언니\s*야(?=\s|$|[?!.,~])/;
+const VOICE_BONI_NAME_TYPO_REGEX =
+  /^(\s*)(언니\s*야|아로니아|폰이\s*야?|전이\s*야?|소니\s*야?|보디아)(?=\s|$|[?!.,~])/;
+const VOICE_KOREA_NAME_TYPO_REGEX =
+  /(^|[^가-힣])한\s*곡(?=\s*(?:보여|보고|이슈|뉴스|목록|브리핑|현황|소식|알려|열어|가자|가\s*보자|보고\s*싶어|$|[?!.,~]))/g;
 const VOICE_ISSUE_TYPO_REGEX =
   /(^|[^가-힣])이\s*수(?=\s*(?:좀\s*)?(?:알려|보여|열어|목록|브리핑|현황|소식|뉴스|요약|배경|관련|설명|\d+\s*번|[일이삼사오육칠팔구십한두세네넷다섯여섯일곱여덟아홉열]\s*번|$|[?!.,~]))/g;
 const VOICE_ISSUE_SUMMARY_TYPO_REGEX = /((?:이슈|문제|항목).{0,14})연락\s*해/g;
@@ -135,7 +138,11 @@ export function normalizeVoiceChatTranscript(
     VOICE_BONI_NAME_TYPO_REGEX,
     "$1보니야",
   );
-  const personalizedMorningNormalized = boniNameNormalized.replace(
+  const koreaNameNormalized = boniNameNormalized.replace(
+    VOICE_KOREA_NAME_TYPO_REGEX,
+    "$1한국",
+  );
+  const personalizedMorningNormalized = koreaNameNormalized.replace(
     VOICE_PERSONALIZED_MORNING_TYPO_REGEX,
     "내 맞춤 요약",
   );
