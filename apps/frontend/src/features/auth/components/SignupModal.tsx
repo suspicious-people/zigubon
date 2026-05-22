@@ -90,10 +90,15 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
     router.push("/main?onboarding=1");
   };
 
-  const handleExit = () => {
+  const handleCancelSignup = () => {
     resetSignup();
     closeModal();
-    router.push("/main");
+    if (window.location.pathname === "/main") {
+      openOnboardingModal();
+      return;
+    }
+
+    router.push("/main?onboarding=1");
   };
 
   return (
@@ -132,16 +137,16 @@ export function SignupModal({ open, onOpenChange }: SignupModalProps) {
           ))}
         </div>
 
-        <div className="flex flex-wrap justify-end gap-3 pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-3">
           <button
             type="button"
-            onClick={handleExit}
+            onClick={handleCancelSignup}
             className={cn(
               modalSecondaryPillButtonClassName,
               "min-h-11 px-5 py-2 text-sm font-bold text-cyan-50/72 hover:text-white",
             )}
           >
-            나가기
+            회원가입 취소
           </button>
           <button
             type="button"

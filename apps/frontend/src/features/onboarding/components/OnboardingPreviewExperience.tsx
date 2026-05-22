@@ -360,7 +360,7 @@ function PersonaTypeStep({
           </p>
         </button>
       </div>
-      <div className="mt-5 flex justify-end">
+      <div className="mt-5 flex justify-start">
         <button
           type="button"
           onClick={onExit}
