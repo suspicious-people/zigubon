@@ -79,6 +79,8 @@ services:
       - REDIS_PORT=6379
     ports:
       - "0.0.0.0:8000:8000"                # 서버 B에서 접근 (UFW로 IP 제한됨)
+    volumes:
+      - ai-service-reports:/app/reports    # 클러스터링 HTML 리포트 보관
     depends_on:
       postgres:
         condition: service_healthy           # postgres 헬스체크 통과 후 시작
@@ -135,6 +137,7 @@ networks:
 volumes:
   postgres-data:
   redis-data:
+  ai-service-reports:
   sonarqube-db-data:
   sonarqube-data:
   sonarqube-logs:
