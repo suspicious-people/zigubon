@@ -13,10 +13,10 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from app.core.config import settings
 
 
-PERSONALIZED_SUMMARY_PROMPT_VERSION = "personalized-impact-v2"
+PERSONALIZED_SUMMARY_PROMPT_VERSION = "personalized-impact-rag-v1"
 DEFAULT_MAX_CHARS = 320
-LLM_PERSONALIZED_SUMMARY_SOURCE = "llm-personalized-impact-v2"
-FALLBACK_RULE_SOURCE = "fallback-rule-v2"
+LLM_PERSONALIZED_SUMMARY_SOURCE = "llm-personalized-impact-rag-v1"
+FALLBACK_RULE_SOURCE = "fallback-rule-rag-v1"
 PERSONALIZED_SUMMARY_MAX_COMPLETION_TOKENS = 900
 PERSONALIZED_SUMMARY_RETRY_MAX_COMPLETION_TOKENS = 1200
 PERSONALIZED_SUMMARY_REASONING_EFFORT = "low"
@@ -77,6 +77,37 @@ class PersonalizedIssuePayload(BaseModel):
         if not self.title_ko:
             raise ValueError("issue.title_ko is required.")
         return self
+
+
+class PersonalizedEvidenceArticle(BaseModel):
+    id: str | None = None
+    title: str | None = None
+    content: str | None = None
+    url: str | None = None
+    source_name: str | None = None
+    published_at: str | None = None
+    language: str | None = None
+    category: str | None = None
+    cluster_score: float | None = None
+    persona_similarity: float | None = None
+
+    @field_validator(
+        "id",
+        "title",
+        "content",
+        "url",
+        "source_name",
+        "published_at",
+        "language",
+        "category",
+        mode="before",
+    )
+    @classmethod
+    def normalize_optional_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = str(value).strip()
+        return normalized or None
 
 
 class PersonalizedUserProfile(BaseModel):
@@ -170,6 +201,7 @@ class PersonalizedSummaryRequest(BaseModel):
     issue: PersonalizedIssuePayload
     user_profile: PersonalizedUserProfile | None = None
     persona: PersonalizedPersona | None = None
+    evidence_articles: list[PersonalizedEvidenceArticle] = Field(default_factory=list)
     generation: PersonalizedSummaryGeneration = Field(
         default_factory=PersonalizedSummaryGeneration
     )
@@ -481,7 +513,10 @@ def _build_messages(
 ) -> list[dict[str, str]]:
     system_prompt = """
 당신은 한국어 뉴스 서비스의 개인 영향 코멘트 작성자입니다.
-입력으로 제공된 이슈 제목, 요약, 배경지식, 페르소나 정보만 근거로 사용하세요.
+입력으로 제공된 이슈 제목, 요약, 배경지식, 근거 기사, 페르소나 정보만 근거로 사용하세요.
+evidence_articles는 해당 페르소나 임베딩과 이슈 기사 임베딩을 비교해 가까운 순서로 정렬된 근거 기사입니다.
+근거 기사가 있으면 일반 요약보다 evidence_articles의 제목과 본문을 우선 근거로 삼되, 서로 충돌하면 더 조심스럽게 표현하세요.
+근거 기사와 페르소나 사이의 연결이 약하면 억지로 연결하지 말고 직접 연결할 만한 근거가 부족하다고 쓰세요.
 입력에 없는 사실, 수치, 기사 출처, 원인, 전망, 투자 판단은 만들지 마세요.
 사용자의 이름, 이메일, userId 같은 개인정보는 입력되지 않으며 추측하지 마세요.
 
@@ -491,6 +526,7 @@ issue.summary_ko는 이미 화면에 표시된 일반 요약입니다. content�
 첫 문장을 이슈 사실, 날짜, 수치, "이번 이슈는 ..." 같은 일반 뉴스 요약으로 시작하지 마세요.
 content는 "이 사용자에게 어떤 의미가 있는지"와 "다음에 볼 개인화 관찰 포인트"만 작성하세요.
 content는 사용자의 커리어 상태, 직무/산업 관심, 일반 관심 topic, 자산 topic 중 이슈와 가장 관련 있는 축을 1개만 골라 연결하세요. 꼭 필요할 때만 2개까지 연결하세요.
+관련 축을 고를 때 evidence_articles에서 반복되거나 persona_similarity가 높은 기사에 드러난 키워드를 우선 고려하세요.
 persona.perspective_type이 COMPANY이면 사용자를 개인으로 가정하지 말고, 회사 관점에서 비용, 규제, 고객 수요, 공급망, 사업 리스크 또는 기회와 연결하세요.
 COMPANY 관점에서는 채용, 개인 진로, 개인 학습 포인트를 제안하지 마세요.
 COMPANY 관점에서는 persona.name을 회사 관점 표시 이름으로 사용할 수 있으나, 회사의 실제 법인명으로 단정하지 마세요.
@@ -524,6 +560,10 @@ content는 맞춤법과 띄어쓰기를 자연스럽게 교정한 최종 문장�
                 if request_payload.persona is not None
                 else None
             ),
+            "evidence_articles": [
+                article.model_dump()
+                for article in request_payload.evidence_articles[:5]
+            ],
             "generation": request_payload.generation.model_dump(),
         },
         ensure_ascii=False,

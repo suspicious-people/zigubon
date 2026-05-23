@@ -1,11 +1,14 @@
 package zigubon.backend.domain.ai.dto.request;
 
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 import java.util.List;
 
 public record AiPersonalizedIssueSummaryRequest(
   IssuePayload issue,
   UserProfilePayload user_profile,
   PersonaPayload persona,
+  List<EvidenceArticlePayload> evidence_articles,
   GenerationPayload generation
 ) {
   public AiPersonalizedIssueSummaryRequest(
@@ -13,13 +16,16 @@ public record AiPersonalizedIssueSummaryRequest(
     UserProfilePayload user_profile,
     GenerationPayload generation
   ) {
-    this(issue, user_profile, null, generation);
+    this(issue, user_profile, null, List.of(), generation);
   }
 
   public AiPersonalizedIssueSummaryRequest {
+    evidence_articles = evidence_articles == null
+      ? List.of()
+      : List.copyOf(evidence_articles);
     generation =
       generation == null
-        ? new GenerationPayload("ko", "personalized-impact-v2", 320)
+        ? new GenerationPayload("ko", "personalized-impact-rag-v1", 320)
         : generation;
   }
 
@@ -52,6 +58,29 @@ public record AiPersonalizedIssueSummaryRequest(
       name = normalize(name);
       perspective_type = normalizeOrDefault(perspective_type, "PERSON");
       explanation_level = normalizeOrDefault(explanation_level, "GENERAL");
+    }
+  }
+
+  public record EvidenceArticlePayload(
+    String id,
+    String title,
+    String content,
+    String url,
+    String source_name,
+    OffsetDateTime published_at,
+    String language,
+    String category,
+    BigDecimal cluster_score,
+    BigDecimal persona_similarity
+  ) {
+    public EvidenceArticlePayload {
+      id = normalize(id);
+      title = normalize(title);
+      content = normalizeOrDefault(content, "");
+      url = normalize(url);
+      source_name = normalize(source_name);
+      language = normalize(language);
+      category = normalize(category);
     }
   }
 
@@ -127,7 +156,7 @@ public record AiPersonalizedIssueSummaryRequest(
       language = normalizeOrDefault(language, "ko");
       prompt_version = normalizeOrDefault(
         prompt_version,
-        "personalized-impact-v2"
+        "personalized-impact-rag-v1"
       );
       max_chars = max_chars == null ? 320 : max_chars;
     }

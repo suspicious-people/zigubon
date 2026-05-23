@@ -19,6 +19,7 @@ import org.springframework.web.server.ResponseStatusException;
 import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest;
 import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest.CompanyKeywordsPayload;
 import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest.CompanyProfilePayload;
+import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest.EvidenceArticlePayload;
 import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest.GenerationPayload;
 import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest.IssuePayload;
 import zigubon.backend.domain.ai.dto.request.AiPersonalizedIssueSummaryRequest.PersonaPayload;
@@ -39,6 +40,7 @@ import zigubon.backend.domain.issue.repository.PersonalizedIssueSummaryRepositor
 import zigubon.backend.domain.issue.repository.PersonalizedIssueSummaryRepository.EmbeddedHighlightCandidateRow;
 import zigubon.backend.domain.issue.repository.PersonalizedIssueSummaryRepository.HighlightCandidateScoreRow;
 import zigubon.backend.domain.issue.repository.PersonalizedIssueSummaryRepository.IssueSummaryContextRow;
+import zigubon.backend.domain.issue.repository.PersonalizedIssueSummaryRepository.PersonalizedEvidenceArticleRow;
 import zigubon.backend.domain.persona.dto.response.PersonaResponse;
 import zigubon.backend.domain.persona.service.PersonaService;
 import zigubon.backend.global.exception.BusinessException;
@@ -47,8 +49,10 @@ import zigubon.backend.global.exception.BusinessException;
 @Service
 public class PersonalizedIssueSummaryService {
 
-  private static final String PROMPT_VERSION = "personalized-impact-v2";
+  private static final String PROMPT_VERSION = "personalized-impact-rag-v1";
   private static final int MAX_GENERATED_CONTENT_CHARS = 320;
+  private static final int MAX_EVIDENCE_ARTICLE_COUNT = 5;
+  private static final int MAX_EVIDENCE_ARTICLE_CONTENT_CHARS = 900;
   private static final Map<String, String> CAREER_STATUS_LABELS = Map.ofEntries(
     Map.entry("STUDENT", "학생"),
     Map.entry("JOB_SEEKER", "취업준비생"),
@@ -222,12 +226,24 @@ public class PersonalizedIssueSummaryService {
       .orElseThrow(() ->
         new ResponseStatusException(HttpStatus.NOT_FOUND, "Issue not found.")
       );
+    List<PersonalizedEvidenceArticleRow> evidenceArticles =
+      findPersonaMatchedEvidenceArticles(
+        issue.issueId(),
+        userId,
+        resolvedPersonaId,
+        requestId,
+        traceId
+      );
+    String personalizedSummarySnapshotHash = buildPersonalizedSummarySnapshotHash(
+      personaSnapshotHash,
+      evidenceArticles
+    );
 
     return repository
       .findPersonaContent(
         resolvedPersonaId,
         issueId,
-        personaSnapshotHash,
+        personalizedSummarySnapshotHash,
         PROMPT_VERSION
       )
       .map(cached ->
@@ -235,7 +251,7 @@ public class PersonalizedIssueSummaryService {
           resolvedPersonaId,
           issue,
           persona,
-          personaSnapshotHash,
+          personalizedSummarySnapshotHash,
           cached,
           userId,
           requestId,
@@ -247,7 +263,8 @@ public class PersonalizedIssueSummaryService {
           issue,
           userId,
           persona,
-          personaSnapshotHash,
+          personalizedSummarySnapshotHash,
+          evidenceArticles,
           requestId,
           traceId
         )
@@ -297,13 +314,15 @@ public class PersonalizedIssueSummaryService {
     IssueSummaryContextRow issue,
     UUID userId,
     PersonaResponse persona,
-    String personaSnapshotHash,
+    String personalizedSummarySnapshotHash,
+    List<PersonalizedEvidenceArticleRow> evidenceArticles,
     String requestId,
     String traceId
   ) {
     GeneratedPersonalizedContent generatedContent = generatePersonalizedContent(
       issue,
       persona,
+      evidenceArticles,
       requestId,
       traceId,
       userId.toString()
@@ -322,7 +341,7 @@ public class PersonalizedIssueSummaryService {
       repository.upsertPersonaContent(
         personaId,
         issue.issueId(),
-        personaSnapshotHash,
+        personalizedSummarySnapshotHash,
         generatedContent.content(),
         PROMPT_VERSION,
         generatedContent.model(),
@@ -349,13 +368,14 @@ public class PersonalizedIssueSummaryService {
   private GeneratedPersonalizedContent generatePersonalizedContent(
     IssueSummaryContextRow issue,
     PersonaResponse persona,
+    List<PersonalizedEvidenceArticleRow> evidenceArticles,
     String requestId,
     String traceId,
     String userId
   ) {
     try {
       AiPersonalizedIssueSummaryResponse response = aiGatewayService.generatePersonalizedIssueSummary(
-        buildAiRequest(issue, persona),
+        buildAiRequest(issue, persona, evidenceArticles),
         requestId,
         traceId,
         userId
@@ -390,7 +410,8 @@ public class PersonalizedIssueSummaryService {
 
   private AiPersonalizedIssueSummaryRequest buildAiRequest(
     IssueSummaryContextRow issue,
-    PersonaResponse persona
+    PersonaResponse persona,
+    List<PersonalizedEvidenceArticleRow> evidenceArticles
   ) {
     UserProfilePayload personProfile = PERSON.equals(persona.perspectiveType())
       ? buildUserProfilePayload(persona)
@@ -421,12 +442,97 @@ public class PersonalizedIssueSummaryService {
         personProfile,
         companyProfile
       ),
+      toEvidenceArticlePayloads(evidenceArticles),
       new GenerationPayload(
         "ko",
         PROMPT_VERSION,
         MAX_GENERATED_CONTENT_CHARS
       )
     );
+  }
+
+  private List<PersonalizedEvidenceArticleRow> findPersonaMatchedEvidenceArticles(
+    UUID issueId,
+    UUID userId,
+    UUID personaId,
+    String requestId,
+    String traceId
+  ) {
+    try {
+      if (!personaService.ensurePersonaEmbedding(userId, personaId)) {
+        log.info(
+          "[personalized-summary] evidence_articles_skipped issueId={} personaId={} reason=persona_embedding_unavailable",
+          issueId,
+          personaId
+        );
+        return List.of();
+      }
+
+      List<PersonalizedEvidenceArticleRow> articles =
+        repository.findPersonaMatchedEvidenceArticles(
+          issueId,
+          personaId,
+          MAX_EVIDENCE_ARTICLE_COUNT
+        );
+      log.info(
+        "[personalized-summary] evidence_articles_ranked issueId={} personaId={} count={} requestId={} traceId={}",
+        issueId,
+        personaId,
+        articles == null ? 0 : articles.size(),
+        value(requestId).isBlank() ? "-" : requestId,
+        value(traceId).isBlank() ? "-" : traceId
+      );
+      return articles == null ? List.of() : articles;
+    } catch (RuntimeException exception) {
+      log.warn(
+        "[personalized-summary] evidence_article_rank_failed issueId={} personaId={} error={}",
+        issueId,
+        personaId,
+        exception.getMessage()
+      );
+      return List.of();
+    }
+  }
+
+  private List<EvidenceArticlePayload> toEvidenceArticlePayloads(
+    List<PersonalizedEvidenceArticleRow> evidenceArticles
+  ) {
+    if (evidenceArticles == null || evidenceArticles.isEmpty()) {
+      return List.of();
+    }
+
+    return evidenceArticles
+      .stream()
+      .map(article ->
+        new EvidenceArticlePayload(
+          article.id() == null ? null : article.id().toString(),
+          article.title(),
+          limitEvidenceArticleContent(article.content()),
+          article.url(),
+          article.sourceName(),
+          article.publishedAt(),
+          article.language(),
+          article.category(),
+          article.clusterScore(),
+          article.personaSimilarity()
+        )
+      )
+      .toList();
+  }
+
+  private String buildPersonalizedSummarySnapshotHash(
+    String personaSnapshotHash,
+    List<PersonalizedEvidenceArticleRow> evidenceArticles
+  ) {
+    String evidenceHash = evidenceArticles == null || evidenceArticles.isEmpty()
+      ? "no-evidence"
+      : evidenceArticles
+        .stream()
+        .map(article -> article.id() == null ? "" : article.id().toString())
+        .filter(id -> !id.isBlank())
+        .toList()
+        .toString();
+    return sha256Hex(value(personaSnapshotHash) + "\n" + evidenceHash);
   }
 
   private UserProfilePayload buildUserProfilePayload(PersonaResponse persona) {
@@ -1132,6 +1238,17 @@ public class PersonalizedIssueSummaryService {
     }
     return trimTrailingSummarySeparators(
       normalized.substring(0, MAX_GENERATED_CONTENT_CHARS)
+    ) +
+    "...";
+  }
+
+  private String limitEvidenceArticleContent(String value) {
+    String normalized = normalizeWhitespace(value(value));
+    if (normalized.length() <= MAX_EVIDENCE_ARTICLE_CONTENT_CHARS) {
+      return normalized;
+    }
+    return trimTrailingSummarySeparators(
+      normalized.substring(0, MAX_EVIDENCE_ARTICLE_CONTENT_CHARS)
     ) +
     "...";
   }

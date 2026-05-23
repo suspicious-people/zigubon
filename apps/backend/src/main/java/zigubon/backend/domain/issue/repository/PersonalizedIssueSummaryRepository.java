@@ -250,6 +250,106 @@ public class PersonalizedIssueSummaryRepository {
     );
   }
 
+  public List<PersonalizedEvidenceArticleRow> findPersonaMatchedEvidenceArticles(
+    UUID issueId,
+    UUID personaId,
+    int limit
+  ) {
+    if (limit <= 0) {
+      return List.of();
+    }
+
+    String sql = """
+      WITH persona_embedding AS (
+        SELECT persona_embeddings.embedding
+        FROM persona_embeddings
+        WHERE persona_embeddings.persona_id = :personaId
+          AND persona_embeddings.embedding IS NOT NULL
+      ),
+      candidate_articles AS (
+        SELECT
+          issue_articles.article_id,
+          issue_articles.cluster_score,
+          NULL::integer AS source_rank,
+          0 AS source_priority
+        FROM issue_articles
+        WHERE issue_articles.issue_id = :issueId
+
+        UNION ALL
+
+        SELECT
+          issue_summary_articles.article_id,
+          NULL::numeric AS cluster_score,
+          issue_summary_articles.source_rank,
+          1 AS source_priority
+        FROM issue_summary_articles
+        WHERE issue_summary_articles.issue_id = :issueId
+      ),
+      deduped_articles AS (
+        SELECT DISTINCT ON (candidate_articles.article_id)
+          candidate_articles.article_id,
+          candidate_articles.cluster_score,
+          candidate_articles.source_rank,
+          candidate_articles.source_priority
+        FROM candidate_articles
+        ORDER BY
+          candidate_articles.article_id,
+          candidate_articles.source_priority ASC,
+          candidate_articles.source_rank ASC NULLS LAST,
+          candidate_articles.cluster_score DESC NULLS LAST
+      )
+      SELECT
+        articles.id,
+        COALESCE(
+          NULLIF(BTRIM(articles.translated_title_ko), ''),
+          articles.original_title
+        ) AS title,
+        COALESCE(
+          NULLIF(articles.original_content, ''),
+          NULLIF(BTRIM(articles.translated_title_ko), ''),
+          articles.original_title
+        ) AS content,
+        articles.url,
+        news_sources.name AS source_name,
+        articles.published_at,
+        articles.original_language,
+        articles.category,
+        deduped_articles.cluster_score,
+        CAST(1 - (articles.embedding <=> persona_embedding.embedding) AS NUMERIC) AS persona_similarity
+      FROM deduped_articles
+      JOIN articles ON articles.id = deduped_articles.article_id
+      JOIN news_sources ON news_sources.id = articles.source_id
+      CROSS JOIN persona_embedding
+      WHERE articles.embedding IS NOT NULL
+      ORDER BY
+        articles.embedding <=> persona_embedding.embedding,
+        deduped_articles.source_priority ASC,
+        deduped_articles.source_rank ASC NULLS LAST,
+        articles.published_at DESC NULLS LAST
+      LIMIT :limit
+      """;
+
+    return jdbcTemplate.query(
+      sql,
+      new MapSqlParameterSource()
+        .addValue(PARAM_ISSUE_ID, issueId)
+        .addValue("personaId", personaId)
+        .addValue("limit", limit),
+      (rs, rowNum) -> new PersonalizedEvidenceArticleRow(
+        rs.getObject("id", UUID.class),
+        rs.getString("title"),
+        rs.getString("content"),
+        rs.getString("url"),
+        rs.getString("source_name"),
+        rs.getObject("published_at", java.time.OffsetDateTime.class),
+        rs.getString("original_language"),
+        rs.getString("category"),
+        rs.getBigDecimal("cluster_score"),
+        rs.getBigDecimal("persona_similarity")
+      )
+    );
+  }
+
   public record IssueSummaryContextRow(
     UUID issueId,
     String issueType,
@@ -272,6 +372,19 @@ public class PersonalizedIssueSummaryRepository {
   public record HighlightCandidateScoreRow(
     String label,
     BigDecimal similarity
+  ) {}
+
+  public record PersonalizedEvidenceArticleRow(
+    UUID id,
+    String title,
+    String content,
+    String url,
+    String sourceName,
+    java.time.OffsetDateTime publishedAt,
+    String language,
+    String category,
+    BigDecimal clusterScore,
+    BigDecimal personaSimilarity
   ) {}
 
   private List<String> readStringArray(Array array) throws SQLException {

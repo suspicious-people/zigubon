@@ -137,9 +137,9 @@ def test_llm_retries_once_when_content_is_empty(monkeypatch):
 
     assert response == PersonalizedSummaryResponse(
         content="반도체 직무에 관심이 있다면 공급망 리스크를 함께 확인해 보세요.",
-        prompt_version="personalized-impact-v2",
+        prompt_version="personalized-impact-rag-v1",
         model="gpt-5-mini",
-        source="llm-personalized-impact-v2",
+        source="llm-personalized-impact-rag-v1",
         warnings=[],
     )
     assert calls == [
