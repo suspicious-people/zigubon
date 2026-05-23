@@ -88,6 +88,32 @@ const Globe = dynamic(() => import("react-globe.gl"), { ssr: false });
 const HIGH_RES_TEXTURE_FADE_MS = 700;
 const GOOGLE_MAPS_SCRIPT_ID = "google-maps-js-sdk";
 
+/*
+import {
+  BadgeHelp,
+  FlaskConical,
+  Landmark,
+  LineChart,
+  Network,
+  UsersRound,
+} from "lucide-react";
+import {
+  COMMON_ISSUE_CATEGORY_ORDER,
+  getIssueCategoryMeta,
+  normalizeIssueCategory,
+  type CommonIssueCategory,
+} from "@/features/issue/category";
+
+const ISSUE_CATEGORY_ICON_BY_VALUE = {
+  POLITICS: Landmark,
+  ECONOMY: LineChart,
+  TECH_SCIENCE: FlaskConical,
+  WORLD: Globe2,
+  SOCIETY: UsersRound,
+  OTHER: BadgeHelp,
+} satisfies Record<CommonIssueCategory, typeof Landmark>;
+*/
+
 type LandingReadyWindow = Window & {
   __zigubonLandingViewReady?: boolean;
 };
@@ -126,6 +152,105 @@ function formatLocalDateTimeIso(date: Date) {
 
   return `${formatLocalDateIso(date)}T${hours}:00:00${offsetSign}${offsetHours}:${offsetMinuteText}`;
 }
+
+/*
+function GlobeIssueCategoryFilterPreview({
+  issues,
+  isVisible,
+  resetKey,
+  rightPanelWidthCss,
+}: {
+  issues: IssueData[];
+  isVisible: boolean;
+  resetKey: string | null;
+  rightPanelWidthCss: string;
+}) {
+  const [activeCategory, setActiveCategory] = useState<
+    CommonIssueCategory | "ALL"
+  >("ALL");
+  const topIssues = useMemo(() => issues.slice(0, 10), [issues]);
+  const categoryCounts = useMemo(() => {
+    const counts = new Map<CommonIssueCategory, number>();
+
+    topIssues.forEach((issue) => {
+      const category = normalizeIssueCategory({
+        title: issue.title,
+        summary: issue.summary,
+        keywords: issue.keywords,
+      });
+
+      counts.set(category, (counts.get(category) ?? 0) + 1);
+    });
+
+    return counts;
+  }, [topIssues]);
+  const visibleCategories = useMemo(
+    () =>
+      COMMON_ISSUE_CATEGORY_ORDER.filter(
+        (category) => (categoryCounts.get(category) ?? 0) > 0,
+      ),
+    [categoryCounts],
+  );
+
+  useEffect(() => {
+    setActiveCategory("ALL");
+  }, [resetKey]);
+
+  if (!isVisible || visibleCategories.length <= 1) return null;
+
+  return (
+    <div
+      className="pointer-events-auto absolute top-24 z-40 max-w-[34rem] rounded-xl border border-cyan-100/14 bg-slate-950/48 px-2.5 py-2 shadow-[0_18px_42px_rgba(2,6,23,0.28)] backdrop-blur-md"
+      style={{
+        right: `calc(${rightPanelWidthCss} + 2rem)`,
+        maxWidth: `min(34rem, calc(100vw - ${rightPanelWidthCss} - 4rem))`,
+      }}
+    >
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => setActiveCategory("ALL")}
+          className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-bold leading-none transition-colors ${
+            activeCategory === "ALL"
+              ? "border-cyan-200/45 bg-cyan-300/18 text-cyan-50 shadow-[0_0_16px_rgba(103,232,249,0.16)]"
+              : "border-white/12 bg-white/[0.045] text-white/58 hover:border-white/24 hover:text-white/82"
+          }`}
+          aria-pressed={activeCategory === "ALL"}
+        >
+          <Network className="h-3 w-3" aria-hidden="true" />
+          TOP10
+          <span className="text-white/45">{topIssues.length}</span>
+        </button>
+        {visibleCategories.map((category) => {
+          const meta = getIssueCategoryMeta(category);
+          const Icon = ISSUE_CATEGORY_ICON_BY_VALUE[category];
+          const isActive = activeCategory === category;
+
+          return (
+            <button
+              key={category}
+              type="button"
+              onClick={() => setActiveCategory(category)}
+              className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-bold leading-none transition-colors ${
+                isActive
+                  ? meta.toneClassName
+                  : "border-white/12 bg-white/[0.045] text-white/58 hover:border-white/24 hover:text-white/82"
+              }`}
+              aria-pressed={isActive}
+            >
+              <Icon className="h-3 w-3" aria-hidden="true" />
+              {meta.shortLabel}
+              <span className={isActive ? "text-white/70" : "text-white/45"}>
+                {categoryCounts.get(category)}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+*/
 
 type GlobeVisualizationViewProps = {
   isLanding: boolean;
@@ -1204,6 +1329,16 @@ export function GlobeVisualizationView({
         availableRuns={pipelineRuns}
         onDateChange={setSelectedDate}
       />
+      {/*
+      <GlobeIssueCategoryFilterPreview
+        issues={selectedCountryIssue?.issues ?? []}
+        isVisible={
+          showInterface && isIssuePanelOpen && panelSelectedSubIssueId === null
+        }
+        resetKey={selectedCountry?.properties.ISO_A3 ?? null}
+        rightPanelWidthCss={rightPanelWidthCss}
+      />
+      */}
       {canUseMapView && showInterface && (
         <div className="pointer-events-auto absolute left-4 top-4 z-40">
           <ToggleGroup
