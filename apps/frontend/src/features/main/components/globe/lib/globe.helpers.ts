@@ -128,6 +128,7 @@ export const createCountryLabelElement = (label: LabelData) => {
   const isCountryTopIssue = label.kind === "countryTopIssue";
   const isIssue = label.kind === "issue";
   const isSubIssue = label.kind === "subIssue";
+  const isRelatedCountry = label.kind === "relatedCountry";
   const isInteractive = Boolean(label.onClick);
   const isActive = Boolean(label.isActive);
   const isHovered = Boolean(label.isHovered);
@@ -139,7 +140,7 @@ export const createCountryLabelElement = (label: LabelData) => {
   const shouldPulseNewRing =
     shouldShowNewRing && !pulsedNewIssueLabelKeys.has(newIssuePulseKey);
   const rankWeight = Math.max(0, Math.min(1, label.rankWeight ?? 0.5));
-  const maxVisualScale = isSubIssue ? 2.28 : 1.72;
+  const maxVisualScale = isSubIssue ? 2.28 : isRelatedCountry ? 1.48 : 1.72;
   const visualScale = Math.min(
     maxVisualScale,
     Math.max(0.86, label.visualScale ?? 1),
@@ -225,7 +226,24 @@ export const createCountryLabelElement = (label: LabelData) => {
     const emphasis = hovered || isHovered;
     const activeOrHovered = isActive || emphasis;
 
-    if (isCountryTopIssue) {
+    if (isRelatedCountry) {
+      const tone = label.relatedCountryTone ?? "unknown";
+      const toneColor =
+        tone === "opportunity"
+          ? "56, 189, 248"
+          : tone === "risk"
+            ? "251, 113, 133"
+            : tone === "mixed"
+              ? "250, 204, 21"
+              : "203, 213, 225";
+      el.style.background = activeOrHovered
+        ? `linear-gradient(180deg, rgba(10, 15, 26, 0.96) 0%, rgba(14, 20, 34, 0.92) 100%)`
+        : `linear-gradient(180deg, rgba(10, 15, 26, 0.88) 0%, rgba(14, 20, 34, 0.84) 100%)`;
+      el.style.border = `1px solid rgba(${toneColor}, ${activeOrHovered ? 0.76 : 0.52})`;
+      el.style.boxShadow = activeOrHovered
+        ? `0 ${scalePx(8)} ${scalePx(18)} rgba(0, 0, 0, 0.34), 0 0 ${scalePx(14)} rgba(${toneColor}, 0.26)`
+        : `0 ${scalePx(6)} ${scalePx(14)} rgba(0, 0, 0, 0.28), 0 0 ${scalePx(8)} rgba(${toneColor}, 0.14)`;
+    } else if (isCountryTopIssue) {
       el.style.background =
         "linear-gradient(90deg, rgba(19, 34, 43, 0.88) 0%, rgba(35, 48, 51, 0.74) 48%, rgba(9, 18, 29, 0.42) 100%)";
       el.style.border = "none";
@@ -270,14 +288,151 @@ export const createCountryLabelElement = (label: LabelData) => {
         : "translateY(0) scale(1)";
 
     el.style.transform =
-      isCountryTopIssue || isIssue ? "translateY(0) scale(1)" : stateTransform;
+      isCountryTopIssue || isIssue || isRelatedCountry
+        ? "translateY(0) scale(1)"
+        : stateTransform;
     el.style.opacity = activeOrHovered
       ? "1"
       : (0.82 + rankWeight * 0.16).toFixed(2);
     el.style.zIndex = activeOrHovered ? "12" : "1";
   };
 
-  if (isCountryTopIssue) {
+  if (isRelatedCountry) {
+    const tone = label.relatedCountryTone ?? "unknown";
+    const toneText =
+      tone === "opportunity"
+        ? "기회"
+        : tone === "risk"
+          ? "리스크"
+          : tone === "mixed"
+            ? "혼재"
+            : "판단 보류";
+    const toneColor =
+      tone === "opportunity"
+        ? "56, 189, 248"
+        : tone === "risk"
+          ? "251, 113, 133"
+          : tone === "mixed"
+            ? "250, 204, 21"
+            : "203, 213, 225";
+
+    const anchorStem = document.createElement("span");
+    const anchorDot = document.createElement("span");
+    const content = document.createElement("div");
+    const title = document.createElement("div");
+    const toneChip = document.createElement("div");
+    const toneChipText = document.createElement("span");
+    const flagFrame = document.createElement("div");
+
+    anchorStem.setAttribute("aria-hidden", "true");
+    anchorStem.style.position = "absolute";
+    anchorStem.style.left = "50%";
+    anchorStem.style.bottom = scalePx(-6);
+    anchorStem.style.width = scalePx(1);
+    anchorStem.style.height = scalePx(7);
+    anchorStem.style.background = `rgba(${toneColor}, 0.72)`;
+    anchorStem.style.boxShadow = `0 0 ${scalePx(8)} rgba(${toneColor}, 0.34)`;
+    anchorStem.style.pointerEvents = "none";
+    anchorStem.style.transform = "translateX(-50%)";
+
+    anchorDot.setAttribute("aria-hidden", "true");
+    anchorDot.style.position = "absolute";
+    anchorDot.style.left = "50%";
+    anchorDot.style.bottom = scalePx(-10);
+    anchorDot.style.width = scalePx(5);
+    anchorDot.style.height = scalePx(5);
+    anchorDot.style.borderRadius = "9999px";
+    anchorDot.style.background = `rgba(${toneColor}, 0.98)`;
+    anchorDot.style.boxShadow = `0 0 0 ${scalePx(3)} rgba(${toneColor}, 0.14), 0 0 ${scalePx(10)} rgba(${toneColor}, 0.42)`;
+    anchorDot.style.pointerEvents = "none";
+    anchorDot.style.transform = "translateX(-50%)";
+
+    if (label.flagIconUrl) {
+      const flag = document.createElement("img");
+      flag.alt = `${label.countryName ?? label.issueTitle} flag`;
+      flag.src = label.flagIconUrl;
+      flag.style.width = "100%";
+      flag.style.height = "100%";
+      flag.style.objectFit = "cover";
+      flagFrame.append(flag);
+    } else {
+      const fallback = document.createElement("span");
+      fallback.textContent = label.iso.slice(0, 2);
+      fallback.style.fontSize = scalePx(8);
+      fallback.style.fontWeight = "800";
+      fallback.style.color = "rgba(248, 252, 255, 0.92)";
+      flagFrame.append(fallback);
+    }
+
+    flagFrame.style.display = "inline-flex";
+    flagFrame.style.alignItems = "center";
+    flagFrame.style.justifyContent = "center";
+    flagFrame.style.width = scalePx(22);
+    flagFrame.style.height = scalePx(14);
+    flagFrame.style.alignSelf = "center";
+    flagFrame.style.flex = "0 0 auto";
+    flagFrame.style.overflow = "hidden";
+    flagFrame.style.borderRadius = scalePx(2.5);
+    flagFrame.style.border = "1px solid rgba(255, 255, 255, 0.24)";
+    flagFrame.style.background = "rgba(2, 6, 23, 0.72)";
+    flagFrame.style.boxShadow = "0 1px 3px rgba(0, 0, 0, 0.34)";
+
+    toneChipText.textContent = toneText;
+    toneChipText.style.display = "block";
+    toneChipText.style.lineHeight = "1";
+
+    toneChip.style.display = "inline-flex";
+    toneChip.style.alignItems = "center";
+    toneChip.style.justifyContent = "center";
+    toneChip.style.boxSizing = "border-box";
+    toneChip.style.height = scalePx(14);
+    toneChip.style.borderRadius = scalePx(999);
+    toneChip.style.background = `rgba(${toneColor}, 0.16)`;
+    toneChip.style.border = `1px solid rgba(${toneColor}, 0.42)`;
+    toneChip.style.color = `rgba(${toneColor}, 0.98)`;
+    toneChip.style.fontSize = scalePx(8);
+    toneChip.style.fontWeight = "800";
+    toneChip.style.lineHeight = "1";
+    toneChip.style.padding = `0 ${scalePx(5)}`;
+    toneChip.append(toneChipText);
+
+    title.textContent = label.countryName ?? label.issueTitle;
+    title.style.display = "flex";
+    title.style.alignItems = "center";
+    title.style.height = scalePx(14);
+    title.style.maxWidth = scalePx(84);
+    title.style.overflow = "hidden";
+    title.style.textOverflow = "ellipsis";
+    title.style.whiteSpace = "nowrap";
+    title.style.fontSize = scalePx(11);
+    title.style.fontWeight = "800";
+    title.style.color = "rgba(248, 252, 255, 0.96)";
+    title.style.lineHeight = "1";
+    title.style.letterSpacing = "0";
+    title.style.textShadow = "0 1px 3px rgba(0, 0, 0, 0.48)";
+
+    content.style.display = "grid";
+    content.style.gridTemplateColumns = `${scalePx(22)} minmax(0, auto) auto`;
+    content.style.alignItems = "center";
+    content.style.columnGap = scalePx(3);
+    content.style.height = scalePx(16);
+    content.append(flagFrame, title, toneChip);
+
+    el.append(anchorStem, anchorDot, content);
+    el.style.display = "inline-grid";
+    el.style.alignItems = "center";
+    el.style.justifyItems = "center";
+    el.style.boxSizing = "border-box";
+    el.style.maxWidth = scalePx(178);
+    el.style.minHeight = scalePx(24);
+    el.style.overflow = "hidden";
+    el.style.padding = `${scalePx(5)} ${scalePx(7)}`;
+    el.style.borderRadius = scalePx(7);
+    el.style.backdropFilter = "blur(8px)";
+    if ("webkitBackdropFilter" in el.style) {
+      el.style.webkitBackdropFilter = "blur(8px)";
+    }
+  } else if (isCountryTopIssue) {
     const countryText = label.countryName ?? label.iso;
     const topIssueText = stripTopRankPrefix(
       label.topIssueTitle ?? label.issueTitle,

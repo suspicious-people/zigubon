@@ -25,12 +25,15 @@ type GlobeIssuePanelSectionProps = {
   personalizedImpact: string;
   relatedCountries: RelatedCountryInfo[];
   relatedCountryGenerationState: IssueSummaryGenerationState;
+  isRelatedCountryLinkViewOpen: boolean;
   getLocalizedCountryName: (country: CountryFeature) => string;
   onClose: () => void;
   onIssueSelect: (issueId: string) => void;
   onIssueDrillDown: (issueId: string) => void;
   onSubIssueSelect: (subIssueId: string) => void;
   onArticleTitlesRefresh?: () => void;
+  onRelatedCountryLinkViewToggle: () => void;
+  onRelatedCountryPerspectiveOpen: (countryIso: string) => void;
   onBackFromDetail: () => void;
   onReturnToTop10: () => void;
   isDetailMode: boolean;
@@ -52,12 +55,15 @@ export function GlobeIssuePanelSection({
   personalizedImpact,
   relatedCountries,
   relatedCountryGenerationState,
+  isRelatedCountryLinkViewOpen,
   getLocalizedCountryName,
   onClose,
   onIssueSelect,
   onIssueDrillDown,
   onSubIssueSelect,
   onArticleTitlesRefresh,
+  onRelatedCountryLinkViewToggle,
+  onRelatedCountryPerspectiveOpen,
   onBackFromDetail,
   onReturnToTop10,
   isDetailMode,
@@ -90,7 +96,8 @@ export function GlobeIssuePanelSection({
         countryName={getLocalizedCountryName(selectedCountry)}
         countryCode={selectedCountry.properties.ISO_A3}
         countryIso2={normalizeCountryIso2(
-          selectedCountry.properties.ISO_A2 ?? selectedCountry.properties.ISO_A3,
+          selectedCountry.properties.ISO_A2 ??
+            selectedCountry.properties.ISO_A3,
         )}
         issues={selectedCountryIssue.issues}
         selectedIssueId={panelSelectedIssueId}
@@ -101,10 +108,13 @@ export function GlobeIssuePanelSection({
         personalizedImpact={personalizedImpact}
         relatedCountries={relatedCountries}
         relatedCountryGenerationState={relatedCountryGenerationState}
+        isRelatedCountryLinkViewOpen={isRelatedCountryLinkViewOpen}
         issueFeedStatus={selectedCountryIssue.issueFeedStatus}
         onClose={onClose}
         onSubIssueSelect={onSubIssueSelect}
         onArticleTitlesRefresh={onArticleTitlesRefresh}
+        onRelatedCountryLinkViewToggle={onRelatedCountryLinkViewToggle}
+        onRelatedCountryPerspectiveOpen={onRelatedCountryPerspectiveOpen}
       />
     </>
   );

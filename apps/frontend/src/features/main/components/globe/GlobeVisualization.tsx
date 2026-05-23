@@ -17,8 +17,10 @@ import {
 } from "@/features/main/components/globe/lib/globe.geometry";
 import type {
   CountryFeature,
+  CountryOutlinePath,
   GeoJsonData,
   GlobeController,
+  GlobePathPoint,
   LabelData,
   PlaceSearchResult,
 } from "@/features/main/components/globe/lib/globe.types";
@@ -47,6 +49,8 @@ import {
 } from "@/features/main/components/globe/lib/globe-view.constants";
 import {
   calculateLngOffsetForRightPanel,
+  getRelatedCountryLinkTone,
+  normalizeCountryIso2,
   normalizeLongitude,
   type RenderPolygonFeature,
 } from "@/features/main/components/globe/lib/globeVisualization.shared";
@@ -77,6 +81,8 @@ const COUNTRY_ISSUE_RIGHT_ROTATION_BIAS = 0.42;
 const SUB_ISSUE_RIGHT_ROTATION_BIAS = 1.2;
 const SUB_ISSUE_RIGHT_PANEL_OPEN_ROTATION_BIAS = -0.55;
 const INITIAL_GLOBE_VIEW: { lat: number; lng: number } = { lat: 35, lng: 150 };
+const RELATED_COUNTRY_LINK_VIEW_MIN_ALTITUDE = 1.24;
+const RELATED_COUNTRY_LINK_VIEW_MAX_ALTITUDE = 2.05;
 type LandingVariant = "default" | "home";
 
 type GlobeVisualizationProps = {
@@ -168,6 +174,125 @@ function getShortestOrbitLngDelta(startLng: number, targetLng: number) {
   return delta;
 }
 
+function getCartesianPoint(lat: number, lng: number) {
+  const latRad = (lat * Math.PI) / 180;
+  const lngRad = (lng * Math.PI) / 180;
+  const cosLat = Math.cos(latRad);
+
+  return {
+    x: cosLat * Math.cos(lngRad),
+    y: Math.sin(latRad),
+    z: cosLat * Math.sin(lngRad),
+  };
+}
+
+function getLatLngFromCartesian(point: { x: number; y: number; z: number }) {
+  const length = Math.hypot(point.x, point.y, point.z);
+  if (length <= 0) return INITIAL_GLOBE_VIEW;
+
+  const x = point.x / length;
+  const y = point.y / length;
+  const z = point.z / length;
+
+  return {
+    lat: (Math.asin(y) * 180) / Math.PI,
+    lng: normalizeLongitude((Math.atan2(z, x) * 180) / Math.PI),
+  };
+}
+
+function getAngularDistanceDeg(
+  pointA: { lat: number; lng: number },
+  pointB: { lat: number; lng: number },
+) {
+  const a = getCartesianPoint(pointA.lat, pointA.lng);
+  const b = getCartesianPoint(pointB.lat, pointB.lng);
+  const dot = a.x * b.x + a.y * b.y + a.z * b.z;
+  const clampedDot = Math.max(-1, Math.min(1, dot));
+
+  return (Math.acos(clampedDot) * 180) / Math.PI;
+}
+
+function getGreatCirclePoint(
+  from: { lat: number; lng: number },
+  to: { lat: number; lng: number },
+  progress: number,
+) {
+  const start = getCartesianPoint(from.lat, from.lng);
+  const end = getCartesianPoint(to.lat, to.lng);
+  const dot = Math.max(
+    -1,
+    Math.min(1, start.x * end.x + start.y * end.y + start.z * end.z),
+  );
+  const omega = Math.acos(dot);
+  const sinOmega = Math.sin(omega);
+
+  if (sinOmega < 0.000001) {
+    return {
+      lat: from.lat + (to.lat - from.lat) * progress,
+      lng: normalizeLongitude(
+        from.lng + getShortestOrbitLngDelta(from.lng, to.lng) * progress,
+      ),
+    };
+  }
+
+  const startWeight = Math.sin((1 - progress) * omega) / sinOmega;
+  const endWeight = Math.sin(progress * omega) / sinOmega;
+
+  return getLatLngFromCartesian({
+    x: start.x * startWeight + end.x * endWeight,
+    y: start.y * startWeight + end.y * endWeight,
+    z: start.z * startWeight + end.z * endWeight,
+  });
+}
+
+function getRelatedCountryLinkPathPoints(
+  from: { lat: number; lng: number },
+  to: { lat: number; lng: number },
+): GlobePathPoint[] {
+  const distance = getAngularDistanceDeg(from, to);
+  const peakAltitude = Math.min(0.38, Math.max(0.13, distance / 360));
+  const pointCount = 30;
+
+  return Array.from({ length: pointCount + 1 }, (_, index) => {
+    const progress = index / pointCount;
+    const point = getGreatCirclePoint(from, to, progress);
+    const altitude = 0.025 + Math.sin(Math.PI * progress) * peakAltitude;
+
+    return [point.lat, point.lng, altitude] as GlobePathPoint;
+  });
+}
+
+function getRelatedCountryLinkViewTarget(
+  points: { lat: number; lng: number }[],
+) {
+  if (points.length === 0) {
+    return { ...INITIAL_GLOBE_VIEW, altitude: 1.65 };
+  }
+
+  const vectorSum = points.reduce(
+    (sum, point) => {
+      const vector = getCartesianPoint(point.lat, point.lng);
+      return {
+        x: sum.x + vector.x,
+        y: sum.y + vector.y,
+        z: sum.z + vector.z,
+      };
+    },
+    { x: 0, y: 0, z: 0 },
+  );
+  const center = getLatLngFromCartesian(vectorSum);
+  const maxDistance = points.reduce(
+    (max, point) => Math.max(max, getAngularDistanceDeg(center, point)),
+    0,
+  );
+  const altitude = Math.min(
+    RELATED_COUNTRY_LINK_VIEW_MAX_ALTITUDE,
+    Math.max(RELATED_COUNTRY_LINK_VIEW_MIN_ALTITUDE, 1.08 + maxDistance / 95),
+  );
+
+  return { ...center, altitude };
+}
+
 const koreanRegionNames =
   typeof Intl !== "undefined" && "DisplayNames" in Intl
     ? new Intl.DisplayNames(["ko"], { type: "region" })
@@ -214,6 +339,12 @@ export default function GlobeVisualization({
   const [selectedSubIssueId, setSelectedSubIssueId] = useState<string | null>(
     null,
   );
+  const [isRelatedCountryLinkViewOpen, setIsRelatedCountryLinkViewOpen] =
+    useState(false);
+  const [
+    requestedRelatedCountryPerspectiveIso,
+    setRequestedRelatedCountryPerspectiveIso,
+  ] = useState<string | null>(null);
   const [dismissedIssuePanelCountryId, setDismissedIssuePanelCountryId] =
     useState<string | null>(null);
   const [requestedIssuePanelCountryId, setRequestedIssuePanelCountryId] =
@@ -996,6 +1127,7 @@ export default function GlobeVisualization({
     requestCountryIssueFeed,
     selectedCountryIssue,
     selectedIssue,
+    selectedSubIssue,
   } = useGlobeIssueModel({
     countries,
     labelData,
@@ -1005,6 +1137,112 @@ export default function GlobeVisualization({
     selectedSubIssueId: modelSelectedSubIssueId,
     getLocalizedCountryName,
   });
+  const getCountryCenterByIso = useCallback(
+    (iso: string) => {
+      const labelCenter = labelCenterByIso.get(iso);
+      if (labelCenter) return labelCenter;
+
+      const country = countries.find((item) => item.properties.ISO_A3 === iso);
+      return country ? getPolygonCenter(country) : null;
+    },
+    [countries, labelCenterByIso],
+  );
+  const relatedCountryLinkPaths = useMemo<CountryOutlinePath[]>(() => {
+    if (!isRelatedCountryLinkViewOpen || !selectedCountry) return [];
+
+    const sourceCenter = getCountryCenterByIso(
+      selectedCountry.properties.ISO_A3,
+    );
+    if (!sourceCenter) return [];
+
+    return relatedCountries.flatMap<CountryOutlinePath>((country) => {
+      const targetCenter = getCountryCenterByIso(country.iso);
+      if (!targetCenter) return [];
+
+      return [
+        {
+          id: `related-link-${selectedCountry.properties.ISO_A3}-${country.iso}`,
+          kind: "relatedCountryLink" as const,
+          tone: getRelatedCountryLinkTone(country),
+          points: getRelatedCountryLinkPathPoints(sourceCenter, targetCenter),
+        },
+      ];
+    });
+  }, [
+    getCountryCenterByIso,
+    isRelatedCountryLinkViewOpen,
+    relatedCountries,
+    selectedCountry,
+  ]);
+  const relatedCountryLinkLabels = useMemo<LabelData[]>(() => {
+    if (!isRelatedCountryLinkViewOpen || !selectedCountry || !selectedIssue) {
+      return [];
+    }
+
+    const sourceCenter = getCountryCenterByIso(
+      selectedCountry.properties.ISO_A3,
+    );
+    const sourceLabel = sourceCenter
+      ? [
+          {
+            id: `related-link-source-${selectedCountry.properties.ISO_A3}-${selectedSubIssue?.id ?? selectedIssue.id}`,
+            lat: sourceCenter.lat,
+            lng: sourceCenter.lng,
+            issueTitle: selectedSubIssue?.title ?? selectedIssue.title,
+            iso: selectedCountry.properties.ISO_A3,
+            kind: "issue" as const,
+            issueId: selectedIssue.id,
+            subIssueId: selectedSubIssue?.id,
+            isActive: true,
+            visualScale: 1.08,
+            altitude: 0.09,
+          } satisfies LabelData,
+        ]
+      : [];
+
+    const targetLabels = relatedCountries.flatMap<LabelData>((country) => {
+      const targetCenter = getCountryCenterByIso(country.iso);
+      if (!targetCenter) return [];
+      const targetCountryFeature = countries.find(
+        (item) => item.properties.ISO_A3 === country.iso,
+      );
+      const isoAlpha2 = normalizeCountryIso2(
+        targetCountryFeature?.properties.ISO_A2 ?? country.iso,
+      );
+
+      return [
+        {
+          id: `related-link-target-${country.iso}-${selectedSubIssue?.id ?? selectedIssue.id}`,
+          lat: targetCenter.lat,
+          lng: targetCenter.lng,
+          issueTitle: country.name,
+          iso: country.iso,
+          countryName: country.name,
+          kind: "relatedCountry" as const,
+          relatedCountryTone: getRelatedCountryLinkTone(country),
+          flagIconUrl: isoAlpha2
+            ? `/api/flags/${isoAlpha2.toLowerCase()}.png?size=icon`
+            : undefined,
+          visualScale: 1.02,
+          altitude: 0.12,
+          onClick: () => {
+            setRequestedRelatedCountryPerspectiveIso(country.iso);
+          },
+        } satisfies LabelData,
+      ];
+    });
+
+    return [...sourceLabel, ...targetLabels];
+  }, [
+    getCountryCenterByIso,
+    countries,
+    isRelatedCountryLinkViewOpen,
+    relatedCountries,
+    selectedCountry,
+    selectedIssue,
+    selectedSubIssue,
+    setRequestedRelatedCountryPerspectiveIso,
+  ]);
   useEffect(() => {
     if (
       !selectedCountry ||
@@ -1080,6 +1318,13 @@ export default function GlobeVisualization({
   useEffect(() => {
     relatedCountryCodesRef.current = relatedCountryCodes;
   }, [relatedCountryCodes]);
+  useEffect(() => {
+    setIsRelatedCountryLinkViewOpen(false);
+  }, [
+    modelSelectedIssueId,
+    modelSelectedSubIssueId,
+    selectedCountry?.properties.ISO_A3,
+  ]);
   const { getCountryFocusAltitude, getIssueFocusAltitudeByCountryAltitude } =
     useGlobeCountryFocusAltitude(countries);
   const centerCountryIssueZoomThreshold = useMemo(() => {
@@ -1263,12 +1508,15 @@ export default function GlobeVisualization({
     hideLabelsDuringTransition:
       Boolean(selectedSubIssueId) && isFocusTransitioning,
   });
+  const presentationDisplayLabels = isRelatedCountryLinkViewOpen
+    ? relatedCountryLinkLabels
+    : displayLabels;
   const {
     scaledDisplayLabels,
     subIssueConnectionPaths,
     countryTopIssueCalloutPaths,
   } = useGlobeLabelPresentation({
-    displayLabels,
+    displayLabels: presentationDisplayLabels,
     isSubIssueZoomLevel,
     selectedIssue,
     selectedIssueId,
@@ -1279,8 +1527,14 @@ export default function GlobeVisualization({
       ...countryOutlinePaths,
       ...countryTopIssueCalloutPaths,
       ...subIssueConnectionPaths,
+      ...relatedCountryLinkPaths,
     ],
-    [countryOutlinePaths, countryTopIssueCalloutPaths, subIssueConnectionPaths],
+    [
+      countryOutlinePaths,
+      countryTopIssueCalloutPaths,
+      relatedCountryLinkPaths,
+      subIssueConnectionPaths,
+    ],
   );
   const renderCountryLabelElement = useCallback(
     (d: object) => buildCountryLabelElement(d as LabelData),
@@ -1411,6 +1665,65 @@ export default function GlobeVisualization({
       selectedCountryIssue,
     ],
   );
+  const handleRelatedCountryLinkViewToggle = useCallback(() => {
+    const shouldOpen = !isRelatedCountryLinkViewOpen;
+    setIsRelatedCountryLinkViewOpen(shouldOpen);
+    startSubIssuePathTransition(shouldOpen ? 900 : 420);
+
+    if (!shouldOpen) {
+      if (selectedSubIssueId) {
+        handleSubIssueSelect(selectedSubIssueId);
+        return;
+      }
+
+      if (selectedIssueId) {
+        handleIssueDrillDown(selectedIssueId);
+        return;
+      }
+
+      setSubIssueViewMode(null);
+      setZoomAnchorIssueId(null);
+      pendingLocalSubIssueSelectionRef.current = null;
+      focusCountryTop10View(selectedCountry, 760);
+      return;
+    }
+
+    if (!selectedCountry) return;
+
+    const sourceCenter = getCountryCenterByIso(
+      selectedCountry.properties.ISO_A3,
+    );
+    if (!sourceCenter) return;
+
+    const visiblePoints = [
+      sourceCenter,
+      ...relatedCountries
+        .map((country) => getCountryCenterByIso(country.iso))
+        .filter(
+          (point): point is { lat: number; lng: number } => point !== null,
+        ),
+    ];
+    const target = getRelatedCountryLinkViewTarget(visiblePoints);
+    focusOnCoordinates(
+      target.lat,
+      getUiBiasedLng(target.lat, target.lng, target.altitude),
+      target.altitude,
+      900,
+    );
+  }, [
+    focusOnCoordinates,
+    focusCountryTop10View,
+    getCountryCenterByIso,
+    getUiBiasedLng,
+    handleIssueDrillDown,
+    handleSubIssueSelect,
+    isRelatedCountryLinkViewOpen,
+    relatedCountries,
+    selectedCountry,
+    selectedIssueId,
+    selectedSubIssueId,
+    startSubIssuePathTransition,
+  ]);
   const handleCloseRightPanel = useCallback(() => {
     const targetCountryId =
       rightPanel.countryId ?? selectedCountry?.properties.ISO_A3 ?? null;
@@ -1776,12 +2089,21 @@ export default function GlobeVisualization({
       panelPersonalizedImpact={panelPersonalizedImpact}
       relatedCountries={relatedCountries}
       relatedCountryGenerationState={panelRelatedCountryGenerationState}
+      isRelatedCountryLinkViewOpen={isRelatedCountryLinkViewOpen}
+      requestedRelatedCountryPerspectiveIso={
+        requestedRelatedCountryPerspectiveIso
+      }
       getLocalizedCountryName={getLocalizedCountryName}
       onCloseRightPanel={handleCloseRightPanel}
       onIssueSelect={handleIssueSelect}
       onIssueDrillDown={handleIssueDrillDown}
       onSubIssueSelect={handleSubIssueSelect}
       onArticleTitlesRefresh={handleArticleTitlesRefresh}
+      onRelatedCountryLinkViewToggle={handleRelatedCountryLinkViewToggle}
+      onRelatedCountryPerspectiveOpen={setRequestedRelatedCountryPerspectiveIso}
+      onRelatedCountryPerspectiveClose={() =>
+        setRequestedRelatedCountryPerspectiveIso(null)
+      }
       onBackFromDetail={handleBackFromDetail}
       onReturnToTop10={handleReturnToTop10}
       isDetailMode={isDetailMode}

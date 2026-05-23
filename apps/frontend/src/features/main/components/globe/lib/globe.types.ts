@@ -23,11 +23,13 @@ export interface LabelData {
   lng: number;
   issueTitle: string;
   iso: string;
-  kind?: "issue" | "subIssue" | "countryTopIssue";
+  kind?: "issue" | "subIssue" | "countryTopIssue" | "relatedCountry";
   issueId?: string;
   subIssueId?: string;
   countryName?: string;
   topIssueTitle?: string;
+  relatedCountryTone?: RelatedCountryLinkTone;
+  flagIconUrl?: string;
   altitude?: number;
   visualScale?: number;
   rankWeight?: number;
@@ -44,11 +46,22 @@ export interface LabelData {
 }
 
 export type GlobePathPoint = [number, number] | [number, number, number];
+export type RelatedCountryLinkTone =
+  | "opportunity"
+  | "risk"
+  | "mixed"
+  | "unknown";
 
 export interface CountryOutlinePath {
   id: string;
-  kind: "selected" | "hovered" | "subIssueLink" | "countryTopIssueCallout";
+  kind:
+    | "selected"
+    | "hovered"
+    | "subIssueLink"
+    | "countryTopIssueCallout"
+    | "relatedCountryLink";
   points: GlobePathPoint[];
+  tone?: RelatedCountryLinkTone;
 }
 
 export interface PlaceSearchResult {

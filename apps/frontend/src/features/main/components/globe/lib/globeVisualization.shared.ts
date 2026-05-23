@@ -1,4 +1,7 @@
-import type { CountryFeature } from "@/features/main/components/globe/lib/globe.types";
+import type {
+  CountryFeature,
+  RelatedCountryLinkTone,
+} from "@/features/main/components/globe/lib/globe.types";
 import type { ArticleItem } from "@/features/article/types";
 
 export type RenderPolygonFeature = CountryFeature & {
@@ -21,6 +24,62 @@ export type RelatedCountryInfo = {
   evidenceType?: string;
   articles?: ArticleItem[];
 };
+
+export function getRelatedCountryLinkTone(
+  country: RelatedCountryInfo,
+): RelatedCountryLinkTone {
+  const description = `${country.description ?? ""} ${country.role ?? ""}`
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+  const opportunityKeywords = [
+    "기회",
+    "기대",
+    "완화",
+    "회복",
+    "성장",
+    "수요",
+    "확대",
+    "호재",
+    "긍정",
+    "개선",
+    "상승",
+    "지원",
+    "협력",
+    "투자",
+  ];
+  const riskKeywords = [
+    "위험",
+    "리스크",
+    "우려",
+    "부담",
+    "차질",
+    "불확실",
+    "압박",
+    "타격",
+    "악화",
+    "긴장",
+    "충돌",
+    "하락",
+    "제한",
+    "피해",
+    "비판",
+    "논란",
+    "불안",
+    "감소",
+    "위협",
+  ];
+  const opportunityScore = opportunityKeywords.filter((keyword) =>
+    description.includes(keyword),
+  ).length;
+  const riskScore = riskKeywords.filter((keyword) =>
+    description.includes(keyword),
+  ).length;
+
+  if (opportunityScore > 0 && riskScore > 0) return "mixed";
+  if (opportunityScore > 0) return "opportunity";
+  if (riskScore > 0) return "risk";
+  return "unknown";
+}
 
 const ISO_A3_TO_A2: Record<string, string> = {
   CHN: "CN",

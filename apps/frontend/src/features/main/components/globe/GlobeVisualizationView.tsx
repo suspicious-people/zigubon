@@ -9,7 +9,7 @@ import {
   type MutableRefObject,
 } from "react";
 import dynamic from "next/dynamic";
-import { Globe2, Map } from "lucide-react";
+import { ExternalLink, Globe2, Loader2, Map as MapIcon, X } from "lucide-react";
 import type { GlobeMethods } from "react-globe.gl";
 import * as THREE from "three";
 import {
@@ -76,10 +76,13 @@ import type {
   LabelData,
   PlaceSearchResult,
 } from "@/features/main/components/globe/lib/globe.types";
-import type {
-  RelatedCountryInfo,
-  RenderPolygonFeature,
+import {
+  getRelatedCountryLinkTone,
+  normalizeCountryIso2,
+  type RelatedCountryInfo,
+  type RenderPolygonFeature,
 } from "@/features/main/components/globe/lib/globeVisualization.shared";
+import { answerIssueQuestion } from "@/features/main/components/chatbot/ai/chatbot.qa.api";
 import { getPipelineRunTimeline } from "@/features/issue/service";
 import type { PipelineRun } from "@/features/issue/types";
 import { useUiStore } from "@/store/ui-store";
@@ -298,12 +301,17 @@ type GlobeVisualizationViewProps = {
   panelPersonalizedImpact: string;
   relatedCountries: RelatedCountryInfo[];
   relatedCountryGenerationState: IssueSummaryGenerationState;
+  isRelatedCountryLinkViewOpen: boolean;
+  requestedRelatedCountryPerspectiveIso: string | null;
   getLocalizedCountryName: (country: CountryFeature) => string;
   onCloseRightPanel: () => void;
   onIssueSelect: (issueId: string) => void;
   onIssueDrillDown: (issueId: string) => void;
   onSubIssueSelect: (subIssueId: string) => void;
   onArticleTitlesRefresh?: () => void;
+  onRelatedCountryLinkViewToggle: () => void;
+  onRelatedCountryPerspectiveOpen: (countryIso: string) => void;
+  onRelatedCountryPerspectiveClose: () => void;
   onBackFromDetail: () => void;
   onReturnToTop10: () => void;
   isDetailMode: boolean;
@@ -330,6 +338,308 @@ type GlobeVisualizationViewProps = {
   zoomAltitude: number;
   mapCenter: { lat: number; lng: number };
 };
+
+type PerspectiveOverlayState =
+  | { status: "idle"; answer: null; sources: [] }
+  | { status: "loading"; answer: null; sources: [] }
+  | {
+      status: "ready";
+      answer: string;
+      sources: Array<{
+        title: string;
+        url: string | null;
+        sourceName: string | null;
+      }>;
+    }
+  | { status: "empty"; answer: null; sources: [] }
+  | { status: "error"; answer: null; sources: []; errorMessage: string };
+
+function getCountryFlagIconUrl(countryCode: string | null | undefined) {
+  const isoAlpha2 = normalizeCountryIso2(countryCode);
+  if (!isoAlpha2) return null;
+
+  return `/api/flags/${isoAlpha2.toLowerCase()}.png?size=icon`;
+}
+
+function getPerspectiveToneMeta(country: RelatedCountryInfo) {
+  const tone = getRelatedCountryLinkTone(country);
+
+  if (tone === "opportunity") {
+    return {
+      label: "기회",
+      className: "border-sky-300/45 bg-sky-400/12 text-sky-100",
+    };
+  }
+  if (tone === "risk") {
+    return {
+      label: "리스크",
+      className: "border-rose-300/45 bg-rose-400/12 text-rose-100",
+    };
+  }
+  if (tone === "mixed") {
+    return {
+      label: "혼재",
+      className: "border-yellow-200/45 bg-yellow-300/12 text-yellow-100",
+    };
+  }
+
+  return {
+    label: "판단 보류",
+    className: "border-slate-300/35 bg-slate-300/10 text-slate-100",
+  };
+}
+
+function RelatedCountryPerspectiveFloatingCard({
+  sourceCountryCode,
+  selectedIssue,
+  selectedSubIssueId,
+  relatedCountry,
+  asOf,
+  rightPanelWidthCss,
+  isIssuePanelOpen,
+  onClose,
+}: {
+  sourceCountryCode: string | null;
+  selectedIssue: IssueData | null;
+  selectedSubIssueId: string | null;
+  relatedCountry: RelatedCountryInfo | null;
+  asOf: string | null | undefined;
+  rightPanelWidthCss: string;
+  isIssuePanelOpen: boolean;
+  onClose: () => void;
+}) {
+  const selectedSubIssue =
+    selectedIssue?.subIssues.find(
+      (subIssue) => subIssue.id === selectedSubIssueId,
+    ) ?? null;
+  const targetTitle = selectedSubIssue?.title ?? selectedIssue?.title ?? "";
+  const [state, setState] = useState<PerspectiveOverlayState>({
+    status: "idle",
+    answer: null,
+    sources: [],
+  });
+  const responseCacheRef = useRef(new Map<string, PerspectiveOverlayState>());
+  const requestKey = [
+    sourceCountryCode,
+    selectedIssue?.id,
+    selectedSubIssue?.id ?? "",
+    relatedCountry?.iso,
+    asOf ?? "",
+  ].join(":");
+
+  useEffect(() => {
+    if (!sourceCountryCode || !selectedIssue || !relatedCountry) {
+      setState({ status: "idle", answer: null, sources: [] });
+      return;
+    }
+
+    let cancelled = false;
+    const cachedState = responseCacheRef.current.get(requestKey);
+    if (cachedState) {
+      setState(cachedState);
+      return;
+    }
+
+    setState({ status: "loading", answer: null, sources: [] });
+
+    answerIssueQuestion({
+      countryCode: sourceCountryCode,
+      issueId: selectedIssue.id,
+      issueTitle: selectedIssue.title,
+      subIssueId: selectedSubIssue?.id ?? null,
+      subIssueTitle: selectedSubIssue?.title ?? null,
+      targetCountryCode: relatedCountry.iso,
+      targetCountryName: relatedCountry.name,
+      question: `${targetTitle}에 대해 ${relatedCountry.name}에서는 어떻게 보는지 궁금해`,
+      asOf,
+    })
+      .then((response) => {
+        if (cancelled) return;
+        const responseData = response.data;
+
+        if (!response.success || !responseData?.answer?.trim()) {
+          const nextState: PerspectiveOverlayState = {
+            status: "empty",
+            answer: null,
+            sources: [],
+          };
+          responseCacheRef.current.set(requestKey, nextState);
+          setState(nextState);
+          return;
+        }
+
+        const nextState: PerspectiveOverlayState = {
+          status: "ready",
+          answer: responseData.answer.trim(),
+          sources: responseData.sources
+            .filter((source) => source.url)
+            .slice(0, 3),
+        };
+        responseCacheRef.current.set(requestKey, nextState);
+        setState(nextState);
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        setState({
+          status: "error",
+          answer: null,
+          sources: [],
+          errorMessage:
+            error instanceof Error
+              ? error.message
+              : "국가 관점 분석을 불러오지 못했습니다.",
+        });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    asOf,
+    relatedCountry,
+    requestKey,
+    selectedIssue,
+    selectedSubIssue,
+    sourceCountryCode,
+    targetTitle,
+  ]);
+
+  if (!relatedCountry || !selectedIssue) return null;
+
+  const flagIconUrl = getCountryFlagIconUrl(relatedCountry.iso);
+  const toneMeta = getPerspectiveToneMeta(relatedCountry);
+  const description = relatedCountry.description?.trim() ?? "";
+  const relatedArticles = relatedCountry.articles ?? [];
+
+  return (
+    <section
+      className="pointer-events-auto absolute bottom-5 left-4 z-30 max-h-[min(560px,calc(100vh-7rem))] w-[min(440px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-cyan-100/20 bg-slate-950/88 text-slate-100 shadow-[0_26px_70px_rgba(2,6,23,0.52),0_0_0_1px_rgba(125,211,252,0.08)] backdrop-blur-xl"
+      style={{
+        right: isIssuePanelOpen ? `calc(${rightPanelWidthCss} + 1rem)` : "1rem",
+      }}
+    >
+      <div className="flex items-start gap-3 border-b border-white/10 px-4 py-3">
+        {flagIconUrl ? (
+          <img
+            alt=""
+            aria-hidden="true"
+            className="mt-0.5 h-5 w-7 shrink-0 rounded-[3px] object-cover ring-1 ring-white/15"
+            draggable={false}
+            src={flagIconUrl}
+            onError={(event) => {
+              event.currentTarget.style.display = "none";
+            }}
+          />
+        ) : null}
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h3 className="truncate text-sm font-bold text-white">
+              {relatedCountry.name}에서 보는 이슈
+            </h3>
+            <span
+              className={`inline-flex h-5 shrink-0 items-center rounded-full border px-2 text-[10px] font-bold leading-none ${toneMeta.className}`}
+            >
+              {toneMeta.label}
+            </span>
+          </div>
+          <p className="mt-1 line-clamp-1 text-xs text-cyan-50/62">
+            {targetTitle}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded-full border border-white/10 bg-white/[0.04] p-1.5 text-slate-300 transition-colors hover:bg-white/[0.08] hover:text-white"
+          aria-label="국가 관점 닫기"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+
+      <div className="themed-scrollbar max-h-[calc(min(560px,100vh-7rem)-58px)] overflow-y-auto px-4 py-3">
+        {description ? (
+          <p className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-xs leading-relaxed text-slate-300">
+            {description}
+          </p>
+        ) : null}
+
+        {state.status === "loading" ? (
+          <div className="mt-3 flex min-h-24 items-center justify-center gap-2 rounded-xl border border-cyan-100/12 bg-cyan-300/[0.04] text-sm text-slate-300">
+            <Loader2 className="h-4 w-4 animate-spin text-cyan-100" />
+            {relatedCountry.name} 관점을 분석하고 있습니다.
+          </div>
+        ) : state.status === "error" ? (
+          <div className="mt-3 rounded-xl border border-rose-300/20 bg-rose-400/10 px-3 py-4 text-center">
+            <p className="text-sm font-semibold text-rose-100">
+              국가 관점 분석을 불러오지 못했습니다.
+            </p>
+            <p className="mt-1 text-xs text-rose-100/72">
+              {state.errorMessage}
+            </p>
+          </div>
+        ) : state.status === "empty" ? (
+          <div className="mt-3 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-4 text-center text-sm text-slate-300">
+            아직 정리된 국가 관점이 없습니다.
+          </div>
+        ) : state.status === "ready" ? (
+          <p className="mt-3 whitespace-pre-line text-sm leading-6 text-slate-200">
+            {state.answer}
+          </p>
+        ) : null}
+
+        {relatedArticles.length > 0 ? (
+          <div className="mt-4 space-y-2">
+            <p className="text-xs font-bold text-cyan-50/80">연결 근거 기사</p>
+            {relatedArticles.slice(0, 3).map((article) => (
+              <a
+                key={`floating-related-source-${article.id}`}
+                href={article.url}
+                target="_blank"
+                rel="noreferrer"
+                className="group flex gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-xs transition-colors hover:border-cyan-100/25 hover:bg-white/[0.07]"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="line-clamp-2 font-medium leading-5 text-slate-100">
+                    {article.title}
+                  </span>
+                  <span className="mt-0.5 block text-[11px] text-slate-400">
+                    {article.sourceName ?? article.source ?? "출처 미상"}
+                  </span>
+                </span>
+                <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500 transition-colors group-hover:text-cyan-100" />
+              </a>
+            ))}
+          </div>
+        ) : null}
+
+        {state.status === "ready" && state.sources.length > 0 ? (
+          <div className="mt-4 space-y-2">
+            <p className="text-xs font-bold text-cyan-50/80">국가 관점 출처</p>
+            {state.sources.map((source, index) => (
+              <a
+                key={`floating-perspective-source-${source.url}:${index}`}
+                href={source.url ?? undefined}
+                target="_blank"
+                rel="noreferrer"
+                className="group flex gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-xs transition-colors hover:border-cyan-100/25 hover:bg-white/[0.07]"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="line-clamp-2 font-medium leading-5 text-slate-100">
+                    {source.title}
+                  </span>
+                  <span className="mt-0.5 block text-[11px] text-slate-400">
+                    {source.sourceName ?? "출처 미상"}
+                  </span>
+                </span>
+                <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500 transition-colors group-hover:text-cyan-100" />
+              </a>
+            ))}
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}
 
 export function GlobeVisualizationView({
   isLanding,
@@ -376,12 +686,17 @@ export function GlobeVisualizationView({
   panelPersonalizedImpact,
   relatedCountries,
   relatedCountryGenerationState,
+  isRelatedCountryLinkViewOpen,
+  requestedRelatedCountryPerspectiveIso,
   getLocalizedCountryName,
   onCloseRightPanel,
   onIssueSelect,
   onIssueDrillDown,
   onSubIssueSelect,
   onArticleTitlesRefresh,
+  onRelatedCountryLinkViewToggle,
+  onRelatedCountryPerspectiveOpen,
+  onRelatedCountryPerspectiveClose,
   onBackFromDetail,
   onReturnToTop10,
   isDetailMode,
@@ -419,6 +734,7 @@ export function GlobeVisualizationView({
     return now;
   });
   const [pipelineRuns, setPipelineRuns] = useState<PipelineRun[]>([]);
+  const selectedDateTimeIso = useUiStore((state) => state.selectedDateTimeIso);
   const setSelectedDateIso = useUiStore((state) => state.setSelectedDateIso);
   const setSelectedDateTimeIso = useUiStore(
     (state) => state.setSelectedDateTimeIso,
@@ -464,6 +780,15 @@ export function GlobeVisualizationView({
   const solarTime = selectedDate;
   const isHomeLanding = isLanding && landingVariant === "home";
   const showInterface = !isLanding && !hideInterface;
+  const selectedRelatedCountryPerspective = useMemo(
+    () =>
+      requestedRelatedCountryPerspectiveIso
+        ? (relatedCountries.find(
+            (country) => country.iso === requestedRelatedCountryPerspectiveIso,
+          ) ?? null)
+        : null,
+    [relatedCountries, requestedRelatedCountryPerspectiveIso],
+  );
   const mainGlobeTransform = `translate3d(-${totalGlobeShiftPx}px, 0, 0)`;
   const globeStageTransform =
     isLanding && !isHomeLanding ? "translateY(45vh)" : mainGlobeTransform;
@@ -1369,7 +1694,7 @@ export function GlobeVisualizationView({
                   aria-label="Google 지도 보기"
                   className="h-8 w-8 flex-none rounded-[5px] border-0 p-0 text-cyan-50/55 shadow-none hover:bg-white/10 hover:text-cyan-50 data-[state=on]:bg-cyan-300/18 data-[state=on]:text-cyan-50"
                 >
-                  <Map className="h-4 w-4" />
+                  <MapIcon className="h-4 w-4" />
                 </ToggleGroupItem>
               </TooltipTrigger>
               <TooltipContent side="bottom" sideOffset={8}>
@@ -1482,6 +1807,19 @@ export function GlobeVisualizationView({
         </div>
       </div>
 
+      {showInterface ? (
+        <RelatedCountryPerspectiveFloatingCard
+          sourceCountryCode={selectedCountry?.properties.ISO_A3 ?? null}
+          selectedIssue={selectedIssue}
+          selectedSubIssueId={panelSelectedSubIssueId}
+          relatedCountry={selectedRelatedCountryPerspective}
+          asOf={selectedDateTimeIso}
+          rightPanelWidthCss={rightPanelWidthCss}
+          isIssuePanelOpen={isIssuePanelOpen}
+          onClose={onRelatedCountryPerspectiveClose}
+        />
+      ) : null}
+
       <GlobeIssuePanelSection
         isVisible={showInterface && isIssuePanelOpen}
         selectedCountry={selectedCountry}
@@ -1496,12 +1834,15 @@ export function GlobeVisualizationView({
         personalizedImpact={panelPersonalizedImpact}
         relatedCountries={relatedCountries}
         relatedCountryGenerationState={relatedCountryGenerationState}
+        isRelatedCountryLinkViewOpen={isRelatedCountryLinkViewOpen}
         getLocalizedCountryName={getLocalizedCountryName}
         onClose={onCloseRightPanel}
         onIssueSelect={onIssueSelect}
         onIssueDrillDown={onIssueDrillDown}
         onSubIssueSelect={onSubIssueSelect}
         onArticleTitlesRefresh={onArticleTitlesRefresh}
+        onRelatedCountryLinkViewToggle={onRelatedCountryLinkViewToggle}
+        onRelatedCountryPerspectiveOpen={onRelatedCountryPerspectiveOpen}
         onBackFromDetail={onBackFromDetail}
         onReturnToTop10={onReturnToTop10}
         isDetailMode={isDetailMode}

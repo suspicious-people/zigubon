@@ -4,12 +4,11 @@
   ChevronDown,
   ExternalLink,
   FileText,
-  MessageCircle,
+  Network,
   Loader2,
   Lock,
   Newspaper,
   PlayCircle,
-  Search,
   Tags,
   X,
 } from "lucide-react";
@@ -22,7 +21,6 @@ import {
   useState,
 } from "react";
 import { Button } from "@/components/ui/action/button";
-import { Input } from "@/components/ui/form/input";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -30,23 +28,27 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/overlay/dropdown-menu";
-import { requestArticleTitleTranslation } from "@/features/article/api.client";
-import { getCountryPerspectiveSearchCountriesFromApi } from "@/features/country/api.client";
-import type { CountryPerspectiveSearchCountry } from "@/features/country/types";
-import { fetchPersonalizedIssueSummary } from "@/features/issue/api.client";
 import {
-  answerIssueQuestion,
-  fetchIssueRelatedVideos,
-} from "@/features/main/components/chatbot/ai/chatbot.qa.api";
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/overlay/tooltip";
+import { requestArticleTitleTranslation } from "@/features/article/api.client";
+import { fetchPersonalizedIssueSummary } from "@/features/issue/api.client";
+import { fetchIssueRelatedVideos } from "@/features/main/components/chatbot/ai/chatbot.qa.api";
 import type { ChatRelatedVideo } from "@/features/main/components/chatbot/core/chatbot.types";
 import { parseBackgroundKnowledge } from "@/features/main/components/globe/lib/backgroundKnowledgePresentation";
 import { getIssueFreshnessMeta } from "@/features/main/components/globe/lib/issueFreshness";
-import { normalizeCountryIso2 } from "@/features/main/components/globe/lib/globeVisualization.shared";
+import {
+  getRelatedCountryLinkTone,
+  normalizeCountryIso2,
+} from "@/features/main/components/globe/lib/globeVisualization.shared";
 import type {
   CountryIssueFeedStatus,
   IssueData,
   IssueSummaryGenerationState,
   IssueSummaryStatusData,
+  RelatedCountryLinkTone,
 } from "@/features/main/components/globe/lib/globe.types";
 import {
   buildSummaryKeywordBadges,
@@ -92,11 +94,14 @@ type CountryIssueRightPanelProps = {
   personalizedImpact: string;
   relatedCountries: RelatedCountryInfo[];
   relatedCountryGenerationState?: IssueSummaryGenerationState;
+  isRelatedCountryLinkViewOpen?: boolean;
   issueFeedStatus?: CountryIssueFeedStatus;
   summaryGenerationState?: IssueSummaryGenerationState;
   onClose: () => void;
   onSubIssueSelect?: (subIssueId: string) => void;
   onArticleTitlesRefresh?: () => void;
+  onRelatedCountryLinkViewToggle?: () => void;
+  onRelatedCountryPerspectiveOpen?: (countryIso: string) => void;
 };
 
 type PersonalizedSummaryStatus =
@@ -119,26 +124,6 @@ type RelatedVideoState = {
   status: RelatedVideoStatus;
   videos: ChatRelatedVideo[];
   errorMessage: string | null;
-};
-
-type CountryReactionStatus = "idle" | "loading" | "ready" | "empty" | "error";
-
-type CountryReactionSource = {
-  title: string;
-  url: string | null;
-  sourceName: string | null;
-};
-
-type CountryReactionEntry = {
-  status: CountryReactionStatus;
-  answer: string | null;
-  sources: CountryReactionSource[];
-  errorMessage: string | null;
-};
-
-type CountryReactionState = {
-  selectedCountryIso: string | null;
-  entries: Record<string, CountryReactionEntry>;
 };
 
 type TextFlipPointerState = {
@@ -188,6 +173,50 @@ function getCountryFlagIconUrl(countryCode: string | null | undefined) {
   if (!isoAlpha2) return null;
 
   return `/api/flags/${isoAlpha2.toLowerCase()}.png?size=icon`;
+}
+
+function getRelatedCountryToneMeta(tone: RelatedCountryLinkTone) {
+  if (tone === "opportunity") {
+    return {
+      label: "기회",
+      description:
+        "이 이슈가 해당 국가에 시장 확대나 협력 가능성 같은 기회로 이어질 수 있습니다.",
+      className:
+        "border-sky-300/40 bg-sky-400/12 text-sky-100 shadow-[0_0_14px_rgba(56,189,248,0.15)]",
+      dotClassName: "bg-sky-300 shadow-[0_0_10px_rgba(56,189,248,0.7)]",
+    };
+  }
+
+  if (tone === "risk") {
+    return {
+      label: "리스크",
+      description:
+        "이 이슈가 해당 국가에 비용 부담, 공급 차질, 정책 압박 같은 리스크로 이어질 수 있습니다.",
+      className:
+        "border-rose-300/40 bg-rose-400/12 text-rose-100 shadow-[0_0_14px_rgba(251,113,133,0.15)]",
+      dotClassName: "bg-rose-300 shadow-[0_0_10px_rgba(251,113,133,0.7)]",
+    };
+  }
+
+  if (tone === "mixed") {
+    return {
+      label: "혼재",
+      description:
+        "이 이슈는 해당 국가에 기회와 리스크가 함께 나타날 수 있어 방향을 단정하기 어렵습니다.",
+      className:
+        "border-yellow-200/40 bg-yellow-300/12 text-yellow-100 shadow-[0_0_14px_rgba(250,204,21,0.13)]",
+      dotClassName: "bg-yellow-200 shadow-[0_0_10px_rgba(250,204,21,0.65)]",
+    };
+  }
+
+  return {
+    label: "판단 보류",
+    description:
+      "현재 근거만으로는 이 국가에 기회인지 리스크인지 명확하게 판단하기 어렵습니다.",
+    className:
+      "border-slate-300/24 bg-slate-300/8 text-slate-200/78 shadow-none",
+    dotClassName: "bg-slate-300/70",
+  };
 }
 
 function getIssueFeedStatusTitle(status: CountryIssueFeedStatus | undefined) {
@@ -623,11 +652,14 @@ export default function CountryIssueRightPanel({
   personalizedImpact: _personalizedImpact,
   relatedCountries,
   relatedCountryGenerationState,
+  isRelatedCountryLinkViewOpen = false,
   issueFeedStatus,
   summaryGenerationState,
   onClose,
   onSubIssueSelect: _onSubIssueSelect,
   onArticleTitlesRefresh,
+  onRelatedCountryLinkViewToggle,
+  onRelatedCountryPerspectiveOpen,
 }: CountryIssueRightPanelProps) {
   const isLoggedIn = useAuthStore((state) => state.isLoggedIn);
   const selectedDateTimeIso = useUiStore((state) => state.selectedDateTimeIso);
@@ -884,8 +916,6 @@ export default function CountryIssueRightPanel({
 
   const [isArticleListOpen, setIsArticleListOpen] = useState(false);
   const [isRelatedVideoListOpen, setIsRelatedVideoListOpen] = useState(false);
-  const [isCountryReactionListOpen, setIsCountryReactionListOpen] =
-    useState(false);
   const [isSummaryDetailOpen, setIsSummaryDetailOpen] = useState(false);
   const [summaryCardHeight, setSummaryCardHeight] = useState<number | null>(
     null,
@@ -911,19 +941,6 @@ export default function CountryIssueRightPanel({
       errorMessage: null,
     },
   );
-  const [countryReactionState, setCountryReactionState] =
-    useState<CountryReactionState>({
-      selectedCountryIso: null,
-      entries: {},
-    });
-  const [countryReactionQuery, setCountryReactionQuery] = useState("");
-  const [perspectiveSearchCountries, setPerspectiveSearchCountries] = useState<
-    CountryPerspectiveSearchCountry[]
-  >([]);
-  const [
-    perspectiveSearchCountriesStatus,
-    setPerspectiveSearchCountriesStatus,
-  ] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [isPersonaMenuOpen, setIsPersonaMenuOpen] = useState(false);
   const panelSectionClassName =
     "rounded-[1.15rem] bg-white/[0.04] p-5 shadow-[0_16px_40px_rgba(2,6,23,0.12)]";
@@ -1020,7 +1037,6 @@ export default function CountryIssueRightPanel({
   useEffect(() => {
     setIsArticleListOpen(false);
     setIsRelatedVideoListOpen(false);
-    setIsCountryReactionListOpen(false);
     setIsSummaryDetailOpen(false);
     setIsPersonaMenuOpen(false);
     setFlippedBackgroundBlockKeys([]);
@@ -1031,34 +1047,7 @@ export default function CountryIssueRightPanel({
       videos: [],
       errorMessage: null,
     });
-    setCountryReactionState({
-      selectedCountryIso: null,
-      entries: {},
-    });
-    setCountryReactionQuery("");
   }, [selectedIssueId, selectedSubIssueId]);
-
-  useEffect(() => {
-    if (!selectedIssue || perspectiveSearchCountriesStatus !== "idle") {
-      return;
-    }
-
-    setPerspectiveSearchCountriesStatus("loading");
-
-    getCountryPerspectiveSearchCountriesFromApi()
-      .then((response) => {
-        if (!response.success || !response.data) {
-          setPerspectiveSearchCountriesStatus("error");
-          return;
-        }
-
-        setPerspectiveSearchCountries(response.data);
-        setPerspectiveSearchCountriesStatus("ready");
-      })
-      .catch(() => {
-        setPerspectiveSearchCountriesStatus("error");
-      });
-  }, [perspectiveSearchCountriesStatus, selectedIssue]);
 
   useEffect(() => {
     if (!rightPanelScrollRequest || !selectedIssue) {
@@ -1074,7 +1063,6 @@ export default function CountryIssueRightPanel({
 
     setIsArticleListOpen(false);
     setIsRelatedVideoListOpen(false);
-    setIsCountryReactionListOpen(false);
 
     const frameId = window.requestAnimationFrame(() => {
       targetRef.current?.scrollIntoView({
@@ -1111,7 +1099,6 @@ export default function CountryIssueRightPanel({
   const handleArticleListOpen = useCallback(() => {
     setIsArticleListOpen(true);
     setIsRelatedVideoListOpen(false);
-    setIsCountryReactionListOpen(false);
     requestPendingArticleTitleTranslations(
       selectedSummaryArticles,
       requestedArticleTitleTranslationIdsRef.current,
@@ -1167,42 +1154,11 @@ export default function CountryIssueRightPanel({
       null,
     [relatedVideoState.videos, selectedVideoId],
   );
-  const countryReactionCountries = useMemo(() => {
-    return perspectiveSearchCountries;
-  }, [perspectiveSearchCountries]);
-  const filteredCountryReactionCountries = useMemo(() => {
-    const query = countryReactionQuery.trim().toLowerCase();
-    if (!query) return countryReactionCountries;
-
-    return countryReactionCountries.filter((country) => {
-      const haystack = [
-        country.countryCode,
-        country.iso2,
-        country.name,
-        country.nameEn,
-      ]
-        .join(" ")
-        .toLowerCase();
-      return haystack.includes(query);
-    });
-  }, [countryReactionCountries, countryReactionQuery]);
-  const selectedReactionCountry = useMemo(
-    () =>
-      countryReactionCountries.find(
-        (country) =>
-          country.countryCode === countryReactionState.selectedCountryIso,
-      ) ?? null,
-    [countryReactionCountries, countryReactionState.selectedCountryIso],
-  );
-  const selectedCountryReactionEntry = selectedReactionCountry?.countryCode
-    ? countryReactionState.entries[selectedReactionCountry.countryCode]
-    : null;
 
   const handleRelatedVideoOpen = async () => {
     if (!selectedIssue) return;
 
     setIsArticleListOpen(false);
-    setIsCountryReactionListOpen(false);
     setIsRelatedVideoListOpen(true);
 
     if (
@@ -1264,108 +1220,12 @@ export default function CountryIssueRightPanel({
     }
   };
 
-  const handleCountryReactionOpen = () => {
-    if (!selectedIssue) return;
-
-    setIsArticleListOpen(false);
-    setIsRelatedVideoListOpen(false);
-    setIsCountryReactionListOpen((open) => !open);
-  };
-
-  const handleCountryReactionSelect = async (
-    country: CountryPerspectiveSearchCountry,
-  ) => {
-    if (!selectedIssue) return;
-
-    const cachedEntry = countryReactionState.entries[country.countryCode];
-    setCountryReactionState((state) => ({
-      ...state,
-      selectedCountryIso: country.countryCode,
-    }));
-    setIsCountryReactionListOpen(false);
-
-    if (cachedEntry?.status === "ready" || cachedEntry?.status === "loading") {
-      return;
-    }
-
-    setCountryReactionState((state) => ({
-      selectedCountryIso: country.countryCode,
-      entries: {
-        ...state.entries,
-        [country.countryCode]: {
-          status: "loading",
-          answer: null,
-          sources: [],
-          errorMessage: null,
-        },
-      },
-    }));
-
-    const targetTitle = selectedSubIssue?.title ?? selectedIssue.title;
-
-    try {
-      const response = await answerIssueQuestion({
-        countryCode,
-        issueId: selectedIssue.id,
-        issueTitle: selectedIssue.title,
-        subIssueId: selectedSubIssue?.id ?? null,
-        subIssueTitle: selectedSubIssue?.title ?? null,
-        targetCountryCode: country.countryCode,
-        targetCountryName: country.name,
-        question: `${targetTitle}에 대해 ${country.name}에서는 어떻게 보는지 궁금해`,
-        asOf: selectedDateTimeIso,
-      });
-
-      const responseData = response.data;
-
-      if (!response.success || !responseData?.answer?.trim()) {
-        setCountryReactionState((state) => ({
-          selectedCountryIso: country.countryCode,
-          entries: {
-            ...state.entries,
-            [country.countryCode]: {
-              status: "empty",
-              answer: null,
-              sources: [],
-              errorMessage: null,
-            },
-          },
-        }));
-        return;
-      }
-
-      setCountryReactionState((state) => ({
-        selectedCountryIso: country.countryCode,
-        entries: {
-          ...state.entries,
-          [country.countryCode]: {
-            status: "ready",
-            answer: responseData.answer.trim(),
-            sources: responseData.sources
-              .filter((source) => source.url)
-              .slice(0, 3),
-            errorMessage: null,
-          },
-        },
-      }));
-    } catch (error) {
-      setCountryReactionState((state) => ({
-        selectedCountryIso: country.countryCode,
-        entries: {
-          ...state.entries,
-          [country.countryCode]: {
-            status: "error",
-            answer: null,
-            sources: [],
-            errorMessage:
-              error instanceof Error
-                ? error.message
-                : "국가별 반응을 불러오지 못했습니다.",
-          },
-        },
-      }));
-    }
-  };
+  const handleRelatedCountryPerspectiveOpen = useCallback(
+    (country: RelatedCountryInfo) => {
+      onRelatedCountryPerspectiveOpen?.(country.iso);
+    },
+    [onRelatedCountryPerspectiveOpen],
+  );
 
   const handleSummaryCardPointerDown = (
     event: PointerEvent<HTMLDivElement>,
@@ -1990,6 +1850,23 @@ export default function CountryIssueRightPanel({
                   </span>
                 ) : null}
               </div>
+              {relatedCountries.length > 0 && onRelatedCountryLinkViewToggle ? (
+                <Button
+                  type="button"
+                  onClick={onRelatedCountryLinkViewToggle}
+                  variant="outline"
+                  size="sm"
+                  aria-pressed={isRelatedCountryLinkViewOpen}
+                  className={`h-8 shrink-0 px-3 text-xs ${actionButtonClassName} ${
+                    isRelatedCountryLinkViewOpen
+                      ? "border-cyan-100/32 bg-cyan-300/12 text-cyan-50"
+                      : ""
+                  }`}
+                >
+                  <Network className="h-3.5 w-3.5" />
+                  {isRelatedCountryLinkViewOpen ? "연결 숨기기" : "연결 보기"}
+                </Button>
+              ) : null}
             </div>
             {relatedCountries.length === 0 ? (
               relatedCountryGenerationState?.status === "loading" ? (
@@ -2019,6 +1896,9 @@ export default function CountryIssueRightPanel({
                     relatedCountryArticles.length >
                     RELATED_COUNTRY_ARTICLE_SCROLL_THRESHOLD;
                   const description = country.description?.trim() ?? "";
+                  const countryTone = getRelatedCountryLinkTone(country);
+                  const countryToneMeta =
+                    getRelatedCountryToneMeta(countryTone);
                   const {
                     preview: descriptionPreview,
                     isTruncated: isDescriptionTruncated,
@@ -2032,33 +1912,67 @@ export default function CountryIssueRightPanel({
                       key={country.iso}
                       className="overflow-hidden rounded-xl border border-indigo-200/15 bg-background/18 shadow-[0_14px_32px_rgba(2,6,23,0.22),inset_0_1px_0_rgba(255,255,255,0.04)] transition-[background-color,border-color,box-shadow] duration-300 hover:border-cyan-100/25 hover:bg-background/30 hover:shadow-[0_22px_48px_rgba(2,6,23,0.42),0_0_0_1px_rgba(125,211,252,0.10)]"
                     >
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setExpandedRelatedCountryIsoList((isoList) =>
-                            toggleStringValue(isoList, country.iso),
-                          )
-                        }
-                        aria-expanded={isExpanded}
-                        aria-controls={detailId}
-                        className="group flex min-h-[52px] w-full items-center gap-2 border-b border-indigo-200/10 px-3.5 py-2 text-left"
-                      >
-                        {flagIconUrl ? (
-                          <img
-                            alt=""
-                            aria-hidden="true"
-                            className="h-4 w-5 shrink-0 rounded-[2px] object-cover ring-1 ring-white/15"
-                            draggable={false}
-                            src={flagIconUrl}
-                            onError={(event) => {
-                              event.currentTarget.style.display = "none";
-                            }}
-                          />
-                        ) : null}
-                        <span className="min-w-0 flex-1 text-sm font-semibold text-foreground">
-                          {country.name}
-                        </span>
-                        <span className="flex items-center gap-1 text-xs font-semibold text-cyan-100/80">
+                      <div className="flex min-h-[52px] w-full items-center gap-2 border-b border-indigo-200/10 px-3.5 py-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleRelatedCountryPerspectiveOpen(country)
+                          }
+                          className="group flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1.5 py-1.5 text-left transition-colors hover:bg-white/[0.05]"
+                        >
+                          {flagIconUrl ? (
+                            <img
+                              alt=""
+                              aria-hidden="true"
+                              className="h-4 w-5 shrink-0 rounded-[2px] object-cover ring-1 ring-white/15"
+                              draggable={false}
+                              src={flagIconUrl}
+                              onError={(event) => {
+                                event.currentTarget.style.display = "none";
+                              }}
+                            />
+                          ) : null}
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm font-semibold text-foreground">
+                              {country.name}
+                            </span>
+                            <span className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-cyan-100/68">
+                              지도 위에 관점 띄우기
+                            </span>
+                          </span>
+                        </button>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <span
+                              className={`inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border px-2 text-[11px] font-bold leading-none ${countryToneMeta.className}`}
+                            >
+                              <span
+                                aria-hidden="true"
+                                className={`h-1.5 w-1.5 rounded-full ${countryToneMeta.dotClassName}`}
+                              />
+                              {countryToneMeta.label}
+                            </span>
+                          </TooltipTrigger>
+                          <TooltipContent
+                            side="top"
+                            sideOffset={8}
+                            hideArrow
+                            className="max-w-64 border border-white/10 bg-slate-950 px-3 py-2 text-xs leading-5 text-slate-100 shadow-[0_18px_40px_rgba(2,6,23,0.45)]"
+                          >
+                            {countryToneMeta.description}
+                          </TooltipContent>
+                        </Tooltip>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedRelatedCountryIsoList((isoList) =>
+                              toggleStringValue(isoList, country.iso),
+                            )
+                          }
+                          aria-expanded={isExpanded}
+                          aria-controls={detailId}
+                          className="flex shrink-0 items-center gap-1 rounded-lg px-1.5 py-1 text-xs font-semibold text-cyan-100/80 transition-colors hover:bg-white/[0.05]"
+                        >
                           {isExpanded ? "접기" : "더보기"}
                           <ChevronDown
                             aria-hidden="true"
@@ -2066,8 +1980,8 @@ export default function CountryIssueRightPanel({
                               isExpanded ? "rotate-180" : ""
                             }`}
                           />
-                        </span>
-                      </button>
+                        </button>
+                      </div>
                       {!isExpanded && description ? (
                         <button
                           type="button"
@@ -2130,228 +2044,6 @@ export default function CountryIssueRightPanel({
                 })}
               </div>
             )}
-            <Button
-              type="button"
-              onClick={handleCountryReactionOpen}
-              variant="outline"
-              size="sm"
-              aria-expanded={isCountryReactionListOpen}
-              className={`mt-3 w-full justify-center ${actionButtonClassName}`}
-            >
-              <MessageCircle className="h-4 w-4" />
-              각국의 반응이 궁금하신가요?
-              <ChevronDown
-                aria-hidden="true"
-                className={`h-4 w-4 transition-transform ${
-                  isCountryReactionListOpen ? "rotate-180" : ""
-                }`}
-              />
-            </Button>
-            {isCountryReactionListOpen ? (
-              <div className="mt-3 overflow-hidden rounded-[1.1rem] border border-indigo-200/15 bg-slate-950/35 shadow-[0_18px_44px_rgba(2,6,23,0.28)]">
-                <div className="border-b border-indigo-200/10 p-3">
-                  <div className="relative">
-                    <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                      value={countryReactionQuery}
-                      onChange={(event) =>
-                        setCountryReactionQuery(event.target.value)
-                      }
-                      placeholder="국가명 검색"
-                      className="h-10 rounded-full border-indigo-200/20 bg-background/20 pl-10 pr-4 text-sm font-semibold text-foreground placeholder:text-muted-foreground/70 focus-visible:ring-cyan-100/30"
-                    />
-                  </div>
-                </div>
-                {perspectiveSearchCountriesStatus === "loading" &&
-                countryReactionCountries.length === 0 ? (
-                  <div className="flex items-center justify-center gap-2 px-3 py-5 text-sm text-muted-foreground">
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    국가 목록을 불러오고 있습니다.
-                  </div>
-                ) : perspectiveSearchCountriesStatus === "error" &&
-                  countryReactionCountries.length === 0 ? (
-                  <div className="px-3 py-5 text-center">
-                    <p className="text-sm font-medium text-foreground">
-                      국가 목록을 불러오지 못했습니다.
-                    </p>
-                    <p className="text-muted-foreground mt-1 text-xs">
-                      잠시 후 다시 열어 주세요.
-                    </p>
-                  </div>
-                ) : filteredCountryReactionCountries.length === 0 ? (
-                  <div className="px-3 py-5 text-center">
-                    <p className="text-sm font-medium text-foreground">
-                      검색 결과가 없습니다.
-                    </p>
-                    <p className="text-muted-foreground mt-1 text-xs">
-                      다른 국가명으로 다시 검색해 보세요.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="themed-scrollbar max-h-72 overflow-y-auto p-2">
-                    {perspectiveSearchCountriesStatus === "error" ? (
-                      <p className="mb-2 rounded-xl border border-amber-200/20 bg-amber-300/8 px-3 py-2 text-xs font-medium text-amber-100/85">
-                        국가 목록을 새로 불러오지 못해 이전에 불러온 목록을
-                        표시합니다.
-                      </p>
-                    ) : null}
-                    <div className="grid gap-1.5">
-                      {filteredCountryReactionCountries.map((country) => {
-                        const dropdownFlagIconUrl = getCountryFlagIconUrl(
-                          country.iso2,
-                        );
-                        const isSelected =
-                          country.countryCode ===
-                          countryReactionState.selectedCountryIso;
-                        const entry =
-                          countryReactionState.entries[country.countryCode];
-
-                        return (
-                          <button
-                            key={`country-reaction-${country.countryCode}`}
-                            type="button"
-                            onClick={() => {
-                              void handleCountryReactionSelect(country);
-                            }}
-                            className={`flex min-h-[48px] items-center gap-3 rounded-xl px-3 py-2 text-left transition ${
-                              isSelected
-                                ? "bg-cyan-200/14 text-cyan-50"
-                                : "text-foreground hover:bg-white/[0.06]"
-                            }`}
-                          >
-                            {dropdownFlagIconUrl ? (
-                              <img
-                                alt=""
-                                aria-hidden="true"
-                                className="h-4 w-6 shrink-0 rounded-[2px] object-cover ring-1 ring-white/15"
-                                draggable={false}
-                                src={dropdownFlagIconUrl}
-                                onError={(event) => {
-                                  event.currentTarget.style.display = "none";
-                                }}
-                              />
-                            ) : null}
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate text-sm font-semibold">
-                                {country.name}
-                              </span>
-                              <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
-                                {entry?.status === "ready"
-                                  ? "분석 완료"
-                                  : entry?.status === "loading"
-                                    ? "분석 중"
-                                    : "선택하기"}
-                              </span>
-                            </span>
-                            {entry?.status === "loading" ? (
-                              <Loader2 className="h-4 w-4 shrink-0 animate-spin text-cyan-100" />
-                            ) : (
-                              <span
-                                className={`h-2.5 w-2.5 shrink-0 rounded-full ${
-                                  isSelected
-                                    ? "bg-cyan-100 shadow-[0_0_14px_rgba(165,243,252,0.65)]"
-                                    : "bg-slate-500/55"
-                                }`}
-                              />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
-            ) : null}
-            {selectedReactionCountry ? (
-              <section className="mt-3 rounded-[1.1rem] border border-indigo-200/15 bg-background/18 p-4">
-                {selectedCountryReactionEntry?.status === "loading" ? (
-                  <div className="flex min-h-28 items-center justify-center gap-2 text-sm text-muted-foreground">
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    {selectedReactionCountry.name} 반응을 찾고 있습니다.
-                  </div>
-                ) : selectedCountryReactionEntry?.status === "error" ? (
-                  <div className="py-4 text-center">
-                    <p className="text-sm font-medium text-foreground">
-                      국가별 반응을 불러오지 못했습니다.
-                    </p>
-                    <p className="text-muted-foreground mt-1 text-xs">
-                      {selectedCountryReactionEntry.errorMessage}
-                    </p>
-                  </div>
-                ) : selectedCountryReactionEntry?.status === "empty" ? (
-                  <div className="py-4 text-center">
-                    <p className="text-sm font-medium text-foreground">
-                      아직 정리된 반응이 없습니다.
-                    </p>
-                    <p className="text-muted-foreground mt-1 text-xs">
-                      다른 국가를 선택해 보세요.
-                    </p>
-                  </div>
-                ) : selectedCountryReactionEntry?.status === "ready" ? (
-                  <div>
-                    <div className="flex items-center gap-2">
-                      {getCountryFlagIconUrl(selectedReactionCountry.iso2) ? (
-                        <img
-                          alt=""
-                          aria-hidden="true"
-                          className="h-4 w-5 shrink-0 rounded-[2px] object-cover ring-1 ring-white/15"
-                          draggable={false}
-                          src={
-                            getCountryFlagIconUrl(
-                              selectedReactionCountry.iso2,
-                            ) ?? undefined
-                          }
-                          onError={(event) => {
-                            event.currentTarget.style.display = "none";
-                          }}
-                        />
-                      ) : null}
-                      <h5 className="text-sm font-bold text-foreground">
-                        {selectedReactionCountry.name} 반응
-                      </h5>
-                    </div>
-                    <p className="mt-3 whitespace-pre-line text-sm leading-6 text-muted-foreground">
-                      {selectedCountryReactionEntry.answer}
-                    </p>
-                    {selectedCountryReactionEntry.sources.length > 0 ? (
-                      <div className="mt-4 space-y-2">
-                        <p className="text-xs font-bold text-cyan-50/80">
-                          참고 기사
-                        </p>
-                        {selectedCountryReactionEntry.sources.map(
-                          (source, index) => (
-                            <a
-                              key={`${source.url}:${index}`}
-                              href={source.url ?? undefined}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="block rounded-lg border border-indigo-200/15 bg-background/20 px-3 py-2.5 text-xs transition-colors hover:border-indigo-200/30 hover:bg-background/35"
-                            >
-                              <span className="line-clamp-2 font-medium leading-5 text-foreground">
-                                {source.title}
-                              </span>
-                              <span className="mt-0.5 block text-[11px] text-muted-foreground">
-                                {source.sourceName ?? "출처 미상"}
-                              </span>
-                            </a>
-                          ),
-                        )}
-                      </div>
-                    ) : null}
-                  </div>
-                ) : (
-                  <div className="py-4 text-center">
-                    <MessageCircle className="mx-auto h-5 w-5 text-cyan-100/70" />
-                    <p className="mt-2 text-sm font-semibold text-foreground">
-                      {selectedReactionCountry.name} 반응 보기
-                    </p>
-                    <p className="text-muted-foreground mt-1 text-xs">
-                      국가를 다시 선택하면 분석이 시작됩니다.
-                    </p>
-                  </div>
-                )}
-              </section>
-            ) : null}
           </div>
 
           <div className={panelSectionClassName}>

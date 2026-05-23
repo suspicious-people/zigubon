@@ -151,6 +151,10 @@ function findIssueSummaryStatus(
   return null;
 }
 
+function hasStoredRelatedCountries(target: IssueData | SubIssueData) {
+  return (target.relatedCountries?.length ?? 0) > 0;
+}
+
 export function resolveEffectiveSelectedIssueId(
   selectedIssueId: string | null,
   selectedIssue: IssueData | null,
@@ -222,6 +226,7 @@ export function getDisplayRelatedCountries({
       : "";
   if (
     isUuid(relationTarget.id) &&
+    !hasStoredRelatedCountries(relationTarget) &&
     !completedRelatedCountryKeys.has(requestKey)
   ) {
     return [];
@@ -547,6 +552,7 @@ export function useGlobeIssueModel({
       : false;
     const needsRelatedCountries = Boolean(
       detailTarget &&
+        !hasStoredRelatedCountries(detailTarget) &&
         !completedRelatedCountriesKeySetRef.current.has(requestKey),
     );
 
@@ -559,10 +565,7 @@ export function useGlobeIssueModel({
       return;
     }
 
-    if (
-      needsSummary &&
-      !requestedDetailIssueIdSetRef.current.has(requestKey)
-    ) {
+    if (needsSummary && !requestedDetailIssueIdSetRef.current.has(requestKey)) {
       requestedDetailIssueIdSetRef.current.add(requestKey);
       setIssueSummaryGenerationStateByIssueId((previousState) => ({
         ...previousState,
@@ -647,13 +650,11 @@ export function useGlobeIssueModel({
           }
 
           completedRelatedCountriesKeySetRef.current.add(requestKey);
-          useIssueStore.getState().setIssueDetailData(
-            selectedCountryIso,
-            detailTarget.id,
-            {
+          useIssueStore
+            .getState()
+            .setIssueDetailData(selectedCountryIso, detailTarget.id, {
               relatedCountries: response.data.map(mapRelatedCountryItem),
-            },
-          );
+            });
           setRelatedCountryGenerationStateByIssueId((previousState) => ({
             ...previousState,
             [detailTarget.id]: { status: "idle" },
@@ -842,6 +843,7 @@ export function useGlobeIssueModel({
           : "";
       if (
         isUuid(relationTargetId) &&
+        !hasStoredRelatedCountries(relationTarget) &&
         !completedRelatedCountriesKeySetRef.current.has(requestKey)
       ) {
         return { status: "loading" };
