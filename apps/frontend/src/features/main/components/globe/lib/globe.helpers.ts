@@ -145,9 +145,46 @@ export const createCountryLabelElement = (label: LabelData) => {
     Math.max(0.86, label.visualScale ?? 1),
   );
   const scalePx = (value: number) => `${(value * visualScale).toFixed(1)}px`;
+  const createNewIssueBadge = (compact = false) => {
+    const badge = document.createElement("span");
+    const badgeText = document.createElement("span");
+    badgeText.textContent = freshnessMeta.label ?? "NEW";
+    badgeText.style.display = "block";
+    badgeText.style.lineHeight = "1";
+    badgeText.style.transform = `translateY(${compact ? scalePx(0.35) : scalePx(0.45)})`;
+    badge.title = freshnessMeta.title ?? "이번 수집에서 처음 감지된 이슈";
+    badge.style.display = "inline-flex";
+    badge.style.alignItems = "center";
+    badge.style.justifyContent = "center";
+    badge.style.minWidth = compact ? scalePx(22) : scalePx(27);
+    badge.style.height = compact ? scalePx(10) : scalePx(12);
+    badge.style.padding = `0 ${compact ? scalePx(4) : scalePx(5)}`;
+    badge.style.borderRadius = scalePx(999);
+    badge.style.border = "1px solid rgba(103, 232, 249, 0.92)";
+    badge.style.background =
+      "linear-gradient(180deg, rgba(8, 31, 37, 0.98) 0%, rgba(6, 22, 31, 0.96) 100%)";
+    badge.style.boxShadow =
+      "0 0 0 2px rgba(8, 18, 26, 0.92), 0 0 12px rgba(45, 212, 191, 0.32)";
+    badge.style.color = "rgba(190, 255, 245, 0.98)";
+    badge.style.fontSize = compact ? scalePx(7.1) : scalePx(7.8);
+    badge.style.fontWeight = "900";
+    badge.style.letterSpacing = "0";
+    badge.style.lineHeight = "1";
+    badge.style.left = "50%";
+    badge.style.pointerEvents = "none";
+    badge.style.position = "absolute";
+    badge.style.textShadow = "none";
+    badge.style.top = compact ? scalePx(-9.6) : scalePx(-10.4);
+    badge.style.transform = "translateX(-50%)";
+    badge.style.zIndex = "3";
+    badge.append(badgeText);
+
+    return badge;
+  };
 
   el.style.whiteSpace = "nowrap";
   el.style.borderRadius = "9999px";
+  el.style.position = "relative";
   el.style.willChange = "transform, box-shadow, border-color, background-color";
   el.style.transition =
     "box-shadow 180ms ease, border-color 180ms ease, background-color 180ms ease, color 180ms ease, opacity 180ms ease";
@@ -247,6 +284,7 @@ export const createCountryLabelElement = (label: LabelData) => {
     );
     const issueLine = document.createElement("div");
     const countryLine = document.createElement("div");
+    const metaLine = document.createElement("div");
     const ruleLine = document.createElement("div");
 
     issueLine.textContent = topIssueText;
@@ -278,6 +316,13 @@ export const createCountryLabelElement = (label: LabelData) => {
     countryLine.style.letterSpacing = "0";
     countryLine.style.lineHeight = "1.05";
 
+    metaLine.style.display = "flex";
+    metaLine.style.alignItems = "center";
+    metaLine.style.gap = scalePx(5);
+    metaLine.style.minWidth = "0";
+    metaLine.style.maxWidth = "100%";
+    metaLine.append(countryLine);
+
     ruleLine.style.height = scalePx(1);
     ruleLine.style.marginTop = scalePx(5);
     ruleLine.style.width = "100%";
@@ -285,7 +330,7 @@ export const createCountryLabelElement = (label: LabelData) => {
       "linear-gradient(90deg, rgba(122, 232, 255, 0.92) 0%, rgba(99, 213, 255, 0.74) 58%, rgba(139, 132, 255, 0.46) 86%, rgba(176, 126, 255, 0) 100%)";
     ruleLine.style.boxShadow = `0 0 ${scalePx(8)} rgba(112, 214, 255, 0.26), ${scalePx(18)} 0 ${scalePx(14)} rgba(158, 121, 255, 0.16)`;
 
-    el.append(countryLine, issueLine, ruleLine);
+    el.append(metaLine, issueLine, ruleLine);
     el.style.display = "inline-block";
     el.style.width = "max-content";
     el.style.minWidth = scalePx(104);
@@ -480,6 +525,7 @@ export const createCountryLabelElement = (label: LabelData) => {
   }
 
   if (shouldShowNewRing) {
+    el.append(createNewIssueBadge(isCountryTopIssue || isSubIssue));
     el.style.overflow = "visible";
   }
 
