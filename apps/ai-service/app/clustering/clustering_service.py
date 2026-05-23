@@ -158,6 +158,22 @@ _ASSIGN_THRESHOLDS = {"ko": 0.80, "ja": 0.80, "en": 0.70, "ar": 0.75}
 _ASSIGN_THRESHOLD_DEFAULT = 0.75
 _SUB_ASSIGN_THRESHOLD = 0.75
 
+_RESOLUTION_KEYWORDS: dict[str, list[str]] = {
+    "ko": ["타결", "합의", "해결", "철회", "종료", "마무리", "종결", "완료", "종식"],
+    "ja": ["合意", "解決", "撤回", "終了", "決着", "和解"],
+    "en": ["resolved", "settlement", "agreement", "ended", "concluded", "ceasefire", "deal reached"],
+    "ar": ["اتفاق", "حل", "انتهى", "اتفاقية", "تسوية"],
+}
+
+
+def _has_resolution_keywords(articles: list, country_code: str) -> bool:
+    keywords = _RESOLUTION_KEYWORDS.get(country_code, [])
+    for art in articles:
+        title = (getattr(art, "title", "") or "").lower()
+        if any(kw.lower() in title for kw in keywords):
+            return True
+    return False
+
 
 def _assign_to_existing_issues(
     embeddings: np.ndarray,
@@ -335,7 +351,7 @@ async def run_clustering_pipeline(min_article_count: int = 10, run_id: int | Non
                     from app.db.repos.issue_repo import (
                         get_sub_issues_for_root, update_sub_issue_after_increment,
                         save_top_issues_snapshot, refresh_top_issues_pipeline_run,
-                        bulk_decay_active_issues,
+                        bulk_decay_active_issues, update_issue_status, get_issue_articles,
                     )
                     if country_id and active_issues:
                         bulk_decay_active_issues(cur, run_id, country_id)
@@ -349,9 +365,14 @@ async def run_clustering_pipeline(min_article_count: int = 10, run_id: int | Non
                         old_count = existing["article_count"]
                         new_count = old_count + len(new_arts)
                         new_centroid = (existing["embedding"] * old_count + np.sum(new_embs, axis=0)) / new_count
-                        hot_score = 0.37 * new_count + 0.63 * len(new_arts)
+                        hot_score = 0.37 * existing["hot_score"] + 0.63 * len(new_arts)
 
                         update_root_issue_after_increment(cur, issue_id, new_centroid, new_count, run_id, hot_score)
+
+                        if _has_resolution_keywords(new_arts, country_code):
+                            if gemini.check_issue_resolved(existing["title"], [a.title for a in new_arts]):
+                                update_issue_status(cur, issue_id, "RESOLVED")
+                                logger.info("[4단계] [%s] '%s' → RESOLVED", country_code, existing["title"][:30])
 
                         centroid_2d = new_centroid.reshape(1, -1)
                         sims = cosine_similarity(new_embs, centroid_2d).flatten()
@@ -386,6 +407,8 @@ async def run_clustering_pipeline(min_article_count: int = 10, run_id: int | Non
                                     art_mapping.append((issue_id, str(art.id), float(sims[j]), run_id))
                         else:
                             art_mapping = [(issue_id, str(art.id), float(sims[i]), run_id) for i, art in enumerate(new_arts) if art.id]
+                        historical_arts = get_issue_articles(cur, issue_id) if label_enabled else []
+
                         if art_mapping:
                             execute_values(cur, "INSERT INTO issue_articles (issue_id, article_id, cluster_score, pipeline_run_id) VALUES %s ON CONFLICT DO NOTHING", art_mapping)
                             total_article_count += len(art_mapping)
@@ -399,6 +422,7 @@ async def run_clustering_pipeline(min_article_count: int = 10, run_id: int | Non
                             "first_detected_at": existing.get("first_detected_at"),
                             "hot_score": hot_score, "hot_score_total": new_count, "hot_score_new": len(new_arts),
                             "subs": inc_subs,
+                            "historical_arts": historical_arts,
                         })
 
                         logger.info("[4단계] [%s] '%s' +%d건 → 합계 %d건", country_code, existing["title"][:20], len(new_arts), new_count)
@@ -422,7 +446,7 @@ async def run_clustering_pipeline(min_article_count: int = 10, run_id: int | Non
                                     "arts": [],
                                     "embs": np.zeros((0, 1024), dtype=np.float32),
                                     "first_detected_at": iss.get("first_detected_at"),
-                                    "hot_score": 0.63 * iss["article_count"],
+                                    "hot_score": 0.37 * iss["hot_score"],
                                     "hot_score_total": iss["article_count"],
                                     "hot_score_new": 0,
                                     "subs": [],
@@ -471,7 +495,7 @@ async def run_clustering_pipeline(min_article_count: int = 10, run_id: int | Non
                                     "arts": [],
                                     "embs": np.zeros((0, 1024), dtype=np.float32),
                                     "first_detected_at": iss.get("first_detected_at"),
-                                    "hot_score": 0.63 * iss["article_count"],
+                                    "hot_score": 0.37 * iss["hot_score"],
                                     "hot_score_total": iss["article_count"],
                                     "hot_score_new": 0,
                                     "subs": [],

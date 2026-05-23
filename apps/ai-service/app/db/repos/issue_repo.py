@@ -46,16 +46,17 @@ def create_issue(cur, pipeline_run_id, country_id, title, article_count):
 def get_active_root_issues(cur, country_id: int, days: int = 7) -> list[dict]:
     """증분 클러스터링용: 최근 days일 내 활성 ROOT 이슈 목록 (centroid embedding 포함).
 
-    반환 형식: [{"id": str, "embedding": np.ndarray, "article_count": int, "title": str}, ...]
+    반환 형식: [{"id": str, "embedding": np.ndarray, "article_count": int, "title": str, "first_detected_at": str | None, "hot_score": float}, ...]
     """
     cur.execute(
         """
-        SELECT i.id, i.embedding, i.article_count, i.title_ko, i.first_detected_at
+        SELECT i.id, i.embedding, i.article_count, i.title_ko, i.first_detected_at, i.hot_score
         FROM issues i
         WHERE i.issue_type = 'ROOT'
           AND i.representative_country_id = %s
           AND i.last_detected_at >= NOW() - make_interval(days => %s)
           AND i.embedding IS NOT NULL
+          AND (i.status IS NULL OR i.status = 'ACTIVE')
         ORDER BY i.last_detected_at DESC
         """,
         (country_id, days),
@@ -68,6 +69,7 @@ def get_active_root_issues(cur, country_id: int, days: int = 7) -> list[dict]:
             "article_count": r[2] or 1,
             "title": r[3],
             "first_detected_at": r[4].isoformat() if r[4] else None,
+            "hot_score": float(r[5]) if r[5] is not None else float(r[2] or 1),
         }
         for r in rows
     ]
@@ -133,17 +135,18 @@ def update_root_issue_after_increment(
 
 
 def bulk_decay_active_issues(cur, run_id: int, country_id: int) -> None:
-    """run 시작 시 모든 활성 이슈에 base hot_score(0.63 × 누적) + pipeline_run_id 선반영.
-    이번 run에서 새 기사 없어도 Top 10 후보로 유지되고, 이전 run 신규 가산(0.37×N)이 자동 감쇄됨."""
+    """run 시작 시 모든 활성 이슈에 EMA decay(0.37 × 이전 hot_score) + pipeline_run_id 선반영.
+    이번 run에서 새 기사 없어도 Top 10 후보로 유지되고, 이전 run 신규 가산(0.63×N)이 자동 감쇄됨."""
     cur.execute(
         """
         UPDATE issues
-        SET hot_score      = 0.63 * article_count,
+        SET hot_score      = 0.37 * COALESCE(hot_score, article_count),
             pipeline_run_id = %s
         WHERE representative_country_id = %s
           AND issue_type = 'ROOT'
           AND last_detected_at >= NOW() - INTERVAL '7 days'
           AND embedding IS NOT NULL
+          AND (status IS NULL OR status = 'ACTIVE')
         """,
         (run_id, country_id),
     )
@@ -179,12 +182,37 @@ def save_top_issues_snapshot(cur, run_id: int, country_id: int) -> None:
           AND issue_type = 'ROOT'
           AND last_detected_at >= NOW() - INTERVAL '7 days'
           AND NULLIF(BTRIM(title_ko), '') IS NOT NULL
+          AND (status IS NULL OR status = 'ACTIVE')
         ORDER BY hot_score DESC
         LIMIT 10
         ON CONFLICT (pipeline_run_id, issue_id) DO NOTHING
         """,
         (run_id, country_id, country_id),
     )
+
+
+def get_issue_articles(cur, issue_id: str) -> list[dict]:
+    """라벨링용: 이슈에 속한 전체 기사 반환 (임베딩 제외)."""
+    cur.execute(
+        """
+        SELECT a.id, a.original_title, a.original_content, a.url,
+               a.category, a.published_at, ns.name AS source_name
+        FROM issue_articles ia
+        JOIN articles a ON a.id = ia.article_id
+        LEFT JOIN news_sources ns ON ns.id = a.source_id
+        WHERE ia.issue_id = %s
+        ORDER BY a.published_at DESC
+        """,
+        (issue_id,),
+    )
+    return [{"id": str(r[0]), "title": r[1] or "", "content": r[2] or "",
+             "url": r[3] or "", "category": r[4] or "", "published_at": r[5],
+             "source_name": r[6] or ""} for r in cur.fetchall()]
+
+
+def update_issue_status(cur, issue_id: str, status: str) -> None:
+    """이슈 lifecycle 상태 변경. status: 'ACTIVE' | 'RESOLVED'"""
+    cur.execute("UPDATE issues SET status = %s WHERE id = %s", (status, issue_id))
 
 
 def update_pipeline_status(cur, run_id, total_articles):

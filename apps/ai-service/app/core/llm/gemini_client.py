@@ -218,6 +218,34 @@ JSON 배열만 반환. 설명 금지.
 {formatted_input}
 """
 
+    def check_issue_resolved(self, issue_title: str, article_titles: list[str]) -> bool:
+        """최근 기사 제목을 분석해 이슈가 종결됐는지 판단. True = RESOLVED."""
+        titles_text = "\n".join(f"- {t}" for t in article_titles[:10])
+        prompt = f"""다음 이슈와 최근 기사들을 보고 이슈가 완전히 종결·해결됐는지 판단하세요.
+
+이슈: {issue_title}
+
+최근 기사:
+{titles_text}
+
+규칙:
+- 합의·타결·해제·종료·마무리가 명확히 확인되면 is_resolved: true
+- 단순 진전·협상 중·예정이면 is_resolved: false
+- 불확실하면 is_resolved: false
+
+JSON만 반환: {{"is_resolved": true/false}}"""
+        payload = {"contents": [{"parts": [{"text": prompt}]}]}
+        try:
+            response = requests.post(self.url, headers=self.headers, json=payload, timeout=30)
+            response.raise_for_status()
+            raw = response.json()["candidates"][0]["content"]["parts"][0]["text"]
+            match = re.search(r'\{.*?\}', raw, re.DOTALL)
+            if match:
+                return json.loads(match.group()).get("is_resolved", False)
+        except Exception as e:
+            logger.warning("[GeminiClient] check_issue_resolved 실패: %s", e)
+        return False
+
     def _parse_issue_summary_response(self, raw_text: str) -> list[dict]:
         normalized_text = raw_text.strip()
         code_block_match = re.search(

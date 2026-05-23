@@ -207,6 +207,35 @@ def generate_labeling_tool(
 
             # 전체 기사 → articles_data 추가, art_id → new_idx 매핑
             art_id_to_inc_idx: dict[str, int] = {}
+
+            # 기존 기사 먼저 추가 (정밀도/재현율 계산용)
+            for h_art in ic.get("historical_arts", []):
+                h_id = str(h_art.get("id", "") or "")
+                if not h_id or h_id in art_id_to_inc_idx:
+                    continue
+                new_idx = len(articles_data)
+                pub = h_art.get("published_at")
+                articles_data.append({
+                    "idx": new_idx,
+                    "id": h_id,
+                    "title": h_art.get("title", "") or "",
+                    "content": h_art.get("content", "") or "",
+                    "url": h_art.get("url", "") or "",
+                    "source": h_art.get("source_name", "") or "",
+                    "category": h_art.get("category", "") or "",
+                    "published_at": str(pub)[:16] if pub else "",
+                    "cluster": -4,
+                    "root_topic_id": None,
+                    "sub_cluster": None,
+                    "is_gnews": False,
+                    "is_historical": True,
+                    "is_incremental": False,
+                    "centroid_sim": None,
+                })
+                ic_indices.append(new_idx)
+                art_id_to_inc_idx[h_id] = new_idx
+
+            # 이번 run 신규 추가 기사
             for j, art in enumerate(ic_arts):
                 new_idx = len(articles_data)
                 pub = getattr(art, "published_at", None)
@@ -224,6 +253,7 @@ def generate_labeling_tool(
                     "root_topic_id": None,
                     "sub_cluster": None,
                     "is_gnews": False,
+                    "is_historical": False,
                     "is_incremental": True,
                     "centroid_sim": None,
                 })
@@ -534,6 +564,11 @@ body {{ font-family: 'Segoe UI', sans-serif; background: #f0f2f7; color: #1e2340
   display: inline-block; font-size: 0.6rem; font-weight: 700; padding: 1px 5px;
   background: #bbf7d0; color: #15803d; border-radius: 3px; margin-right: 4px;
 }}
+/* 기존 기사 태그 */
+.historical-tag {{
+  display: inline-block; font-size: 0.6rem; font-weight: 700; padding: 1px 5px;
+  background: #e5e7eb; color: #6b7280; border-radius: 3px; margin-right: 4px;
+}}
 /* 신규 배지 */
 .new-badge {{
   display: inline-block; font-size: 0.58rem; font-weight: 800; padding: 1px 5px;
@@ -804,8 +839,8 @@ body {{ font-family: 'Segoe UI', sans-serif; background: #f0f2f7; color: #1e2340
       <h3>hot_score 공식 & 생명주기</h3>
       <div class="guide-formula">
 신규 이슈 &nbsp;→ hot = 전체 기사 수<br>
-지속 이슈 &nbsp;→ hot = 0.63 × 누적 + 0.37 × 신규<br>
-새 기사 없음 → hot = 0.63 × 누적 (자동 감쇄)
+지속 이슈 &nbsp;→ hot = 0.37 × 이전_hot + 0.63 × 신규<br>
+새 기사 없음 → hot = 0.37 × 이전_hot (자동 감쇄)
       </div>
       <div class="guide-desc" style="margin-top:8px">
         <b>TOP 10 선정</b> — 매 run 종료 시 최근 7일 내 활성 이슈를 hot_score 순 정렬 → 상위 10개 스냅샷 저장.<br><br>
@@ -1189,7 +1224,7 @@ function renderClusterList() {{
         : '<span class="ci-spacer"></span>';
       var hsBadge = '';
       if (c.hot_score !== undefined && c.hot_score !== null && c.hot_score >= 0) {{
-        var incFormula = '0.63×' + c.hot_score_total + ' + 0.37×' + c.hot_score_new + ' = ' + c.hot_score.toFixed(1);
+        var incFormula = '0.37 × 이전_hot + 0.63×' + c.hot_score_new + ' = ' + c.hot_score.toFixed(1);
         hsBadge = '<span class="hs-badge" title="hot_score 계산\\n' + incFormula + '">🔥' + c.hot_score.toFixed(1) + '</span>';
       }}
       div.innerHTML =
@@ -1337,7 +1372,9 @@ function renderArticleList(indices) {{
     div.className = 'ai' + (artIdx === curArticleIdx ? ' active' : '');
     div.id = 'ai-' + artIdx;
     div.onclick = function() {{ selectArticle(artIdx); }};
-    var gTag = art.is_gnews ? '<span class="gnews-tag">추가 수집</span>' : (art.is_incremental ? '<span class="incremental-tag">기존 이슈 추가</span>' : '');
+    var gTag = art.is_gnews ? '<span class="gnews-tag">추가 수집</span>' :
+               (art.is_historical ? '<span class="historical-tag">기존</span>' :
+               (art.is_incremental ? '<span class="incremental-tag">신규 추가</span>' : ''));
     var displaySource = art.is_gnews ? 'GNews' : (art.source || '');
     var simHtml = '';
     if (art.centroid_sim !== null && art.centroid_sim !== undefined) {{
