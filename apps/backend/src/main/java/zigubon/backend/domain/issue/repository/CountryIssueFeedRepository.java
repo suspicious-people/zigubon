@@ -642,35 +642,103 @@ public class CountryIssueFeedRepository {
     }
 
     String sql = """
+      WITH relation_articles AS (
+        SELECT
+          issue_countries.issue_id,
+          countries.iso3 AS country_code,
+          articles.id,
+          articles.original_title,
+          articles.translated_title_ko,
+          articles.original_language,
+          COALESCE(articles.title_translation_status, 'PENDING') AS title_translation_status,
+          articles.url,
+          news_sources.name AS source_name,
+          articles.published_at,
+          COALESCE(article_countries.score, issue_countries.score) AS country_score,
+          COALESCE(issue_summary_articles.source_rank, 9999) AS source_rank,
+          0 AS evidence_priority
+        FROM issue_country_articles
+        JOIN issue_countries
+          ON issue_countries.issue_id = issue_country_articles.issue_id
+         AND issue_countries.country_id = issue_country_articles.country_id
+        JOIN countries ON countries.id = issue_country_articles.country_id
+        JOIN articles ON articles.id = issue_country_articles.article_id
+        JOIN news_sources ON news_sources.id = articles.source_id
+        LEFT JOIN issue_summary_articles
+          ON issue_summary_articles.issue_id = issue_country_articles.issue_id
+         AND issue_summary_articles.article_id = issue_country_articles.article_id
+        LEFT JOIN article_countries
+          ON article_countries.article_id = issue_country_articles.article_id
+         AND article_countries.country_id = issue_country_articles.country_id
+        WHERE issue_country_articles.issue_id IN (:issueIds)
+
+        UNION ALL
+
+        SELECT
+          issue_countries.issue_id,
+          countries.iso3 AS country_code,
+          articles.id,
+          articles.original_title,
+          articles.translated_title_ko,
+          articles.original_language,
+          COALESCE(articles.title_translation_status, 'PENDING') AS title_translation_status,
+          articles.url,
+          news_sources.name AS source_name,
+          articles.published_at,
+          article_countries.score AS country_score,
+          issue_summary_articles.source_rank,
+          1 AS evidence_priority
+        FROM issue_countries
+        JOIN countries ON countries.id = issue_countries.country_id
+        JOIN issue_summary_articles
+          ON issue_summary_articles.issue_id = issue_countries.issue_id
+        JOIN article_countries
+          ON article_countries.article_id = issue_summary_articles.article_id
+         AND article_countries.country_id = issue_countries.country_id
+        JOIN articles ON articles.id = issue_summary_articles.article_id
+        JOIN news_sources ON news_sources.id = articles.source_id
+        WHERE issue_countries.issue_id IN (:issueIds)
+          AND issue_countries.evidence_type <> 'INFERRED'
+          AND NOT EXISTS (
+            SELECT 1
+            FROM issue_country_articles
+            WHERE issue_country_articles.issue_id = issue_countries.issue_id
+              AND issue_country_articles.country_id = issue_countries.country_id
+          )
+      ),
+      ranked_articles AS (
+        SELECT
+          relation_articles.*,
+          ROW_NUMBER() OVER (
+            PARTITION BY issue_id, country_code, id
+            ORDER BY
+              evidence_priority,
+              country_score DESC,
+              source_rank,
+              published_at DESC NULLS LAST
+          ) AS article_rank
+        FROM relation_articles
+      )
       SELECT
-        issue_countries.issue_id,
-        countries.iso3 AS country_code,
-        articles.id,
-        articles.original_title,
-        articles.translated_title_ko,
-        articles.original_language,
-        COALESCE(articles.title_translation_status, 'PENDING') AS title_translation_status,
-        articles.url,
-        news_sources.name AS source_name,
-        articles.published_at,
-        article_countries.score AS country_score,
-        issue_summary_articles.source_rank
-      FROM issue_countries
-      JOIN countries ON countries.id = issue_countries.country_id
-      JOIN issue_summary_articles
-        ON issue_summary_articles.issue_id = issue_countries.issue_id
-      JOIN article_countries
-        ON article_countries.article_id = issue_summary_articles.article_id
-       AND article_countries.country_id = issue_countries.country_id
-      JOIN articles ON articles.id = issue_summary_articles.article_id
-      JOIN news_sources ON news_sources.id = articles.source_id
-      WHERE issue_countries.issue_id IN (:issueIds)
+        issue_id,
+        country_code,
+        id,
+        original_title,
+        translated_title_ko,
+        original_language,
+        title_translation_status,
+        url,
+        source_name,
+        published_at
+      FROM ranked_articles
+      WHERE article_rank = 1
       ORDER BY
-        issue_countries.issue_id,
-        countries.iso3,
-        article_countries.score DESC,
-        issue_summary_articles.source_rank,
-        articles.published_at DESC NULLS LAST
+        issue_id,
+        country_code,
+        evidence_priority,
+        country_score DESC,
+        source_rank,
+        published_at DESC NULLS LAST
       """;
 
     return jdbcTemplate.query(

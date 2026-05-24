@@ -22,8 +22,16 @@ export const SELECTED_COUNTRY_COLOR = "rgba(255, 120, 120, 0.72)";
 export const DEFAULT_COUNTRY_COLOR = "rgba(80, 140, 200, 0.25)";
 
 export const COUNTRY_NAME_KO: Record<string, string> = {
+  AUS: "오스트레일리아",
+  BRA: "브라질",
+  CHN: "중국",
+  EGY: "이집트",
+  GBR: "영국",
+  IND: "인도",
   KOR: "대한민국",
   JPN: "일본",
+  NOR: "노르웨이",
+  RUS: "러시아",
   SAU: "사우디아라비아",
   TWN: "대만",
   USA: "미국",

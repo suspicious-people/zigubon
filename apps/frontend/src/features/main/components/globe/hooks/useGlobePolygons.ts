@@ -31,6 +31,7 @@ type UseGlobePolygonsParams = {
   isKoreaSegmentationActive: boolean;
   isSubIssueZoomLevel: boolean;
   selectedCountry: CountryFeature | null;
+  focusedRelatedCountryIso: string | null;
   koreaIssueRegions: RenderPolygonFeature[];
   koreaAllSubIssueRegions: RenderPolygonFeature[];
   hoverD: RenderPolygonFeature | null;
@@ -88,6 +89,7 @@ export function useGlobePolygons({
   isKoreaSegmentationActive,
   isSubIssueZoomLevel,
   selectedCountry,
+  focusedRelatedCountryIso,
   koreaIssueRegions,
   koreaAllSubIssueRegions,
   hoverD,
@@ -180,7 +182,8 @@ export function useGlobePolygons({
       const isHovered = getFeatureKey(hoverD) === getFeatureKey(feature);
       const isSelectedCountry =
         !isCountryInteractionDisabled &&
-        selectedCountry?.properties.ISO_A3 === feature.properties.ISO_A3;
+        (selectedCountry?.properties.ISO_A3 === feature.properties.ISO_A3 ||
+          focusedRelatedCountryIso === feature.properties.ISO_A3);
       const isCountryHovered = !isCountryInteractionDisabled && isHovered;
       const isRelatedCountry =
         !isCountryInteractionDisabled &&
@@ -220,6 +223,7 @@ export function useGlobePolygons({
       countryVisuals.selectedFill,
       getFeatureKey,
       hoverD,
+      focusedRelatedCountryIso,
       isCountryOutlineMode,
       isCountryInteractionDisabled,
       relatedCountryCodesRef,
@@ -236,7 +240,8 @@ export function useGlobePolygons({
       const isHovered = getFeatureKey(hoverD) === getFeatureKey(feature);
       const isSelectedCountry =
         !isCountryInteractionDisabled &&
-        selectedCountry?.properties.ISO_A3 === feature.properties.ISO_A3;
+        (selectedCountry?.properties.ISO_A3 === feature.properties.ISO_A3 ||
+          focusedRelatedCountryIso === feature.properties.ISO_A3);
       const isCountryHovered = !isCountryInteractionDisabled && isHovered;
       const isRelatedCountry =
         !isCountryInteractionDisabled &&
@@ -259,6 +264,7 @@ export function useGlobePolygons({
       countryVisuals.selectedSide,
       getFeatureKey,
       hoverD,
+      focusedRelatedCountryIso,
       isCountryOutlineMode,
       isCountryInteractionDisabled,
       relatedCountryCodesRef,
@@ -273,14 +279,16 @@ export function useGlobePolygons({
       const isHovered = getFeatureKey(hoverD) === getFeatureKey(feature);
       const isSelectedCountry =
         !isCountryInteractionDisabled &&
-        selectedCountry?.properties.ISO_A3 === feature.properties.ISO_A3;
+        (selectedCountry?.properties.ISO_A3 === feature.properties.ISO_A3 ||
+          focusedRelatedCountryIso === feature.properties.ISO_A3);
       const isCountryHovered = !isCountryInteractionDisabled && isHovered;
       const isRelatedCountry =
         !isCountryInteractionDisabled &&
         relatedCountryCodesRef.current.has(feature.properties.ISO_A3);
       const isOutlineSelectedCountry =
         isCountryOutlineMode &&
-        selectedCountry?.properties.ISO_A3 === feature.properties.ISO_A3;
+        (selectedCountry?.properties.ISO_A3 === feature.properties.ISO_A3 ||
+          focusedRelatedCountryIso === feature.properties.ISO_A3);
 
       if (layer === "issue") {
         const issueId = feature.properties.__issueId;
@@ -323,6 +331,7 @@ export function useGlobePolygons({
       countryVisuals.selectedStroke,
       getFeatureKey,
       hoverD,
+      focusedRelatedCountryIso,
       isCountryOutlineMode,
       isCountryInteractionDisabled,
       relatedCountryCodesRef,
@@ -339,14 +348,16 @@ export function useGlobePolygons({
       const isHovered = getFeatureKey(hoverD) === getFeatureKey(feature);
       const isSelectedCountry =
         !isCountryInteractionDisabled &&
-        selectedCountry?.properties.ISO_A3 === feature.properties.ISO_A3;
+        (selectedCountry?.properties.ISO_A3 === feature.properties.ISO_A3 ||
+          focusedRelatedCountryIso === feature.properties.ISO_A3);
       const isCountryHovered = !isCountryInteractionDisabled && isHovered;
       const isRelatedCountry =
         !isCountryInteractionDisabled &&
         relatedCountryCodesRef.current.has(feature.properties.ISO_A3);
       const isOutlineSelectedCountry =
         isCountryOutlineMode &&
-        selectedCountry?.properties.ISO_A3 === feature.properties.ISO_A3;
+        (selectedCountry?.properties.ISO_A3 === feature.properties.ISO_A3 ||
+          focusedRelatedCountryIso === feature.properties.ISO_A3);
 
       if (layer === "issue") {
         const issueId = feature.properties.__issueId;
@@ -374,6 +385,7 @@ export function useGlobePolygons({
     [
       getFeatureKey,
       hoverD,
+      focusedRelatedCountryIso,
       isCountryOutlineMode,
       isCountryInteractionDisabled,
       relatedCountryCodesRef,
@@ -384,7 +396,17 @@ export function useGlobePolygons({
   );
 
   const countryOutlinePaths = useMemo(() => {
-    if (!isCountryOutlineMode) return [];
+    const focusedRelatedCountry = focusedRelatedCountryIso
+      ? countries.find(
+          (country) => country.properties.ISO_A3 === focusedRelatedCountryIso,
+        ) ?? null
+      : null;
+    const focusedRelatedPaths = getCountryOutlinePaths(
+      focusedRelatedCountry,
+      "selected",
+    );
+
+    if (!isCountryOutlineMode) return focusedRelatedPaths;
 
     const hoverCountry =
       !isCountryInteractionDisabled &&
@@ -398,9 +420,19 @@ export function useGlobePolygons({
       hoverIso && hoverIso !== selectedCountry?.properties.ISO_A3
         ? getCountryOutlinePaths(hoverCountry, "hovered")
         : [];
+    const shouldShowFocusedRelatedPaths =
+      focusedRelatedCountryIso &&
+      focusedRelatedCountryIso !== selectedCountry?.properties.ISO_A3 &&
+      focusedRelatedCountryIso !== hoverIso;
 
-    return [...selectedPaths, ...hoverPaths];
+    return [
+      ...selectedPaths,
+      ...hoverPaths,
+      ...(shouldShowFocusedRelatedPaths ? focusedRelatedPaths : []),
+    ];
   }, [
+    countries,
+    focusedRelatedCountryIso,
     hoverD,
     isCountryInteractionDisabled,
     isCountryOutlineMode,

@@ -4,6 +4,7 @@ export interface CountryFeature {
     NAME: string;
     ISO_A2?: string;
     ISO_A3: string;
+    ADM0_A3?: string;
     POP_EST: number;
   };
   geometry: {

@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -394,18 +395,16 @@ function RelatedCountryPerspectiveFloatingCard({
   selectedIssue,
   selectedSubIssueId,
   relatedCountry,
+  anchorLabelId,
   asOf,
-  rightPanelWidthCss,
-  isIssuePanelOpen,
   onClose,
 }: {
   sourceCountryCode: string | null;
   selectedIssue: IssueData | null;
   selectedSubIssueId: string | null;
   relatedCountry: RelatedCountryInfo | null;
+  anchorLabelId: string | null;
   asOf: string | null | undefined;
-  rightPanelWidthCss: string;
-  isIssuePanelOpen: boolean;
   onClose: () => void;
 }) {
   const selectedSubIssue =
@@ -418,6 +417,8 @@ function RelatedCountryPerspectiveFloatingCard({
     answer: null,
     sources: [],
   });
+  const cardRef = useRef<HTMLElement | null>(null);
+  const [cardPosition, setCardPosition] = useState({ left: 16, top: 96 });
   const responseCacheRef = useRef(new Map<string, PerspectiveOverlayState>());
   const requestKey = [
     sourceCountryCode,
@@ -504,6 +505,57 @@ function RelatedCountryPerspectiveFloatingCard({
     targetTitle,
   ]);
 
+  useLayoutEffect(() => {
+    if (!anchorLabelId || !relatedCountry) return;
+
+    let frameId = 0;
+    const updatePosition = () => {
+      const card = cardRef.current;
+      const container = card?.parentElement;
+      const anchor = document.querySelector<HTMLElement>(
+        `[data-globe-label-id="${anchorLabelId}"]`,
+      );
+
+      if (card && container && anchor) {
+        const containerRect = container.getBoundingClientRect();
+        const anchorRect = anchor.getBoundingClientRect();
+        const cardWidth = card.offsetWidth || 360;
+        const cardHeight = card.offsetHeight || 280;
+        const gap = 12;
+        const inset = 16;
+        const maxLeft = Math.max(inset, containerRect.width - cardWidth - inset);
+        const maxTop = Math.max(inset, containerRect.height - cardHeight - inset);
+        const preferredLeft = anchorRect.right - containerRect.left + gap;
+        const fallbackLeft = anchorRect.left - containerRect.left - cardWidth - gap;
+        const unclampedLeft =
+          preferredLeft <= maxLeft ? preferredLeft : fallbackLeft;
+        const unclampedTop =
+          anchorRect.top -
+          containerRect.top +
+          anchorRect.height / 2 -
+          Math.min(44, cardHeight * 0.18);
+        const nextPosition = {
+          left: Math.min(maxLeft, Math.max(inset, unclampedLeft)),
+          top: Math.min(maxTop, Math.max(inset, unclampedTop)),
+        };
+
+        setCardPosition((currentPosition) =>
+          Math.abs(currentPosition.left - nextPosition.left) < 0.5 &&
+          Math.abs(currentPosition.top - nextPosition.top) < 0.5
+            ? currentPosition
+            : nextPosition,
+        );
+      }
+
+      frameId = window.requestAnimationFrame(updatePosition);
+    };
+
+    updatePosition();
+    return () => {
+      window.cancelAnimationFrame(frameId);
+    };
+  }, [anchorLabelId, relatedCountry]);
+
   if (!relatedCountry || !selectedIssue) return null;
 
   const flagIconUrl = getCountryFlagIconUrl(relatedCountry.iso);
@@ -513,9 +565,11 @@ function RelatedCountryPerspectiveFloatingCard({
 
   return (
     <section
-      className="pointer-events-auto absolute bottom-5 left-4 z-30 max-h-[min(560px,calc(100vh-7rem))] w-[min(440px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-cyan-100/20 bg-slate-950/88 text-slate-100 shadow-[0_26px_70px_rgba(2,6,23,0.52),0_0_0_1px_rgba(125,211,252,0.08)] backdrop-blur-xl"
+      ref={cardRef}
+      className="pointer-events-auto absolute z-50 max-h-[min(500px,calc(100vh-6rem))] w-[min(360px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-cyan-100/20 bg-slate-950/90 text-slate-100 shadow-[0_26px_70px_rgba(2,6,23,0.52),0_0_0_1px_rgba(125,211,252,0.08)] backdrop-blur-xl"
       style={{
-        right: isIssuePanelOpen ? `calc(${rightPanelWidthCss} + 1rem)` : "1rem",
+        left: cardPosition.left,
+        top: cardPosition.top,
       }}
     >
       <div className="flex items-start gap-3 border-b border-white/10 px-4 py-3">
@@ -789,6 +843,12 @@ export function GlobeVisualizationView({
         : null,
     [relatedCountries, requestedRelatedCountryPerspectiveIso],
   );
+  const selectedRelatedCountryPerspectiveAnchorId =
+    selectedRelatedCountryPerspective && selectedIssue
+      ? `related-link-target-${selectedRelatedCountryPerspective.iso}-${
+          panelSelectedSubIssueId ?? selectedIssue.id
+        }`
+      : null;
   const mainGlobeTransform = `translate3d(-${totalGlobeShiftPx}px, 0, 0)`;
   const globeStageTransform =
     isLanding && !isHomeLanding ? "translateY(45vh)" : mainGlobeTransform;
@@ -1813,9 +1873,8 @@ export function GlobeVisualizationView({
           selectedIssue={selectedIssue}
           selectedSubIssueId={panelSelectedSubIssueId}
           relatedCountry={selectedRelatedCountryPerspective}
+          anchorLabelId={selectedRelatedCountryPerspectiveAnchorId}
           asOf={selectedDateTimeIso}
-          rightPanelWidthCss={rightPanelWidthCss}
-          isIssuePanelOpen={isIssuePanelOpen}
           onClose={onRelatedCountryPerspectiveClose}
         />
       ) : null}

@@ -193,16 +193,39 @@ public class IssueCountryRelationService {
         if (articleId == null) {
           continue;
         }
-        upsertArticleCountry(
-          new ArticleCountryDetection(
-            articleId,
-            country.id(),
-            normalizeRole(selection.role()),
-            score
-          )
-        );
+        upsertIssueCountryArticle(issueId, country.id(), articleId);
       }
     }
+  }
+
+  private void upsertIssueCountryArticle(
+    UUID issueId,
+    long countryId,
+    UUID articleId
+  ) {
+    String sql = """
+      INSERT INTO issue_country_articles (
+        issue_id,
+        country_id,
+        article_id,
+        created_at
+      )
+      VALUES (
+        :issueId,
+        :countryId,
+        :articleId,
+        NOW()
+      )
+      ON CONFLICT (issue_id, country_id, article_id) DO NOTHING
+      """;
+
+    jdbcTemplate.update(
+      sql,
+      new MapSqlParameterSource()
+        .addValue("issueId", issueId)
+        .addValue("countryId", countryId)
+        .addValue("articleId", articleId)
+    );
   }
 
   private Map<UUID, IssueRelationTarget> findIssueRelationTargets(
@@ -322,7 +345,12 @@ public class IssueCountryRelationService {
         "NLD",
         "VNM",
         "IND",
-        "DEU"
+        "DEU",
+        "GBR",
+        "BRA",
+        "AUS",
+        "NOR",
+        "EGY"
       )
     );
   }

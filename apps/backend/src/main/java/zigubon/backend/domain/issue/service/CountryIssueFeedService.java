@@ -129,6 +129,31 @@ public class CountryIssueFeedService {
         "자동차·산업용 반도체 수요와 유럽 제조업 공급망"
       ),
       new ImpactCountryCandidate(
+        "GBR",
+        "영국",
+        "금융시장, 에너지 정책, 유럽 안보·기술 규제와 글로벌 투자심리"
+      ),
+      new ImpactCountryCandidate(
+        "BRA",
+        "브라질",
+        "원자재, 농산물, 신흥국 통화와 남미 수요 흐름"
+      ),
+      new ImpactCountryCandidate(
+        "AUS",
+        "오스트레일리아",
+        "철광석·석탄·천연가스 등 원자재, 중국 수요와 인도태평양 안보"
+      ),
+      new ImpactCountryCandidate(
+        "NOR",
+        "노르웨이",
+        "북해 에너지, 해운, 유럽 에너지 안보와 국부펀드 투자 흐름"
+      ),
+      new ImpactCountryCandidate(
+        "EGY",
+        "이집트",
+        "수에즈 운하, 중동·북아프리카 물류, 에너지와 식량 가격 리스크"
+      ),
+      new ImpactCountryCandidate(
         "SAU",
         "사우디아라비아",
         "원유, OPEC, 에너지 가격, 중동 투자와 정책"
@@ -806,13 +831,20 @@ public class CountryIssueFeedService {
     String issueTitle,
     List<ArticleSummaryResponse> articles
   ) {
+    int evidenceArticleCount = row.evidenceArticleCount();
+    int sourceCount = row.sourceCount();
+    if ("INFERRED".equalsIgnoreCase(row.evidenceType()) && articles.isEmpty()) {
+      evidenceArticleCount = 0;
+      sourceCount = 0;
+    }
+
     return new IssueCountryResponse(
       row.countryCode(),
       row.countryName(),
       row.role(),
       row.score(),
-      row.evidenceArticleCount(),
-      row.sourceCount(),
+      evidenceArticleCount,
+      sourceCount,
       row.evidenceType(),
       hasText(row.reason()) ? row.reason() : null,
       articles

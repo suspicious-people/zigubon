@@ -82,8 +82,11 @@ export function getRelatedCountryLinkTone(
 }
 
 const ISO_A3_TO_A2: Record<string, string> = {
+  AUS: "AU",
+  BRA: "BR",
   CHN: "CN",
   DEU: "DE",
+  EGY: "EG",
   FRA: "FR",
   GBR: "GB",
   IND: "IN",
@@ -92,6 +95,7 @@ const ISO_A3_TO_A2: Record<string, string> = {
   JPN: "JP",
   KOR: "KR",
   NLD: "NL",
+  NOR: "NO",
   PRK: "KP",
   RUS: "RU",
   SAU: "SA",

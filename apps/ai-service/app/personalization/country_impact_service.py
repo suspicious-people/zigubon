@@ -339,11 +339,7 @@ def _generate_stub_selection_response(
                     "영향을 받을 수 있는 국가입니다. 다만 저장된 기사만으로 직접 효과가 "
                     "확정되지는 않아, 영향 경로가 약하면 약하다고 봐야 합니다."
                 ),
-                supporting_article_ids=[
-                    article.id
-                    for article in request_payload.articles[:2]
-                    if article.id is not None
-                ],
+                supporting_article_ids=[],
             )
         )
 
@@ -654,7 +650,9 @@ Rules:
 - country_code must be one of candidate_countries.code.
 - role must be one of PRIMARY, AFFECTED, MENTIONED.
 - evidence_type must be one of EXPLICIT, INFERRED, MIXED.
-- supporting_article_ids must contain only IDs from the input articles and only when that article meaningfully supports the impact explanation.
+- supporting_article_ids must contain only IDs from the input articles and only when that article directly supports the selected country's impact path.
+- Do not use articles that only prove the base event happened as country connection evidence.
+- If the country is selected from indirect domain knowledge and no input article specifically supports that country's impact path, set supporting_article_ids to [] and evidence_type to INFERRED.
 - Do not write country impact descriptions here. Only select countries and compact metadata.
 - Return JSON only in this exact shape: {"countries":[{"country_code":"USA","country_name":"미국","role":"AFFECTED","score":72,"evidence_type":"INFERRED","supporting_article_ids":["..."]}]}.
 """.strip()

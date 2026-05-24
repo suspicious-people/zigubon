@@ -446,6 +446,7 @@ export const createCountryLabelElement = (label: LabelData) => {
     issueLine.style.maxWidth = scalePx(216);
     issueLine.style.overflow = "hidden";
     issueLine.style.textOverflow = "ellipsis";
+    issueLine.style.whiteSpace = "nowrap";
     issueLine.style.fontSize = scalePx(13);
     issueLine.style.fontWeight = "800";
     issueLine.style.color = "rgba(238, 248, 255, 0.98)";
@@ -458,6 +459,7 @@ export const createCountryLabelElement = (label: LabelData) => {
     countryLine.style.maxWidth = scalePx(132);
     countryLine.style.overflow = "hidden";
     countryLine.style.textOverflow = "ellipsis";
+    countryLine.style.whiteSpace = "nowrap";
     countryLine.style.marginTop = "0";
     countryLine.style.padding = `${scalePx(1)} ${scalePx(6)}`;
     countryLine.style.borderRadius = scalePx(999);
@@ -476,7 +478,8 @@ export const createCountryLabelElement = (label: LabelData) => {
     metaLine.style.gap = scalePx(5);
     metaLine.style.minWidth = "0";
     metaLine.style.maxWidth = "100%";
-    metaLine.append(countryLine);
+    metaLine.style.whiteSpace = "nowrap";
+    metaLine.append(countryLine, issueLine);
 
     ruleLine.style.height = scalePx(1);
     ruleLine.style.marginTop = scalePx(5);
@@ -485,14 +488,14 @@ export const createCountryLabelElement = (label: LabelData) => {
       "linear-gradient(90deg, rgba(122, 232, 255, 0.92) 0%, rgba(99, 213, 255, 0.74) 58%, rgba(139, 132, 255, 0.46) 86%, rgba(176, 126, 255, 0) 100%)";
     ruleLine.style.boxShadow = `0 0 ${scalePx(8)} rgba(112, 214, 255, 0.26), ${scalePx(18)} 0 ${scalePx(14)} rgba(158, 121, 255, 0.16)`;
 
-    el.append(metaLine, issueLine, ruleLine);
+    el.append(metaLine, ruleLine);
     el.style.display = "inline-block";
     el.style.width = "max-content";
     el.style.minWidth = scalePx(104);
     el.style.maxWidth = scalePx(248);
     el.style.padding = `${scalePx(4)} ${scalePx(8)} ${scalePx(3)}`;
     el.style.borderRadius = scalePx(3);
-    el.style.whiteSpace = "normal";
+    el.style.whiteSpace = "nowrap";
   } else if (isSubIssue) {
     const marker = document.createElement("span");
     const title = document.createElement("span");
@@ -616,10 +619,13 @@ export const createCountryLabelElement = (label: LabelData) => {
     rankRing.append(rankRingDefs, rankRingCircle);
 
     title.textContent = label.issueTitle;
+    title.style.display = "block";
+    title.style.flex = "1 1 auto";
     title.style.minWidth = "0";
     title.style.maxWidth = scalePx(150);
     title.style.overflow = "hidden";
     title.style.textOverflow = "ellipsis";
+    title.style.whiteSpace = "nowrap";
     title.style.lineHeight = "1";
     title.style.marginLeft = scalePx(4);
     title.style.position = "relative";
@@ -660,12 +666,15 @@ export const createCountryLabelElement = (label: LabelData) => {
     el.append(labelRing, rank, title);
     el.style.display = "inline-flex";
     el.style.alignItems = "center";
+    el.style.flexWrap = "nowrap";
     el.style.gap = "0";
     el.style.maxWidth = scalePx(178);
     el.style.overflow = "hidden";
     el.style.fontSize = scalePx(11.5);
     el.style.fontWeight = "800";
     el.style.letterSpacing = "0";
+    el.style.lineHeight = "1";
+    el.style.whiteSpace = "nowrap";
     el.style.padding = `${scalePx(5.7)} ${scalePx(12.8)} ${scalePx(5.7)} ${scalePx(8.3)}`;
     el.style.borderRadius = scalePx(10);
   } else {

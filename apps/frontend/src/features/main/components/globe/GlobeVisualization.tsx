@@ -320,6 +320,9 @@ export default function GlobeVisualization({
   const modalIssueFocusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
+  const relatedCountryPerspectiveTimerRef = useRef<ReturnType<
+    typeof setTimeout
+  > | null>(null);
   const isLandingApproachAnimatingRef = useRef(false);
   const lastLayerClickAtRef = useRef(0);
   const pendingLocalSubIssueSelectionRef = useRef<string | null>(null);
@@ -345,6 +348,8 @@ export default function GlobeVisualization({
     requestedRelatedCountryPerspectiveIso,
     setRequestedRelatedCountryPerspectiveIso,
   ] = useState<string | null>(null);
+  const [focusedRelatedCountryOutlineIso, setFocusedRelatedCountryOutlineIso] =
+    useState<string | null>(null);
   const [dismissedIssuePanelCountryId, setDismissedIssuePanelCountryId] =
     useState<string | null>(null);
   const [requestedIssuePanelCountryId, setRequestedIssuePanelCountryId] =
@@ -532,10 +537,26 @@ export default function GlobeVisualization({
     fetch("/data/natural-earth/ne_110m_admin_0_countries.geojson")
       .then((res) => res.json())
       .then((data: GeoJsonData) => {
-        const validCountries = data.features.filter(
-          (feature) =>
-            feature.properties.ISO_A3 && feature.properties.ISO_A3 !== "-99",
-        );
+        const validCountries = data.features.flatMap((feature) => {
+          if (feature.properties.ISO_A3 && feature.properties.ISO_A3 !== "-99") {
+            return [feature];
+          }
+
+          if (feature.properties.ADM0_A3 === "NOR") {
+            return [
+              {
+                ...feature,
+                properties: {
+                  ...feature.properties,
+                  ISO_A2: "NO",
+                  ISO_A3: "NOR",
+                },
+              },
+            ];
+          }
+
+          return [];
+        });
         setCountries(validCountries);
 
         // 라벨 데이터 생성
@@ -739,6 +760,9 @@ export default function GlobeVisualization({
       isLandingApproachAnimatingRef.current = false;
       if (modalIssueFocusTimerRef.current) {
         clearTimeout(modalIssueFocusTimerRef.current);
+      }
+      if (relatedCountryPerspectiveTimerRef.current) {
+        clearTimeout(relatedCountryPerspectiveTimerRef.current);
       }
     };
   }, []);
@@ -1174,6 +1198,58 @@ export default function GlobeVisualization({
     relatedCountries,
     selectedCountry,
   ]);
+  const handleRelatedCountryPerspectiveOpen = useCallback(
+    (countryIso: string) => {
+      if (relatedCountryPerspectiveTimerRef.current) {
+        clearTimeout(relatedCountryPerspectiveTimerRef.current);
+        relatedCountryPerspectiveTimerRef.current = null;
+      }
+      setRequestedRelatedCountryPerspectiveIso(null);
+      setFocusedRelatedCountryOutlineIso(countryIso);
+
+      if (!isRelatedCountryLinkViewOpen) {
+        setIsRelatedCountryLinkViewOpen(true);
+        startSubIssuePathTransition(900);
+      }
+
+      const targetCenter = getCountryCenterByIso(countryIso);
+      if (!targetCenter) {
+        relatedCountryPerspectiveTimerRef.current = setTimeout(() => {
+          setRequestedRelatedCountryPerspectiveIso(countryIso);
+          relatedCountryPerspectiveTimerRef.current = null;
+        }, 0);
+        return;
+      }
+
+      const targetAltitude = 0.72;
+      focusOnCoordinates(
+        targetCenter.lat,
+        getUiBiasedLng(targetCenter.lat, targetCenter.lng, targetAltitude),
+        targetAltitude,
+        900,
+      );
+
+      relatedCountryPerspectiveTimerRef.current = setTimeout(() => {
+        setRequestedRelatedCountryPerspectiveIso(countryIso);
+        relatedCountryPerspectiveTimerRef.current = null;
+      }, 960);
+    },
+    [
+      focusOnCoordinates,
+      getCountryCenterByIso,
+      getUiBiasedLng,
+      isRelatedCountryLinkViewOpen,
+      startSubIssuePathTransition,
+    ],
+  );
+  const handleRelatedCountryPerspectiveClose = useCallback(() => {
+    if (relatedCountryPerspectiveTimerRef.current) {
+      clearTimeout(relatedCountryPerspectiveTimerRef.current);
+      relatedCountryPerspectiveTimerRef.current = null;
+    }
+    setRequestedRelatedCountryPerspectiveIso(null);
+    setFocusedRelatedCountryOutlineIso(null);
+  }, []);
   const relatedCountryLinkLabels = useMemo<LabelData[]>(() => {
     if (!isRelatedCountryLinkViewOpen || !selectedCountry || !selectedIssue) {
       return [];
@@ -1226,7 +1302,7 @@ export default function GlobeVisualization({
           visualScale: 1.02,
           altitude: 0.12,
           onClick: () => {
-            setRequestedRelatedCountryPerspectiveIso(country.iso);
+            handleRelatedCountryPerspectiveOpen(country.iso);
           },
         } satisfies LabelData,
       ];
@@ -1241,7 +1317,7 @@ export default function GlobeVisualization({
     selectedCountry,
     selectedIssue,
     selectedSubIssue,
-    setRequestedRelatedCountryPerspectiveIso,
+    handleRelatedCountryPerspectiveOpen,
   ]);
   useEffect(() => {
     if (
@@ -1320,6 +1396,8 @@ export default function GlobeVisualization({
   }, [relatedCountryCodes]);
   useEffect(() => {
     setIsRelatedCountryLinkViewOpen(false);
+    setRequestedRelatedCountryPerspectiveIso(null);
+    setFocusedRelatedCountryOutlineIso(null);
   }, [
     modelSelectedIssueId,
     modelSelectedSubIssueId,
@@ -1448,6 +1526,7 @@ export default function GlobeVisualization({
     isKoreaSegmentationActive,
     isSubIssueZoomLevel,
     selectedCountry,
+    focusedRelatedCountryIso: focusedRelatedCountryOutlineIso,
     koreaIssueRegions,
     koreaAllSubIssueRegions,
     hoverD,
@@ -1671,13 +1750,27 @@ export default function GlobeVisualization({
     startSubIssuePathTransition(shouldOpen ? 900 : 420);
 
     if (!shouldOpen) {
-      if (selectedSubIssueId) {
-        handleSubIssueSelect(selectedSubIssueId);
+      handleRelatedCountryPerspectiveClose();
+
+      const currentCountryId = selectedCountry?.properties.ISO_A3 ?? null;
+      const panelSelectionBelongsToCurrentCountry =
+        rightPanel.open &&
+        rightPanel.countryId === currentCountryId &&
+        Boolean(rightPanel.issueId);
+      const targetSubIssueId = panelSelectionBelongsToCurrentCountry
+        ? rightPanel.subIssueId
+        : selectedSubIssueId;
+      const targetIssueId = panelSelectionBelongsToCurrentCountry
+        ? rightPanel.issueId
+        : selectedIssueId;
+
+      if (targetSubIssueId) {
+        handleSubIssueSelect(targetSubIssueId);
         return;
       }
 
-      if (selectedIssueId) {
-        handleIssueDrillDown(selectedIssueId);
+      if (targetIssueId) {
+        handleIssueDrillDown(targetIssueId);
         return;
       }
 
@@ -1715,10 +1808,15 @@ export default function GlobeVisualization({
     focusCountryTop10View,
     getCountryCenterByIso,
     getUiBiasedLng,
+    handleRelatedCountryPerspectiveClose,
     handleIssueDrillDown,
     handleSubIssueSelect,
     isRelatedCountryLinkViewOpen,
     relatedCountries,
+    rightPanel.countryId,
+    rightPanel.issueId,
+    rightPanel.open,
+    rightPanel.subIssueId,
     selectedCountry,
     selectedIssueId,
     selectedSubIssueId,
@@ -2100,10 +2198,8 @@ export default function GlobeVisualization({
       onSubIssueSelect={handleSubIssueSelect}
       onArticleTitlesRefresh={handleArticleTitlesRefresh}
       onRelatedCountryLinkViewToggle={handleRelatedCountryLinkViewToggle}
-      onRelatedCountryPerspectiveOpen={setRequestedRelatedCountryPerspectiveIso}
-      onRelatedCountryPerspectiveClose={() =>
-        setRequestedRelatedCountryPerspectiveIso(null)
-      }
+      onRelatedCountryPerspectiveOpen={handleRelatedCountryPerspectiveOpen}
+      onRelatedCountryPerspectiveClose={handleRelatedCountryPerspectiveClose}
       onBackFromDetail={handleBackFromDetail}
       onReturnToTop10={handleReturnToTop10}
       isDetailMode={isDetailMode}
