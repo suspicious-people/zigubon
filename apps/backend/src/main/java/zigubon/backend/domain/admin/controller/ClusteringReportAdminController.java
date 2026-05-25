@@ -71,6 +71,31 @@ public class ClusteringReportAdminController {
     return clusteringReportAdminService.getReportFile(runName, fileName);
   }
 
+  @GetMapping("/monitor")
+  public ResponseEntity<String> listMonitorReports(
+    @RequestHeader(
+      value = "Authorization",
+      required = false
+    ) String authorization,
+    HttpServletRequest request
+  ) {
+    resolveAdminPrincipal(authorization, request);
+    return clusteringReportAdminService.listMonitorReports();
+  }
+
+  @GetMapping("/monitor/{fileName}")
+  public ResponseEntity<String> getMonitorReport(
+    @PathVariable String fileName,
+    @RequestHeader(
+      value = "Authorization",
+      required = false
+    ) String authorization,
+    HttpServletRequest request
+  ) {
+    resolveAdminPrincipal(authorization, request);
+    return clusteringReportAdminService.getMonitorReport(fileName);
+  }
+
   private JwtTokenProvider.JwtPrincipal resolveAdminPrincipal(
     String authorization,
     HttpServletRequest request

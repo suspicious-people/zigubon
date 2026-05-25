@@ -39,6 +39,46 @@ def _report_kind(file_name: str) -> str:
     return "dendrogram" if file_name.endswith("_dendrogram.html") else "analysis"
 
 
+class MonitorReportFile(BaseModel):
+    name: str
+    country: str
+    size_bytes: int
+    updated_at: str
+
+
+class MonitorReportsResponse(BaseModel):
+    files: list[MonitorReportFile]
+
+
+@router.get("/monitor", response_model=MonitorReportsResponse)
+def list_monitor_reports() -> MonitorReportsResponse:
+    if not REPORTS_BASE.exists():
+        return MonitorReportsResponse(files=[])
+
+    files = []
+    for f in sorted(REPORTS_BASE.glob("*_monitor.html"), key=lambda p: p.stat().st_mtime, reverse=True):
+        stat = f.stat()
+        files.append(MonitorReportFile(
+            name=f.name,
+            country=f.name.replace("_monitor.html", ""),
+            size_bytes=stat.st_size,
+            updated_at=_iso_timestamp(stat.st_mtime),
+        ))
+    return MonitorReportsResponse(files=files)
+
+
+@router.get("/monitor/{file_name}")
+def get_monitor_report(file_name: str) -> FileResponse:
+    if not file_name.endswith("_monitor.html") or "/" in file_name or "\\" in file_name:
+        raise HTTPException(status_code=400, detail="Invalid monitor report file.")
+
+    report_file = (REPORTS_BASE / file_name).resolve()
+    if report_file.parent != REPORTS_BASE or not report_file.is_file():
+        raise HTTPException(status_code=404, detail="Monitor report not found.")
+
+    return FileResponse(report_file, media_type="text/html; charset=utf-8", filename=report_file.name)
+
+
 def _resolve_run_dir(run_name: str) -> Path:
     if not run_name or "/" in run_name or "\\" in run_name:
         raise HTTPException(status_code=400, detail="Invalid report run.")

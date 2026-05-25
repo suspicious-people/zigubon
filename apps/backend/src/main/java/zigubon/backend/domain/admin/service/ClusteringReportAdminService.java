@@ -49,6 +49,17 @@ public class ClusteringReportAdminService {
     );
   }
 
+  public ResponseEntity<String> listMonitorReports() {
+    return get("/internal/clustering-reports/monitor", MediaType.APPLICATION_JSON);
+  }
+
+  public ResponseEntity<String> getMonitorReport(String fileName) {
+    return get(
+      "/internal/clustering-reports/monitor/" + encodePathSegment(fileName),
+      MediaType.TEXT_HTML
+    );
+  }
+
   private ResponseEntity<String> get(String path, MediaType accept) {
     try {
       ResponseEntity<String> response = restClient

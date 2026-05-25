@@ -35,8 +35,9 @@ def create_issue(cur, pipeline_run_id, country_id, title, article_count):
     cur.execute(
         """
         INSERT INTO issues (issue_type, title_ko, representative_country_id,
-                            article_count, pipeline_run_id, first_detected_at, last_detected_at)
-        VALUES ('ROOT', %s, %s, %s, %s, NOW(), NOW()) RETURNING id
+                            article_count, pipeline_run_id, first_detected_at, last_detected_at,
+                            status)
+        VALUES ('ROOT', %s, %s, %s, %s, NOW(), NOW(), 'ACTIVE') RETURNING id
         """,
         (title, country_id, article_count, pipeline_run_id)
     )
@@ -210,8 +211,23 @@ def get_issue_articles(cur, issue_id: str) -> list[dict]:
              "source_name": r[6] or ""} for r in cur.fetchall()]
 
 
+def bulk_inactivate_stale_issues(cur, days: int = 7) -> int:
+    """최근 days일 동안 새 기사가 없는 이슈를 일괄 INACTIVE 처리. 변경된 행 수 반환."""
+    cur.execute(
+        """
+        UPDATE issues
+        SET status = 'INACTIVE'
+        WHERE issue_type = 'ROOT'
+          AND last_detected_at < NOW() - make_interval(days => %s)
+          AND (status IS NULL OR status = 'ACTIVE')
+        """,
+        (days,),
+    )
+    return cur.rowcount
+
+
 def update_issue_status(cur, issue_id: str, status: str) -> None:
-    """이슈 lifecycle 상태 변경. status: 'ACTIVE' | 'RESOLVED'"""
+    """이슈 lifecycle 상태 변경. status: 'ACTIVE' | 'INACTIVE' | 'RESOLVED'"""
     cur.execute("UPDATE issues SET status = %s WHERE id = %s", (status, issue_id))
 
 

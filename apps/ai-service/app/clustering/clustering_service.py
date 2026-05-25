@@ -317,10 +317,13 @@ async def run_clustering_pipeline(min_article_count: int = 10, run_id: int | Non
 
         try:
             with conn.cursor() as cur:
-                from app.db.repos.issue_repo import create_pipeline_run, get_active_root_issues, update_root_issue_after_increment
+                from app.db.repos.issue_repo import create_pipeline_run, get_active_root_issues, update_root_issue_after_increment, bulk_inactivate_stale_issues
                 from datetime import datetime as _dt
                 if run_id is None:
                     run_id = create_pipeline_run(cur)
+                stale_count = bulk_inactivate_stale_issues(cur, days=7)
+                if stale_count:
+                    logger.info("[pipeline] 만료 이슈 %d건 → INACTIVE 처리", stale_count)
                 run_folder = _dt.now().strftime(f"%Y%m%d_PL{run_id}_%H%M")
                 vis_run_dir = run_folder if vis_enabled else None
                 total_article_count = 0
@@ -335,9 +338,14 @@ async def run_clustering_pipeline(min_article_count: int = 10, run_id: int | Non
                     cur.execute("SELECT id FROM countries WHERE iso2 = %s", (iso2_code,))
                     res = cur.fetchone()
                     country_id = res[0] if res else None
+                    country_display = COUNTRY_MAP.get(country_code, country_code.upper())
 
                     embs = embeddings_dict[country_code]
                     assign_threshold = _ASSIGN_THRESHOLDS.get(country_code, _ASSIGN_THRESHOLD_DEFAULT)
+
+                    # 모니터링 데이터 수집
+                    _monitor_updated: list[dict] = []
+                    _monitor_new: list[dict] = []
 
                     # [3단계] 활성 이슈 로드 → 기사 배정
                     active_issues = get_active_root_issues(cur, country_id) if country_id else []
@@ -369,10 +377,22 @@ async def run_clustering_pipeline(min_article_count: int = 10, run_id: int | Non
 
                         update_root_issue_after_increment(cur, issue_id, new_centroid, new_count, run_id, hot_score)
 
+                        _is_resolved = False
                         if _has_resolution_keywords(new_arts, country_code):
                             if gemini.check_issue_resolved(existing["title"], [a.title for a in new_arts]):
                                 update_issue_status(cur, issue_id, "RESOLVED")
+                                _is_resolved = True
                                 logger.info("[4단계] [%s] '%s' → RESOLVED", country_code, existing["title"][:30])
+
+                        _monitor_updated.append({
+                            "id": issue_id,
+                            "title": existing["title"] or "—",
+                            "old_hs": round(existing["hot_score"], 2),
+                            "new_hs": round(hot_score, 2),
+                            "new_arts_count": len(new_arts),
+                            "total_count": new_count,
+                            "resolved": _is_resolved,
+                        })
 
                         centroid_2d = new_centroid.reshape(1, -1)
                         sims = cosine_similarity(new_embs, centroid_2d).flatten()
@@ -471,6 +491,13 @@ async def run_clustering_pipeline(min_article_count: int = 10, run_id: int | Non
                                     )
                                 except Exception as e:
                                     logger.warning("[labeler] 실패: %s", e)
+                        if country_id:
+                            try:
+                                from app.clustering.monitor import generate_monitor_html
+                                _ab = [{k: v for k, v in i.items() if k != "embedding"} for i in active_issues]
+                                generate_monitor_html(run_id=run_id, country_name=country_display, country_id=country_id, active_before=_ab, updated_issues=_monitor_updated, new_issues=_monitor_new, cur=cur)
+                            except Exception as e:
+                                logger.warning("[monitor] 실패: %s", e)
                         logger.info("[pipeline] [%s] 완료 (소요: %s)", country_code, _fmt(time.perf_counter() - country_start))
                         continue
 
@@ -520,6 +547,13 @@ async def run_clustering_pipeline(min_article_count: int = 10, run_id: int | Non
                                     )
                                 except Exception as e:
                                     logger.warning("[labeler] 실패: %s", e)
+                        if country_id:
+                            try:
+                                from app.clustering.monitor import generate_monitor_html
+                                _ab = [{k: v for k, v in i.items() if k != "embedding"} for i in active_issues]
+                                generate_monitor_html(run_id=run_id, country_name=country_display, country_id=country_id, active_before=_ab, updated_issues=_monitor_updated, new_issues=_monitor_new, cur=cur)
+                            except Exception as e:
+                                logger.warning("[monitor] 실패: %s", e)
                         continue
 
                     # [6단계] Gemini 이름 생성
@@ -631,6 +665,12 @@ async def run_clustering_pipeline(min_article_count: int = 10, run_id: int | Non
                              len(cur_arts), np.mean(cur_embs, axis=0).tolist())
                         )
                         root_id = cur.fetchone()[0]
+                        _monitor_new.append({
+                            "id": str(root_id),
+                            "title": final_title,
+                            "hs": float(len(cur_arts)),
+                            "article_count": len(cur_arts),
+                        })
 
                         art_to_issue_map = {i: root_id for i in range(len(cur_arts))}
                         sub_topic_titles_vis: dict[int, str] = {}
@@ -695,6 +735,14 @@ async def run_clustering_pipeline(min_article_count: int = 10, run_id: int | Non
                         save_top_issues_snapshot(cur, run_id, country_id)
                         refresh_top_issues_pipeline_run(cur, run_id, country_id)
                     conn.commit()
+
+                    if country_id:
+                        try:
+                            from app.clustering.monitor import generate_monitor_html
+                            _ab = [{k: v for k, v in i.items() if k != "embedding"} for i in active_issues]
+                            generate_monitor_html(run_id=run_id, country_name=country_display, country_id=country_id, active_before=_ab, updated_issues=_monitor_updated, new_issues=_monitor_new, cur=cur)
+                        except Exception as e:
+                            logger.warning("[monitor] 실패: %s", e)
 
                     # 시각화 (신규 이슈만)
                     if vis_enabled and second_vis_data:
