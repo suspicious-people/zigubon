@@ -548,6 +548,7 @@ export const createCountryLabelElement = (label: LabelData) => {
       "circle",
     );
     const rankText = document.createElement("span");
+    const content = document.createElement("span");
     const title = document.createElement("span");
 
     rankText.textContent =
@@ -572,7 +573,6 @@ export const createCountryLabelElement = (label: LabelData) => {
     rank.style.lineHeight = "1";
     rank.style.color = "rgba(248, 252, 245, 0.97)";
     rank.style.position = "relative";
-    rank.style.top = scalePx(-0.95);
     rank.style.zIndex = "1";
 
     rankRing.style.position = "absolute";
@@ -620,16 +620,26 @@ export const createCountryLabelElement = (label: LabelData) => {
 
     title.textContent = label.issueTitle;
     title.style.display = "block";
-    title.style.flex = "1 1 auto";
     title.style.minWidth = "0";
-    title.style.maxWidth = scalePx(150);
+    title.style.maxWidth = scalePx(166);
     title.style.overflow = "hidden";
     title.style.textOverflow = "ellipsis";
     title.style.whiteSpace = "nowrap";
     title.style.lineHeight = "1";
-    title.style.marginLeft = scalePx(4);
     title.style.position = "relative";
     title.style.zIndex = "1";
+
+    content.style.display = "grid";
+    content.style.gridTemplateColumns = label.displayRank
+      ? `${scalePx(15)} minmax(0, 1fr)`
+      : "minmax(0, 1fr)";
+    content.style.alignItems = "center";
+    content.style.columnGap = scalePx(4);
+    content.style.minWidth = "0";
+    content.style.maxWidth = "100%";
+    content.style.whiteSpace = "nowrap";
+    content.style.position = "relative";
+    content.style.zIndex = "1";
 
     const issueBorderAlpha = 0.32 + rankWeight * 0.28;
     labelRing.style.position = "absolute";
@@ -663,12 +673,17 @@ export const createCountryLabelElement = (label: LabelData) => {
     ).maskComposite = "exclude";
 
     rank.append(rankRing, rankText);
-    el.append(labelRing, rank, title);
-    el.style.display = "inline-flex";
+    if (label.displayRank) {
+      content.append(rank, title);
+    } else {
+      content.append(title);
+    }
+    el.append(labelRing, content);
+    el.style.display = "inline-grid";
     el.style.alignItems = "center";
-    el.style.flexWrap = "nowrap";
-    el.style.gap = "0";
-    el.style.maxWidth = scalePx(178);
+    el.style.gridTemplateColumns = "minmax(0, 1fr)";
+    el.style.width = "max-content";
+    el.style.maxWidth = scalePx(206);
     el.style.overflow = "hidden";
     el.style.fontSize = scalePx(11.5);
     el.style.fontWeight = "800";
