@@ -285,6 +285,10 @@ function getRelatedCountryEvidenceLabel(
   return "반응 검색 가능";
 }
 
+function getRelatedCountryPreviewText(country: RelatedCountryInfo) {
+  return country.description?.trim() || country.role?.trim() || "";
+}
+
 function getCountryReactionBlockMeta(rawLabel: string): {
   label: string;
   tone: CountryReactionBlockTone;
@@ -321,6 +325,43 @@ function getCountryReactionBlockToneFromKind(
   return getCountryReactionBlockMeta(label).tone;
 }
 
+function cleanCountryPerspectiveAnswer(value: string | null | undefined) {
+  const cleaned = (value ?? "")
+    .split("\n")
+    .map((line) => line.replace(/\s*(?:소스|출처)\s*[:：]\s*.+$/i, "").trimEnd())
+    .filter((line) => !/^\s*(?:소스|출처)\s*[:：]/i.test(line))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
+  return softenCountryReactionTone(cleaned);
+}
+
+function softenCountryReactionTone(value: string) {
+  return value
+    .replace(/확정적이지 않습니다/g, "아직 확정적이지 않아요")
+    .replace(/어렵습니다/g, "어려워요")
+    .replace(/부족합니다/g, "부족해요")
+    .replace(/않겠습니다/g, "않을게요")
+    .replace(/않습니다/g, "않아요")
+    .replace(/아닙니다/g, "아니에요")
+    .replace(/입니다/g, "이에요")
+    .replace(/합니다/g, "해요")
+    .replace(/있습니다/g, "있어요")
+    .replace(/없습니다/g, "없어요")
+    .replace(/됩니다/g, "돼요")
+    .replace(/했습니다/g, "했어요")
+    .replace(/됐습니다/g, "됐어요")
+    .replace(/되었습니다/g, "되었어요")
+    .replace(/되고 있습니다/g, "되고 있어요")
+    .replace(/하고 있습니다/g, "하고 있어요")
+    .replace(/보고 있습니다/g, "보고 있어요")
+    .replace(/주장하고 있습니다/g, "주장하고 있어요")
+    .replace(/강조되고 있습니다/g, "강조되고 있어요")
+    .replace(/명시했습니다/g, "명시했어요")
+    .replace(/제기했습니다/g, "제기했어요");
+}
+
 function normalizeCountryReactionBlocks(
   sections:
     | Array<{
@@ -350,7 +391,10 @@ function normalizeCountryReactionBlocks(
 function parseCountryReactionBlocks(
   answer: string | null | undefined,
 ): CountryReactionBlock[] {
-  const normalizedAnswer = answer?.replace(/\r\n/g, "\n").trim();
+  const normalizedAnswer = cleanCountryPerspectiveAnswer(answer).replace(
+    /\r\n/g,
+    "\n",
+  );
   if (!normalizedAnswer) {
     return [];
   }
@@ -448,18 +492,18 @@ function getCountryReactionBlockTheme(tone: CountryReactionBlockTone) {
 
 function getCountryReactionBlockDescription(block: CountryReactionBlock) {
   if (block.tone === "primary") {
-    return "해당 국가의 현재 반응이나 판단을 한 문장으로 정리했습니다.";
+    return "해당 국가의 현재 반응이나 판단을 한 문장으로 정리했어요.";
   }
 
   if (block.tone === "evidence") {
-    return "이 판단에 사용한 구체적인 근거를 요약했습니다.";
+    return "이 판단에 사용한 구체적인 근거를 요약했어요.";
   }
 
   if (block.tone === "warning") {
-    return "해석할 때 조심해야 할 한계나 변수를 표시했습니다.";
+    return "해석할 때 조심해야 할 한계나 변수를 표시했어요.";
   }
 
-  return `${block.label}에 해당하는 추가 맥락입니다.`;
+  return `${block.label}에 해당하는 추가 맥락이에요.`;
 }
 
 function getIssueFeedStatusTitle(status: CountryIssueFeedStatus | undefined) {
@@ -1161,6 +1205,9 @@ export default function CountryIssueRightPanel({
   const [isRelatedVideoListOpen, setIsRelatedVideoListOpen] = useState(false);
   const [isCountryReactionListOpen, setIsCountryReactionListOpen] =
     useState(false);
+  const [expandedRelatedCountryIso, setExpandedRelatedCountryIso] = useState<
+    string | null
+  >(null);
   const [isSummaryDetailOpen, setIsSummaryDetailOpen] = useState(false);
   const [summaryCardHeight, setSummaryCardHeight] = useState<number | null>(
     null,
@@ -1668,8 +1715,9 @@ export default function CountryIssueRightPanel({
     }
   };
 
-  const handleRelatedCountryPerspectiveOpen = useCallback(
+  const handleRelatedCountryCardOpen = useCallback(
     (country: RelatedCountryInfo) => {
+      setExpandedRelatedCountryIso(country.iso);
       onRelatedCountryPerspectiveOpen?.(country.iso);
     },
     [onRelatedCountryPerspectiveOpen],
@@ -2343,58 +2391,122 @@ export default function CountryIssueRightPanel({
                     country,
                     relatedCountryGenerationState,
                   );
+                  const previewText = getRelatedCountryPreviewText(country);
+                  const isExpanded = expandedRelatedCountryIso === country.iso;
+                  const relatedSources = (country.articles ?? []).filter(
+                    (article) => article.url,
+                  );
 
                   return (
-                    <button
+                    <div
                       key={country.iso}
-                      type="button"
-                      onClick={() =>
-                        handleRelatedCountryPerspectiveOpen(country)
-                      }
-                      className="group flex min-h-[58px] w-full items-center gap-3 rounded-xl border border-indigo-200/15 bg-background/18 px-3.5 py-2.5 text-left shadow-[0_14px_32px_rgba(2,6,23,0.22),inset_0_1px_0_rgba(255,255,255,0.04)] transition-[background-color,border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 hover:border-cyan-100/25 hover:bg-background/30 hover:shadow-[0_22px_48px_rgba(2,6,23,0.42),0_0_0_1px_rgba(125,211,252,0.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-100/35"
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => handleRelatedCountryCardOpen(country)}
+                      onKeyDown={(event) => {
+                        if (event.key !== "Enter" && event.key !== " ") return;
+                        event.preventDefault();
+                        handleRelatedCountryCardOpen(country);
+                      }}
+                      className="group rounded-xl border border-indigo-200/15 bg-background/18 px-3.5 py-2.5 text-left shadow-[0_14px_32px_rgba(2,6,23,0.22),inset_0_1px_0_rgba(255,255,255,0.04)] transition-[background-color,border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 hover:border-cyan-100/25 hover:bg-background/30 hover:shadow-[0_22px_48px_rgba(2,6,23,0.42),0_0_0_1px_rgba(125,211,252,0.10)]"
                     >
-                      {flagIconUrl ? (
-                        <img
-                          alt=""
-                          aria-hidden="true"
-                          className="h-4 w-5 shrink-0 rounded-[2px] object-cover ring-1 ring-white/15"
-                          draggable={false}
-                          src={flagIconUrl}
-                          onError={(event) => {
-                            event.currentTarget.style.display = "none";
-                          }}
-                        />
-                      ) : null}
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-semibold text-foreground">
-                          {country.name}
-                        </span>
-                        <span className="mt-1 block truncate text-[11px] font-semibold text-cyan-100/62">
-                          {evidenceLabel}
-                        </span>
-                      </span>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <span
-                            className={`inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border px-2 text-[11px] font-bold leading-none ${countryToneMeta.className}`}
-                          >
-                            <span
-                              aria-hidden="true"
-                              className={`h-1.5 w-1.5 rounded-full ${countryToneMeta.dotClassName}`}
-                            />
-                            {countryToneMeta.label}
+                      <div className="flex min-h-[58px] items-center gap-3">
+                        {flagIconUrl ? (
+                          <img
+                            alt=""
+                            aria-hidden="true"
+                            className="h-4 w-5 shrink-0 rounded-[2px] object-cover ring-1 ring-white/15"
+                            draggable={false}
+                            src={flagIconUrl}
+                            onError={(event) => {
+                              event.currentTarget.style.display = "none";
+                            }}
+                          />
+                        ) : null}
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-semibold text-foreground">
+                            {country.name}
                           </span>
-                        </TooltipTrigger>
-                        <TooltipContent
-                          side="top"
-                          sideOffset={8}
-                          hideArrow
-                          className="max-w-64 border border-white/10 bg-slate-950 px-3 py-2 text-xs leading-5 text-slate-100 shadow-[0_18px_40px_rgba(2,6,23,0.45)]"
+                          {previewText ? (
+                            <span className="mt-1 block text-xs font-medium leading-4 text-muted-foreground">
+                              <span
+                                className={
+                                  isExpanded
+                                    ? "block break-words"
+                                    : "block max-h-8 overflow-hidden"
+                                }
+                                style={
+                                  isExpanded
+                                    ? undefined
+                                    : {
+                                        display: "-webkit-box",
+                                        WebkitBoxOrient: "vertical",
+                                        WebkitLineClamp: 2,
+                                      }
+                                }
+                              >
+                                {previewText}
+                              </span>
+                            </span>
+                          ) : null}
+                          <span className="mt-1 block truncate text-[11px] font-semibold text-cyan-100/62">
+                            {evidenceLabel}
+                          </span>
+                        </span>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <span
+                              className={`inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border px-2 text-[11px] font-bold leading-none ${countryToneMeta.className}`}
+                            >
+                              <span
+                                aria-hidden="true"
+                                className={`h-1.5 w-1.5 rounded-full ${countryToneMeta.dotClassName}`}
+                              />
+                              {countryToneMeta.label}
+                            </span>
+                          </TooltipTrigger>
+                          <TooltipContent
+                            side="top"
+                            sideOffset={8}
+                            hideArrow
+                            className="max-w-64 border border-white/10 bg-slate-950 px-3 py-2 text-xs leading-5 text-slate-100 shadow-[0_18px_40px_rgba(2,6,23,0.45)]"
+                          >
+                            {countryToneMeta.description}
+                          </TooltipContent>
+                        </Tooltip>
+                      </div>
+                      {isExpanded && relatedSources.length > 0 ? (
+                        <div
+                          className="mt-3 border-t border-white/10 pt-3"
+                          onClick={(event) => event.stopPropagation()}
+                          onKeyDown={(event) => event.stopPropagation()}
                         >
-                          {countryToneMeta.description}
-                        </TooltipContent>
-                      </Tooltip>
-                    </button>
+                          <p className="text-[11px] font-bold text-cyan-50/80">
+                            출처
+                          </p>
+                          <div className="mt-2 space-y-1.5">
+                            {relatedSources.slice(0, 3).map((article) => (
+                              <a
+                                key={article.id}
+                                href={article.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="block min-w-0 rounded-lg border border-indigo-200/12 bg-background/18 px-3 py-2 text-xs transition-colors hover:border-cyan-100/24 hover:bg-background/30"
+                              >
+                                <span className="line-clamp-2 break-words font-medium leading-5 text-foreground">
+                                  {article.title}
+                                </span>
+                                <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                                  {article.sourceName ??
+                                    article.source ??
+                                    "출처 미상"}
+                                </span>
+                              </a>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
                   );
                 })}
               </div>

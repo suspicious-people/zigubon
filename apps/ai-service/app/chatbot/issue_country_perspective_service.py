@@ -540,27 +540,27 @@ def _build_no_evidence_response(
             f"검색어 {search_summary.query_count}개로 외부 기사 "
             f"{search_summary.reviewed_result_count}건을 확인했지만, "
             f"그중 {search_summary.rejected_result_count}건은 제목, 요약, 출처에서 "
-            f"{country_name}의 직접 반응이라고 볼 신호가 부족했습니다. "
-            "지금은 일반 국제 보도만으로 국가 입장을 정리하기 어렵습니다."
+            f"{country_name}의 직접 반응이라고 볼 신호가 부족했어요. "
+            "지금은 일반 국제 보도만으로 국가 입장을 정리하기 어려워요."
         )
     elif search_summary:
         answer_text = (
             f'"{issue_title}"에 대한 {country_name} 반응은 아직 확인 근거가 부족해요. '
             f"검색어 {search_summary.query_count}개로 확인했지만, 검토할 만한 "
-            "외부 기사 결과가 잡히지 않았습니다. 지금은 일반 국제 보도만으로 "
-            "국가 입장을 정리하기 어렵습니다."
+            "외부 기사 결과가 잡히지 않았어요. 지금은 일반 국제 보도만으로 "
+            "국가 입장을 정리하기 어려워요."
         )
     else:
         answer_text = (
             f'"{issue_title}"에 대한 {country_name} 반응은 아직 확인 근거가 부족해요. '
-            "현지 반응이나 관점을 확인할 만한 외부 기사 근거를 찾지 못했습니다. "
-            "지금은 일반 국제 보도만으로 국가 입장을 정리하기 어렵습니다."
+            "현지 반응이나 관점을 확인할 만한 외부 기사 근거를 찾지 못했어요. "
+            "지금은 일반 국제 보도만으로 국가 입장을 정리하기 어려워요."
         )
     answer_sections = [
         IssueCountryPerspectiveAnswerSection(
             kind="CONCLUSION",
             label="결론",
-            content=f'"{issue_title}"에 대한 {country_name}의 직접 반응은 아직 확인 근거가 부족합니다.',
+            content=f'"{issue_title}"에 대한 {country_name}의 직접 반응은 아직 확인 근거가 부족해요.',
         ),
         IssueCountryPerspectiveAnswerSection(
             kind="EVIDENCE",
@@ -570,7 +570,7 @@ def _build_no_evidence_response(
         IssueCountryPerspectiveAnswerSection(
             kind="CAUTION",
             label="주의",
-            content="지금은 일반 국제 보도만으로 국가 입장을 정리하지 않겠습니다.",
+            content="지금은 일반 국제 보도만으로 국가 입장을 정리하지 않을게요.",
         ),
     ]
     return IssueCountryPerspectiveResponse(
@@ -591,16 +591,16 @@ def _no_evidence_detail(
             f"검색어 {search_summary.query_count}개로 외부 기사 "
             f"{search_summary.reviewed_result_count}건을 확인했지만, "
             f"{search_summary.rejected_result_count}건은 제목, 요약, 출처에서 "
-            f"{country_name}의 직접 반응이라고 볼 신호가 부족했습니다."
+            f"{country_name}의 직접 반응이라고 볼 신호가 부족했어요."
         )
 
     if search_summary:
         return (
             f"검색어 {search_summary.query_count}개로 확인했지만, 검토할 만한 "
-            "외부 기사 결과가 잡히지 않았습니다."
+            "외부 기사 결과가 잡히지 않았어요."
         )
 
-    return "현지 반응이나 관점을 확인할 만한 외부 기사 근거를 찾지 못했습니다."
+    return "현지 반응이나 관점을 확인할 만한 외부 기사 근거를 찾지 못했어요."
 
 
 def _is_low_confidence_country_perspective_answer(
@@ -769,16 +769,16 @@ You answer Korean chatbot questions about how a specific country views or is rea
 
 Rules:
 - Return JSON only.
-- Answer in Korean using natural 존댓말.
+- Answer in Korean using warm 해요체. Prefer endings like "보고 있어요", "나왔어요", "어려워요", and avoid formal news/report endings like "습니다", "입니다", "합니다", "됩니다", "있습니다", or "없습니다".
 - Use only the provided issue context and Brave Search result snippets. Do not invent facts, numbers, reactions, or official positions.
 - The search results have already been filtered for target-country signals, but if they still do not directly support a target-country reaction to this exact issue, answer in 1 to 2 short Korean sentences that the evidence is not strong enough yet.
 - Do not write speculative phrases such as "가능성이 있습니다", "경향이 있습니다", or "확인이 필요합니다" to fill space.
 - Focus on the requested target country, not every related country.
 - Put the answer in answerSections. Each section must be a separate JSON object.
 - Use these section kinds only:
-  CONCLUSION: one plain Korean sentence about the country's main stance or reaction.
-  EVIDENCE: one sentence with up to 2 concrete evidence points. Do not include source names because the UI lists sources separately.
-  CAUTION: one short caveat only if approval status, data limits, or uncertainty matters.
+  CONCLUSION: one plain Korean 해요체 sentence about the country's main stance or reaction.
+  EVIDENCE: one 해요체 sentence with up to 2 concrete evidence points. Do not include source names because the UI lists sources separately.
+  CAUTION: one short 해요체 caveat only if approval status, data limits, or uncertainty matters.
 - Use Korean labels such as "결론", "근거", "주의". Include CONCLUSION and EVIDENCE when evidence exists. Include CAUTION only when a real limitation matters.
 - Put only the integer indexes of directly used searchResults in usedSourceIndexes.
 - Do not invent source indexes. If evidence is not strong enough, use an empty usedSourceIndexes array.

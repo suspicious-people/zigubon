@@ -242,8 +242,8 @@ def test_build_no_evidence_response_includes_search_counts():
     assert "외부 기사 30건" in response.answerText
     assert "30건은 제목, 요약, 출처" in response.answerText
     assert "아직 확인 근거가 부족해요" in response.answerText
-    assert "정리하기 어렵습니다" in response.answerText
-    assert "추정하지 않겠습니다" not in response.answerText
+    assert "정리하기 어려워요" in response.answerText
+    assert "추정하지 않을게요" not in response.answerText
 
 
 def test_low_confidence_answer_detector_catches_speculative_answer():

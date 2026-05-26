@@ -10,7 +10,14 @@ import {
   type MutableRefObject,
 } from "react";
 import dynamic from "next/dynamic";
-import { ExternalLink, Globe2, Loader2, Map as MapIcon, X } from "lucide-react";
+import {
+  ChevronDown,
+  ExternalLink,
+  Globe2,
+  Loader2,
+  Map as MapIcon,
+  X,
+} from "lucide-react";
 import type { GlobeMethods } from "react-globe.gl";
 import * as THREE from "three";
 import {
@@ -504,20 +511,19 @@ function getPerspectiveAnswerBlockTheme(tone: PerspectiveAnswerBlockTone) {
   };
 }
 
-function getPerspectiveAnswerBlockDescription(block: PerspectiveAnswerBlock) {
-  if (block.tone === "primary") {
-    return "해당 국가의 현재 반응이나 판단을 한 문장으로 정리했습니다.";
-  }
+function getPrimaryPerspectiveBlock(blocks: PerspectiveAnswerBlock[]) {
+  return (
+    blocks.find((block) => block.tone === "primary") ??
+    blocks.find((block) => block.body.trim()) ??
+    null
+  );
+}
 
-  if (block.tone === "evidence") {
-    return "이 판단에 사용한 구체적인 근거를 요약했습니다.";
-  }
-
-  if (block.tone === "warning") {
-    return "해석할 때 조심해야 할 한계나 변수를 표시했습니다.";
-  }
-
-  return `${block.label}에 해당하는 추가 맥락입니다.`;
+function getSupportingPerspectiveBlocks(
+  blocks: PerspectiveAnswerBlock[],
+  primaryBlock: PerspectiveAnswerBlock | null,
+) {
+  return blocks.filter((block) => block !== primaryBlock);
 }
 
 function getCountryFlagIconUrl(countryCode: string | null | undefined) {
@@ -768,13 +774,43 @@ function RelatedCountryPerspectiveFloatingCard({
 
   const flagIconUrl = getCountryFlagIconUrl(relatedCountry.iso);
   const toneMeta = getPerspectiveToneMeta(relatedCountry);
-  const description = relatedCountry.description?.trim() ?? "";
   const relatedArticles = relatedCountry.articles ?? [];
+  const displaySources =
+    state.status === "ready"
+      ? [
+          ...state.sources.map((source) => ({
+            title: source.title,
+            url: source.url,
+            sourceName: source.sourceName,
+          })),
+          ...relatedArticles.map((article) => ({
+            title: article.title,
+            url: article.url,
+            sourceName: article.sourceName ?? article.source ?? null,
+          })),
+        ].filter(
+          (source, index, sources) =>
+            source.url &&
+            sources.findIndex((candidate) => candidate.url === source.url) ===
+              index,
+        )
+      : [];
+  const primaryBlock =
+    state.status === "ready"
+      ? getPrimaryPerspectiveBlock(state.answerSections)
+      : null;
+  const primaryBlockTheme = primaryBlock
+    ? getPerspectiveAnswerBlockTheme(primaryBlock.tone)
+    : null;
+  const supportingBlocks =
+    state.status === "ready"
+      ? getSupportingPerspectiveBlocks(state.answerSections, primaryBlock)
+      : [];
 
   return (
     <section
       ref={cardRef}
-      className="pointer-events-auto absolute z-50 flex max-h-[min(500px,calc(100vh-6rem))] w-[min(360px,calc(100vw-2rem))] max-w-[calc(100%-2rem)] flex-col overflow-hidden rounded-2xl border border-cyan-100/20 bg-slate-950/90 text-slate-100 ring-1 ring-cyan-100/10 backdrop-blur-xl"
+      className="pointer-events-auto absolute z-50 flex max-h-[min(620px,calc(100vh-4rem))] w-[min(480px,calc(100vw-2rem))] max-w-[calc(100%-2rem)] flex-col overflow-hidden rounded-2xl border border-cyan-100/20 bg-slate-950/90 text-slate-100 ring-1 ring-cyan-100/10 backdrop-blur-xl"
       style={{
         left: cardPosition.left,
         maxWidth: cardMaxWidth ? `${cardMaxWidth}px` : undefined,
@@ -820,26 +856,6 @@ function RelatedCountryPerspectiveFloatingCard({
       </div>
 
       <div className="themed-scrollbar min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-4 py-3">
-        {description ? (
-          <section className="min-w-0">
-            <p className="mb-1 flex items-center gap-2 text-[12px] font-extrabold tracking-[0.03em] text-violet-100">
-              <span
-                aria-hidden="true"
-                className="h-2 w-2 rounded-full bg-violet-300"
-              />
-              연결 맥락
-            </p>
-            <p className="mb-2 text-xs leading-5 text-slate-400">
-              이 국가와 이슈가 연결되는 배경입니다.
-            </p>
-            <div className="rounded-xl border border-violet-300/34 bg-violet-400/12 px-4 py-3.5 text-violet-50">
-              <p className="break-words text-sm font-medium leading-6 text-current">
-                {description}
-              </p>
-            </div>
-          </section>
-        ) : null}
-
         {state.status === "loading" ? (
           <div className="mt-3 flex min-h-24 items-center justify-center gap-2 rounded-xl border border-cyan-100/12 bg-cyan-300/[0.04] text-sm text-slate-300">
             <Loader2 className="h-4 w-4 animate-spin text-cyan-100" />
@@ -859,66 +875,66 @@ function RelatedCountryPerspectiveFloatingCard({
             아직 정리된 국가 관점이 없습니다.
           </div>
         ) : state.status === "ready" ? (
-          <div className="mt-4 space-y-3">
-            {state.answerSections.map((block, index) => {
-              const blockTheme = getPerspectiveAnswerBlockTheme(block.tone);
-
-              return (
-                <section key={`${block.label}-${index}`} className="min-w-0">
-                  <p
-                    className={`mb-1 flex items-center gap-2 text-[12px] font-extrabold tracking-[0.03em] ${blockTheme.labelClassName}`}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={`h-2 w-2 rounded-full ${blockTheme.dotClassName}`}
-                    />
-                    {block.label}
-                  </p>
-                  <p className="mb-2 text-xs leading-5 text-slate-400">
-                    {getPerspectiveAnswerBlockDescription(block)}
-                  </p>
-                  <div
-                    className={`rounded-xl border px-4 py-3.5 ${blockTheme.cardClassName}`}
-                  >
-                    <p className="whitespace-pre-line break-words text-sm font-medium leading-6 text-current">
-                      {block.body}
-                    </p>
-                  </div>
-                </section>
-              );
-            })}
-          </div>
-        ) : null}
-
-        {relatedArticles.length > 0 ? (
-          <div className="mt-4 min-w-0 space-y-2 overflow-hidden">
-            <p className="text-xs font-bold text-cyan-50/80">연결 근거 기사</p>
-            {relatedArticles.slice(0, 3).map((article) => (
-              <a
-                key={`floating-related-source-${article.id}`}
-                href={article.url}
-                target="_blank"
-                rel="noreferrer"
-                className="group flex min-w-0 gap-2 overflow-hidden rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-xs transition-colors hover:border-cyan-100/25 hover:bg-white/[0.07]"
+          <div className="space-y-3">
+            {primaryBlock ? (
+              <section
+                className={`rounded-2xl border px-4 py-3.5 shadow-[0_18px_40px_rgba(14,165,233,0.10)] ${primaryBlockTheme?.cardClassName ?? ""}`}
               >
-                <span className="min-w-0 flex-1">
-                  <span className="line-clamp-2 break-words font-medium leading-5 text-slate-100">
-                    {article.title}
-                  </span>
-                  <span className="mt-0.5 block text-[11px] text-slate-400">
-                    {article.sourceName ?? article.source ?? "출처 미상"}
-                  </span>
-                </span>
-                <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500 transition-colors group-hover:text-cyan-100" />
-              </a>
-            ))}
+                <p
+                  className={`mb-2 flex items-center gap-2 text-[12px] font-extrabold ${primaryBlockTheme?.labelClassName ?? ""}`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`h-2 w-2 rounded-full ${primaryBlockTheme?.dotClassName ?? ""}`}
+                  />
+                  {primaryBlock.label}
+                </p>
+                <p className="whitespace-pre-line break-words text-[15px] font-semibold leading-7 text-current">
+                  {primaryBlock.body}
+                </p>
+              </section>
+            ) : null}
+
+            {supportingBlocks.length > 0 ? (
+              <div className="space-y-2">
+                {supportingBlocks.map((block, index) => {
+                  const blockTheme = getPerspectiveAnswerBlockTheme(block.tone);
+
+                  return (
+                    <details
+                      key={`${block.label}-${index}`}
+                      className={`group min-w-0 rounded-xl border px-3 py-2.5 ${blockTheme.cardClassName}`}
+                      open={block.tone === "evidence" && index === 0}
+                    >
+                      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-bold [&::-webkit-details-marker]:hidden">
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span
+                            aria-hidden="true"
+                            className={`h-2 w-2 shrink-0 rounded-full ${blockTheme.dotClassName}`}
+                          />
+                          <span className="truncate">{block.label}</span>
+                        </span>
+                        <ChevronDown
+                          aria-hidden="true"
+                          className="h-4 w-4 shrink-0 opacity-70 transition-transform group-open:rotate-180"
+                        />
+                      </summary>
+                      <p className="mt-2 whitespace-pre-line break-words text-sm font-medium leading-6 text-current">
+                        {block.body}
+                      </p>
+                    </details>
+                  );
+                })}
+
+              </div>
+            ) : null}
           </div>
         ) : null}
 
-        {state.status === "ready" && state.sources.length > 0 ? (
+        {displaySources.length > 0 ? (
           <div className="mt-4 min-w-0 space-y-2 overflow-hidden">
             <p className="text-xs font-bold text-cyan-50/80">출처</p>
-            {state.sources.map((source, index) => (
+            {displaySources.slice(0, 5).map((source, index) => (
               <a
                 key={`floating-perspective-source-${source.url}:${index}`}
                 href={source.url ?? undefined}
