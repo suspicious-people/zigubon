@@ -188,12 +188,12 @@ export function LandingOverlay({ onFinished }: LandingOverlayProps) {
           display: flex;
           align-items: center;
           justify-content: center;
-          min-width: min(20rem, calc(100vw - 3rem));
+          min-width: min(15.84rem, calc(100vw - 3rem));
           overflow: hidden;
           border: 1px solid rgba(255, 255, 255, 0.3);
           border-radius: 999px;
           background: rgba(255, 255, 255, 0.1);
-          padding: clamp(0.95rem, 1.6vh, 1.25rem) clamp(2.5rem, 4.8vw, 4rem);
+          padding: clamp(0.752rem, 1.267vh, 0.99rem) clamp(1.98rem, 3.802vw, 3.168rem);
           box-shadow:
             0 0 30px rgba(255, 255, 255, 0.15),
             inset 0 1px 0 rgba(255, 255, 255, 0.16);
@@ -234,7 +234,7 @@ export function LandingOverlay({ onFinished }: LandingOverlayProps) {
 
         .landing-button-text {
           position: relative;
-          font-size: clamp(1.15rem, 1.55vw, 1.5rem);
+          font-size: clamp(0.911rem, 1.228vw, 1.188rem);
           font-weight: 900;
           letter-spacing: 0.13em;
           text-shadow: 0 0 14px rgba(255, 255, 255, 0.36);
@@ -249,7 +249,7 @@ export function LandingOverlay({ onFinished }: LandingOverlayProps) {
           display: flex;
           align-items: center;
           justify-content: center;
-          margin-top: 1.5rem;
+          margin-top: 0.65rem;
           color: rgba(255, 255, 255, 0.6);
           font-size: clamp(0.72rem, 0.95vw, 0.92rem);
           font-weight: 700;
@@ -259,16 +259,10 @@ export function LandingOverlay({ onFinished }: LandingOverlayProps) {
         }
 
         .landing-space-hint kbd {
-          min-width: 4.7rem;
-          margin: 0 0.5rem;
-          border: 1px solid rgba(255, 255, 255, 0.2);
-          border-radius: 0.5rem;
-          background: rgba(255, 255, 255, 0.1);
-          padding: 0.38rem 0.75rem;
-          box-shadow: 0 4px 18px rgba(0, 0, 0, 0.16);
+          margin: 0 0.35rem;
           color: rgba(255, 255, 255, 0.88);
           font-family: var(--font-geist-mono, ui-monospace, SFMono-Regular, Consolas, monospace);
-          font-size: 0.72rem;
+          font-size: 0.78em;
           font-weight: 900;
         }
 

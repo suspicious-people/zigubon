@@ -421,9 +421,6 @@ export default function GlobeVisualization({
   const previousRightPanelRef = useRef(rightPanel);
   const isDesktopViewport = viewportSize.width >= 1024;
   const isHomeLanding = isLanding && landingVariant === "home";
-  const [isLandingEntryActive, setIsLandingEntryActive] = useState(() =>
-    getLandingEntryPending(),
-  );
   suppressCenterCountryAutoSelectRef.current =
     isFocusTransitioning ||
     requestedIssuePanelCountryId !== null ||
@@ -587,7 +584,6 @@ export default function GlobeVisualization({
 
         if (shouldUseLandingEntry && typeof window !== "undefined") {
           window.sessionStorage.removeItem(LANDING_ENTRY_STORAGE_KEY);
-          setIsLandingEntryActive(true);
         }
 
         if (isLanding) {
@@ -645,24 +641,6 @@ export default function GlobeVisualization({
 
     return () => clearInterval(interval);
   }, [getAutoRotateSpeedByAltitude, isHomeLanding, isLanding, isLoaded]);
-
-  useEffect(() => {
-    if (!isLandingEntryActive || isLanding) return;
-
-    const globe = globeEl.current as GlobeController | undefined;
-    const controls = globe?.controls?.();
-    if (controls) {
-      controls.autoRotate = false;
-      controls.autoRotateSpeed = 0;
-    }
-
-    const timer = setTimeout(() => {
-      setIsLandingEntryActive(false);
-      applyAutoRotateByAltitude(previousZoomAltitudeRef.current);
-    }, 900);
-
-    return () => clearTimeout(timer);
-  }, [applyAutoRotateByAltitude, isLanding, isLandingEntryActive]);
 
   useEffect(() => {
     if (!isHomeLanding || !landingApproachActive || !isLoaded) return;
@@ -1160,6 +1138,7 @@ export default function GlobeVisualization({
     selectedIssueId: modelSelectedIssueId,
     selectedSubIssueId: modelSelectedSubIssueId,
     getLocalizedCountryName,
+    enableIssuePrefetch: !isLanding,
   });
   const getCountryCenterByIso = useCallback(
     (iso: string) => {
@@ -2159,7 +2138,6 @@ export default function GlobeVisualization({
       isLanding={isLanding}
       landingVariant={landingVariant}
       landingApproachActive={landingApproachActive}
-      landingEntryActive={isLandingEntryActive}
       hoverD={hoverD}
       hoverCountryIso2={hoverCountryIso2}
       hoverLayer={hoverLayer}

@@ -37,6 +37,7 @@ type UseGlobeIssueModelParams = {
   selectedIssueId: string | null;
   selectedSubIssueId: string | null;
   getLocalizedCountryName: (country: CountryFeature) => string;
+  enableIssuePrefetch?: boolean;
 };
 
 type CountryIssueRequestOptions = {
@@ -262,6 +263,7 @@ export function useGlobeIssueModel({
   selectedIssueId,
   selectedSubIssueId,
   getLocalizedCountryName,
+  enableIssuePrefetch = true,
 }: UseGlobeIssueModelParams) {
   const [activeCountries, setActiveCountries] = useState<
     ActiveCountry[] | null
@@ -298,6 +300,8 @@ export function useGlobeIssueModel({
   }, []);
 
   useEffect(() => {
+    if (!enableIssuePrefetch) return;
+
     let cancelled = false;
 
     getActiveCountries()
@@ -315,7 +319,7 @@ export function useGlobeIssueModel({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [enableIssuePrefetch]);
 
   const requestCountryIssueFeed = useCallback(
     (countryCode: string, options?: CountryIssueRequestOptions) => {
@@ -437,6 +441,10 @@ export function useGlobeIssueModel({
   );
 
   const issuePrefetchCountryCodes = useMemo(() => {
+    if (!enableIssuePrefetch) {
+      return [];
+    }
+
     if (activeCountries !== null) {
       return activeCountries.map((country) => country.countryCode);
     }
@@ -446,7 +454,7 @@ export function useGlobeIssueModel({
     }
 
     return [];
-  }, [activeCountries, activeCountryCatalogFailed]);
+  }, [activeCountries, activeCountryCatalogFailed, enableIssuePrefetch]);
 
   useEffect(() => {
     for (const countryCode of issuePrefetchCountryCodes) {

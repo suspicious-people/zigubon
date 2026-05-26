@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import BoniModeToggles from "@/components/common/BoniModeToggles";
 import FloatingAuthControls from "@/components/common/FloatingAuthControls";
@@ -12,18 +12,12 @@ import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth-store";
 import { isSignupModalActive, useUiStore } from "@/store/ui-store";
 
-const LANDING_UI_SETTLE_DELAY_MS = 360;
-
 function MainPageContent() {
   const authStatus = useAuthStore((state) => state.authStatus);
   const searchParams = useSearchParams();
   const hasLandingParam = searchParams.get("landing") === "1";
-  const landingSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null,
-  );
   const [isLandingOverlayOpen, setIsLandingOverlayOpen] =
     useState(hasLandingParam);
-  const [isLandingSettling, setIsLandingSettling] = useState(hasLandingParam);
   const signupStep = useAuthStore((state) => state.signupStep);
   const activeModal = useUiStore((state) => state.activeModal);
   const onboardingModalOpen = useUiStore((state) => state.onboardingModalOpen);
@@ -41,7 +35,6 @@ function MainPageContent() {
     (!isProfileOnboardingView || authStatus === "member");
   const isBlockingModalOpen =
     isLandingOverlayOpen ||
-    isLandingSettling ||
     shouldRenderOnboardingModal ||
     isSignupModalOpen;
 
@@ -66,32 +59,13 @@ function MainPageContent() {
 
   const finishLandingOverlay = useCallback(() => {
     setIsLandingOverlayOpen(false);
-    setIsLandingSettling(true);
-
-    if (landingSettleTimerRef.current) {
-      clearTimeout(landingSettleTimerRef.current);
-    }
-
-    landingSettleTimerRef.current = setTimeout(() => {
-      setIsLandingSettling(false);
-      landingSettleTimerRef.current = null;
-    }, LANDING_UI_SETTLE_DELAY_MS);
   }, []);
 
   useEffect(() => {
     if (!hasLandingParam) return;
 
     setIsLandingOverlayOpen(true);
-    setIsLandingSettling(true);
   }, [hasLandingParam]);
-
-  useEffect(() => {
-    return () => {
-      if (landingSettleTimerRef.current) {
-        clearTimeout(landingSettleTimerRef.current);
-      }
-    };
-  }, []);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -123,7 +97,7 @@ function MainPageContent() {
         )}
       >
         <BoniModeToggles
-          suppressPersistentTooltip={isLandingOverlayOpen || isLandingSettling}
+          suppressPersistentTooltip={isLandingOverlayOpen}
         />
         <FloatingAuthControls />
         <MainChatbotPanel />

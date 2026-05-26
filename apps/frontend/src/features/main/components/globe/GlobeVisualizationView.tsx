@@ -260,7 +260,6 @@ type GlobeVisualizationViewProps = {
   isLanding: boolean;
   landingVariant: "default" | "home";
   landingApproachActive: boolean;
-  landingEntryActive: boolean;
   hideInterface: boolean;
   hoverD: RenderPolygonFeature | null;
   hoverCountryIso2: string | null;
@@ -949,7 +948,6 @@ export function GlobeVisualizationView({
   isLanding,
   landingVariant,
   landingApproachActive,
-  landingEntryActive,
   hideInterface,
   hoverD,
   hoverCountryIso2,
@@ -1102,9 +1100,8 @@ export function GlobeVisualizationView({
   const mainGlobeTransform = `translate3d(-${totalGlobeShiftPx}px, 0, 0)`;
   const globeStageTransform =
     isLanding && !isHomeLanding ? "translateY(45vh)" : mainGlobeTransform;
-  const globeStageTransition = landingEntryActive
-    ? "transform 220ms ease-out"
-    : isHomeLanding && landingApproachActive
+  const globeStageTransition =
+    isHomeLanding && landingApproachActive
       ? `transform ${LANDING_APPROACH_DURATION_MS}ms cubic-bezier(0.2, 0, 0.18, 1)`
       : "transform 0.85s cubic-bezier(0.22, 1, 0.36, 1)";
 
@@ -1822,74 +1819,6 @@ export function GlobeVisualizationView({
         requestHighDayTexture();
       });
 
-    if (!isHomeLanding) {
-      void textureLoader
-        .loadAsync(SUN_SPRITE_URL)
-        .then((sunTexture) => {
-          if (isDisposed) {
-            sunTexture.dispose();
-            return;
-          }
-
-          sunTexture.colorSpace = THREE.SRGBColorSpace;
-          const glowTexture = createSunGlowTexture();
-
-          const globeRadius = globe.getGlobeRadius();
-          const sunGroup = new THREE.Group();
-          sunGroup.userData.sunTexture = sunTexture;
-          sunGroup.userData.glowTexture = glowTexture;
-
-          const outerGlow = new THREE.Sprite(
-            new THREE.SpriteMaterial({
-              map: glowTexture ?? sunTexture,
-              color: new THREE.Color("#ffae3d"),
-              transparent: true,
-              opacity: 0.26,
-              blending: THREE.AdditiveBlending,
-              depthWrite: false,
-            }),
-          );
-          outerGlow.scale.set(globeRadius * 2.9, globeRadius * 2.9, 1);
-          outerGlow.raycast = () => {};
-
-          const innerGlow = new THREE.Sprite(
-            new THREE.SpriteMaterial({
-              map: glowTexture ?? sunTexture,
-              color: new THREE.Color("#ffd978"),
-              transparent: true,
-              opacity: 0.38,
-              blending: THREE.AdditiveBlending,
-              depthWrite: false,
-            }),
-          );
-          innerGlow.scale.set(globeRadius * 1.46, globeRadius * 1.46, 1);
-          innerGlow.raycast = () => {};
-
-          const core = new THREE.Sprite(
-            new THREE.SpriteMaterial({
-              map: sunTexture,
-              color: new THREE.Color("#fff9ee"),
-              transparent: true,
-              opacity: 0.98,
-              blending: THREE.AdditiveBlending,
-              depthWrite: false,
-            }),
-          );
-          core.scale.set(globeRadius * 0.68, globeRadius * 0.68, 1);
-          core.raycast = () => {};
-
-          sunGroup.add(outerGlow);
-          sunGroup.add(innerGlow);
-          sunGroup.add(core);
-          globe.scene().add(sunGroup);
-          sunGroupRef.current = sunGroup;
-          syncSunState(solarTimeRef.current);
-        })
-        .catch(() => {
-          // The sun is decorative and should fail silently if its sprite is unavailable.
-        });
-    }
-
     return () => {
       isDisposed = true;
       if (dayTextureFadeFrameRef.current !== null) {
@@ -1902,12 +1831,6 @@ export function GlobeVisualizationView({
       }
       globeShaderRef.current = null;
       directionalLightRef.current = null;
-
-      if (sunGroupRef.current) {
-        globe.scene().remove(sunGroupRef.current);
-        disposeSunGroup(sunGroupRef.current);
-        sunGroupRef.current = null;
-      }
 
       if (nightTextureRef.current) {
         nightTextureRef.current.dispose();
@@ -1927,11 +1850,93 @@ export function GlobeVisualizationView({
     blankNightTexture,
     globeMaterial,
     globeRef,
-    isHomeLanding,
     isGlobeReady,
     syncSunState,
     transparentDayTexture,
   ]);
+
+  useEffect(() => {
+    if (isHomeLanding || !isGlobeReady || !globeRef.current) return;
+
+    const globe = globeRef.current;
+    let isDisposed = false;
+    const textureLoader = new THREE.TextureLoader();
+
+    void textureLoader
+      .loadAsync(SUN_SPRITE_URL)
+      .then((sunTexture) => {
+        if (isDisposed) {
+          sunTexture.dispose();
+          return;
+        }
+
+        sunTexture.colorSpace = THREE.SRGBColorSpace;
+        const glowTexture = createSunGlowTexture();
+
+        const globeRadius = globe.getGlobeRadius();
+        const sunGroup = new THREE.Group();
+        sunGroup.userData.sunTexture = sunTexture;
+        sunGroup.userData.glowTexture = glowTexture;
+
+        const outerGlow = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: glowTexture ?? sunTexture,
+            color: new THREE.Color("#ffae3d"),
+            transparent: true,
+            opacity: 0.26,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        outerGlow.scale.set(globeRadius * 2.9, globeRadius * 2.9, 1);
+        outerGlow.raycast = () => {};
+
+        const innerGlow = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: glowTexture ?? sunTexture,
+            color: new THREE.Color("#ffd978"),
+            transparent: true,
+            opacity: 0.38,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        innerGlow.scale.set(globeRadius * 1.46, globeRadius * 1.46, 1);
+        innerGlow.raycast = () => {};
+
+        const core = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: sunTexture,
+            color: new THREE.Color("#fff9ee"),
+            transparent: true,
+            opacity: 0.98,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        core.scale.set(globeRadius * 0.68, globeRadius * 0.68, 1);
+        core.raycast = () => {};
+
+        sunGroup.add(outerGlow);
+        sunGroup.add(innerGlow);
+        sunGroup.add(core);
+        globe.scene().add(sunGroup);
+        sunGroupRef.current = sunGroup;
+        syncSunState(solarTimeRef.current);
+      })
+      .catch(() => {
+        // The sun is decorative and should fail silently if its sprite is unavailable.
+      });
+
+    return () => {
+      isDisposed = true;
+      if (sunGroupRef.current) {
+        globe.scene().remove(sunGroupRef.current);
+        disposeSunGroup(sunGroupRef.current);
+        sunGroupRef.current = null;
+      }
+    };
+  }, [globeRef, isGlobeReady, isHomeLanding, syncSunState]);
 
   useEffect(() => {
     syncSunState(solarTime);
