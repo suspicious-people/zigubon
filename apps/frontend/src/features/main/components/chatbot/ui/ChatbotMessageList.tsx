@@ -505,7 +505,7 @@ function ChatbotExampleBoard({
           return (
             <section
               key={`${messageId}-example-group-${card.title}`}
-              className="rounded-lg border border-cyan-100/14 bg-slate-950/44 p-2"
+              className="flex min-h-[6.7rem] flex-col rounded-lg border border-cyan-100/14 bg-slate-950/44 p-2"
             >
               <div className="flex items-center gap-1.5">
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-cyan-300/12 text-cyan-50">
@@ -520,7 +520,7 @@ function ChatbotExampleBoard({
                   </p>
                 </div>
               </div>
-              <div className="mt-1.5 space-y-1">
+              <div className="mt-auto space-y-1 pt-1.5">
                 {examples.map((example, exampleIndex) => (
                   <button
                     key={`${messageId}-${cardIndex}-${exampleIndex}`}
@@ -532,7 +532,7 @@ function ChatbotExampleBoard({
                         inputText: example.inputText,
                       })
                     }
-                    className="block min-h-7 w-full whitespace-normal break-keep rounded-md border border-white/10 bg-white/[0.07] px-2 py-1 text-left text-[0.68rem] font-bold leading-[0.875rem] text-white/84 transition hover:border-cyan-200/35 hover:bg-cyan-200/13 hover:text-white"
+                    className="block min-h-7 w-full whitespace-pre-line break-keep rounded-md border border-white/10 bg-white/[0.07] px-2 py-1 text-left text-[0.68rem] font-bold leading-[0.875rem] text-white/84 transition hover:border-cyan-200/35 hover:bg-cyan-200/13 hover:text-white"
                   >
                     {example.label}
                   </button>
@@ -1022,7 +1022,7 @@ export function ChatbotMessageList({
   return (
     <div
       ref={messageListRef}
-      className="themed-scrollbar flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4"
+      className="hidden-scrollbar flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4"
     >
       {messages.map((message) => {
         const parsedMessage =
@@ -1048,7 +1048,7 @@ export function ChatbotMessageList({
               className={cn(
                 "rounded-2xl px-4 py-3 text-sm leading-6 shadow-[0_12px_30px_rgba(2,6,23,0.18)]",
                 message.exampleCards?.length
-                  ? "max-w-[calc(100%-2.75rem)]"
+                  ? "max-w-[calc(100%-4rem)]"
                   : message.easterEgg
                     ? "max-w-[calc(100%-2.75rem)]"
                     : message.relatedVideos?.length

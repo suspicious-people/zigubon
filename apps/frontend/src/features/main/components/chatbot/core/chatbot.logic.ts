@@ -95,7 +95,7 @@ const CAPABILITY_EXAMPLE_CARDS: ChatExampleCard[] = [
     title: "음성 호출",
     description: "호출어, 음성답변",
     examples: [
-      { label: "음성 호출은 어떻게 써?", inputText: "음성 호출은 어떻게 써?" },
+      { label: "음성 호출은\n어떻게 써?", inputText: "음성 호출은 어떻게 써?" },
       { label: "하이 보니", inputText: "하이 보니" },
       { label: "바이 보니", inputText: "바이 보니" },
       { label: "음성모드 켜줘", inputText: "음성모드 켜줘" },

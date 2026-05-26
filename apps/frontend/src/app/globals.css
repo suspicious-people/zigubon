@@ -347,4 +347,13 @@
   .themed-scrollbar::-webkit-scrollbar-thumb:hover {
     background: rgba(186, 230, 253, 0.42);
   }
+
+  .hidden-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .hidden-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
 }
