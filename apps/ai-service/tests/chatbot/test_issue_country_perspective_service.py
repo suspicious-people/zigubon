@@ -2,17 +2,21 @@ from types import SimpleNamespace
 
 from app.chatbot import issue_country_perspective_service as service
 from app.chatbot.issue_country_perspective_service import (
+    IssueCountryPerspectiveAnswerSection,
     IssueCountryPerspectiveAnswerSource,
     IssueCountryPerspectiveRequest,
     IssuePerspectiveCountry,
+    _PerspectiveSummary,
     _SearchAttemptSummary,
     _build_messages,
+    _build_query_generation_messages,
     _build_no_evidence_response,
     _build_search_queries,
     _filter_country_perspective_results,
     _is_low_confidence_country_perspective_answer,
     _search_brave,
     _search_locale_for_country,
+    _translate_source_titles_to_ko,
     answer_issue_country_perspective,
 )
 
@@ -66,6 +70,47 @@ def test_build_search_queries_falls_back_without_issue_specific_hardcoding(monke
     assert "CHIPS Act" not in joined
 
 
+def test_build_fallback_search_queries_adds_target_country_aliases(monkeypatch):
+    request = IssueCountryPerspectiveRequest(
+        countryCode="KOR",
+        issueId="issue-1",
+        issueTitle="홈플러스-메리츠 대출",
+        issueSummary="브릿지론과 연대보증을 둘러싼 금융 리스크입니다.",
+        targetCountry=IssuePerspectiveCountry(code="CHN", name="중국"),
+    )
+
+    def fail_query_generation(*_args, **_kwargs):
+        raise service.IssueCountryPerspectiveServiceError("query failed")
+
+    monkeypatch.setattr(service, "_generate_search_queries_with_llm", fail_query_generation)
+
+    queries = _build_search_queries(request)
+
+    assert any("中国" in query for query in queries)
+    assert not any("媒体 影响 分析" in query for query in queries)
+
+
+def test_query_generation_prompt_requests_target_language_queries():
+    request = IssueCountryPerspectiveRequest(
+        countryCode="KOR",
+        issueId="issue-1",
+        issueTitle="홈플러스-메리츠 대출",
+        issueSummary="브릿지론과 연대보증을 둘러싼 금융 리스크입니다.",
+        targetCountry=IssuePerspectiveCountry(code="CHN", name="중국"),
+    )
+
+    messages = _build_query_generation_messages(request)
+    system_prompt = messages[0]["content"]
+    user_prompt = messages[1]["content"]
+
+    assert "target search language as the primary query language" in system_prompt
+    assert "Do not output Korean queries" in system_prompt
+    assert "Simplified Chinese" in user_prompt
+    assert "zh-hans" in user_prompt
+    assert "targetCountrySearchAliases" in user_prompt
+    assert "中国" in user_prompt
+
+
 def test_build_messages_requests_scannable_answer_format():
     request = IssueCountryPerspectiveRequest(
         countryCode="JPN",
@@ -77,10 +122,11 @@ def test_build_messages_requests_scannable_answer_format():
     messages = _build_messages(request, [])
     system_prompt = messages[0]["content"]
 
-    assert "결론:" in system_prompt
-    assert "근거:" in system_prompt
-    assert "주의:" in system_prompt
-    assert "3 to 5 short lines" in system_prompt
+    assert "answerSections" in system_prompt
+    assert "CONCLUSION" in system_prompt
+    assert "EVIDENCE" in system_prompt
+    assert "CAUTION" in system_prompt
+    assert "1 short sentence" in system_prompt
     assert "preparedness" in system_prompt
 
 
@@ -148,6 +194,31 @@ def test_filter_country_perspective_results_accepts_new_country_signal():
     )
 
     assert _filter_country_perspective_results(request, [source]) == [source]
+
+
+def test_translate_source_titles_to_ko_adds_translated_title(monkeypatch):
+    source = IssueCountryPerspectiveAnswerSource(
+        title="中国媒体关注韩国供应链风险",
+        url="https://example.cn/supply-chain",
+        sourceName="example.cn",
+    )
+
+    captured_items = []
+
+    def fake_translate_titles(items):
+        captured_items.extend(items)
+        return {0: "중국 매체, 한국 공급망 리스크에 주목"}
+
+    monkeypatch.setattr(service, "translate_titles_to_ko", fake_translate_titles)
+
+    translated_sources = _translate_source_titles_to_ko(
+        [source],
+        IssuePerspectiveCountry(code="CHN", name="중국"),
+    )
+
+    assert translated_sources[0].title == "中国媒体关注韩国供应链风险"
+    assert translated_sources[0].translatedTitle == "중국 매체, 한국 공급망 리스크에 주목"
+    assert captured_items[0].language == "zh-hans"
 
 
 def test_build_no_evidence_response_includes_search_counts():
@@ -220,9 +291,19 @@ def test_answer_issue_country_perspective_replaces_speculative_answer(monkeypatc
     monkeypatch.setattr(
         service,
         "_summarize_with_llm",
-        lambda *_args, **_kwargs: (
-            "칠레의 관점에 대해 현재 제공된 자료의 직접적인 인용은 제한적입니다. "
-            "다만 국제 협력을 강조했을 가능성이 있습니다."
+        lambda *_args, **_kwargs: _PerspectiveSummary(
+            answer_text=(
+                "칠레의 관점에 대해 현재 제공된 자료의 직접적인 인용은 제한적입니다. "
+                "다만 국제 협력을 강조했을 가능성이 있습니다."
+            ),
+            answer_sections=[
+                IssueCountryPerspectiveAnswerSection(
+                    kind="CONCLUSION",
+                    label="결론",
+                    content="칠레의 직접 반응은 제한적입니다.",
+                )
+            ],
+            used_source_indexes=[],
         ),
     )
 

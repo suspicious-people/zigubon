@@ -12,18 +12,18 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "World Globe - Interactive 3D Globe",
+  title: "지구본 - 세상을 한눈에",
   description:
     "Explore 100 major countries on an interactive 3D globe with country boundaries and labels",
   generator: "v0.app",
   icons: {
     icon: [
       {
-        url: "/textures/logozgb.jpg",
+        url: "/textures/logozgb.png",
         type: "image/jpeg",
       },
     ],
-    apple: "/textures/logozgb.jpg",
+    apple: "/textures/logozgb.png",
   },
 };
 

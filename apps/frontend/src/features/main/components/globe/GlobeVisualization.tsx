@@ -1616,8 +1616,21 @@ export default function GlobeVisualization({
     ],
   );
   const renderCountryLabelElement = useCallback(
-    (d: object) => buildCountryLabelElement(d as LabelData),
-    [],
+    (d: object) => {
+      const label = d as LabelData;
+      const element = buildCountryLabelElement(label);
+
+      if (
+        label.kind === "relatedCountry" &&
+        label.iso === requestedRelatedCountryPerspectiveIso
+      ) {
+        element.style.opacity = "0";
+        element.style.pointerEvents = "none";
+      }
+
+      return element;
+    },
+    [requestedRelatedCountryPerspectiveIso],
   );
 
   const {

@@ -29,6 +29,11 @@ type ChatbotIssueQaResponse = {
   subIssueId: string | null;
   subIssueTitle: string | null;
   answer: string;
+  answerSections?: Array<{
+    kind: string;
+    label: string;
+    content: string;
+  }>;
   sources: ArticleSource[];
   relatedVideos: Array<{
     videoId: string;

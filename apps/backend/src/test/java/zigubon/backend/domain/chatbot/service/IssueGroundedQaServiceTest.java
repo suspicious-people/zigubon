@@ -299,13 +299,14 @@ class IssueGroundedQaServiceTest {
         List.of(
           new AiIssueCountryPerspectiveResponse.Source(
             "US chip supply chain",
+            "미국 반도체 공급망",
             "https://example.com/us-chip",
             "Example",
             null,
             "US chip supply chain context"
           )
         ),
-        "brave-search-country-perspective-v2",
+        "brave-search-country-perspective-v6",
         "삼성전자 미국 반응"
       )
     );
@@ -327,8 +328,9 @@ class IssueGroundedQaServiceTest {
 
     assertThat(response.answer()).contains("AI 반도체 공급망");
     assertThat(response.sources()).hasSize(1);
+    assertThat(response.sources().get(0).title()).isEqualTo("미국 반도체 공급망");
     assertThat(response.sources().get(0).url()).isEqualTo("https://example.com/us-chip");
-    assertThat(response.source()).isEqualTo("brave-search-country-perspective-v2");
+    assertThat(response.source()).isEqualTo("brave-search-country-perspective-v6");
     verify(aiGatewayService).answerIssueCountryPerspective(any(), any(), any(), any());
     verify(issueCountryPerspectiveCacheRepository).upsert(
       any(),
@@ -382,7 +384,7 @@ class IssueGroundedQaServiceTest {
         "칠레에서는 재정 운용 관점에서 봅니다.",
         "칠레에서는 재정 운용 관점에서 봅니다.",
         List.of(),
-        "brave-search-country-perspective-v2",
+        "brave-search-country-perspective-v6",
         "Chile view on Japan budget"
       )
     );
@@ -448,6 +450,13 @@ class IssueGroundedQaServiceTest {
           "캐시된 미국 반응입니다.",
           "캐시된 미국 반응입니다.",
           List.of(
+            new AiIssueCountryPerspectiveResponse.AnswerSection(
+              "CONCLUSION",
+              "결론",
+              "캐시된 미국 반응입니다."
+            )
+          ),
+          List.of(
             new AiIssueCountryPerspectiveResponse.Source(
               "Cached source",
               "https://example.com/cached",
@@ -456,7 +465,7 @@ class IssueGroundedQaServiceTest {
               "Cached snippet"
             )
           ),
-          "brave-search-country-perspective-v2",
+          "brave-search-country-perspective-v6",
           "cached query"
         )
       )
@@ -479,7 +488,7 @@ class IssueGroundedQaServiceTest {
 
     assertThat(response.answer()).isEqualTo("캐시된 미국 반응입니다.");
     assertThat(response.sources()).hasSize(1);
-    assertThat(response.source()).isEqualTo("brave-search-country-perspective-v2");
+    assertThat(response.source()).isEqualTo("brave-search-country-perspective-v6");
     verify(aiGatewayService, never()).answerIssueCountryPerspective(
       any(),
       any(),
@@ -514,6 +523,7 @@ class IssueGroundedQaServiceTest {
           "오래된 캐시 답변입니다.",
           "오래된 캐시 답변입니다.",
           List.of(),
+          List.of(),
           "brave-search-country-perspective-v1",
           "old query"
         )
@@ -526,7 +536,7 @@ class IssueGroundedQaServiceTest {
         "새로 생성한 답변입니다.",
         "새로 생성한 답변입니다.",
         List.of(),
-        "brave-search-country-perspective-v2",
+        "brave-search-country-perspective-v6",
         "new query"
       )
     );

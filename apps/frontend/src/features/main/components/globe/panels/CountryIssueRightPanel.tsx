@@ -145,8 +145,17 @@ type CountryReactionSource = {
 type CountryReactionEntry = {
   status: CountryReactionStatus;
   answer: string | null;
+  answerSections: CountryReactionBlock[];
   sources: CountryReactionSource[];
   errorMessage: string | null;
+};
+
+type CountryReactionBlockTone = "primary" | "evidence" | "warning" | "neutral";
+
+type CountryReactionBlock = {
+  label: string;
+  body: string;
+  tone: CountryReactionBlockTone;
 };
 
 type CountryReactionState = {
@@ -229,17 +238,37 @@ function getRelatedCountryToneMeta(tone: RelatedCountryLinkTone) {
   };
 }
 
-function getRelatedCountryEvidenceLabel(country: RelatedCountryInfo) {
+function getRelatedCountryEvidenceLabel(
+  country: RelatedCountryInfo,
+  generationState?: IssueSummaryGenerationState,
+) {
   const linkedArticles = country.articles ?? [];
-  const evidenceArticleCount = linkedArticles.length;
+  const evidenceArticleCount =
+    linkedArticles.length || country.evidenceArticleCount || 0;
   const sourceCount =
-    evidenceArticleCount > 0
+    linkedArticles.length > 0
       ? new Set(
           linkedArticles
             .map((article) => article.sourceName ?? article.source)
             .filter(Boolean),
         ).size
-      : 0;
+      : country.sourceCount || 0;
+
+  if (
+    evidenceArticleCount === 0 &&
+    sourceCount === 0 &&
+    generationState?.status === "loading"
+  ) {
+    return "근거 정리중";
+  }
+
+  if (
+    evidenceArticleCount === 0 &&
+    sourceCount === 0 &&
+    generationState?.status === "failed"
+  ) {
+    return "근거 확인 필요";
+  }
 
   if (evidenceArticleCount > 0 && sourceCount > 0) {
     return `근거 기사 ${evidenceArticleCount}건 · 출처 ${sourceCount}곳`;
@@ -253,7 +282,184 @@ function getRelatedCountryEvidenceLabel(country: RelatedCountryInfo) {
     return `출처 ${sourceCount}곳`;
   }
 
-  return "근거 정리중";
+  return "반응 검색 가능";
+}
+
+function getCountryReactionBlockMeta(rawLabel: string): {
+  label: string;
+  tone: CountryReactionBlockTone;
+} {
+  const label = rawLabel.trim();
+
+  if (/^(핵심|요약|결론|판단)$/i.test(label)) {
+    return { label: label === "핵심" ? "핵심 해석" : label, tone: "primary" };
+  }
+
+  if (/^(근거|출처|자료|보도)$/i.test(label)) {
+    return { label, tone: "evidence" };
+  }
+
+  if (/^(주의|유의|한계|변수)$/i.test(label)) {
+    return { label, tone: "warning" };
+  }
+
+  if (/^(영향|전망|시사점|맥락)$/i.test(label)) {
+    return { label, tone: "neutral" };
+  }
+
+  return { label: label || "설명", tone: "neutral" };
+}
+
+function getCountryReactionBlockToneFromKind(
+  kind: string | null | undefined,
+  label: string,
+): CountryReactionBlockTone {
+  const normalizedKind = kind?.trim().toUpperCase();
+  if (normalizedKind === "CONCLUSION") return "primary";
+  if (normalizedKind === "EVIDENCE") return "evidence";
+  if (normalizedKind === "CAUTION") return "warning";
+  return getCountryReactionBlockMeta(label).tone;
+}
+
+function normalizeCountryReactionBlocks(
+  sections:
+    | Array<{
+        kind?: string | null;
+        label?: string | null;
+        content?: string | null;
+      }>
+    | null
+    | undefined,
+): CountryReactionBlock[] {
+  return (
+    sections
+      ?.map((section) => {
+        const content = cleanCountryPerspectiveAnswer(section.content ?? "");
+        if (!content) return null;
+        const label = section.label?.trim() || "설명";
+        return {
+          label,
+          body: content,
+          tone: getCountryReactionBlockToneFromKind(section.kind, label),
+        };
+      })
+      .filter((block): block is CountryReactionBlock => Boolean(block)) ?? []
+  );
+}
+
+function parseCountryReactionBlocks(
+  answer: string | null | undefined,
+): CountryReactionBlock[] {
+  const normalizedAnswer = answer?.replace(/\r\n/g, "\n").trim();
+  if (!normalizedAnswer) {
+    return [];
+  }
+
+  const blocks: CountryReactionBlock[] = [];
+  const activeLabels = [
+    "핵심",
+    "요약",
+    "결론",
+    "판단",
+    "근거",
+    "출처",
+    "자료",
+    "보도",
+    "주의",
+    "유의",
+    "한계",
+    "변수",
+    "영향",
+    "전망",
+    "시사점",
+    "맥락",
+  ].join("|");
+  const normalizedSections = normalizedAnswer.replace(
+    new RegExp(`\\n(?=(${activeLabels})\\s*[:：])`, "g"),
+    "\n\n",
+  );
+  const paragraphs = normalizedSections
+    .split(/\n{2,}/)
+    .map((paragraph) => paragraph.trim())
+    .filter(Boolean);
+  let unlabeledIndex = 0;
+
+  paragraphs.forEach((paragraph) => {
+    const labelMatch = paragraph.match(/^([^:：\n]{1,16})\s*[:：]\s*([\s\S]+)$/);
+    if (labelMatch) {
+      const meta = getCountryReactionBlockMeta(labelMatch[1]);
+      blocks.push({
+        ...meta,
+        body: labelMatch[2].trim(),
+      });
+      return;
+    }
+
+    const meta =
+      unlabeledIndex === 0
+        ? { label: "핵심 해석", tone: "primary" as const }
+        : { label: "추가 설명", tone: "neutral" as const };
+    unlabeledIndex += 1;
+
+    blocks.push({
+      ...meta,
+      body: paragraph,
+    });
+  });
+
+  return blocks;
+}
+
+function getCountryReactionBlockTheme(tone: CountryReactionBlockTone) {
+  if (tone === "primary") {
+    return {
+      labelClassName: "text-sky-100",
+      dotClassName: "bg-sky-300",
+      cardClassName:
+        "border-sky-300/45 bg-sky-400/15 text-sky-50",
+    };
+  }
+
+  if (tone === "evidence") {
+    return {
+      labelClassName: "text-emerald-100",
+      dotClassName: "bg-emerald-300",
+      cardClassName:
+        "border-emerald-300/42 bg-emerald-400/13 text-emerald-50",
+    };
+  }
+
+  if (tone === "warning") {
+    return {
+      labelClassName: "text-amber-100",
+      dotClassName: "bg-amber-300",
+      cardClassName:
+        "border-amber-300/48 bg-amber-300/15 text-amber-50",
+    };
+  }
+
+  return {
+    labelClassName: "text-violet-100",
+    dotClassName: "bg-violet-300",
+    cardClassName:
+      "border-violet-300/34 bg-violet-400/12 text-violet-50",
+  };
+}
+
+function getCountryReactionBlockDescription(block: CountryReactionBlock) {
+  if (block.tone === "primary") {
+    return "해당 국가의 현재 반응이나 판단을 한 문장으로 정리했습니다.";
+  }
+
+  if (block.tone === "evidence") {
+    return "이 판단에 사용한 구체적인 근거를 요약했습니다.";
+  }
+
+  if (block.tone === "warning") {
+    return "해석할 때 조심해야 할 한계나 변수를 표시했습니다.";
+  }
+
+  return `${block.label}에 해당하는 추가 맥락입니다.`;
 }
 
 function getIssueFeedStatusTitle(status: CountryIssueFeedStatus | undefined) {
@@ -1174,6 +1380,20 @@ export default function CountryIssueRightPanel({
       ),
     [selectedSummaryArticles],
   );
+  useEffect(() => {
+    if (!hasPendingArticleTitleTranslations) {
+      return;
+    }
+
+    requestPendingArticleTitleTranslations(
+      selectedSummaryArticles,
+      requestedArticleTitleTranslationIdsRef.current,
+    );
+  }, [
+    articleTitleTranslationStatusKey,
+    hasPendingArticleTitleTranslations,
+    selectedSummaryArticles,
+  ]);
   const handleArticleListOpen = useCallback(() => {
     setIsArticleListOpen(true);
     setIsRelatedVideoListOpen(false);
@@ -1187,7 +1407,6 @@ export default function CountryIssueRightPanel({
 
   useEffect(() => {
     if (
-      !isArticleListOpen ||
       !hasPendingArticleTitleTranslations ||
       !onArticleTitlesRefresh
     ) {
@@ -1210,7 +1429,6 @@ export default function CountryIssueRightPanel({
   }, [
     articleTitleTranslationStatusKey,
     hasPendingArticleTitleTranslations,
-    isArticleListOpen,
     onArticleTitlesRefresh,
   ]);
 
@@ -1267,6 +1485,13 @@ export default function CountryIssueRightPanel({
   const selectedCountryReactionEntry = selectedReactionCountry?.countryCode
     ? countryReactionState.entries[selectedReactionCountry.countryCode]
     : null;
+  const selectedCountryReactionBlocks = useMemo(
+    () =>
+      selectedCountryReactionEntry?.answerSections.length
+        ? selectedCountryReactionEntry.answerSections
+        : parseCountryReactionBlocks(selectedCountryReactionEntry?.answer),
+    [selectedCountryReactionEntry?.answer, selectedCountryReactionEntry?.answerSections],
+  );
 
   const handleRelatedVideoOpen = async () => {
     if (!selectedIssue) return;
@@ -1365,6 +1590,7 @@ export default function CountryIssueRightPanel({
         [country.countryCode]: {
           status: "loading",
           answer: null,
+          answerSections: [],
           sources: [],
           errorMessage: null,
         },
@@ -1396,6 +1622,7 @@ export default function CountryIssueRightPanel({
             [country.countryCode]: {
               status: "empty",
               answer: null,
+              answerSections: [],
               sources: [],
               errorMessage: null,
             },
@@ -1411,6 +1638,9 @@ export default function CountryIssueRightPanel({
           [country.countryCode]: {
             status: "ready",
             answer: responseData.answer.trim(),
+            answerSections: normalizeCountryReactionBlocks(
+              responseData.answerSections,
+            ),
             sources: responseData.sources
               .filter((source) => source.url)
               .slice(0, 3),
@@ -1426,6 +1656,7 @@ export default function CountryIssueRightPanel({
           [country.countryCode]: {
             status: "error",
             answer: null,
+            answerSections: [],
             sources: [],
             errorMessage:
               error instanceof Error
@@ -1483,6 +1714,7 @@ export default function CountryIssueRightPanel({
 
   return (
     <aside
+      data-globe-right-panel="issue"
       className="absolute bottom-6 right-6 top-6 z-40 hidden flex-col overflow-hidden rounded-[1.5rem] border border-indigo-200/15 bg-[rgb(15_23_42/0.92)] p-5 shadow-[0_24px_70px_rgba(2,6,23,0.36)] ring-1 ring-white/5 lg:flex"
       style={{ width: surfaceWidth.rightInspector }}
       onClick={(event) => event.stopPropagation()}
@@ -2107,7 +2339,10 @@ export default function CountryIssueRightPanel({
                   const countryTone = getRelatedCountryLinkTone(country);
                   const countryToneMeta =
                     getRelatedCountryToneMeta(countryTone);
-                  const evidenceLabel = getRelatedCountryEvidenceLabel(country);
+                  const evidenceLabel = getRelatedCountryEvidenceLabel(
+                    country,
+                    relatedCountryGenerationState,
+                  );
 
                   return (
                     <button
@@ -2297,7 +2532,7 @@ export default function CountryIssueRightPanel({
               </div>
             ) : null}
             {selectedReactionCountry ? (
-              <section className="mt-3 rounded-[1.1rem] border border-indigo-200/15 bg-background/18 p-4">
+              <section className="mt-3 min-w-0 overflow-hidden rounded-[1.1rem] border border-indigo-200/15 bg-background/18 p-4">
                 {selectedCountryReactionEntry?.status === "loading" ? (
                   <div className="flex min-h-28 items-center justify-center gap-2 text-sm text-muted-foreground">
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -2344,13 +2579,44 @@ export default function CountryIssueRightPanel({
                         {selectedReactionCountry.name} 반응
                       </h5>
                     </div>
-                    <p className="mt-3 whitespace-pre-line text-sm leading-6 text-muted-foreground">
-                      {selectedCountryReactionEntry.answer}
-                    </p>
+                    <div className="mt-4 space-y-3">
+                      {selectedCountryReactionBlocks.map((block, index) => {
+                        const blockTheme = getCountryReactionBlockTheme(
+                          block.tone,
+                        );
+
+                        return (
+                          <section
+                            key={`${block.label}-${index}`}
+                            className="min-w-0"
+                          >
+                            <p
+                              className={`mb-1 flex items-center gap-2 text-[12px] font-extrabold tracking-[0.03em] ${blockTheme.labelClassName}`}
+                            >
+                              <span
+                                aria-hidden="true"
+                                className={`h-2 w-2 rounded-full ${blockTheme.dotClassName}`}
+                              />
+                              {block.label}
+                            </p>
+                            <p className="mb-2 text-xs leading-5 text-muted-foreground">
+                              {getCountryReactionBlockDescription(block)}
+                            </p>
+                            <div
+                              className={`rounded-xl border px-4 py-3.5 ${blockTheme.cardClassName}`}
+                            >
+                              <p className="whitespace-pre-line break-words text-sm font-medium leading-6 text-current">
+                                {block.body}
+                              </p>
+                            </div>
+                          </section>
+                        );
+                      })}
+                    </div>
                     {selectedCountryReactionEntry.sources.length > 0 ? (
                       <div className="mt-4 space-y-2">
                         <p className="text-xs font-bold text-cyan-50/80">
-                          참고 기사
+                          출처
                         </p>
                         {selectedCountryReactionEntry.sources.map(
                           (source, index) => (
@@ -2359,9 +2625,9 @@ export default function CountryIssueRightPanel({
                               href={source.url ?? undefined}
                               target="_blank"
                               rel="noreferrer"
-                              className="block rounded-lg border border-indigo-200/15 bg-background/20 px-3 py-2.5 text-xs transition-colors hover:border-indigo-200/30 hover:bg-background/35"
+                              className="block min-w-0 overflow-hidden rounded-lg border border-indigo-200/15 bg-background/20 px-3 py-2.5 text-xs transition-colors hover:border-indigo-200/30 hover:bg-background/35"
                             >
-                              <span className="line-clamp-2 font-medium leading-5 text-foreground">
+                              <span className="line-clamp-2 break-words font-medium leading-5 text-foreground">
                                 {source.title}
                               </span>
                               <span className="mt-0.5 block text-[11px] text-muted-foreground">

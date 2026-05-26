@@ -32,7 +32,7 @@ public class IssueGroundedQaService {
   private static final String RESPONSE_SOURCE = "issue-feed-grounded-v1";
   private static final String SUMMARY_NOT_READY_MESSAGE = "요약 정보가 아직 준비되지 않았습니다.";
   private static final String COUNTRY_PERSPECTIVE_SOURCE =
-    "brave-search-country-perspective-v2";
+    "brave-search-country-perspective-v6";
   private static final Map<String, TargetCountry> TARGET_COUNTRIES = Map.ofEntries(
     Map.entry("KOR", new TargetCountry("KOR", "대한민국")),
     Map.entry("USA", new TargetCountry("USA", "미국")),
@@ -145,6 +145,7 @@ public class IssueGroundedQaService {
           context,
           matched,
           cached.get().answerText(),
+          cached.get().answerSections(),
           cached.get().sources(),
           cached.get().source()
         );
@@ -194,6 +195,7 @@ public class IssueGroundedQaService {
       context,
       matched,
       response.answerText(),
+      response.answerSections(),
       response.sources(),
       response.source()
     );
@@ -203,6 +205,7 @@ public class IssueGroundedQaService {
     IssueMatchContext context,
     MatchedIssue matched,
     String answer,
+    List<AiIssueCountryPerspectiveResponse.AnswerSection> responseSections,
     List<AiIssueCountryPerspectiveResponse.Source> responseSources,
     String source
   ) {
@@ -213,6 +216,7 @@ public class IssueGroundedQaService {
       matched.subIssue() == null ? null : matched.subIssue().id(),
       matched.subIssue() == null ? null : matched.subIssue().title(),
       answer,
+      mapPerspectiveAnswerSections(responseSections),
       mapPerspectiveSources(responseSources),
       List.of(),
       source
@@ -830,10 +834,37 @@ public class IssueGroundedQaService {
       .map(source ->
         new ArticleSummaryResponse(
           source.url(),
-          source.title(),
+          displaySourceTitle(source),
           source.url(),
           source.sourceName(),
           parseOffsetDateTime(source.publishedAt())
+        )
+      )
+      .toList();
+  }
+
+  private String displaySourceTitle(AiIssueCountryPerspectiveResponse.Source source) {
+    if (source.translatedTitle() != null && !source.translatedTitle().isBlank()) {
+      return source.translatedTitle().trim();
+    }
+    return source.title();
+  }
+
+  private List<ChatbotIssueQaResponse.AnswerSection> mapPerspectiveAnswerSections(
+    List<AiIssueCountryPerspectiveResponse.AnswerSection> sections
+  ) {
+    if (sections == null) {
+      return List.of();
+    }
+
+    return sections
+      .stream()
+      .filter(section -> section.content() != null && !section.content().isBlank())
+      .map(section ->
+        new ChatbotIssueQaResponse.AnswerSection(
+          section.kind(),
+          section.label(),
+          section.content()
         )
       )
       .toList();

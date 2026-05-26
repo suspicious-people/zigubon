@@ -17,6 +17,8 @@ public class IssueCountryPerspectiveCacheRepository {
 
   private static final TypeReference<List<AiIssueCountryPerspectiveResponse.Source>> SOURCES_TYPE =
     new TypeReference<>() {};
+  private static final TypeReference<List<AiIssueCountryPerspectiveResponse.AnswerSection>> ANSWER_SECTIONS_TYPE =
+    new TypeReference<>() {};
 
   private final NamedParameterJdbcTemplate jdbcTemplate;
   private final ObjectMapper objectMapper;
@@ -37,6 +39,7 @@ public class IssueCountryPerspectiveCacheRepository {
         target_country_name,
         answer_text,
         speech_text,
+        COALESCE(answer_sections, '[]'::jsonb)::text AS answer_sections_json,
         sources::text AS sources_json,
         source,
         query
@@ -56,6 +59,10 @@ public class IssueCountryPerspectiveCacheRepository {
             rs.getString("target_country_name"),
             rs.getString("answer_text"),
             rs.getString("speech_text"),
+            readAnswerSections(
+              rs.getString("answer_sections_json"),
+              rs.getString("answer_text")
+            ),
             readSources(rs.getString("sources_json")),
             rs.getString("source"),
             rs.getString("query")
@@ -78,6 +85,7 @@ public class IssueCountryPerspectiveCacheRepository {
         target_country_name,
         answer_text,
         speech_text,
+        answer_sections,
         sources,
         source,
         query
@@ -88,6 +96,7 @@ public class IssueCountryPerspectiveCacheRepository {
         :targetCountryName,
         :answerText,
         :speechText,
+        CAST(:answerSectionsJson AS jsonb),
         CAST(:sourcesJson AS jsonb),
         :source,
         :query
@@ -97,6 +106,7 @@ public class IssueCountryPerspectiveCacheRepository {
         target_country_name = EXCLUDED.target_country_name,
         answer_text = EXCLUDED.answer_text,
         speech_text = EXCLUDED.speech_text,
+        answer_sections = EXCLUDED.answer_sections,
         sources = EXCLUDED.sources,
         source = EXCLUDED.source,
         query = EXCLUDED.query,
@@ -111,6 +121,7 @@ public class IssueCountryPerspectiveCacheRepository {
         .addValue("targetCountryName", targetCountryName)
         .addValue("answerText", response.answerText())
         .addValue("speechText", response.speechText())
+        .addValue("answerSectionsJson", writeAnswerSections(response.answerSections()))
         .addValue("sourcesJson", writeSources(response.sources()))
         .addValue("source", response.source())
         .addValue("query", response.query())
@@ -131,9 +142,56 @@ public class IssueCountryPerspectiveCacheRepository {
     }
   }
 
+  private List<AiIssueCountryPerspectiveResponse.AnswerSection> readAnswerSections(
+    String answerSectionsJson,
+    String fallbackAnswerText
+  ) {
+    if (answerSectionsJson == null || answerSectionsJson.isBlank()) {
+      return fallbackAnswerSections(fallbackAnswerText);
+    }
+
+    try {
+      List<AiIssueCountryPerspectiveResponse.AnswerSection> sections =
+        objectMapper.readValue(answerSectionsJson, ANSWER_SECTIONS_TYPE);
+      return sections == null || sections.isEmpty()
+        ? fallbackAnswerSections(fallbackAnswerText)
+        : sections;
+    } catch (JsonProcessingException exception) {
+      return fallbackAnswerSections(fallbackAnswerText);
+    }
+  }
+
+  private List<AiIssueCountryPerspectiveResponse.AnswerSection> fallbackAnswerSections(
+    String fallbackAnswerText
+  ) {
+    if (fallbackAnswerText == null || fallbackAnswerText.isBlank()) {
+      return List.of();
+    }
+
+    return List.of(
+      new AiIssueCountryPerspectiveResponse.AnswerSection(
+        "CONCLUSION",
+        "결론",
+        fallbackAnswerText
+      )
+    );
+  }
+
   private String writeSources(List<AiIssueCountryPerspectiveResponse.Source> sources) {
     try {
       return objectMapper.writeValueAsString(sources == null ? List.of() : sources);
+    } catch (JsonProcessingException exception) {
+      return "[]";
+    }
+  }
+
+  private String writeAnswerSections(
+    List<AiIssueCountryPerspectiveResponse.AnswerSection> answerSections
+  ) {
+    try {
+      return objectMapper.writeValueAsString(
+        answerSections == null ? List.of() : answerSections
+      );
     } catch (JsonProcessingException exception) {
       return "[]";
     }
@@ -145,6 +203,7 @@ public class IssueCountryPerspectiveCacheRepository {
     String targetCountryName,
     String answerText,
     String speechText,
+    List<AiIssueCountryPerspectiveResponse.AnswerSection> answerSections,
     List<AiIssueCountryPerspectiveResponse.Source> sources,
     String source,
     String query

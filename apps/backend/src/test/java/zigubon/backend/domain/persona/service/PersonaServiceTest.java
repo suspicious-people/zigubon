@@ -186,6 +186,29 @@ class PersonaServiceTest {
   }
 
   @Test
+  void allowsSamePersonaNameForDifferentUsers() {
+    UUID firstUserId = insertUser();
+    UUID secondUserId = insertUser();
+    PersonaRequest request = new PersonaRequest(
+      "같은 프로필명",
+      "PERSON",
+      "GENERAL",
+      new PersonProfileRequest(null, "EMPLOYED"),
+      null,
+      new JobCategoriesRequest(List.of(), List.of()),
+      List.of(),
+      List.of()
+    );
+
+    PersonaResponse firstResponse = personaService.createPersona(firstUserId, request);
+    PersonaResponse secondResponse = personaService.createPersona(secondUserId, request);
+
+    assertThat(firstResponse.name()).isEqualTo("같은 프로필명");
+    assertThat(secondResponse.name()).isEqualTo("같은 프로필명");
+    assertThat(secondResponse.id()).isNotEqualTo(firstResponse.id());
+  }
+
+  @Test
   void deletePersonaRemovesPersonaAndRelatedRows() {
     UUID userId = insertUser();
     String suffix = UUID
