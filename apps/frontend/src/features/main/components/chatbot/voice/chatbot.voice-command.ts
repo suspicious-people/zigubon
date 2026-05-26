@@ -43,7 +43,7 @@ const VOICE_CLOSE_PHRASES = [
 
 const VOICE_CONTEXTUAL_COMMAND_ALIASES = ["아이보리"];
 const VOICE_BONI_NAME_TYPO_REGEX =
-  /^(\s*)(언니\s*야|아로니아|폰이\s*야?|전이\s*야?|소니\s*야?|보디아)(?=\s|$|[?!.,~])/;
+  /^(\s*)(언니\s*야|보니\s*와|아로니아|폰이\s*야?|전이\s*야?|소니\s*야?|보디아)(?=\s|$|[?!.,~])/;
 const VOICE_KOREA_NAME_TYPO_REGEX =
   /(^|[^가-힣])한\s*곡(?=\s*(?:보여|보고|이슈|뉴스|목록|브리핑|현황|소식|알려|열어|가자|가\s*보자|보고\s*싶어|$|[?!.,~]))/g;
 const VOICE_ISSUE_TYPO_REGEX =

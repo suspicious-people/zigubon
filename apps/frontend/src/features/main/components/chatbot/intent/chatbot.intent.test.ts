@@ -33,6 +33,8 @@ const sauIssues = [
   issue("sau-4", "홍해 관광 개발"),
   issue("sau-5", "전력 수요 증가"),
   issue("sau-6", "사우디 공실 부동산 규제"),
+  issue("sau-7", "수소 산업 투자 확대"),
+  issue("sau-8", "관광 비자 정책 개편"),
 ];
 
 const jpnIssues = [
@@ -559,6 +561,32 @@ describe("detectChatIntent", () => {
     }
 
     expect(intent.country?.countryId).toBe("JPN");
+  });
+
+  it("호출어와 순번만 있는 이슈 요청은 보니야를 국가명으로 보지 않고 현재 국가 문맥을 사용한다", () => {
+    const intent = detectChatIntent(
+      normalizeVoiceChatTranscript("보니야 여덟 번째 이슈 보여 줘", {
+        hasCountryContext: true,
+      }),
+      createOptions({
+        activeCountryId: "SAU",
+        context: {
+          selectedCountry: {
+            countryId: "SAU",
+          },
+        },
+      }),
+    );
+
+    expect(intent.type).toBe("COUNTRY_ISSUE_DETAIL");
+    if (intent.type !== "COUNTRY_ISSUE_DETAIL") {
+      return;
+    }
+
+    expect(intent.country?.countryId).toBe("SAU");
+    expect(intent.unsupportedCountryNames).toEqual([]);
+    expect(intent.issueNumber).toBe(8);
+    expect(intent.issue?.id).toBe("sau-8");
   });
 
   it("국가 이동 표현은 이슈 제목 토큰보다 국가 목록 열기를 우선한다", () => {
@@ -1118,6 +1146,105 @@ describe("detectChatIntent", () => {
 
     expect(intent.country?.countryId).toBe("KOR");
     expect(intent.issue?.id).toBe("kor-2");
+    expect(intent.qaMode).toBe("video");
+  });
+
+  it("호출어가 붙어도 현재 선택 이슈가 있으면 관련 영상 요청으로 처리한다", () => {
+    const intent = detectChatIntent(
+      normalizeVoiceChatTranscript("보니야 관련 영상 보여 줘", {
+        hasCountryContext: true,
+      }),
+      createOptions({
+        activeCountryId: "JPN",
+        context: {
+          activePanel: {
+            isOpen: true,
+            type: "issueDetail",
+          },
+          selectedCountry: {
+            countryId: "JPN",
+          },
+          selectedIssue: {
+            issueId: "jpn-2",
+          },
+        },
+      }),
+    );
+
+    expect(intent.type).toBe("ISSUE_QA");
+    if (intent.type !== "ISSUE_QA") {
+      return;
+    }
+
+    expect(intent.country?.countryId).toBe("JPN");
+    expect(intent.issue?.id).toBe("jpn-2");
+    expect(intent.qaMode).toBe("video");
+  });
+
+  it("보니와로 잘못 입력돼도 현재 선택 이슈의 관련 영상 요청으로 처리한다", () => {
+    const intent = detectChatIntent(
+      "보니와 관련 영상 보여 줘",
+      createOptions({
+        activeCountryId: "JPN",
+        context: {
+          activePanel: {
+            isOpen: true,
+            type: "issueDetail",
+          },
+          selectedCountry: {
+            countryId: "JPN",
+          },
+          selectedIssue: {
+            issueId: "jpn-2",
+          },
+        },
+      }),
+    );
+
+    expect(intent.type).toBe("ISSUE_QA");
+    if (intent.type !== "ISSUE_QA") {
+      return;
+    }
+
+    expect(intent.country?.countryId).toBe("JPN");
+    expect(intent.issue?.id).toBe("jpn-2");
+    expect(intent.qaMode).toBe("video");
+  });
+
+  it("호출어가 붙어도 방금 연 이슈가 있으면 관련 영상 요청으로 처리한다", () => {
+    const intent = detectChatIntent(
+      normalizeVoiceChatTranscript("보니야 관련 영상 보여 줘", {
+        hasCountryContext: true,
+      }),
+      createOptions({
+        activeCountryId: "JPN",
+        context: {
+          activePanel: {
+            isOpen: true,
+            type: "countryIssues",
+          },
+          selectedCountry: {
+            countryId: "JPN",
+          },
+          lastExecutedAction: {
+            actionId: "OPEN_ISSUE_DETAIL",
+            executedAt: new Date().toISOString(),
+            params: {
+              countryId: "JPN",
+              issueId: "jpn-2",
+            },
+          },
+        },
+      }),
+    );
+
+    expect(intent.type).toBe("ISSUE_QA");
+    if (intent.type !== "ISSUE_QA") {
+      return;
+    }
+
+    expect(intent.country?.countryId).toBe("JPN");
+    expect(intent.issue?.id).toBe("jpn-2");
     expect(intent.qaMode).toBe("video");
   });
 

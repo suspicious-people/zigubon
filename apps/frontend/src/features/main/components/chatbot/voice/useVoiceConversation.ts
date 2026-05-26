@@ -311,6 +311,11 @@ export function useVoiceConversation() {
     };
 
     recognition.onresult = (event) => {
+      if (manualStopRef.current) {
+        setInterimTranscript("");
+        return;
+      }
+
       let finalTranscript = "";
       let nextInterimTranscript = "";
 

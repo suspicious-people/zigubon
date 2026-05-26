@@ -92,6 +92,7 @@ export function useChatbotVoiceBridge({
   const hasAttemptedWakeStandbyRestoreRef = useRef(false);
   const isSpeechPlaybackActiveRef = useRef(false);
   const speechPlaybackSessionRef = useRef(0);
+  const isDirectVoiceToggleInFlightRef = useRef(false);
   const lastVoiceCommandRef = useRef<{
     action: "close" | "wake";
     at: number;
@@ -173,26 +174,38 @@ export function useChatbotVoiceBridge({
     exitVoiceMode();
   }, [exitVoiceMode, setVoiceModeEnabled, stopChatbotSpeech]);
 
-  const toggleDirectVoiceMode = useEffectEvent(() => {
-    interruptSpeechPlayback();
-
-    if (directVoiceModeEnabled || (isVoiceMode && !isStandbyMode)) {
-      setDirectVoiceModeEnabled(false);
-
-      if (voiceModeEnabled) {
-        enterStandbyMode({ restartDelayMs: 0 });
-        return;
-      }
-
-      exitVoiceMode();
+  const toggleDirectVoiceMode = useEffectEvent(async () => {
+    if (isDirectVoiceToggleInFlightRef.current) {
       return;
     }
 
-    setChatbotPanelOpen(true);
-    setDirectVoiceModeEnabled(true);
+    isDirectVoiceToggleInFlightRef.current = true;
 
-    if (isVoiceMode) {
-      resumeActiveMode({ restartDelayMs: 0 });
+    try {
+      interruptSpeechPlayback();
+
+      if (directVoiceModeEnabled || (isVoiceMode && !isStandbyMode)) {
+        setDirectVoiceModeEnabled(false);
+
+        if (voiceModeEnabled) {
+          await pauseListeningForSpeech();
+          enterStandbyMode({ restartDelayMs: 0 });
+          return;
+        }
+
+        exitVoiceMode();
+        return;
+      }
+
+      setChatbotPanelOpen(true);
+      setDirectVoiceModeEnabled(true);
+
+      if (isVoiceMode) {
+        await pauseListeningForSpeech();
+        resumeActiveMode({ restartDelayMs: 0 });
+      }
+    } finally {
+      isDirectVoiceToggleInFlightRef.current = false;
     }
   });
 
@@ -399,7 +412,7 @@ export function useChatbotVoiceBridge({
       }
 
       event.preventDefault();
-      toggleDirectVoiceMode();
+      void toggleDirectVoiceMode();
     };
 
     window.addEventListener("keydown", handleKeyDown);

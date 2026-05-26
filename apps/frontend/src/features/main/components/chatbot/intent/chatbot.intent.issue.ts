@@ -24,6 +24,14 @@ import {
 import { normalizeCompact } from "@/features/main/components/chatbot/intent/chatbot.text-normalizer";
 
 const COUNTRY_ISSUE_SUBJECT_STOPWORDS = [
+  "보니야",
+  "보니와",
+  "보니",
+  "하이",
+  "하이보니",
+  "하이 보니",
+  "언니야",
+  "아이보리",
   "오늘",
   "지금",
   "현재",
