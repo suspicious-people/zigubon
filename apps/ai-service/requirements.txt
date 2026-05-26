@@ -10,6 +10,7 @@ httpx==0.28.1
 # 데이터 파이프라인 추가
 beautifulsoup4==4.12.3
 bertopic==0.16.4
+torch==2.6.0+cpu
 sentence-transformers==3.4.1
 umap-learn==0.5.7
 hdbscan==0.8.40

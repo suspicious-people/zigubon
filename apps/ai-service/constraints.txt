@@ -1,0 +1,7 @@
+# Keep the AI image CPU-only and reduce pip resolver backtracking.
+torch==2.6.0+cpu
+weasel==0.4.3
+thinc==8.3.11
+grpcio-status==1.71.2
+huggingface-hub==0.36.2
+protobuf==5.29.6
