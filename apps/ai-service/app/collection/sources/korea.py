@@ -14,6 +14,7 @@ from datetime import datetime, timezone, timedelta
 from bs4 import BeautifulSoup
 
 from app.collection.models import Article
+from app.db.repos.article_repo import find_existing_article_urls
 
 logger = logging.getLogger("ai_service")
 
@@ -52,8 +53,18 @@ async def _fetch_section(context, section_name: str, sid: str, target_count: int
             else: full_url = f"https://n.news.naver.com/mnews/{href}"
             if full_url not in unique_urls: unique_urls.append(full_url)
 
+        existing_urls = await asyncio.to_thread(find_existing_article_urls, unique_urls)
+        if existing_urls:
+            logger.info(
+                "[korea] %s 기존 URL %d건 사전 제외 / 후보 %d건",
+                section_name,
+                len(existing_urls),
+                len(unique_urls),
+            )
+        new_urls = [url for url in unique_urls if url not in existing_urls]
+
         section_count = 0
-        for link in unique_urls[:target_count]:
+        for link in new_urls[:target_count]:
             try:
                 await page.goto(link, wait_until="domcontentloaded")
                 await page.wait_for_selector("#newsct_article", timeout=10000)

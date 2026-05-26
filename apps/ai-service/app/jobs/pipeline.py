@@ -8,6 +8,7 @@
 """
 import asyncio
 import logging
+from datetime import datetime, timezone
 
 from app.db.repos.pipeline_run_repo import (
     complete_pipeline_run,
@@ -18,8 +19,12 @@ from app.db.repos.pipeline_run_repo import (
 from app.jobs.collect_articles import run as collect_run
 from app.clustering.clustering_service import run_clustering_pipeline
 from app.jobs.generate_issue_summaries import generate_pipeline_summaries
+from app.jobs.pipeline_control import get_pipeline_auto_enabled
 
 logger = logging.getLogger("ai_service")
+
+_pipeline_running = False
+_pipeline_started_at: datetime | None = None
 
 
 def _fmt(seconds: float) -> str:
@@ -28,6 +33,13 @@ def _fmt(seconds: float) -> str:
     if h > 0:
         return f"{h}시간 {m}분 {s}초"
     return f"{m}분 {s}초"
+
+
+def get_pipeline_execution_state() -> dict:
+    return {
+        "pipeline_running": _pipeline_running,
+        "pipeline_started_at": _pipeline_started_at,
+    }
 
 
 async def run_collect_job() -> None:
@@ -73,6 +85,19 @@ async def run_cluster_job() -> None:
 
 async def run_pipeline() -> None:
     """메인 job — 2시간마다 스케줄 실행. 수집 → 기존 이슈 배정 → others ≥ δsize(10)면 즉시 HAC."""
+    global _pipeline_running, _pipeline_started_at
+
+    auto_enabled, _, _ = get_pipeline_auto_enabled()
+    if not auto_enabled:
+        logger.info("[pipeline] 자동 실행 비활성화 상태 — 이번 스케줄은 건너뜁니다.")
+        return
+
+    if _pipeline_running:
+        logger.info("[pipeline] 이미 실행 중 — 이번 스케줄은 건너뜁니다.")
+        return
+
+    _pipeline_running = True
+    _pipeline_started_at = datetime.now(timezone.utc)
     logger.info("[pipeline] 전체 파이프라인 시작")
     pipeline_start = asyncio.get_event_loop().time()
 
@@ -106,6 +131,9 @@ async def run_pipeline() -> None:
     except Exception as e:
         await asyncio.to_thread(fail_pipeline_run, run_id)
         logger.error("[pipeline] 실패 — pipeline_run_id=%d (%s): %s", run_id, _fmt(asyncio.get_event_loop().time() - pipeline_start), e)
+    finally:
+        _pipeline_running = False
+        _pipeline_started_at = None
 
 
 if __name__ == "__main__":

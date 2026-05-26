@@ -12,7 +12,11 @@ from app.collection.preprocess import preprocess_articles, group_by_country
 from app.clustering.embedder import embed_documents
 from app.db.repos.news_source_repo import upsert_sources
 from app.db.repos.pipeline_run_repo import create_pipeline_run, complete_pipeline_run, fail_pipeline_run
-from app.db.repos.article_repo import bulk_insert_articles, save_article_embeddings_by_url
+from app.db.repos.article_repo import (
+    bulk_insert_articles,
+    find_urls_missing_embeddings,
+    save_article_embeddings_by_url,
+)
 
 logger = logging.getLogger("ai_service")
 
@@ -41,15 +45,27 @@ async def run(run_id: int | None = None) -> dict[str, list[Article]]:
         saved = await asyncio.to_thread(bulk_insert_articles, all_articles, source_id_map)
         logger.info("[job:collect] DB 저장 완료: %d건 신규 / %d건 중복 skip", saved, len(all_articles) - saved)
 
-        # 국가별 임베딩 계산 후 embedding IS NULL인 기사만 저장
+        # 국가별로 embedding IS NULL인 기사만 임베딩 계산 후 저장
         t0 = time.perf_counter()
         total_embedded = 0
         for country_code, arts in by_country.items():
             if not arts:
                 continue
-            texts = [a.clean_text for a in arts]
+            missing_urls = await asyncio.to_thread(find_urls_missing_embeddings, [a.url for a in arts])
+            missing_arts = [a for a in arts if a.url in missing_urls]
+            if not missing_arts:
+                logger.info("[job:collect] %s 임베딩 대상 없음 (%d건 기존 캐시)", country_code, len(arts))
+                continue
+
+            logger.info(
+                "[job:collect] %s 임베딩 대상 %d건 / 수집 %d건",
+                country_code,
+                len(missing_arts),
+                len(arts),
+            )
+            texts = [a.clean_text for a in missing_arts]
             embs = await asyncio.to_thread(embed_documents, texts, 8, False)
-            updated = await asyncio.to_thread(save_article_embeddings_by_url, arts, embs)
+            updated = await asyncio.to_thread(save_article_embeddings_by_url, missing_arts, embs)
             total_embedded += updated
         logger.info("[job:collect] 임베딩 계산 완료: %d건 신규 저장 (소요: %.1fs)", total_embedded, time.perf_counter() - t0)
 

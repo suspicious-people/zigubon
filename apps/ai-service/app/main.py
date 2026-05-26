@@ -15,6 +15,7 @@ from app.api.embeddings import router as embeddings_router
 from app.api.issues import router as issues_router
 from app.api.personas import router as personas_router
 from app.api.personalization import router as personalization_router
+from app.api.pipeline_control import router as pipeline_control_router
 from app.api.summaries import router as summaries_router
 from app.core.config import settings
 from app.clustering.embedder import warm_up_embedding_model
@@ -64,6 +65,7 @@ logger = logging.getLogger("ai_service")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    scheduler = None
     if settings.embedding_model_warmup_enabled:
         logger.info("[embedder] startup warm-up enabled")
         try:
@@ -78,12 +80,21 @@ async def lifespan(app: FastAPI):
     if settings.pipeline_scheduler_enabled:
         scheduler = AsyncIOScheduler()
         # 2시간마다: 수집 → 기존 이슈 배정 → others ≥ δsize면 즉시 HAC
-        scheduler.add_job(run_pipeline, "cron", hour="*/2", minute=0, id="pipeline")
+        scheduler.add_job(
+            run_pipeline,
+            "cron",
+            hour="*/2",
+            minute=0,
+            id="pipeline",
+            coalesce=True,
+            max_instances=1,
+            replace_existing=True,
+        )
         scheduler.start()
         logger.info("[scheduler] 스케줄러 시작 — 2시간마다 (수집 + 즉시 배정 + δsize HAC)")
     else:
-        scheduler = None
         logger.info("[scheduler] 스케줄러 비활성화 (PIPELINE_SCHEDULER_ENABLED=false)")
+    app.state.pipeline_scheduler = scheduler
     yield
     if scheduler:
         scheduler.shutdown()
@@ -108,6 +119,7 @@ app.include_router(issues_router)
 app.include_router(personas_router)
 app.include_router(summaries_router)
 app.include_router(personalization_router)
+app.include_router(pipeline_control_router)
 
 logger.info(
     "[ai-service] logging_configured level=%s cors_origins=%s",

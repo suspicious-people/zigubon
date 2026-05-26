@@ -3,6 +3,7 @@ import logging
 from datetime import datetime, timezone
 from bs4 import BeautifulSoup
 from app.collection.models import Article
+from app.db.repos.article_repo import find_existing_article_urls
 
 logger = logging.getLogger("ai_service")
 
@@ -61,8 +62,19 @@ async def _fetch_section(context, section_name: str, section_url: str, per_secti
             if url not in unique_urls:
                 unique_urls.append(url)
 
+        existing_urls = await asyncio.to_thread(find_existing_article_urls, unique_urls)
+        if existing_urls:
+            logger.info(
+                "[usa] CNN %s 기존 URL %d건 사전 제외 / 후보 %d건",
+                section_name,
+                len(existing_urls),
+                len(unique_urls),
+            )
+
         section_count = 0
         for url in unique_urls:
+            if url in existing_urls:
+                continue
             if section_count >= per_section: break
             try:
                 nav_url = url.replace("https://www.cnn.com/", "https://edition.cnn.com/")

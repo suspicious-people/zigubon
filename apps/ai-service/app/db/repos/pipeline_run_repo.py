@@ -51,3 +51,28 @@ def count_clustered_articles_for_run(run_id: int) -> int:
                 (run_id,),
             )
             return int(cur.fetchone()[0])
+
+
+def get_latest_pipeline_run() -> dict | None:
+    """가장 최근 파이프라인 실행 기록을 조회한다."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, run_at, status, total_articles, created_at
+                FROM pipeline_runs
+                ORDER BY run_at DESC, id DESC
+                LIMIT 1
+                """
+            )
+            row = cur.fetchone()
+            if row is None:
+                return None
+
+            return {
+                "id": row[0],
+                "run_at": row[1],
+                "status": row[2],
+                "total_articles": row[3],
+                "created_at": row[4],
+            }

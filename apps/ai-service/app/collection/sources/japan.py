@@ -18,6 +18,7 @@ from bs4 import BeautifulSoup
 from playwright.async_api import async_playwright
 
 from app.collection.models import Article
+from app.db.repos.article_repo import find_existing_article_urls
 
 logger = logging.getLogger("ai_service")
 
@@ -233,6 +234,18 @@ async def _fetch_category(page_factory, category: str, url: str, collected_at: d
     try:
         logger.info("[japan] %s 수집 시작", category)
         url_rows = await _fetch_urls(category_page, url, category)
+        existing_urls = await asyncio.to_thread(
+            find_existing_article_urls,
+            [row["url"] for row in url_rows],
+        )
+        if existing_urls:
+            logger.info(
+                "[japan] %s 기존 URL %d건 사전 제외 / 후보 %d건",
+                category,
+                len(existing_urls),
+                len(url_rows),
+            )
+        url_rows = [row for row in url_rows if row["url"] not in existing_urls]
         logger.info("[japan] %s URL %d건 → 본문 크롤링", category, len(url_rows))
 
         for row in url_rows:

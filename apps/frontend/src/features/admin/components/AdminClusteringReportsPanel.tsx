@@ -1,12 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ExternalLink, FileCode2, RefreshCw, ShieldAlert } from "lucide-react";
+import {
+  Activity,
+  CalendarClock,
+  ExternalLink,
+  FileCode2,
+  Pause,
+  Play,
+  RefreshCw,
+  ShieldAlert,
+} from "lucide-react";
 
 import { Button } from "@/components/ui/action/button";
 import { Chip } from "@/components/ui/action/chip";
 import { Card, CardContent } from "@/components/ui/display/card";
 import { Tag } from "@/components/ui/display/tag";
+import { Switch } from "@/components/ui/form/switch";
 import {
   Select,
   SelectContent,
@@ -14,6 +24,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/form/select";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/overlay/alert-dialog";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth-store";
 
@@ -47,11 +67,36 @@ type MonitorReportsResponse = {
   files: MonitorReportFile[];
 };
 
+// ── 파이프라인 제어 타입 ─────────────────────────────────────────────────────
+type PipelineRunSnapshot = {
+  created_at: string;
+  id: number;
+  run_at: string;
+  status: "RUNNING" | "COMPLETED" | "FAILED" | string;
+  total_articles: number | null;
+};
+
+type PipelineControlStatus = {
+  auto_enabled: boolean;
+  control_store_available: boolean;
+  control_store_error: string | null;
+  job_exists: boolean;
+  job_next_run_at: string | null;
+  latest_run: PipelineRunSnapshot | null;
+  pipeline_running: boolean;
+  pipeline_started_at: string | null;
+  scheduler_enabled: boolean;
+  scheduler_running: boolean;
+  updated_at: string;
+};
+
 // ── 상수 ──────────────────────────────────────────────────────────────────────
 const REPORTS_ENDPOINT = "/api/bff/admin/clustering-reports";
 const MONITOR_ENDPOINT = "/api/bff/admin/clustering-reports/monitor";
+const PIPELINE_CONTROL_ENDPOINT = "/api/bff/admin/pipeline-control";
 
 type ActiveTab = "reports" | "monitor";
+type PipelineAction = "pause" | "resume";
 
 // ── 유틸 ──────────────────────────────────────────────────────────────────────
 function formatDate(value: string) {
@@ -76,6 +121,196 @@ function buildReportUrl(runName: string, fileName: string) {
 
 function buildMonitorUrl(fileName: string) {
   return `${MONITOR_ENDPOINT}/${encodeURIComponent(fileName)}`;
+}
+
+function formatOptionalDate(value: string | null | undefined) {
+  return value ? formatDate(value) : "-";
+}
+
+function getRunStatusTagVariant(
+  status: string | undefined,
+): "default" | "destructive" | "outline" {
+  if (status === "COMPLETED") return "default";
+  if (status === "FAILED") return "destructive";
+  return "outline";
+}
+
+async function parsePipelineStatusResponse(response: Response) {
+  if (!response.ok) {
+    throw new Error(`파이프라인 상태 요청 실패 (${response.status})`);
+  }
+  return (await response.json()) as PipelineControlStatus;
+}
+
+// ── 파이프라인 제어 패널 ─────────────────────────────────────────────────────
+function PipelineControlPanel({ userRole }: { userRole: string | null }) {
+  const [status, setStatus] = useState<PipelineControlStatus | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [isMutating, setIsMutating] = useState(false);
+  const [pendingAction, setPendingAction] = useState<PipelineAction | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const loadStatus = useCallback(async () => {
+    if (userRole !== "ADMIN") return;
+    setIsLoading(true);
+    setErrorMessage(null);
+    try {
+      const response = await fetch(`${PIPELINE_CONTROL_ENDPOINT}/status`, {
+        cache: "no-store",
+        credentials: "include",
+      });
+      setStatus(await parsePipelineStatusResponse(response));
+    } catch (error) {
+      setStatus(null);
+      setErrorMessage(error instanceof Error ? error.message : "파이프라인 상태를 불러오지 못했습니다.");
+    } finally {
+      setIsLoading(false);
+    }
+  }, [userRole]);
+
+  useEffect(() => { void loadStatus(); }, [loadStatus]);
+
+  const submitAction = useCallback(async () => {
+    if (!pendingAction) return;
+    setIsMutating(true);
+    setErrorMessage(null);
+    try {
+      const response = await fetch(`${PIPELINE_CONTROL_ENDPOINT}/${pendingAction}`, {
+        method: "POST",
+        cache: "no-store",
+        credentials: "include",
+      });
+      setStatus(await parsePipelineStatusResponse(response));
+      setPendingAction(null);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "파이프라인 상태를 변경하지 못했습니다.");
+    } finally {
+      setIsMutating(false);
+    }
+  }, [pendingAction]);
+
+  const nextActionLabel = pendingAction === "pause" ? "자동 수집 중지" : "자동 수집 재개";
+  const autoEnabled = status?.auto_enabled ?? false;
+  const isControlDisabled = isLoading || isMutating || !status || !status.control_store_available;
+
+  return (
+    <>
+      <Card className="bg-card/40">
+        <CardContent className="space-y-4 pt-6">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Activity className="size-4 text-primary" />
+                <h2 className="text-base font-semibold">파이프라인 제어</h2>
+                <Tag variant={autoEnabled ? "default" : "outline"}>
+                  자동 {autoEnabled ? "ON" : "OFF"}
+                </Tag>
+                <Tag variant={status?.pipeline_running ? "default" : "outline"}>
+                  {status?.pipeline_running ? "RUNNING" : "IDLE"}
+                </Tag>
+              </div>
+              <p className="text-sm text-muted-foreground">
+                OFF 상태에서는 다음 스케줄부터 수집, 클러스터링, 요약 생성을 건너뜁니다.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-2 rounded-md border border-white/10 bg-white/5 px-3 py-2">
+                <Switch
+                  checked={autoEnabled}
+                  disabled={isControlDisabled}
+                  onCheckedChange={(checked) => {
+                    if (!status || checked === status.auto_enabled) return;
+                    setPendingAction(checked ? "resume" : "pause");
+                  }}
+                  aria-label="자동 파이프라인 토글"
+                />
+                <span className="text-sm font-medium">{autoEnabled ? "ON" : "OFF"}</span>
+              </div>
+              <Button type="button" variant="outline" size="sm" onClick={() => void loadStatus()} disabled={isLoading}>
+                <RefreshCw className={cn("size-4", isLoading && "animate-spin")} />
+                새로고침
+              </Button>
+            </div>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+            <div className="rounded-md border border-white/10 bg-white/5 p-3">
+              <p className="text-xs text-muted-foreground">스케줄러</p>
+              <p className="mt-1 text-sm font-medium">
+                {status?.scheduler_enabled && status.scheduler_running ? "활성" : "비활성"}
+              </p>
+            </div>
+            <div className="rounded-md border border-white/10 bg-white/5 p-3">
+              <p className="text-xs text-muted-foreground">다음 실행</p>
+              <p className="mt-1 text-sm font-medium">{formatOptionalDate(status?.job_next_run_at)}</p>
+            </div>
+            <div className="rounded-md border border-white/10 bg-white/5 p-3">
+              <p className="text-xs text-muted-foreground">최근 실행</p>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <span className="text-sm font-medium">{formatOptionalDate(status?.latest_run?.run_at)}</span>
+                {status?.latest_run ? (
+                  <Tag variant={getRunStatusTagVariant(status.latest_run.status)}>{status.latest_run.status}</Tag>
+                ) : null}
+              </div>
+            </div>
+            <div className="rounded-md border border-white/10 bg-white/5 p-3">
+              <p className="text-xs text-muted-foreground">상태 확인</p>
+              <p className="mt-1 text-sm font-medium">{formatOptionalDate(status?.updated_at)}</p>
+            </div>
+          </div>
+
+          {status?.pipeline_running && (
+            <p className="flex items-center gap-2 rounded-md border border-primary/25 bg-primary/10 px-3 py-2 text-sm">
+              <CalendarClock className="size-4" />
+              현재 실행은 {formatOptionalDate(status.pipeline_started_at)}에 시작되었습니다.
+            </p>
+          )}
+          {status && !status.control_store_available && (
+            <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              제어 상태 저장소에 연결할 수 없습니다. {status.control_store_error ?? ""}
+            </p>
+          )}
+          {errorMessage && (
+            <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {errorMessage}
+            </p>
+          )}
+        </CardContent>
+      </Card>
+
+      <AlertDialog
+        open={pendingAction !== null}
+        onOpenChange={(open) => {
+          if (!open && !isMutating) setPendingAction(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{nextActionLabel}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingAction === "pause"
+                ? "다음 스케줄부터 자동 파이프라인 실행을 건너뜁니다. 이미 실행 중인 작업은 계속 진행됩니다."
+                : "다음 스케줄부터 자동 파이프라인 실행을 다시 허용합니다."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isMutating}>취소</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={isMutating}
+              onClick={(event) => {
+                event.preventDefault();
+                void submitAction();
+              }}
+            >
+              {pendingAction === "pause" ? <Pause className="size-4" /> : <Play className="size-4" />}
+              {nextActionLabel}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
 }
 
 // ── HTML 뷰어 (공통) ─────────────────────────────────────────────────────────
@@ -440,6 +675,8 @@ export function AdminClusteringReportsPanel() {
 
   return (
     <div className="space-y-4">
+      <PipelineControlPanel userRole={userRole} />
+
       <div className="flex gap-1 rounded-lg border border-white/10 bg-card/40 p-1 w-fit">
         <button
           type="button"

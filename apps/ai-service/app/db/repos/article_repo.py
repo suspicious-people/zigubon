@@ -101,6 +101,41 @@ def bulk_insert_articles(
     return saved
 
 
+def find_existing_article_urls(urls: list[str]) -> set[str]:
+    """Return URLs that already exist in articles."""
+    unique_urls = list(dict.fromkeys(url for url in urls if url))
+    if not unique_urls:
+        return set()
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT url FROM articles WHERE url = ANY(%s)",
+                (unique_urls,),
+            )
+            return {row[0] for row in cur.fetchall()}
+
+
+def find_urls_missing_embeddings(urls: list[str]) -> set[str]:
+    """Return existing article URLs whose embedding is still missing."""
+    unique_urls = list(dict.fromkeys(url for url in urls if url))
+    if not unique_urls:
+        return set()
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT url
+                FROM articles
+                WHERE url = ANY(%s)
+                  AND embedding IS NULL
+                """,
+                (unique_urls,),
+            )
+            return {row[0] for row in cur.fetchall()}
+
+
 def get_raw_articles_for_clustering(conn):
     """
     최근 24시간 내 수집된 기사를 클러스터링 대상으로 반환.
