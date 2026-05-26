@@ -21,11 +21,27 @@ from sklearn.metrics.pairwise import cosine_distances
 logger = logging.getLogger("ai_service")
 
 ANALYZING_PLACEHOLDER_TITLE = "이슈 분석 중"
+# 키: lowercase ISO2 country_code (lang 아님)
 COUNTRY_NAME_BY_LANGUAGE = {
-    "ko": "한국",
-    "ja": "일본",
-    "en": "미국",
-    "ar": "사우디아라비아",
+    "kr": "한국",
+    "jp": "일본",
+    "us": "미국",
+    "sa": "사우디아라비아",
+    "cn": "중국",
+    "in": "인도",
+    "br": "브라질",
+    "au": "오스트레일리아",
+    "ru": "러시아",
+    "gb": "영국",
+    "no": "노르웨이",
+    "eg": "이집트",
+}
+
+# country_code → lang 매핑 (임계값·키워드 조회 등 언어 기반 로직에서 사용)
+_COUNTRY_TO_LANG: dict[str, str] = {
+    "kr": "ko", "jp": "ja", "us": "en", "sa": "ar",
+    "cn": "zh", "in": "en", "br": "pt", "au": "en",
+    "ru": "ru", "gb": "en", "no": "no", "eg": "ar",
 }
 FALLBACK_CATEGORY_TITLE = {
     "business": "경제 이슈",
@@ -154,7 +170,9 @@ def _top_titles_by_centroid(
     return [articles[indices[i]].title for i in top_local]
 
 
-_ASSIGN_THRESHOLDS = {"ko": 0.80, "ja": 0.80, "en": 0.70, "ar": 0.75}
+# lang 기준 기존 이슈 배정 임계값
+_ASSIGN_THRESHOLDS = {"ko": 0.80, "ja": 0.80, "en": 0.70, "ar": 0.75,
+                      "zh": 0.78, "pt": 0.75, "ru": 0.75, "no": 0.75}
 _ASSIGN_THRESHOLD_DEFAULT = 0.75
 _SUB_ASSIGN_THRESHOLD = 0.75
 
@@ -163,11 +181,16 @@ _RESOLUTION_KEYWORDS: dict[str, list[str]] = {
     "ja": ["合意", "解決", "撤回", "終了", "決着", "和解"],
     "en": ["resolved", "settlement", "agreement", "ended", "concluded", "ceasefire", "deal reached"],
     "ar": ["اتفاق", "حل", "انتهى", "اتفاقية", "تسوية"],
+    "zh": ["解决", "协议", "结束", "停火", "撤回", "完成", "达成协议"],
+    "pt": ["resolvido", "acordo", "encerrado", "cessar-fogo", "concluído", "solução"],
+    "ru": ["решено", "соглашение", "завершено", "прекращение огня", "урегулировано", "договор"],
+    "no": ["løst", "avtale", "avsluttet", "våpenhvile", "ferdig", "enighet"],
 }
 
 
 def _has_resolution_keywords(articles: list, country_code: str) -> bool:
-    keywords = _RESOLUTION_KEYWORDS.get(country_code, [])
+    lang = _COUNTRY_TO_LANG.get(country_code, country_code)
+    keywords = _RESOLUTION_KEYWORDS.get(lang, [])
     for art in articles:
         title = (getattr(art, "title", "") or "").lower()
         if any(kw.lower() in title for kw in keywords):
@@ -243,7 +266,8 @@ async def run_clustering_pipeline(min_article_count: int = 10, run_id: int | Non
     pipeline_start = time.perf_counter()
     logger.info("[pipeline] 증분 파이프라인 시작")
     COUNTRY_MAP = COUNTRY_NAME_BY_LANGUAGE
-    COUNTRY_ISO_MAP = {"ko": "KR", "ja": "JP", "en": "US", "ar": "SA"}
+    # country_code(lowercase ISO2)를 그대로 upper()하면 DB의 countries.iso2와 일치
+    COUNTRY_ISO_MAP = None  # 사용하지 않음 — country_code.upper()로 대체
 
     from app.core.config import settings
     vis_enabled   = settings.clustering_visualization_enabled
@@ -265,8 +289,9 @@ async def run_clustering_pipeline(min_article_count: int = 10, run_id: int | Non
                 id=d['id'], title=d['title'], content=d['content'], url=d['url'],
                 category=d['category'], published_at=d['published_at'],
                 collected_at=d['collected_at'], source_name=d.get('source_name', ''),
-                country=COUNTRY_MAP.get(d['lang'], "미지정"),
-                country_code=d['lang'], lang=d['lang']
+                country=COUNTRY_MAP.get(d['country_code'], "미지정"),
+                country_code=d['country_code'],
+                lang=d['lang'],
             ) for d in raw_data
         ]
 
@@ -285,6 +310,23 @@ async def run_clustering_pipeline(min_article_count: int = 10, run_id: int | Non
 
         preprocessed_articles = preprocess_articles(articles)
         grouped_articles = group_by_country(preprocessed_articles)
+
+        # COLLECT_COUNTRY_<ISO2>=false 인 국가는 클러스터링도 건너뜀
+        _enabled = {cc for cc, flag in [
+            ("kr", settings.collect_country_kr),
+            ("jp", settings.collect_country_jp),
+            ("us", settings.collect_country_us),
+            ("sa", settings.collect_country_sa),
+            ("cn", settings.collect_country_cn),
+            ("in", settings.collect_country_in),
+            ("br", settings.collect_country_br),
+            ("au", settings.collect_country_au),
+            ("ru", settings.collect_country_ru),
+            ("gb", settings.collect_country_gb),
+            ("no", settings.collect_country_no),
+            ("eg", settings.collect_country_eg),
+        ] if flag}
+        grouped_articles = {cc: arts for cc, arts in grouped_articles.items() if cc in _enabled}
 
         t = time.perf_counter()
         logger.info("[2단계] 임베딩 로드/생성 시작 (국가별)")
@@ -334,14 +376,15 @@ async def run_clustering_pipeline(min_article_count: int = 10, run_id: int | Non
                     if len(arts) < 5:
                         continue
 
-                    iso2_code = COUNTRY_ISO_MAP.get(country_code, country_code.upper())
+                    iso2_code = country_code.upper()
                     cur.execute("SELECT id FROM countries WHERE iso2 = %s", (iso2_code,))
                     res = cur.fetchone()
                     country_id = res[0] if res else None
                     country_display = COUNTRY_MAP.get(country_code, country_code.upper())
 
                     embs = embeddings_dict[country_code]
-                    assign_threshold = _ASSIGN_THRESHOLDS.get(country_code, _ASSIGN_THRESHOLD_DEFAULT)
+                    lang_for_threshold = _COUNTRY_TO_LANG.get(country_code, country_code)
+                    assign_threshold = _ASSIGN_THRESHOLDS.get(lang_for_threshold, _ASSIGN_THRESHOLD_DEFAULT)
 
                     # 모니터링 데이터 수집
                     _monitor_updated: list[dict] = []
@@ -591,7 +634,7 @@ async def run_clustering_pipeline(min_article_count: int = 10, run_id: int | Non
                         used_issue_titles.add(title)
                         search_keyword = _resolve_search_query(res_item, issue_articles, title)
                         fetch_tasks.append(
-                            gnews_fetcher.fetch_by_keywords(keywords=[search_keyword], lang=country_code, country=iso2_code)
+                            gnews_fetcher.fetch_by_keywords(keywords=[search_keyword], lang=_COUNTRY_TO_LANG.get(country_code, country_code), country=iso2_code)
                             if issue_data.article_count < 25 else None
                         )
 

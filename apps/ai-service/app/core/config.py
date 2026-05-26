@@ -439,6 +439,18 @@ class Settings:
     # 한국은 네이버 크롤링 방식이라 API 키 불필요
     nyt_api_key:   str = os.getenv("NYT_API_KEY", "")
     gnews_api_key: str = os.getenv("GNEWS_API_KEY", "")
+    collect_country_kr: bool = os.getenv("COLLECT_COUNTRY_KR", "true").lower() == "true"
+    collect_country_jp: bool = os.getenv("COLLECT_COUNTRY_JP", "true").lower() == "true"
+    collect_country_us: bool = os.getenv("COLLECT_COUNTRY_US", "true").lower() == "true"
+    collect_country_sa: bool = os.getenv("COLLECT_COUNTRY_SA", "true").lower() == "true"
+    collect_country_cn: bool = os.getenv("COLLECT_COUNTRY_CN", "true").lower() == "true"
+    collect_country_in: bool = os.getenv("COLLECT_COUNTRY_IN", "true").lower() == "true"
+    collect_country_br: bool = os.getenv("COLLECT_COUNTRY_BR", "true").lower() == "true"
+    collect_country_au: bool = os.getenv("COLLECT_COUNTRY_AU", "true").lower() == "true"
+    collect_country_ru: bool = os.getenv("COLLECT_COUNTRY_RU", "true").lower() == "true"
+    collect_country_gb: bool = os.getenv("COLLECT_COUNTRY_GB", "true").lower() == "true"
+    collect_country_no: bool = os.getenv("COLLECT_COUNTRY_NO", "true").lower() == "true"
+    collect_country_eg: bool = os.getenv("COLLECT_COUNTRY_EG", "true").lower() == "true"
     clustering_visualization_enabled: bool = (
         os.getenv("CLUSTERING_VISUALIZATION_ENABLED", "false").lower() == "true"
     )

@@ -38,6 +38,10 @@ _NOISE_TITLE_KEYWORDS: dict[str, list[str]] = {
     "ko": ["오늘의 운세", "별자리 운세", "오늘의 별자리"],
     "ja": ["今日の運勢", "星座占い", "血液型占い"],
     "en": [],
+    "zh": ["星座运势", "今日运势", "星座占卜"],
+    "pt": ["horóscopo", "previsão do horóscopo"],
+    "ru": ["гороскоп на сегодня", "знак зодиака"],
+    "no": ["horoskop", "stjernetegn"],
 }
 
 

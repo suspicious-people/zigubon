@@ -14,6 +14,7 @@ country_code = "sa" (ISO 3166-1 사우디아라비아)
   GNews 지원 topic: general, world, nation, business, technology,
                     entertainment, sports, science, health
 """
+import asyncio
 import logging
 from datetime import datetime, timezone
 
@@ -38,6 +39,65 @@ _TOPICS = [
     "health",
 ]
 
+_GNEWS_SEARCH_TOPICS = [
+    ("Politics",     "السياسة السعودية الحكومة مجلس الوزراء"),
+    ("Economy",      "الاقتصاد السعودي أرامكو النفط الميزانية"),
+    ("Technology",   "التقنية السعودية الذكاء الاصطناعي نيوم"),
+    ("Health",       "الصحة السعودية المستشفى الرعاية الطبية"),
+    ("Sports",       "الرياضة السعودية كرة القدم الدوري"),
+    ("Environment",  "البيئة المناخ الطاقة المتجددة السعودية"),
+    ("Foreign",      "السياسة الخارجية السعودية العلاقات الدولية"),
+    ("Society",      "المجتمع السعودي الإصلاحات رؤية 2030"),
+]
+
+
+async def _fetch_gnews_search(collected_at: datetime) -> list[Article]:
+    from app.collection.gnews_fetcher import GNewsFetcher
+    fetcher = GNewsFetcher(max_results=10)
+
+    async def _fetch_one(category: str, keyword: str) -> list[Article]:
+        try:
+            raw = await fetcher.fetch_by_keywords(keywords=[keyword], lang="ar", country="sa")
+            result = []
+            for a in raw:
+                if not a.url:
+                    continue
+                result.append(Article(
+                    id=None,
+                    title=a.title,
+                    content=a.content,
+                    url=a.url,
+                    category=category,
+                    published_at=a.published_at if isinstance(a.published_at, datetime) else collected_at,
+                    collected_at=collected_at,
+                    source_name=a.source_name,
+                    country="사우디아라비아",
+                    country_code="sa",
+                    lang="ar",
+                ))
+            return result
+        except Exception as e:
+            logger.warning("[arab] GNews search 실패 (%s): %s", category, e)
+            return []
+
+    results = await asyncio.gather(
+        *[_fetch_one(cat, kw) for cat, kw in _GNEWS_SEARCH_TOPICS],
+        return_exceptions=True,
+    )
+
+    articles: list[Article] = []
+    seen_urls: set[str] = set()
+    for res in results:
+        if isinstance(res, Exception):
+            continue
+        for a in res:
+            if a.url not in seen_urls:
+                seen_urls.add(a.url)
+                articles.append(a)
+
+    logger.info("[arab] GNews search 보강 완료: %d건", len(articles))
+    return articles
+
 
 async def fetch_arab_articles() -> list[Article]:
     """GNews API로 카테고리별 사우디아라비아 아랍어 뉴스 수집 후 Article 리스트 반환"""
@@ -60,16 +120,18 @@ async def fetch_arab_articles() -> list[Article]:
                 data = res.json()
             except Exception as e:
                 logger.warning("[arab] topic=%s 수집 실패: %s", topic, e)
+                await asyncio.sleep(1)
                 continue
 
+            await asyncio.sleep(1)
             for item in data.get("articles", []):
                 url = item.get("url", "")
                 if not url or url in seen_urls:
                     continue
                 seen_urls.add(url)
                 articles.append(Article(
-                    title=item.get("title", ""),
-                    content=item.get("content", ""),
+                    title=item.get("title") or "",
+                    content=item.get("content") or "",
                     url=url,
                     category=topic,
                     published_at=item.get("publishedAt", collected_at),
@@ -80,5 +142,11 @@ async def fetch_arab_articles() -> list[Article]:
                     lang="ar",
                 ))
 
-    logger.info("[arab] 완료: %d건 (%d개 카테고리)", len(articles), len(_TOPICS))
+    search_articles = await _fetch_gnews_search(collected_at)
+    for a in search_articles:
+        if a.url not in seen_urls:
+            seen_urls.add(a.url)
+            articles.append(a)
+
+    logger.info("[arab] 완료: top-headlines+search 총 %d건", len(articles))
     return articles

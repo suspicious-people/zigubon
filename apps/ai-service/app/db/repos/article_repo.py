@@ -154,6 +154,8 @@ def get_raw_articles_for_clustering(conn):
 def get_new_articles_for_incremental(conn):
     """
     증분 클러스터링용: issue_articles에 아직 매핑되지 않은 최근 48시간 기사 반환.
+    news_sources.home_country_id → countries.iso2 JOIN으로 country_code 포함.
+    영어/아랍어처럼 여러 국가가 동일 언어를 쓰는 경우를 올바르게 구분하기 위함.
     """
     query = """
         SELECT a.id,
@@ -166,9 +168,11 @@ def get_new_articles_for_incremental(conn):
                a.source_id,
                a.original_language,
                a.embedding,
-               ns.name AS source_name
+               ns.name AS source_name,
+               LOWER(c.iso2) AS country_code
         FROM articles a
         LEFT JOIN news_sources ns ON a.source_id = ns.id
+        LEFT JOIN countries c ON ns.home_country_id = c.id
         WHERE a.collected_at >= NOW() - INTERVAL '48 hours'
           AND NOT EXISTS (
               SELECT 1 FROM issue_articles ia WHERE ia.article_id = a.id
@@ -185,6 +189,8 @@ def get_new_articles_for_incremental(conn):
             "category": row[4], "published_at": row[5], "collected_at": row[6],
             "source_id": row[7], "lang": row[8], "embedding": row[9],
             "source_name": row[10] or "",
+            # country_code가 NULL이면 lang을 fallback으로 사용 (구 데이터 호환)
+            "country_code": row[11] or row[8],
         }
         for row in rows
     ]

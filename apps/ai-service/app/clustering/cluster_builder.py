@@ -270,15 +270,26 @@ def _assign_noise_to_nearest(
 
 # 언어별 HAC 임계값 (L2-정규화 후 euclidean distance)
 # 변환 공식: cosine_sim = 1 - threshold² / 2
-#   0.65 → cosine_sim ≈ 0.79  (같은 사건 다른 보도 수준)
-#   0.90 → cosine_sim ≈ 0.60  (같은 이슈/토픽 수준)
-#   0.75 → cosine_sim ≈ 0.72  (영어 — CNN 섹션 다양성 때문에 더 strict)
-#   0.85 → cosine_sim ≈ 0.64  (아랍어)
+#   sub_threshold: 같은 사건 다른 보도 수준 (tight)
+#   root_threshold: 같은 이슈/토픽 수준 (loose)
+#   0.65 → cosine_sim ≈ 0.79
+#   0.75 → cosine_sim ≈ 0.72
+#   0.78 → cosine_sim ≈ 0.70
+#   0.80 → cosine_sim ≈ 0.68
+#   0.85 → cosine_sim ≈ 0.64
+#   0.88 → cosine_sim ≈ 0.61
+#   0.90 → cosine_sim ≈ 0.60
+#   0.92 → cosine_sim ≈ 0.58
+#   0.95 → cosine_sim ≈ 0.55
 _HAC_THRESHOLDS: dict[str, tuple[float, float]] = {
-    "ko": (0.65, 0.90),
-    "ja": (0.65, 0.90),
-    "en": (0.65, 0.75),  # root 0.75 → CNN 다양 섹션 ROOT 분리
-    "ar": (0.65, 0.85),
+    "ko": (0.75, 0.95),  # sub 완화: cosine≥0.72, root 완화: cosine≥0.55 (GNews 0건으로 HAC만 의존)
+    "ja": (0.80, 0.95),  # sub 완화: cosine≥0.68, root 완화: cosine≥0.55 (클러스터 크기 가장 심각)
+    "en": (0.65, 0.75),  # 현행 유지 (GNews 보강으로 충분)
+    "ar": (0.65, 0.85),  # 현행 유지
+    "zh": (0.75, 0.92),  # sub 완화: cosine≥0.72, root 완화: cosine≥0.58
+    "pt": (0.65, 0.85),  # 현행 유지 (GNews 보강으로 충분)
+    "ru": (0.78, 0.95),  # sub 완화: cosine≥0.70, root 완화: cosine≥0.55 (클러스터 크기 심각)
+    "no": (0.68, 0.88),  # sub 소폭 완화: cosine≥0.77, root 완화: cosine≥0.61
 }
 _HAC_DEFAULT = (0.65, 0.90)
 

@@ -1,6 +1,6 @@
 """
-4개국 수집기를 asyncio.gather로 병렬 실행해서 하나의 Article 리스트로 합친다.
-- Arab: API 방식 (브라우저 불필요) → 브라우저 그룹과 동시 실행
+12개국 수집기를 asyncio.gather로 병렬 실행해서 하나의 Article 리스트로 합친다.
+- GNews API 기반 국가(Arab/신규 8개국): 브라우저 불필요 → 모두 동시 실행
 - Japan/Korea/USA: 단일 브라우저 인스턴스 내 별도 페이지로 동시 실행
   (인스턴스 여러 개 = 메모리 폭증. 페이지 분리 = 안전)
 각 소스가 실패해도 나머지는 계속 실행한다.
@@ -14,10 +14,19 @@ import time
 from playwright.async_api import async_playwright
 
 from app.collection.models import Article
+from app.core.config import settings
 from app.collection.sources.arab import fetch_arab_articles
 from app.collection.sources.japan import fetch_japan_articles
 from app.collection.sources.korea import fetch_korea_articles
 from app.collection.sources.usa import fetch_usa_articles
+from app.collection.sources.china import fetch_china_articles
+from app.collection.sources.india import fetch_india_articles
+from app.collection.sources.brazil import fetch_brazil_articles
+from app.collection.sources.australia import fetch_australia_articles
+from app.collection.sources.russia import fetch_russia_articles
+from app.collection.sources.uk import fetch_uk_articles
+from app.collection.sources.norway import fetch_norway_articles
+from app.collection.sources.egypt import fetch_egypt_articles
 
 logger = logging.getLogger("ai_service")
 
@@ -67,7 +76,7 @@ async def collect_articles() -> list[Article]:
             return []
 
     total_start = time.perf_counter()
-    arab, japan, korea, usa = [], [], [], []
+    all_articles: list[Article] = []
 
     try:
         async with async_playwright() as p:
@@ -90,22 +99,42 @@ async def collect_articles() -> list[Article]:
                 async with playwright_semaphore:
                     return await _safe(coro_factory(), name)
 
-            # API 기반 Arab은 병렬 유지, 브라우저 기반 국가는 동시 실행 수를 제한한다.
-            # Japan: context 전달 (내부에서 카테고리별 전용 페이지 생성)
-            # Korea/USA: context 전달 (내부에서 섹션별 전용 페이지 생성)
-            arab, japan, korea, usa = await asyncio.gather(
-                _safe(fetch_arab_articles(), "사우디아라비아"),
-                _safe_playwright(lambda: fetch_japan_articles(context), "일본"),
-                _safe_playwright(lambda: fetch_korea_articles(context, target_count=60), "한국"),
-                _safe_playwright(lambda: fetch_usa_articles(context, target_count=300), "미국"),
-            )
+            # COLLECT_COUNTRY_<ISO2>=false 인 국가는 건너뜀
+            tasks = []
+            if settings.collect_country_sa:
+                tasks.append(_safe(fetch_arab_articles(), "사우디아라비아"))
+            if settings.collect_country_jp:
+                tasks.append(_safe_playwright(lambda: fetch_japan_articles(context), "일본"))
+            if settings.collect_country_kr:
+                tasks.append(_safe_playwright(lambda: fetch_korea_articles(context, target_count=60), "한국"))
+            if settings.collect_country_us:
+                tasks.append(_safe_playwright(lambda: fetch_usa_articles(context, target_count=300), "미국"))
+            if settings.collect_country_cn:
+                tasks.append(_safe(fetch_china_articles(), "중국"))
+            if settings.collect_country_in:
+                tasks.append(_safe(fetch_india_articles(), "인도"))
+            if settings.collect_country_br:
+                tasks.append(_safe(fetch_brazil_articles(), "브라질"))
+            if settings.collect_country_au:
+                tasks.append(_safe(fetch_australia_articles(), "오스트레일리아"))
+            if settings.collect_country_ru:
+                tasks.append(_safe(fetch_russia_articles(), "러시아"))
+            if settings.collect_country_gb:
+                tasks.append(_safe(fetch_uk_articles(), "영국"))
+            if settings.collect_country_no:
+                tasks.append(_safe(fetch_norway_articles(), "노르웨이"))
+            if settings.collect_country_eg:
+                tasks.append(_safe(fetch_egypt_articles(), "이집트"))
+
+            if tasks:
+                results = await asyncio.gather(*tasks)
+                all_articles = [a for result in results for a in result]
 
             await context.close()
             await browser.close()
     except Exception as e:
         logger.error(f"[collect] 브라우저 실행 단계 실패: {e}")
 
-    all_articles = japan + arab + korea + usa
     total_elapsed = time.perf_counter() - total_start
     logger.info("[collect] 전체 %d건 | 총 소요: %s", len(all_articles), _fmt(total_elapsed))
     return all_articles
