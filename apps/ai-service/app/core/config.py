@@ -451,6 +451,7 @@ class Settings:
     collect_country_gb: bool = os.getenv("COLLECT_COUNTRY_GB", "true").lower() == "true"
     collect_country_no: bool = os.getenv("COLLECT_COUNTRY_NO", "true").lower() == "true"
     collect_country_eg: bool = os.getenv("COLLECT_COUNTRY_EG", "true").lower() == "true"
+    collect_country_ir: bool = os.getenv("COLLECT_COUNTRY_IR", "true").lower() == "true"
     clustering_visualization_enabled: bool = (
         os.getenv("CLUSTERING_VISUALIZATION_ENABLED", "false").lower() == "true"
     )

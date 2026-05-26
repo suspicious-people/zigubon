@@ -27,6 +27,7 @@ from app.collection.sources.russia import fetch_russia_articles
 from app.collection.sources.uk import fetch_uk_articles
 from app.collection.sources.norway import fetch_norway_articles
 from app.collection.sources.egypt import fetch_egypt_articles
+from app.collection.sources.iran import fetch_iran_articles
 
 logger = logging.getLogger("ai_service")
 
@@ -125,6 +126,8 @@ async def collect_articles() -> list[Article]:
                 tasks.append(_safe(fetch_norway_articles(), "노르웨이"))
             if settings.collect_country_eg:
                 tasks.append(_safe(fetch_egypt_articles(), "이집트"))
+            if settings.collect_country_ir:
+                tasks.append(_safe(fetch_iran_articles(), "이란"))
 
             if tasks:
                 results = await asyncio.gather(*tasks)

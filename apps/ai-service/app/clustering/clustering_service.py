@@ -35,14 +35,18 @@ COUNTRY_NAME_BY_LANGUAGE = {
     "gb": "영국",
     "no": "노르웨이",
     "eg": "이집트",
+    "ir": "이란",
 }
 
 # country_code → lang 매핑 (임계값·키워드 조회 등 언어 기반 로직에서 사용)
 _COUNTRY_TO_LANG: dict[str, str] = {
     "kr": "ko", "jp": "ja", "us": "en", "sa": "ar",
     "cn": "zh", "in": "en", "br": "pt", "au": "en",
-    "ru": "ru", "gb": "en", "no": "no", "eg": "ar",
+    "ru": "ru", "gb": "en", "no": "no", "eg": "ar", "ir": "fa",
 }
+
+# GNews가 지원하지 않는 국가 — 보강 수집 건너뜀
+_GNEWS_UNSUPPORTED_COUNTRIES: frozenset[str] = frozenset({"ir"})
 FALLBACK_CATEGORY_TITLE = {
     "business": "경제 이슈",
     "economy": "경제 이슈",
@@ -185,6 +189,7 @@ _RESOLUTION_KEYWORDS: dict[str, list[str]] = {
     "pt": ["resolvido", "acordo", "encerrado", "cessar-fogo", "concluído", "solução"],
     "ru": ["решено", "соглашение", "завершено", "прекращение огня", "урегулировано", "договор"],
     "no": ["løst", "avtale", "avsluttet", "våpenhvile", "ferdig", "enighet"],
+    "fa": ["توافق", "حل", "پایان", "آتش‌بس", "تسویه", "خاتمه", "انحلال", "برطرف"],
 }
 
 
@@ -325,6 +330,7 @@ async def run_clustering_pipeline(min_article_count: int = 10, run_id: int | Non
             ("gb", settings.collect_country_gb),
             ("no", settings.collect_country_no),
             ("eg", settings.collect_country_eg),
+            ("ir", settings.collect_country_ir),
         ] if flag}
         grouped_articles = {cc: arts for cc, arts in grouped_articles.items() if cc in _enabled}
 
@@ -635,7 +641,7 @@ async def run_clustering_pipeline(min_article_count: int = 10, run_id: int | Non
                         search_keyword = _resolve_search_query(res_item, issue_articles, title)
                         fetch_tasks.append(
                             gnews_fetcher.fetch_by_keywords(keywords=[search_keyword], lang=_COUNTRY_TO_LANG.get(country_code, country_code), country=iso2_code)
-                            if issue_data.article_count < 25 else None
+                            if issue_data.article_count < 25 and country_code not in _GNEWS_UNSUPPORTED_COUNTRIES else None
                         )
 
                     extra_raw_list = []

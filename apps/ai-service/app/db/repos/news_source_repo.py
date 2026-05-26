@@ -20,11 +20,12 @@ _SOURCES: dict[str, dict] = {
     "gb": {"name": "GNews UK",         "domain": "gnews.io/gb",      "language_code": "en", "ingest_type": "API",      "home_country_iso2": "GB"},
     "no": {"name": "GNews Norway",     "domain": "gnews.io/no",      "language_code": "no", "ingest_type": "API",      "home_country_iso2": "NO"},
     "eg": {"name": "GNews Egypt",      "domain": "gnews.io/eg",      "language_code": "ar", "ingest_type": "API",      "home_country_iso2": "EG"},
+    "ir": {"name": "Tabnak",           "domain": "tabnak.ir",        "language_code": "fa", "ingest_type": "RSS",      "home_country_iso2": "IR"},
 }
 
 
 def upsert_sources() -> dict[str, int]:
-    """12개국 뉴스 소스 upsert 후 {country_code: source_id} 매핑 반환."""
+    """13개국 뉴스 소스 upsert 후 {country_code: source_id} 매핑 반환."""
     with get_connection() as conn:
         with conn.cursor() as cur:
             result: dict[str, int] = {}

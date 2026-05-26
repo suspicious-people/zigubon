@@ -290,6 +290,7 @@ _HAC_THRESHOLDS: dict[str, tuple[float, float]] = {
     "pt": (0.65, 0.85),  # 현행 유지 (GNews 보강으로 충분)
     "ru": (0.78, 0.95),  # sub 완화: cosine≥0.70, root 완화: cosine≥0.55 (클러스터 크기 심각)
     "no": (0.68, 0.88),  # sub 소폭 완화: cosine≥0.77, root 완화: cosine≥0.61
+    "fa": (0.80, 0.95),  # sub 완화: cosine≥0.68, root 완화: cosine≥0.55 (Tabnak RSS 단건 기사 多 → ja 수준으로 완화)
 }
 _HAC_DEFAULT = (0.65, 0.90)
 
