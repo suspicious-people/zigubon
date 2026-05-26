@@ -480,6 +480,73 @@ describe("detectChatIntent", () => {
     expect(intent.country?.countryId).toBe("SAU");
   });
 
+  it("일본 이슈 보여줘는 제목 매칭 없이 일본 이슈 목록으로 분류한다", () => {
+    const intent = detectChatIntent("일본 이슈 보여줘", createOptions());
+
+    expect(intent.type).toBe("COUNTRY_ISSUE_LIST");
+    if (intent.type !== "COUNTRY_ISSUE_LIST") {
+      return;
+    }
+
+    expect(intent.country?.countryId).toBe("JPN");
+  });
+
+  it.each(["1분 이슈 보여줘", "일분 이슈 보여줘"])(
+    "일본 음성 오인식 표현은 일본 이슈 목록으로 보정한다: %s",
+    (input) => {
+      const intent = detectChatIntent(
+        normalizeVoiceChatTranscript(input),
+        createOptions(),
+      );
+
+      expect(intent.type).toBe("COUNTRY_ISSUE_LIST");
+      if (intent.type !== "COUNTRY_ISSUE_LIST") {
+        return;
+      }
+
+      expect(intent.country?.countryId).toBe("JPN");
+    },
+  );
+
+  it("국가 문맥이 없으면 문장 첫 일번 이슈 요청은 일본 이슈 목록으로 보정한다", () => {
+    const intent = detectChatIntent(
+      normalizeVoiceChatTranscript("일번 이슈 보여줘"),
+      createOptions(),
+    );
+
+    expect(intent.type).toBe("COUNTRY_ISSUE_LIST");
+    if (intent.type !== "COUNTRY_ISSUE_LIST") {
+      return;
+    }
+
+    expect(intent.country?.countryId).toBe("JPN");
+  });
+
+  it("국가 문맥이 있으면 일번 이슈 요청은 해당 국가의 1번 이슈로 유지한다", () => {
+    const intent = detectChatIntent(
+      normalizeVoiceChatTranscript("1분 이슈 보여줘", {
+        hasCountryContext: true,
+      }),
+      createOptions({
+        activeCountryId: "KOR",
+        context: {
+          selectedCountry: {
+            countryId: "KOR",
+          },
+        },
+      }),
+    );
+
+    expect(intent.type).toBe("COUNTRY_ISSUE_DETAIL");
+    if (intent.type !== "COUNTRY_ISSUE_DETAIL") {
+      return;
+    }
+
+    expect(intent.country?.countryId).toBe("KOR");
+    expect(intent.issueNumber).toBe(1);
+    expect(intent.issue?.id).toBe("kor-1");
+  });
+
   it("호출어와 완충어가 붙은 국가 이슈 요청은 제목 매칭보다 목록 조회를 우선한다", () => {
     const intent = detectChatIntent(
       normalizeVoiceChatTranscript("보니야 일본 이슈 좀 보여 줘"),

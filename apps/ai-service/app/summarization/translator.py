@@ -13,6 +13,7 @@ from app.core.config import settings
 logger = logging.getLogger("ai_service.translation")
 
 MAX_TRANSLATED_TITLE_CHARS = 180
+DEGENERATE_REPEATED_CHAR_PATTERN = re.compile(r"(.)\1{7,}")
 JAPANESE_SCRIPT_PATTERN = re.compile(r"[\u3040-\u30ff\u31f0-\u31ff]")
 JAPANESE_CJK_PATTERN = re.compile(r"[\u4e00-\u9fff]")
 ARABIC_SCRIPT_PATTERN = re.compile(r"[\u0600-\u06ff]")
@@ -291,11 +292,17 @@ def _normalize_translated_title(
     normalized = _expand_standalone_hanja_abbreviations(normalized)
     if not normalized or not _contains_hangul(normalized):
         return None
+    if _contains_degenerate_repetition(normalized):
+        return None
     if _contains_disallowed_source_script(normalized, source_item):
         return None
     if len(normalized) <= MAX_TRANSLATED_TITLE_CHARS:
         return normalized
     return normalized[:MAX_TRANSLATED_TITLE_CHARS].rstrip(" ,.;:") + "..."
+
+
+def _contains_degenerate_repetition(value: str) -> bool:
+    return DEGENERATE_REPEATED_CHAR_PATTERN.search(value) is not None
 
 
 def _contains_disallowed_source_script(

@@ -50,6 +50,8 @@ const VOICE_ISSUE_TYPO_REGEX =
   /(^|[^가-힣])이\s*수(?=\s*(?:좀\s*)?(?:알려|보여|열어|목록|브리핑|현황|소식|뉴스|요약|배경|관련|설명|\d+\s*번|[일이삼사오육칠팔구십한두세네넷다섯여섯일곱여덟아홉열]\s*번|$|[?!.,~]))/g;
 const VOICE_ISSUE_SUMMARY_TYPO_REGEX = /((?:이슈|문제|항목).{0,14})연락\s*해/g;
 const VOICE_PERSONALIZED_MORNING_TYPO_REGEX = /내일\s*아침\s*(예약|요약)?/g;
+const VOICE_JAPAN_MINUTE_TYPO_REGEX =
+  /(^|[^가-힣0-9])(?:1\s*분|일\s*분)(?=\s*(?:이슈|뉴스|목록|브리핑|현황|소식|정세|정치|외교|안보|동향|반응|관점|시각|입장|대응|보여|알려|열어|가자|가\s*보자|보고\s*싶어|로|으로|에서|에서는|은|는|$|[?!.,~]))/g;
 const KOREAN_ORDINAL_PATTERN =
   "[일이삼사오육칠팔구십한두세네넷다섯여섯일곱여덟아홉열]+";
 
@@ -120,6 +122,7 @@ export function normalizeVoiceChatTranscript(
   input: string,
   options?: {
     countryAliases?: string[];
+    hasCountryContext?: boolean;
   },
 ) {
   const countryIssueTypoRegex = buildCountryIssueTypoRegex(
@@ -146,8 +149,12 @@ export function normalizeVoiceChatTranscript(
     VOICE_PERSONALIZED_MORNING_TYPO_REGEX,
     "내 맞춤 요약",
   );
+  const japanMinuteNormalized = personalizedMorningNormalized.replace(
+    VOICE_JAPAN_MINUTE_TYPO_REGEX,
+    `$1${options?.hasCountryContext ? "일번" : "일본"}`,
+  );
 
-  return personalizedMorningNormalized
+  return japanMinuteNormalized
     .replace(VOICE_ISSUE_SUMMARY_TYPO_REGEX, "$1요약해")
     .replace(VOICE_ISSUE_TYPO_REGEX, "$1이슈");
 }
@@ -246,7 +253,11 @@ export function isVoiceCloseCommand(normalizedInput: string) {
 
 export function toVoiceCommandDisplayTranscript(
   input: string,
-  options: { countryAliases?: string[]; isStandbyMode: boolean },
+  options: {
+    countryAliases?: string[];
+    hasCountryContext?: boolean;
+    isStandbyMode: boolean;
+  },
 ) {
   const normalizedInput = normalizeVoiceCommand(input);
 
@@ -268,6 +279,7 @@ export function toVoiceCommandDisplayTranscript(
 
   return normalizeVoiceChatTranscript(input, {
     countryAliases: options.countryAliases,
+    hasCountryContext: options.hasCountryContext,
   });
 }
 

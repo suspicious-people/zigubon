@@ -10,14 +10,7 @@ import {
   type MutableRefObject,
 } from "react";
 import dynamic from "next/dynamic";
-import {
-  ChevronDown,
-  ExternalLink,
-  Globe2,
-  Loader2,
-  Map as MapIcon,
-  X,
-} from "lucide-react";
+import { ExternalLink, Globe2, Loader2, Map as MapIcon } from "lucide-react";
 import type { GlobeMethods } from "react-globe.gl";
 import * as THREE from "three";
 import {
@@ -84,11 +77,9 @@ import type {
   LabelData,
   PlaceSearchResult,
 } from "@/features/main/components/globe/lib/globe.types";
-import {
-  getRelatedCountryLinkTone,
-  normalizeCountryIso2,
-  type RelatedCountryInfo,
-  type RenderPolygonFeature,
+import type {
+  RelatedCountryInfo,
+  RenderPolygonFeature,
 } from "@/features/main/components/globe/lib/globeVisualization.shared";
 import { answerIssueQuestion } from "@/features/main/components/chatbot/ai/chatbot.qa.api";
 import { getPipelineRunTimeline } from "@/features/issue/service";
@@ -318,7 +309,6 @@ type GlobeVisualizationViewProps = {
   onArticleTitlesRefresh?: () => void;
   onRelatedCountryLinkViewToggle: () => void;
   onRelatedCountryPerspectiveOpen: (countryIso: string) => void;
-  onRelatedCountryPerspectiveClose: () => void;
   onBackFromDetail: () => void;
   onReturnToTop10: () => void;
   isDetailMode: boolean;
@@ -368,7 +358,16 @@ type PerspectiveOverlayState =
       errorMessage: string;
     };
 
-type PerspectiveAnswerBlockTone = "primary" | "evidence" | "warning" | "neutral";
+type PerspectiveAnswerBlockTone =
+  | "primary"
+  | "evidence"
+  | "warning"
+  | "neutral";
+
+type CountryReactionDetailRequest = {
+  id: number;
+  countryIso: string;
+};
 
 type PerspectiveAnswerBlock = {
   label: string;
@@ -379,7 +378,9 @@ type PerspectiveAnswerBlock = {
 function cleanPerspectiveAnswerText(value: string | null | undefined) {
   return (value ?? "")
     .split("\n")
-    .map((line) => line.replace(/\s*(?:소스|출처)\s*[:：]\s*.+$/i, "").trimEnd())
+    .map((line) =>
+      line.replace(/\s*(?:소스|출처)\s*[:：]\s*.+$/i, "").trimEnd(),
+    )
     .filter((line) => !/^\s*(?:소스|출처)\s*[:：]/i.test(line))
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
@@ -457,7 +458,9 @@ function parsePerspectiveAnswerBlocks(
     .filter(Boolean);
 
   return paragraphs.map((paragraph, index) => {
-    const labelMatch = paragraph.match(/^([^:：\n]{1,16})\s*[:：]\s*([\s\S]+)$/);
+    const labelMatch = paragraph.match(
+      /^([^:：\n]{1,16})\s*[:：]\s*([\s\S]+)$/,
+    );
     if (labelMatch) {
       const label = labelMatch[1].trim();
       return {
@@ -480,8 +483,7 @@ function getPerspectiveAnswerBlockTheme(tone: PerspectiveAnswerBlockTone) {
     return {
       labelClassName: "text-sky-100",
       dotClassName: "bg-sky-300",
-      cardClassName:
-        "border-sky-300/45 bg-sky-400/15 text-sky-50",
+      cardClassName: "border-sky-300/45 bg-sky-400/15 text-sky-50",
     };
   }
 
@@ -489,8 +491,7 @@ function getPerspectiveAnswerBlockTheme(tone: PerspectiveAnswerBlockTone) {
     return {
       labelClassName: "text-emerald-100",
       dotClassName: "bg-emerald-300",
-      cardClassName:
-        "border-emerald-300/42 bg-emerald-400/13 text-emerald-50",
+      cardClassName: "border-emerald-300/42 bg-emerald-400/13 text-emerald-50",
     };
   }
 
@@ -498,16 +499,14 @@ function getPerspectiveAnswerBlockTheme(tone: PerspectiveAnswerBlockTone) {
     return {
       labelClassName: "text-amber-100",
       dotClassName: "bg-amber-300",
-      cardClassName:
-        "border-amber-300/48 bg-amber-300/15 text-amber-50",
+      cardClassName: "border-amber-300/48 bg-amber-300/15 text-amber-50",
     };
   }
 
   return {
     labelClassName: "text-violet-100",
     dotClassName: "bg-violet-300",
-    cardClassName:
-      "border-violet-300/34 bg-violet-400/12 text-violet-50",
+    cardClassName: "border-violet-300/34 bg-violet-400/12 text-violet-50",
   };
 }
 
@@ -519,48 +518,6 @@ function getPrimaryPerspectiveBlock(blocks: PerspectiveAnswerBlock[]) {
   );
 }
 
-function getSupportingPerspectiveBlocks(
-  blocks: PerspectiveAnswerBlock[],
-  primaryBlock: PerspectiveAnswerBlock | null,
-) {
-  return blocks.filter((block) => block !== primaryBlock);
-}
-
-function getCountryFlagIconUrl(countryCode: string | null | undefined) {
-  const isoAlpha2 = normalizeCountryIso2(countryCode);
-  if (!isoAlpha2) return null;
-
-  return `/api/flags/${isoAlpha2.toLowerCase()}.png?size=icon`;
-}
-
-function getPerspectiveToneMeta(country: RelatedCountryInfo) {
-  const tone = getRelatedCountryLinkTone(country);
-
-  if (tone === "opportunity") {
-    return {
-      label: "기회",
-      className: "border-sky-300/45 bg-sky-400/12 text-sky-100",
-    };
-  }
-  if (tone === "risk") {
-    return {
-      label: "리스크",
-      className: "border-rose-300/45 bg-rose-400/12 text-rose-100",
-    };
-  }
-  if (tone === "mixed") {
-    return {
-      label: "혼재",
-      className: "border-yellow-200/45 bg-yellow-300/12 text-yellow-100",
-    };
-  }
-
-  return {
-    label: "판단 보류",
-    className: "border-slate-300/35 bg-slate-300/10 text-slate-100",
-  };
-}
-
 function RelatedCountryPerspectiveFloatingCard({
   sourceCountryCode,
   selectedIssue,
@@ -568,7 +525,7 @@ function RelatedCountryPerspectiveFloatingCard({
   relatedCountry,
   anchorLabelId,
   asOf,
-  onClose,
+  onDetailOpen,
 }: {
   sourceCountryCode: string | null;
   selectedIssue: IssueData | null;
@@ -576,7 +533,7 @@ function RelatedCountryPerspectiveFloatingCard({
   relatedCountry: RelatedCountryInfo | null;
   anchorLabelId: string | null;
   asOf: string | null | undefined;
-  onClose: () => void;
+  onDetailOpen: (countryIso: string) => void;
 }) {
   const selectedSubIssue =
     selectedIssue?.subIssues.find(
@@ -653,8 +610,9 @@ function RelatedCountryPerspectiveFloatingCard({
           return;
         }
 
-        const answerSections =
-          normalizePerspectiveAnswerBlocks(responseData.answerSections);
+        const answerSections = normalizePerspectiveAnswerBlocks(
+          responseData.answerSections,
+        );
         const nextState: PerspectiveOverlayState = {
           status: "ready",
           answer: cleanPerspectiveAnswerText(responseData.answer),
@@ -723,26 +681,30 @@ function RelatedCountryPerspectiveFloatingCard({
         const inset = 16;
         const rightBoundary =
           hasRightPanelBoundary && rightPanelRect
-            ? Math.max(inset * 2, rightPanelRect.left - containerRect.left - gap)
+            ? Math.max(
+                inset * 2,
+                rightPanelRect.left - containerRect.left - gap,
+              )
             : containerRect.width;
         const availableWidth = Math.max(260, rightBoundary - inset * 2);
-        const cardWidth = Math.min(card.offsetWidth || 360, availableWidth);
+        const cardWidth = Math.min(
+          card.offsetWidth || 360,
+          availableWidth,
+          380,
+        );
         const maxLeft = Math.max(inset, rightBoundary - cardWidth - inset);
-        const maxTop = Math.max(inset, containerRect.height - cardHeight - inset);
-        const preferredLeft = anchorRect.right - containerRect.left + gap;
-        const fallbackLeft = anchorRect.left - containerRect.left - cardWidth - gap;
-        const centeredLeft = (rightBoundary - cardWidth) / 2;
-        const unclampedLeft =
-          hasRightPanelBoundary
-            ? centeredLeft
-            : preferredLeft <= maxLeft
-              ? preferredLeft
-              : fallbackLeft;
+        const maxTop = Math.max(
+          inset,
+          containerRect.height - cardHeight - inset,
+        );
+        const anchorCenterLeft =
+          anchorRect.left - containerRect.left + anchorRect.width / 2;
+        const unclampedLeft = anchorCenterLeft - cardWidth / 2;
+        const preferredTop = anchorRect.bottom - containerRect.top + gap;
+        const fallbackTop =
+          anchorRect.top - containerRect.top - cardHeight - gap;
         const unclampedTop =
-          anchorRect.top -
-          containerRect.top +
-          anchorRect.height / 2 -
-          Math.min(44, cardHeight * 0.18);
+          preferredTop <= maxTop ? preferredTop : fallbackTop;
         const nextPosition = {
           left: Math.min(maxLeft, Math.max(inset, unclampedLeft)),
           top: Math.min(maxTop, Math.max(inset, unclampedTop)),
@@ -755,9 +717,10 @@ function RelatedCountryPerspectiveFloatingCard({
             : nextPosition,
         );
         setCardMaxWidth((currentWidth) =>
-          currentWidth !== null && Math.abs(currentWidth - availableWidth) < 0.5
+          currentWidth !== null &&
+          Math.abs(currentWidth - Math.min(availableWidth, 380)) < 0.5
             ? currentWidth
-            : availableWidth,
+            : Math.min(availableWidth, 380),
         );
       }
 
@@ -772,29 +735,6 @@ function RelatedCountryPerspectiveFloatingCard({
 
   if (!relatedCountry || !selectedIssue) return null;
 
-  const flagIconUrl = getCountryFlagIconUrl(relatedCountry.iso);
-  const toneMeta = getPerspectiveToneMeta(relatedCountry);
-  const relatedArticles = relatedCountry.articles ?? [];
-  const displaySources =
-    state.status === "ready"
-      ? [
-          ...state.sources.map((source) => ({
-            title: source.title,
-            url: source.url,
-            sourceName: source.sourceName,
-          })),
-          ...relatedArticles.map((article) => ({
-            title: article.title,
-            url: article.url,
-            sourceName: article.sourceName ?? article.source ?? null,
-          })),
-        ].filter(
-          (source, index, sources) =>
-            source.url &&
-            sources.findIndex((candidate) => candidate.url === source.url) ===
-              index,
-        )
-      : [];
   const primaryBlock =
     state.status === "ready"
       ? getPrimaryPerspectiveBlock(state.answerSections)
@@ -802,160 +742,61 @@ function RelatedCountryPerspectiveFloatingCard({
   const primaryBlockTheme = primaryBlock
     ? getPerspectiveAnswerBlockTheme(primaryBlock.tone)
     : null;
-  const supportingBlocks =
-    state.status === "ready"
-      ? getSupportingPerspectiveBlocks(state.answerSections, primaryBlock)
-      : [];
 
   return (
     <section
       ref={cardRef}
-      className="pointer-events-auto absolute z-50 flex max-h-[min(620px,calc(100vh-4rem))] w-[min(480px,calc(100vw-2rem))] max-w-[calc(100%-2rem)] flex-col overflow-hidden rounded-2xl border border-cyan-100/20 bg-slate-950/90 text-slate-100 ring-1 ring-cyan-100/10 backdrop-blur-xl"
+      className="pointer-events-none absolute z-50 w-[min(380px,calc(100vw-2rem))] max-w-[calc(100%-2rem)]"
       style={{
         left: cardPosition.left,
         maxWidth: cardMaxWidth ? `${cardMaxWidth}px` : undefined,
         top: cardPosition.top,
       }}
     >
-      <div className="shrink-0 flex items-start gap-3 border-b border-white/10 px-4 py-3">
-        {flagIconUrl ? (
-          <img
-            alt=""
-            aria-hidden="true"
-            className="mt-0.5 h-5 w-7 shrink-0 rounded-[3px] object-cover ring-1 ring-white/15"
-            draggable={false}
-            src={flagIconUrl}
-            onError={(event) => {
-              event.currentTarget.style.display = "none";
-            }}
-          />
-        ) : null}
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h3 className="truncate text-sm font-bold text-white">
-              {relatedCountry.name}에서 보는 이슈
-            </h3>
-            <span
-              className={`inline-flex h-5 shrink-0 items-center rounded-full border px-2 text-[10px] font-bold leading-none ${toneMeta.className}`}
-            >
-              {toneMeta.label}
-            </span>
-          </div>
-          <p className="mt-1 line-clamp-1 text-xs text-cyan-50/62">
-            {targetTitle}
-          </p>
+      {state.status === "loading" ? (
+        <div className="pointer-events-auto flex min-h-24 items-center justify-center gap-2 rounded-2xl border border-cyan-100/20 bg-slate-950/90 px-4 py-3 text-sm text-slate-300 ring-1 ring-cyan-100/10 backdrop-blur-xl">
+          <Loader2 className="h-4 w-4 animate-spin text-cyan-100" />
+          {relatedCountry.name} 관점을 분석하고 있습니다.
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded-full border border-white/10 bg-white/[0.04] p-1.5 text-slate-300 transition-colors hover:bg-white/[0.08] hover:text-white"
-          aria-label="국가 관점 닫기"
+      ) : state.status === "error" ? (
+        <div className="pointer-events-auto rounded-2xl border border-rose-300/25 bg-rose-950/80 px-4 py-4 text-center ring-1 ring-rose-100/10 backdrop-blur-xl">
+          <p className="text-sm font-semibold text-rose-100">
+            국가 관점 분석을 불러오지 못했습니다.
+          </p>
+          <p className="mt-1 text-xs text-rose-100/72">{state.errorMessage}</p>
+        </div>
+      ) : state.status === "empty" ? (
+        <div className="pointer-events-auto rounded-2xl border border-white/10 bg-slate-950/88 px-4 py-4 text-center text-sm text-slate-300 ring-1 ring-white/5 backdrop-blur-xl">
+          아직 정리된 국가 관점이 없습니다.
+        </div>
+      ) : state.status === "ready" && primaryBlock ? (
+        <section
+          className={`pointer-events-auto rounded-2xl border px-4 py-3.5 shadow-[0_18px_40px_rgba(14,165,233,0.10)] backdrop-blur-xl ${primaryBlockTheme?.cardClassName ?? ""}`}
         >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
-
-      <div className="themed-scrollbar min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-4 py-3">
-        {state.status === "loading" ? (
-          <div className="mt-3 flex min-h-24 items-center justify-center gap-2 rounded-xl border border-cyan-100/12 bg-cyan-300/[0.04] text-sm text-slate-300">
-            <Loader2 className="h-4 w-4 animate-spin text-cyan-100" />
-            {relatedCountry.name} 관점을 분석하고 있습니다.
-          </div>
-        ) : state.status === "error" ? (
-          <div className="mt-3 rounded-xl border border-rose-300/20 bg-rose-400/10 px-3 py-4 text-center">
-            <p className="text-sm font-semibold text-rose-100">
-              국가 관점 분석을 불러오지 못했습니다.
+          <div className="mb-2 flex min-w-0 items-center justify-between gap-3">
+            <p
+              className={`flex min-w-0 items-center gap-2 text-[12px] font-extrabold ${primaryBlockTheme?.labelClassName ?? ""}`}
+            >
+              <span
+                aria-hidden="true"
+                className={`h-2 w-2 shrink-0 rounded-full ${primaryBlockTheme?.dotClassName ?? ""}`}
+              />
+              <span className="truncate">한 줄 요약</span>
             </p>
-            <p className="mt-1 text-xs text-rose-100/72">
-              {state.errorMessage}
-            </p>
+            <button
+              type="button"
+              onClick={() => onDetailOpen(relatedCountry.iso)}
+              className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-cyan-100/25 bg-cyan-300/12 px-2.5 text-[11px] font-bold text-cyan-50 transition-colors hover:border-cyan-100/42 hover:bg-cyan-300/18"
+            >
+              상세보기
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+            </button>
           </div>
-        ) : state.status === "empty" ? (
-          <div className="mt-3 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-4 text-center text-sm text-slate-300">
-            아직 정리된 국가 관점이 없습니다.
-          </div>
-        ) : state.status === "ready" ? (
-          <div className="space-y-3">
-            {primaryBlock ? (
-              <section
-                className={`rounded-2xl border px-4 py-3.5 shadow-[0_18px_40px_rgba(14,165,233,0.10)] ${primaryBlockTheme?.cardClassName ?? ""}`}
-              >
-                <p
-                  className={`mb-2 flex items-center gap-2 text-[12px] font-extrabold ${primaryBlockTheme?.labelClassName ?? ""}`}
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`h-2 w-2 rounded-full ${primaryBlockTheme?.dotClassName ?? ""}`}
-                  />
-                  {primaryBlock.label}
-                </p>
-                <p className="whitespace-pre-line break-words text-[15px] font-semibold leading-7 text-current">
-                  {primaryBlock.body}
-                </p>
-              </section>
-            ) : null}
-
-            {supportingBlocks.length > 0 ? (
-              <div className="space-y-2">
-                {supportingBlocks.map((block, index) => {
-                  const blockTheme = getPerspectiveAnswerBlockTheme(block.tone);
-
-                  return (
-                    <details
-                      key={`${block.label}-${index}`}
-                      className={`group min-w-0 rounded-xl border px-3 py-2.5 ${blockTheme.cardClassName}`}
-                      open={block.tone === "evidence" && index === 0}
-                    >
-                      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-bold [&::-webkit-details-marker]:hidden">
-                        <span className="flex min-w-0 items-center gap-2">
-                          <span
-                            aria-hidden="true"
-                            className={`h-2 w-2 shrink-0 rounded-full ${blockTheme.dotClassName}`}
-                          />
-                          <span className="truncate">{block.label}</span>
-                        </span>
-                        <ChevronDown
-                          aria-hidden="true"
-                          className="h-4 w-4 shrink-0 opacity-70 transition-transform group-open:rotate-180"
-                        />
-                      </summary>
-                      <p className="mt-2 whitespace-pre-line break-words text-sm font-medium leading-6 text-current">
-                        {block.body}
-                      </p>
-                    </details>
-                  );
-                })}
-
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-
-        {displaySources.length > 0 ? (
-          <div className="mt-4 min-w-0 space-y-2 overflow-hidden">
-            <p className="text-xs font-bold text-cyan-50/80">출처</p>
-            {displaySources.slice(0, 5).map((source, index) => (
-              <a
-                key={`floating-perspective-source-${source.url}:${index}`}
-                href={source.url ?? undefined}
-                target="_blank"
-                rel="noreferrer"
-                className="group flex min-w-0 gap-2 overflow-hidden rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-xs transition-colors hover:border-cyan-100/25 hover:bg-white/[0.07]"
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="line-clamp-2 break-words font-medium leading-5 text-slate-100">
-                    {source.title}
-                  </span>
-                  <span className="mt-0.5 block text-[11px] text-slate-400">
-                    {source.sourceName ?? "출처 미상"}
-                  </span>
-                </span>
-                <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500 transition-colors group-hover:text-cyan-100" />
-              </a>
-            ))}
-          </div>
-        ) : null}
-      </div>
+          <p className="whitespace-pre-line break-words text-[15px] font-semibold leading-7 text-current">
+            {primaryBlock.body}
+          </p>
+        </section>
+      ) : null}
     </section>
   );
 }
@@ -1014,7 +855,6 @@ export function GlobeVisualizationView({
   onArticleTitlesRefresh,
   onRelatedCountryLinkViewToggle,
   onRelatedCountryPerspectiveOpen,
-  onRelatedCountryPerspectiveClose,
   onBackFromDetail,
   onReturnToTop10,
   isDetailMode,
@@ -1098,6 +938,18 @@ export function GlobeVisualizationView({
   const solarTime = selectedDate;
   const isHomeLanding = isLanding && landingVariant === "home";
   const showInterface = !isLanding && !hideInterface;
+  const [countryReactionDetailRequest, setCountryReactionDetailRequest] =
+    useState<CountryReactionDetailRequest | null>(null);
+  const handleCountryReactionDetailOpen = useCallback((countryIso: string) => {
+    setCountryReactionDetailRequest((currentRequest) => ({
+      id: (currentRequest?.id ?? 0) + 1,
+      countryIso,
+    }));
+  }, []);
+  const handleIssuePanelClose = useCallback(() => {
+    setCountryReactionDetailRequest(null);
+    onCloseRightPanel();
+  }, [onCloseRightPanel]);
   const selectedRelatedCountryPerspective = useMemo(
     () =>
       requestedRelatedCountryPerspectiveIso
@@ -2146,7 +1998,7 @@ export function GlobeVisualizationView({
           relatedCountry={selectedRelatedCountryPerspective}
           anchorLabelId={selectedRelatedCountryPerspectiveAnchorId}
           asOf={selectedDateTimeIso}
-          onClose={onRelatedCountryPerspectiveClose}
+          onDetailOpen={handleCountryReactionDetailOpen}
         />
       ) : null}
 
@@ -2165,8 +2017,9 @@ export function GlobeVisualizationView({
         relatedCountries={relatedCountries}
         relatedCountryGenerationState={relatedCountryGenerationState}
         isRelatedCountryLinkViewOpen={isRelatedCountryLinkViewOpen}
+        countryReactionDetailRequest={countryReactionDetailRequest}
         getLocalizedCountryName={getLocalizedCountryName}
-        onClose={onCloseRightPanel}
+        onClose={handleIssuePanelClose}
         onIssueSelect={onIssueSelect}
         onIssueDrillDown={onIssueDrillDown}
         onSubIssueSelect={onSubIssueSelect}

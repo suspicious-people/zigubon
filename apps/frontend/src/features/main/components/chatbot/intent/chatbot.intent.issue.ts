@@ -4,7 +4,6 @@ import {
   hasSubIssueIntent,
   parseOrdinalIndex,
 } from "@/features/main/components/chatbot/intent/chatbot.reference-resolver";
-import { fuzzyBestMatch } from "@/features/main/components/chatbot/intent/chatbot.fuzzy";
 import { stripOrdinalText } from "@/features/main/components/chatbot/intent/chatbot.ordinal";
 import type {
   CountryCatalogItem,
@@ -24,7 +23,6 @@ import {
 } from "@/features/main/components/chatbot/intent/chatbot.intent.regex";
 import { normalizeCompact } from "@/features/main/components/chatbot/intent/chatbot.text-normalizer";
 
-const ISSUE_TITLE_FUZZY_THRESHOLD = 0.52;
 const COUNTRY_ISSUE_SUBJECT_STOPWORDS = [
   "오늘",
   "지금",
@@ -92,21 +90,8 @@ const ISSUE_LIST_SCAFFOLD_WORDS = [
   "줘",
 ];
 
-type IssueTitleMatch = {
-  issue: IssueData;
-  issueNumber: number;
-  matchedTitle: string;
-  score: number;
-  matchType: "exact" | "token";
-};
-
 function normalizeText(value: string) {
   return normalizeCompact(value);
-}
-
-function extractQuotedText(input: string) {
-  const quotedMatch = input.match(/["']([^"']+)["']/);
-  return quotedMatch?.[1]?.trim() || null;
 }
 
 export function getExplicitIssueReference(input: string) {
@@ -116,15 +101,6 @@ export function getExplicitIssueReference(input: string) {
       issueNumber,
       requestedIssueName: null,
       referenceType: "number" as const,
-    };
-  }
-
-  const quotedTitle = extractQuotedText(input);
-  if (quotedTitle) {
-    return {
-      issueNumber: null,
-      requestedIssueName: quotedTitle,
-      referenceType: "title" as const,
     };
   }
 
@@ -258,74 +234,6 @@ export function extractUnsupportedCountryNamesFromIssueRequest(
   return Array.from(new Set(unsupportedNames));
 }
 
-function hasIssueTitleToken(
-  input: string,
-  normalizedInput: string,
-  token: string,
-) {
-  if (/^[a-z]{1,2}$/.test(token)) {
-    return new RegExp(`(^|[^a-z0-9])${token}([^a-z0-9]|$)`, "i").test(input);
-  }
-
-  return normalizedInput.includes(token);
-}
-
-function getIssueTitleTokenScore(
-  title: string,
-  input: string,
-  normalizedInput: string,
-) {
-  return title
-    .split(/\s+/)
-    .map((token) => normalizeText(token))
-    .filter((token) => token.length >= 2)
-    .reduce((score, token) => {
-      if (hasIssueTitleToken(input, normalizedInput, token)) {
-        return score + token.length;
-      }
-      return score;
-    }, 0);
-}
-
-function findIssueTitleMatch(
-  input: string,
-  issues: IssueData[],
-): IssueTitleMatch | null {
-  const normalizedInput = normalizeText(input);
-  let bestTokenMatch: IssueTitleMatch | null = null;
-
-  for (const [index, issue] of issues.entries()) {
-    const issueNumber = index + 1;
-    const normalizedTitle = normalizeText(issue.title);
-    if (normalizedTitle && normalizedInput.includes(normalizedTitle)) {
-      return {
-        issue,
-        issueNumber,
-        matchedTitle: issue.title,
-        score: normalizedTitle.length,
-        matchType: "exact",
-      };
-    }
-
-    const tokenScore = getIssueTitleTokenScore(
-      issue.title,
-      input,
-      normalizedInput,
-    );
-    if (!bestTokenMatch || tokenScore > bestTokenMatch.score) {
-      bestTokenMatch = {
-        issue,
-        issueNumber,
-        matchedTitle: issue.title,
-        score: tokenScore,
-        matchType: "token",
-      };
-    }
-  }
-
-  return bestTokenMatch;
-}
-
 export function resolveIssueFromInput(
   input: string,
   issues: IssueData[],
@@ -338,57 +246,6 @@ export function resolveIssueFromInput(
       issueNumber,
       referenceType: "number",
       matchedTitle: issue?.title ?? null,
-    };
-  }
-
-  const quotedTitle = extractQuotedText(input);
-  if (quotedTitle) {
-    const normalizedQuotedTitle = normalizeText(quotedTitle);
-    const quotedIssueIndex = issues.findIndex(
-      (issue) => normalizeText(issue.title) === normalizedQuotedTitle,
-    );
-
-    if (quotedIssueIndex >= 0) {
-      return {
-        issue: issues[quotedIssueIndex],
-        issueNumber: quotedIssueIndex + 1,
-        referenceType: "title",
-        matchedTitle: quotedTitle,
-      };
-    }
-  }
-
-  const titleMatch = findIssueTitleMatch(input, issues);
-  if (
-    titleMatch &&
-    (titleMatch.matchType === "exact" || titleMatch.score >= 2)
-  ) {
-    return {
-      issue: titleMatch.issue,
-      issueNumber: titleMatch.issueNumber,
-      referenceType: "title",
-      matchedTitle: titleMatch.matchedTitle,
-    };
-  }
-
-  const fuzzyIssueMatch = fuzzyBestMatch(
-    input,
-    issues.map((issue, index) => ({
-      label: issue.title,
-      value: {
-        issue,
-        issueNumber: index + 1,
-      },
-    })),
-    ISSUE_TITLE_FUZZY_THRESHOLD,
-  );
-
-  if (fuzzyIssueMatch) {
-    return {
-      issue: fuzzyIssueMatch.candidate.value.issue,
-      issueNumber: fuzzyIssueMatch.candidate.value.issueNumber,
-      referenceType: "title",
-      matchedTitle: fuzzyIssueMatch.candidate.value.issue.title,
     };
   }
 
@@ -491,46 +348,9 @@ export function resolveIssueByTitleAcrossCountries(
   input: string,
   countryCatalog: CountryCatalogItem[],
 ) {
-  let bestMatch: {
-    country: CountryCatalogItem;
-    issue: IssueData;
-    issueNumber: number;
-    score: number;
-  } | null = null;
-
-  for (const country of countryCatalog) {
-    const titleMatch = findIssueTitleMatch(input, country.issues);
-    if (!titleMatch) {
-      continue;
-    }
-
-    if (titleMatch.matchType === "exact") {
-      return {
-        country,
-        issue: titleMatch.issue,
-        issueNumber: titleMatch.issueNumber,
-      };
-    }
-
-    if (!bestMatch || titleMatch.score > bestMatch.score) {
-      bestMatch = {
-        country,
-        issue: titleMatch.issue,
-        issueNumber: titleMatch.issueNumber,
-        score: titleMatch.score,
-      };
-    }
-  }
-
-  if (!bestMatch || bestMatch.score < 3) {
-    return null;
-  }
-
-  return {
-    country: bestMatch.country,
-    issue: bestMatch.issue,
-    issueNumber: bestMatch.issueNumber,
-  };
+  void input;
+  void countryCatalog;
+  return null;
 }
 
 export function getSelectedSubIssueFromContext(

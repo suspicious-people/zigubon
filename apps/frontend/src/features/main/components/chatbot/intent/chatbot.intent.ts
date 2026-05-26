@@ -66,6 +66,27 @@ function normalizePersonalizedMorningTypo(input: string) {
   return input.replace(/내일\s*아침\s*(예약|요약)?/g, "내 맞춤 요약");
 }
 
+const JAPAN_MINUTE_VOICE_TYPO_REGEX =
+  /(^|[^가-힣0-9])(?:1\s*분|일\s*분)(?=\s*(?:이슈|뉴스|목록|브리핑|현황|소식|정세|정치|외교|안보|동향|반응|관점|시각|입장|대응|보여|알려|열어|가자|가\s*보자|보고\s*싶어|로|으로|에서|에서는|은|는|$|[?!.,~]))/g;
+const JAPAN_FIRST_VOICE_TYPO_REGEX =
+  /^(\s*(?:보니야|하이\s*보니|하이보니|언니야)?\s*)일\s*번(?=\s*(?:이슈|뉴스|목록|브리핑|현황|소식|정세|정치|외교|안보|동향|반응|관점|시각|입장|대응|보여|알려|열어|가자|가\s*보자|보고\s*싶어|로|으로|에서|에서는|은|는|$|[?!.,~]))/;
+
+function normalizeCountryNameVoiceTypos(
+  input: string,
+  hasCountryContext: boolean,
+) {
+  const minuteNormalized = input.replace(
+    JAPAN_MINUTE_VOICE_TYPO_REGEX,
+    "$1일본",
+  );
+
+  if (hasCountryContext) {
+    return minuteNormalized;
+  }
+
+  return minuteNormalized.replace(JAPAN_FIRST_VOICE_TYPO_REGEX, "$1일본");
+}
+
 function isGeneralQaQuestion(input: string) {
   return (
     GENERAL_QA_TRIGGER_REGEX.test(input) &&
@@ -303,7 +324,13 @@ export function detectChatIntent(
   input: string,
   options: DetectChatIntentOptions,
 ): ChatIntent {
-  const trimmedInput = normalizePersonalizedMorningTypo(input.trim());
+  const hasCountryContext = Boolean(
+    options.context?.selectedCountry?.countryId ?? options.activeCountryId,
+  );
+  const trimmedInput = normalizeCountryNameVoiceTypos(
+    normalizePersonalizedMorningTypo(input.trim()),
+    hasCountryContext,
+  );
   const resolvedCountries = resolveCountriesFromInput(
     trimmedInput,
     options.countryCatalog,

@@ -1126,7 +1126,7 @@ public class AiGatewayService {
     );
 
     try {
-      AiIssueCountryImpactSelectionResponse response = restClient
+      AiIssueCountryImpactSelectionResponse response = longTimeoutRestClient
         .post()
         .uri(aiServiceUrlResolver.buildUrl("/issues/country-impact-selection"))
         .contentType(MediaType.APPLICATION_JSON)

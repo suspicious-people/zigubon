@@ -615,6 +615,7 @@ export function MainChatbotPanel() {
       ]),
     [countryCatalog],
   );
+  const hasVoiceCountryContext = Boolean(rightPanel.countryId ?? activeCountryId);
   const handleVoiceWakeCommand = async () => {
     const wakeExampleText = "여기에서 뭘 할 수 있어?";
     const wakeText = `네, 듣고 있어요. 질문을 말씀해 주세요.\n\nEX) ${wakeExampleText}`;
@@ -647,6 +648,7 @@ export function MainChatbotPanel() {
     speakChatbotReply,
     stopChatbotSpeech,
     submitChatRequestRef,
+    hasCountryContext: hasVoiceCountryContext,
     voiceTranscriptCountryAliases,
     voiceModeEnabled,
   });

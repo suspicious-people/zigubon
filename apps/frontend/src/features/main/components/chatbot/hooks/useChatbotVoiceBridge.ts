@@ -32,6 +32,7 @@ type UseChatbotVoiceBridgeParams = {
   speakChatbotReply: (text: string | null | undefined) => Promise<void>;
   stopChatbotSpeech: () => void;
   submitChatRequestRef: MutableRefObject<SubmitChatRequest>;
+  hasCountryContext?: boolean;
   voiceTranscriptCountryAliases?: string[];
   voiceModeEnabled: boolean;
 };
@@ -79,6 +80,7 @@ export function useChatbotVoiceBridge({
   speakChatbotReply,
   stopChatbotSpeech,
   submitChatRequestRef,
+  hasCountryContext = false,
   voiceTranscriptCountryAliases,
   voiceModeEnabled,
 }: UseChatbotVoiceBridgeParams) {
@@ -301,6 +303,7 @@ export function useChatbotVoiceBridge({
       void submitChatRequestRef.current({
         message: normalizeVoiceChatTranscript(nextTranscript, {
           countryAliases: voiceTranscriptCountryAliases,
+          hasCountryContext,
         }),
         source: "VOICE",
       });
@@ -451,6 +454,7 @@ export function useChatbotVoiceBridge({
     voicePanelProps: {
       countryAliases: voiceTranscriptCountryAliases,
       errorMessage,
+      hasCountryContext,
       interimTranscript,
       isVoiceMode,
       onExit: stopVoiceMode,

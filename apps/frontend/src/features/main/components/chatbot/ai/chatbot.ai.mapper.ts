@@ -258,6 +258,17 @@ export function toChatIntentFromLlmAction(
   }
 
   if (action.intent === "COUNTRY_ISSUE_DETAIL") {
+    if (!action.params.issue_id && action.params.issue_number === null) {
+      return {
+        type: "COUNTRY_ISSUE_LIST",
+        rawInput,
+        country: resolveCountry(),
+        candidateCountries: [],
+        unsupportedCountryNames: [],
+        dateText: action.params.date_text?.trim() || null,
+      };
+    }
+
     const country = resolveCountry();
     const { issue, issueNumber } = resolveIssue(country);
     return {

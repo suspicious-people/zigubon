@@ -16,6 +16,7 @@ from app.summarization.translator import TitleTranslationItem, translate_titles_
 logger = logging.getLogger("ai_service.chatbot.issue_country_perspective")
 
 SOURCE_NAME = "brave-search-country-perspective-v6"
+BRAVE_SEARCH_RECENT_FRESHNESS = "py"
 
 COUNTRY_PERSPECTIVE_TERMS: dict[str, list[str]] = {
     "KOR": ["대한민국", "한국", "South Korea", "Korea", "Korean", "Seoul"],
@@ -417,6 +418,7 @@ def _search_brave(
     search_params = {
         "q": query,
         "count": max(1, min(settings.issue_country_perspective_max_results, 10)),
+        "freshness": BRAVE_SEARCH_RECENT_FRESHNESS,
         "safesearch": "moderate",
         "text_decorations": "false",
     }

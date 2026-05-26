@@ -16,6 +16,8 @@ public record AiIssueCountryImpactSelectionResponse(
     Double score,
     String evidence_type,
     String description,
-    List<String> supporting_article_ids
+    List<String> supporting_article_ids,
+    Integer evidence_article_count,
+    Integer source_count
   ) {}
 }

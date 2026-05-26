@@ -9,6 +9,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -58,6 +60,8 @@ public class CountryIssueFeedService {
   private static final String PENDING_SUMMARY_TEXT =
     "요약 정보가 아직 준비되지 않았습니다.";
   private static final int SUMMARY_TITLE_FRAGMENT_MAX_LENGTH = 80;
+  private static final Pattern DEGENERATE_REPEATED_CHAR_PATTERN =
+    Pattern.compile("(.)\\1{7,}");
   private static final String STATUS_READY = "READY";
   private static final String STATUS_COMPLETED = "COMPLETED";
   private static final String STATUS_FAILED = "FAILED";
@@ -81,104 +85,6 @@ public class CountryIssueFeedService {
   private static final String REASON_UNSUPPORTED_ISSUE_TYPE =
     "ISSUE_SUMMARY_UNSUPPORTED_ISSUE_TYPE";
   private static final int COUNTRY_IMPACT_ARTICLE_LIMIT = 8;
-  private static final List<ImpactCountryCandidate> IMPACT_COUNTRY_CANDIDATES =
-    List.of(
-      new ImpactCountryCandidate(
-        "KOR",
-        "대한민국",
-        "한국 금융시장, 반도체·배터리·자동차 제조, 원화와 수출 흐름"
-      ),
-      new ImpactCountryCandidate(
-        "USA",
-        "미국",
-        "AI·빅테크, 반도체 정책, 달러 유동성, 글로벌 투자심리"
-      ),
-      new ImpactCountryCandidate(
-        "CHN",
-        "중국",
-        "전자제품 생산, 메모리 수요, 공급망 재편, 기술 자립 압박"
-      ),
-      new ImpactCountryCandidate(
-        "TWN",
-        "대만",
-        "TSMC와 파운드리, AI 서버 공급망, 한국 반도체와의 경쟁·보완"
-      ),
-      new ImpactCountryCandidate(
-        "JPN",
-        "일본",
-        "반도체 소재·부품·장비, 엔화와 아시아 기술주 투자심리"
-      ),
-      new ImpactCountryCandidate(
-        "NLD",
-        "네덜란드",
-        "ASML 등 반도체 장비와 EUV 투자 사이클"
-      ),
-      new ImpactCountryCandidate(
-        "VNM",
-        "베트남",
-        "삼성 등 한국 전자기업 생산기지, 수출과 고용"
-      ),
-      new ImpactCountryCandidate(
-        "IND",
-        "인도",
-        "스마트폰·전자 생산기지, 반도체·제조 투자 유치"
-      ),
-      new ImpactCountryCandidate(
-        "DEU",
-        "독일",
-        "자동차·산업용 반도체 수요와 유럽 제조업 공급망"
-      ),
-      new ImpactCountryCandidate(
-        "GBR",
-        "영국",
-        "금융시장, 에너지 정책, 유럽 안보·기술 규제와 글로벌 투자심리"
-      ),
-      new ImpactCountryCandidate(
-        "BRA",
-        "브라질",
-        "원자재, 농산물, 신흥국 통화와 남미 수요 흐름"
-      ),
-      new ImpactCountryCandidate(
-        "AUS",
-        "오스트레일리아",
-        "철광석·석탄·천연가스 등 원자재, 중국 수요와 인도태평양 안보"
-      ),
-      new ImpactCountryCandidate(
-        "NOR",
-        "노르웨이",
-        "북해 에너지, 해운, 유럽 에너지 안보와 국부펀드 투자 흐름"
-      ),
-      new ImpactCountryCandidate(
-        "EGY",
-        "이집트",
-        "수에즈 운하, 중동·북아프리카 물류, 에너지와 식량 가격 리스크"
-      ),
-      new ImpactCountryCandidate(
-        "SAU",
-        "사우디아라비아",
-        "원유, OPEC, 에너지 가격, 중동 투자와 정책"
-      ),
-      new ImpactCountryCandidate(
-        "IRN",
-        "이란",
-        "호르무즈, 제재, 중동 에너지·안보 리스크가 명확할 때만 관련"
-      ),
-      new ImpactCountryCandidate(
-        "PRK",
-        "북한",
-        "한반도 안보, 미사일·핵, 대북 제재 이슈일 때만 관련"
-      ),
-      new ImpactCountryCandidate(
-        "RUS",
-        "러시아",
-        "에너지, 제재, 전쟁·안보, 원자재 공급망"
-      ),
-      new ImpactCountryCandidate(
-        "ISR",
-        "이스라엘",
-        "중동 안보, 기술·방산, 이스라엘 관련 분쟁일 때"
-      )
-    );
   private static final ZoneId RESPONSE_ZONE = ZoneId.of("Asia/Seoul");
   private static final int DEFAULT_TIMELINE_DAYS = 30;
 
@@ -552,7 +458,7 @@ public class CountryIssueFeedService {
         ? new AiIssueCountryImpactSelectionRequest.CountryPayload(
           target.countryCode(),
           target.countryName(),
-          "이 이슈가 현재 표시되는 대표 국가"
+          null
         )
         : null,
       articleRows
@@ -568,13 +474,14 @@ public class CountryIssueFeedService {
           );
         })
         .toList(),
-      IMPACT_COUNTRY_CANDIDATES
+      countryIssueFeedRepository
+        .findPerspectiveSearchCountries()
         .stream()
-        .map(candidate ->
+        .map(country ->
           new AiIssueCountryImpactSelectionRequest.CountryPayload(
-            candidate.code(),
-            candidate.name(),
-            candidate.hint()
+            country.countryCode(),
+            country.name(),
+            null
           )
         )
         .toList()
@@ -624,6 +531,16 @@ public class CountryIssueFeedService {
         .filter(this::hasText)
         .distinct()
         .count();
+      int evidenceArticleCount = Math.max(
+        supportingArticleIds.size(),
+        country.evidence_article_count() == null
+          ? 0
+          : Math.max(0, country.evidence_article_count())
+      );
+      int verifiedSourceCount = Math.max(
+        sourceCount,
+        country.source_count() == null ? 0 : Math.max(0, country.source_count())
+      );
 
       selections.add(
         new AiIssueCountrySelection(
@@ -632,8 +549,8 @@ public class CountryIssueFeedService {
           country.score() == null
             ? BigDecimal.valueOf(50)
             : BigDecimal.valueOf(country.score()),
-          supportingArticleIds.size(),
-          sourceCount,
+          evidenceArticleCount,
+          verifiedSourceCount,
           country.evidence_type(),
           normalizeAiCountryImpactReason(country.description()),
           supportingArticleIds
@@ -1100,12 +1017,24 @@ public class CountryIssueFeedService {
       return "현재 이슈";
     }
 
-    String normalized = value.replaceAll("\\s+", " ").trim();
+    String normalized = stripDegenerateRepeatedTail(
+      value.replaceAll("\\s+", " ").trim()
+    );
     if (normalized.length() <= SUMMARY_TITLE_FRAGMENT_MAX_LENGTH) {
       return normalized;
     }
 
     return normalized.substring(0, SUMMARY_TITLE_FRAGMENT_MAX_LENGTH).strip() + "...";
+  }
+
+  private String stripDegenerateRepeatedTail(String value) {
+    Matcher matcher = DEGENERATE_REPEATED_CHAR_PATTERN.matcher(value);
+    if (!matcher.find()) {
+      return value;
+    }
+
+    String stripped = value.substring(0, matcher.start()).strip();
+    return hasText(stripped) ? stripped : value;
   }
 
   private boolean hasText(String value) {
@@ -1158,7 +1087,7 @@ public class CountryIssueFeedService {
       hasText(translatedTitle)
     ) {
       return new ArticleTitleDisplay(
-        translatedTitle.trim(),
+        normalizeDisplayText(translatedTitle),
         AiContentStatusResponse.ready(TITLE_TRANSLATION_READY_MESSAGE)
       );
     }
@@ -1230,9 +1159,4 @@ public class CountryIssueFeedService {
     AiContentStatusResponse status
   ) {}
 
-  private record ImpactCountryCandidate(
-    String code,
-    String name,
-    String hint
-  ) {}
 }

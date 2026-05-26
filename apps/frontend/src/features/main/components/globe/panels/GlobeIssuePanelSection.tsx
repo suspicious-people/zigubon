@@ -26,6 +26,10 @@ type GlobeIssuePanelSectionProps = {
   relatedCountries: RelatedCountryInfo[];
   relatedCountryGenerationState: IssueSummaryGenerationState;
   isRelatedCountryLinkViewOpen: boolean;
+  countryReactionDetailRequest?: {
+    id: number;
+    countryIso: string;
+  } | null;
   getLocalizedCountryName: (country: CountryFeature) => string;
   onClose: () => void;
   onIssueSelect: (issueId: string) => void;
@@ -56,6 +60,7 @@ export function GlobeIssuePanelSection({
   relatedCountries,
   relatedCountryGenerationState,
   isRelatedCountryLinkViewOpen,
+  countryReactionDetailRequest,
   getLocalizedCountryName,
   onClose,
   onIssueSelect,
@@ -109,6 +114,7 @@ export function GlobeIssuePanelSection({
         relatedCountries={relatedCountries}
         relatedCountryGenerationState={relatedCountryGenerationState}
         isRelatedCountryLinkViewOpen={isRelatedCountryLinkViewOpen}
+        countryReactionDetailRequest={countryReactionDetailRequest}
         issueFeedStatus={selectedCountryIssue.issueFeedStatus}
         onClose={onClose}
         onSubIssueSelect={onSubIssueSelect}

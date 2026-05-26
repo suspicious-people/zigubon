@@ -166,6 +166,31 @@ describe("voice command aliases", () => {
     ).toBe("5번 이슈 설명해 줘");
   });
 
+  it("국가 문맥이 없으면 1분 음성 오인식은 일본으로 표시한다", () => {
+    expect(normalizeVoiceChatTranscript("1분 이슈 보여줘")).toBe(
+      "일본 이슈 보여줘",
+    );
+    expect(
+      toVoiceCommandDisplayTranscript("1분 이슈 보여줘", {
+        isStandbyMode: false,
+      }),
+    ).toBe("일본 이슈 보여줘");
+  });
+
+  it("국가 문맥이 있으면 1분 음성 오인식은 일번으로 표시한다", () => {
+    expect(
+      normalizeVoiceChatTranscript("1분 이슈 보여줘", {
+        hasCountryContext: true,
+      }),
+    ).toBe("일번 이슈 보여줘");
+    expect(
+      toVoiceCommandDisplayTranscript("1분 이슈 보여줘", {
+        hasCountryContext: true,
+        isStandbyMode: false,
+      }),
+    ).toBe("일번 이슈 보여줘");
+  });
+
   it("이수역처럼 이슈 요청이 아닌 단어는 보정하지 않는다", () => {
     expect(normalizeVoiceChatTranscript("이수역 날씨 알려 줘")).toBe(
       "이수역 날씨 알려 줘",

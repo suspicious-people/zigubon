@@ -14,6 +14,7 @@ import type { VoiceAgentStatus } from "@/features/main/components/chatbot/voice/
 type VoiceConversationPanelProps = {
   countryAliases?: string[];
   errorMessage: string | null;
+  hasCountryContext?: boolean;
   interimTranscript: string;
   isProcessing?: boolean;
   isSpeaking?: boolean;
@@ -91,6 +92,7 @@ const STATUS_META: Record<VoiceAgentStatus, StatusMeta> = {
 function getDisplayTranscript({
   errorMessage,
   countryAliases,
+  hasCountryContext,
   interimTranscript,
   status,
   transcript,
@@ -98,6 +100,7 @@ function getDisplayTranscript({
   VoiceConversationPanelProps,
   | "countryAliases"
   | "errorMessage"
+  | "hasCountryContext"
   | "interimTranscript"
   | "status"
   | "transcript"
@@ -106,12 +109,14 @@ function getDisplayTranscript({
   const displayInterimTranscript = interimTranscript
     ? toVoiceCommandDisplayTranscript(interimTranscript, {
         countryAliases,
+        hasCountryContext,
         isStandbyMode: isStandbyStatus,
       })
     : "";
   const displayTranscript = transcript
     ? toVoiceCommandDisplayTranscript(transcript, {
         countryAliases,
+        hasCountryContext,
         isStandbyMode: isStandbyStatus,
       })
     : "";
@@ -174,6 +179,7 @@ function shouldShowVoiceBar({
 export function VoiceConversationPanel({
   countryAliases,
   errorMessage,
+  hasCountryContext,
   interimTranscript,
   isProcessing = false,
   isSpeaking = false,
@@ -209,6 +215,7 @@ export function VoiceConversationPanel({
   const displayTranscript = getDisplayTranscript({
     countryAliases,
     errorMessage,
+    hasCountryContext,
     interimTranscript,
     status,
     transcript,

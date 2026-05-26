@@ -535,7 +535,10 @@ export default function GlobeVisualization({
       .then((res) => res.json())
       .then((data: GeoJsonData) => {
         const validCountries = data.features.flatMap((feature) => {
-          if (feature.properties.ISO_A3 && feature.properties.ISO_A3 !== "-99") {
+          if (
+            feature.properties.ISO_A3 &&
+            feature.properties.ISO_A3 !== "-99"
+          ) {
             return [feature];
           }
 
@@ -1594,23 +1597,10 @@ export default function GlobeVisualization({
       subIssueConnectionPaths,
     ],
   );
-  const renderCountryLabelElement = useCallback(
-    (d: object) => {
-      const label = d as LabelData;
-      const element = buildCountryLabelElement(label);
-
-      if (
-        label.kind === "relatedCountry" &&
-        label.iso === requestedRelatedCountryPerspectiveIso
-      ) {
-        element.style.opacity = "0";
-        element.style.pointerEvents = "none";
-      }
-
-      return element;
-    },
-    [requestedRelatedCountryPerspectiveIso],
-  );
+  const renderCountryLabelElement = useCallback((d: object) => {
+    const label = d as LabelData;
+    return buildCountryLabelElement(label);
+  }, []);
 
   const {
     focusOnCountry: focusOnCountryBase,
@@ -2190,7 +2180,6 @@ export default function GlobeVisualization({
       onArticleTitlesRefresh={handleArticleTitlesRefresh}
       onRelatedCountryLinkViewToggle={handleRelatedCountryLinkViewToggle}
       onRelatedCountryPerspectiveOpen={handleRelatedCountryPerspectiveOpen}
-      onRelatedCountryPerspectiveClose={handleRelatedCountryPerspectiveClose}
       onBackFromDetail={handleBackFromDetail}
       onReturnToTop10={handleReturnToTop10}
       isDetailMode={isDetailMode}
