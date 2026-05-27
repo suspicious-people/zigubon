@@ -292,6 +292,9 @@ export function useGlobeIssueModel({
   );
   const selectedCountryIso = selectedCountry?.properties.ISO_A3 ?? null;
   const selectedDateTimeIso = useUiStore((state) => state.selectedDateTimeIso);
+  const selectedPipelineRunId = useUiStore(
+    (state) => state.selectedPipelineRunId,
+  );
 
   useEffect(() => {
     return () => {
@@ -332,27 +335,46 @@ export function useGlobeIssueModel({
         countryIssueByIso,
         countryIssueFetchedAtByIso,
         countryIssueQueryKeyByIso,
+        countryIssueByQueryKey,
+        countryIssueFetchedAtByQueryKey,
         markCountryIssueError,
         markCountryIssueLoading,
         setCountryIssueData,
       } = useIssueStore.getState();
+      const effectivePipelineRunId =
+        normalizedPipelineRunId ?? selectedPipelineRunId;
       const requestKey = `${normalizedCountryCode}:${
-        normalizedPipelineRunId
-          ? `run:${normalizedPipelineRunId}`
+        effectivePipelineRunId
+          ? `run:${effectivePipelineRunId}`
           : (selectedDateTimeIso ?? "latest")
       }`;
-      const cachedCountryIssue = countryIssueByIso[normalizedCountryCode];
-      const fetchedAt = countryIssueFetchedAtByIso[normalizedCountryCode] ?? 0;
+      const cachedCountryIssue =
+        countryIssueByQueryKey[requestKey] ??
+        (countryIssueQueryKeyByIso[normalizedCountryCode] === requestKey
+          ? countryIssueByIso[normalizedCountryCode]
+          : undefined);
+      const fetchedAt =
+        countryIssueFetchedAtByQueryKey[requestKey] ??
+        countryIssueFetchedAtByIso[normalizedCountryCode] ??
+        0;
       const cachedQueryKey = countryIssueQueryKeyByIso[normalizedCountryCode];
       const cacheTtl = cachedCountryIssue
-        ? getCountryIssueCacheTtl(cachedCountryIssue)
+        ? effectivePipelineRunId
+          ? Number.POSITIVE_INFINITY
+          : getCountryIssueCacheTtl(cachedCountryIssue)
         : COUNTRY_ISSUE_CACHE_TTL_MS;
       const isFreshCache =
-        cachedCountryIssue &&
-        cachedQueryKey === requestKey &&
-        Date.now() - fetchedAt < cacheTtl;
+        cachedCountryIssue && Date.now() - fetchedAt < cacheTtl;
 
       if (!options?.force && isFreshCache) {
+        if (cachedQueryKey !== requestKey) {
+          setCountryIssueData(
+            normalizedCountryCode,
+            cachedCountryIssue,
+            "success",
+            requestKey,
+          );
+        }
         return;
       }
 
@@ -369,8 +391,8 @@ export function useGlobeIssueModel({
 
       getCountryIssueFeed(
         normalizedCountryCode,
-        normalizedPipelineRunId
-          ? { pipelineRunId: normalizedPipelineRunId }
+        effectivePipelineRunId
+          ? { pipelineRunId: effectivePipelineRunId }
           : { asOf: selectedDateTimeIso },
         { dedupe: !options?.force },
       )
@@ -437,7 +459,7 @@ export function useGlobeIssueModel({
           requestedCountryCodeSetRef.current.delete(requestKey);
         });
     },
-    [selectedDateTimeIso],
+    [selectedDateTimeIso, selectedPipelineRunId],
   );
 
   const issuePrefetchCountryCodes = useMemo(() => {

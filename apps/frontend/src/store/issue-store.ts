@@ -17,6 +17,8 @@ export type IssueState = {
   countryIssueByIso: Record<string, CountryIssueData>;
   countryIssueFetchedAtByIso: Record<string, number>;
   countryIssueQueryKeyByIso: Record<string, string>;
+  countryIssueByQueryKey: Record<string, CountryIssueData>;
+  countryIssueFetchedAtByQueryKey: Record<string, number>;
   countryIssueRequestStatusByIso: Record<string, CountryIssueRequestStatus>;
   setSelectedIssueId: (issueId: string | null) => void;
   markCountryIssueLoading: (countryCode: string) => void;
@@ -48,6 +50,8 @@ export const initialIssueState = {
   countryIssueByIso: {},
   countryIssueFetchedAtByIso: {},
   countryIssueQueryKeyByIso: {},
+  countryIssueByQueryKey: {},
+  countryIssueFetchedAtByQueryKey: {},
   countryIssueRequestStatusByIso: {},
 } satisfies Pick<
   IssueState,
@@ -55,6 +59,8 @@ export const initialIssueState = {
   | "countryIssueByIso"
   | "countryIssueFetchedAtByIso"
   | "countryIssueQueryKeyByIso"
+  | "countryIssueByQueryKey"
+  | "countryIssueFetchedAtByQueryKey"
   | "countryIssueRequestStatusByIso"
 >;
 
@@ -195,27 +201,42 @@ export const useIssueStore = create<IssueState>()(
         const normalizedCountryCode = normalizeCountryCode(countryCode);
         if (!normalizedCountryCode) return;
 
-        set((state) => ({
-          countryIssueByIso: {
-            ...state.countryIssueByIso,
-            [normalizedCountryCode]: mergeCountryIssueData(
-              state.countryIssueByIso[normalizedCountryCode],
-              data,
-            ),
-          },
-          countryIssueFetchedAtByIso: {
-            ...state.countryIssueFetchedAtByIso,
-            [normalizedCountryCode]: Date.now(),
-          },
-          countryIssueQueryKeyByIso: {
-            ...state.countryIssueQueryKeyByIso,
-            ...(queryKey ? { [normalizedCountryCode]: queryKey } : {}),
-          },
-          countryIssueRequestStatusByIso: {
-            ...state.countryIssueRequestStatusByIso,
-            [normalizedCountryCode]: status,
-          },
-        }));
+        set((state) => {
+          const now = Date.now();
+          const mergedData = mergeCountryIssueData(
+            queryKey
+              ? state.countryIssueByQueryKey[queryKey]
+              : state.countryIssueByIso[normalizedCountryCode],
+            data,
+          );
+
+          return {
+            countryIssueByIso: {
+              ...state.countryIssueByIso,
+              [normalizedCountryCode]: mergedData,
+            },
+            countryIssueFetchedAtByIso: {
+              ...state.countryIssueFetchedAtByIso,
+              [normalizedCountryCode]: now,
+            },
+            countryIssueQueryKeyByIso: {
+              ...state.countryIssueQueryKeyByIso,
+              ...(queryKey ? { [normalizedCountryCode]: queryKey } : {}),
+            },
+            countryIssueByQueryKey: {
+              ...state.countryIssueByQueryKey,
+              ...(queryKey ? { [queryKey]: mergedData } : {}),
+            },
+            countryIssueFetchedAtByQueryKey: {
+              ...state.countryIssueFetchedAtByQueryKey,
+              ...(queryKey ? { [queryKey]: now } : {}),
+            },
+            countryIssueRequestStatusByIso: {
+              ...state.countryIssueRequestStatusByIso,
+              [normalizedCountryCode]: status,
+            },
+          };
+        });
       },
       setIssueRelatedCountries: (countryCode, issueId, relatedCountries) => {
         const normalizedCountryCode = normalizeCountryCode(countryCode);
@@ -343,12 +364,14 @@ export const useIssueStore = create<IssueState>()(
           countryIssueByIso: {},
           countryIssueFetchedAtByIso: {},
           countryIssueQueryKeyByIso: {},
+          countryIssueByQueryKey: {},
+          countryIssueFetchedAtByQueryKey: {},
           countryIssueRequestStatusByIso: {},
         }),
     }),
     {
       name: "earthprj-issue-store",
-      version: 4,
+      version: 5,
       storage: createJSONStorage(() => localStorage),
       migrate: (persistedState) => {
         const state = (persistedState ?? {}) as Partial<IssueState>;
@@ -358,6 +381,8 @@ export const useIssueStore = create<IssueState>()(
           countryIssueByIso: {},
           countryIssueFetchedAtByIso: {},
           countryIssueQueryKeyByIso: {},
+          countryIssueByQueryKey: {},
+          countryIssueFetchedAtByQueryKey: {},
           countryIssueRequestStatusByIso: {},
         };
       },
@@ -366,6 +391,8 @@ export const useIssueStore = create<IssueState>()(
         countryIssueByIso: state.countryIssueByIso,
         countryIssueFetchedAtByIso: state.countryIssueFetchedAtByIso,
         countryIssueQueryKeyByIso: state.countryIssueQueryKeyByIso,
+        countryIssueByQueryKey: state.countryIssueByQueryKey,
+        countryIssueFetchedAtByQueryKey: state.countryIssueFetchedAtByQueryKey,
         countryIssueRequestStatusByIso: {},
       }),
     },

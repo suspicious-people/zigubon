@@ -159,6 +159,7 @@ public class CountryIssueFeedRepository {
       SELECT id, run_at
       FROM pipeline_runs
       WHERE id = :pipelineRunId
+        AND status = 'COMPLETED'
       """;
 
     return findPipelineRun(sql, Map.of(PARAM_PIPELINE_RUN_ID, pipelineRunId));

@@ -106,6 +106,7 @@ type UiState = {
   onboardingModalView: OnboardingModalView;
   selectedDateIso: string | null;
   selectedDateTimeIso: string | null;
+  selectedPipelineRunId: string | null;
   pendingIssueFocus: PendingIssueFocus | null;
   pendingSubIssueFocus: PendingSubIssueFocus | null;
   pendingCountryFocus: PendingCountryFocus | null;
@@ -139,6 +140,7 @@ type UiState = {
   closeOnboardingModal: () => void;
   setSelectedDateIso: (dateIso: string | null) => void;
   setSelectedDateTimeIso: (dateTimeIso: string | null) => void;
+  setSelectedPipelineRunId: (pipelineRunId: string | null) => void;
   toggleChatbotPanel: () => void;
   closeModal: () => void;
   openInfoModal: (type: InfoModalType, payload?: InfoModalPayload) => void;
@@ -383,6 +385,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   onboardingModalView: "survey",
   selectedDateIso: null,
   selectedDateTimeIso: null,
+  selectedPipelineRunId: null,
   pendingIssueFocus: null,
   pendingSubIssueFocus: null,
   pendingCountryFocus: null,
@@ -455,6 +458,8 @@ export const useUiStore = create<UiState>((set, get) => ({
   setSelectedDateIso: (dateIso) => set({ selectedDateIso: dateIso }),
   setSelectedDateTimeIso: (dateTimeIso) =>
     set({ selectedDateTimeIso: dateTimeIso }),
+  setSelectedPipelineRunId: (pipelineRunId) =>
+    set({ selectedPipelineRunId: pipelineRunId }),
   toggleChatbotPanel: () =>
     set((state) => ({
       chatbotPanelOpen: !state.chatbotPanelOpen,

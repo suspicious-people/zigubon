@@ -155,6 +155,22 @@ function formatLocalDateTimeIso(date: Date) {
   return `${formatLocalDateIso(date)}T${hours}:00:00${offsetSign}${offsetHours}:${offsetMinuteText}`;
 }
 
+function findPipelineRunIdForDate(
+  runs: PipelineRun[],
+  date: Date,
+): string | null {
+  const selectedHour = formatLocalDateTimeIso(date);
+  const matchingRun = runs.find((run) => {
+    const runDate = new Date(run.runAt);
+    return (
+      !Number.isNaN(runDate.getTime()) &&
+      formatLocalDateTimeIso(runDate) === selectedHour
+    );
+  });
+
+  return matchingRun?.id ?? null;
+}
+
 /*
 function GlobeIssueCategoryFilterPreview({
   issues,
@@ -897,6 +913,9 @@ export function GlobeVisualizationView({
   const setSelectedDateTimeIso = useUiStore(
     (state) => state.setSelectedDateTimeIso,
   );
+  const setSelectedPipelineRunId = useUiStore(
+    (state) => state.setSelectedPipelineRunId,
+  );
   const pendingMapDisplayMode = useUiStore(
     (state) => state.pendingMapDisplayMode,
   );
@@ -1010,7 +1029,16 @@ export function GlobeVisualizationView({
   useEffect(() => {
     setSelectedDateIso(formatLocalDateIso(selectedDate));
     setSelectedDateTimeIso(formatLocalDateTimeIso(selectedDate));
-  }, [selectedDate, setSelectedDateIso, setSelectedDateTimeIso]);
+    setSelectedPipelineRunId(
+      findPipelineRunIdForDate(pipelineRuns, selectedDate),
+    );
+  }, [
+    pipelineRuns,
+    selectedDate,
+    setSelectedDateIso,
+    setSelectedDateTimeIso,
+    setSelectedPipelineRunId,
+  ]);
 
   useEffect(() => {
     if (!currentTimeFocusRequestId || isLanding) return;
