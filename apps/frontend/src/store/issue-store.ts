@@ -203,14 +203,12 @@ export const useIssueStore = create<IssueState>()(
 
         set((state) => {
           const now = Date.now();
-          const existingData = queryKey
-            ? state.countryIssueByQueryKey[queryKey]
-            : state.countryIssueByIso[normalizedCountryCode];
-          const mergedData =
-            data.feedScope === "overview" &&
-            existingData?.feedScope === "detail"
-              ? existingData
-              : mergeCountryIssueData(existingData, data);
+          const mergedData = mergeCountryIssueData(
+            queryKey
+              ? state.countryIssueByQueryKey[queryKey]
+              : state.countryIssueByIso[normalizedCountryCode],
+            data,
+          );
 
           return {
             countryIssueByIso: {
@@ -373,7 +371,7 @@ export const useIssueStore = create<IssueState>()(
     }),
     {
       name: "earthprj-issue-store",
-      version: 6,
+      version: 5,
       storage: createJSONStorage(() => localStorage),
       migrate: (persistedState) => {
         const state = (persistedState ?? {}) as Partial<IssueState>;
@@ -388,11 +386,14 @@ export const useIssueStore = create<IssueState>()(
           countryIssueRequestStatusByIso: {},
         };
       },
-      // Country issue feeds can include article lists and are already cached in
-      // memory. Persisting them duplicates ISO/query-key entries and can exceed
-      // the browser localStorage quota.
       partialize: (state) => ({
         selectedIssueId: state.selectedIssueId,
+        countryIssueByIso: state.countryIssueByIso,
+        countryIssueFetchedAtByIso: state.countryIssueFetchedAtByIso,
+        countryIssueQueryKeyByIso: state.countryIssueQueryKeyByIso,
+        countryIssueByQueryKey: state.countryIssueByQueryKey,
+        countryIssueFetchedAtByQueryKey: state.countryIssueFetchedAtByQueryKey,
+        countryIssueRequestStatusByIso: {},
       }),
     },
   ),

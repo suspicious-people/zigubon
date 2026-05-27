@@ -179,7 +179,6 @@ export interface CountryIssueData {
     runAt: string;
   } | null;
   issueFeedStatus?: CountryIssueFeedStatus;
-  feedScope?: "overview" | "detail";
 }
 
 export interface ArticleSummaryData {

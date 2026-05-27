@@ -6,8 +6,6 @@ import type {
 } from "@/features/main/components/globe/lib/globe.types";
 import type {
   CountryIssueFeed,
-  CountryIssueOverview,
-  IssueOverviewItem,
   IssueFeedItem,
   IssueSummaryStatus,
   SubIssueFeedItem,
@@ -144,44 +142,6 @@ function mapIssueFeedItem(issue: IssueFeedItem): IssueData {
   };
 }
 
-function mapIssueOverviewItem(issue: IssueOverviewItem): IssueData {
-  return {
-    id: issue.id,
-    title: issue.title,
-    summary: "",
-    firstDetectedAt: issue.firstDetectedAt ?? null,
-    lastDetectedAt: issue.lastDetectedAt ?? null,
-    summaryStatus: issue.summaryStatus ?? null,
-    hotScore: issue.hotScore,
-    relatedCountries: [],
-    summaryArticles: [],
-    subIssues: [],
-  };
-}
-
-export function mapCountryIssueOverviewToCountryIssueData(
-  overview: CountryIssueOverview,
-): CountryIssueData {
-  const hasIssues = overview.issues.length > 0;
-
-  return {
-    countryOverview: `${overview.countryCode} 기준 이슈 ${overview.issues.length}건을 불러왔습니다.`,
-    issues: overview.issues.map(mapIssueOverviewItem),
-    pipelineRun: overview.pipelineRun,
-    issueFeedStatus: hasIssues
-      ? {
-          kind: "ready",
-          message: "이슈 목록을 불러왔습니다.",
-        }
-      : {
-          kind: "empty",
-          message:
-            "지금은 이 국가에 대해 보여드릴 이슈가 없습니다. 잠시 후 다시 확인해 주세요.",
-        },
-    feedScope: "overview",
-  };
-}
-
 export function mapCountryIssueFeedToCountryIssueData(
   feed: CountryIssueFeed,
 ): CountryIssueData {
@@ -202,7 +162,6 @@ export function mapCountryIssueFeedToCountryIssueData(
             message:
               "지금은 이 국가에 대해 보여드릴 이슈가 없습니다. 잠시 후 다시 확인해 주세요.",
           },
-      feedScope: "detail",
     },
     feed.countryCode,
     { padSubIssues: false },

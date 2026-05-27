@@ -96,21 +96,6 @@ export type CountryIssueFeed = {
   issues: IssueFeedItem[];
 };
 
-export type IssueOverviewItem = {
-  id: string;
-  title: string;
-  firstDetectedAt?: string | null;
-  lastDetectedAt?: string | null;
-  summaryStatus?: IssueSummaryStatus | null;
-  hotScore: number;
-};
-
-export type CountryIssueOverview = {
-  countryCode: string;
-  pipelineRun: PipelineRun | null;
-  issues: IssueOverviewItem[];
-};
-
 export type PersonalizedIssueSummary = {
   issueId: string;
   content: string;
@@ -172,9 +157,6 @@ export type IssueDetailEnsureRequest = {
 };
 
 export type CountryIssueFeedApiResponse = ApiResponse<CountryIssueFeed>;
-export type CountryIssueOverviewApiResponse = ApiResponse<
-  CountryIssueOverview[]
->;
 export type PipelineRunTimeline = {
   runs: PipelineRun[];
 };
