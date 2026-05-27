@@ -27,9 +27,11 @@ import zigubon.backend.domain.issue.dto.response.AiContentStatusResponse;
 import zigubon.backend.domain.issue.dto.response.ArticleSummaryResponse;
 import zigubon.backend.domain.issue.dto.response.CountryCatalogResponse;
 import zigubon.backend.domain.issue.dto.response.CountryIssueFeedResponse;
+import zigubon.backend.domain.issue.dto.response.CountryIssueOverviewResponse;
 import zigubon.backend.domain.issue.dto.response.CountryPerspectiveSearchCountryResponse;
 import zigubon.backend.domain.issue.dto.response.IssueCountryResponse;
 import zigubon.backend.domain.issue.dto.response.IssueFeedItemResponse;
+import zigubon.backend.domain.issue.dto.response.IssueOverviewItemResponse;
 import zigubon.backend.domain.issue.dto.response.IssueSummaryStatusResponse;
 import zigubon.backend.domain.issue.dto.response.PipelineRunResponse;
 import zigubon.backend.domain.issue.dto.response.PipelineRunTimelineResponse;
@@ -42,6 +44,7 @@ import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.Countr
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueArticleRow;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueCountryArticleRow;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueCountryRow;
+import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueOverviewRow;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueRow;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueSummaryDetailRow;
 import zigubon.backend.domain.issue.repository.CountryIssueFeedRepository.IssueSummaryTargetRow;
@@ -144,6 +147,45 @@ public class CountryIssueFeedService {
       toPipelineRunResponse(pipelineRun),
       buildIssueResponses(issues, country.id())
     );
+  }
+
+  public List<CountryIssueOverviewResponse> getCountryIssueOverview(
+    Long pipelineRunId,
+    OffsetDateTime asOf
+  ) {
+    if (pipelineRunId != null) {
+      countryIssueFeedRepository
+        .findPipelineRunById(pipelineRunId)
+        .orElseThrow(() ->
+          new BusinessException(IssueFeedErrorCode.PIPELINE_RUN_NOT_FOUND)
+        );
+    }
+
+    Map<String, List<IssueOverviewRow>> rowsByCountry =
+      countryIssueFeedRepository
+        .findCountryIssueOverviews(pipelineRunId, asOf)
+        .stream()
+        .collect(
+          Collectors.groupingBy(
+            IssueOverviewRow::countryCode,
+            java.util.LinkedHashMap::new,
+            Collectors.toList()
+          )
+        );
+
+    return rowsByCountry
+      .entrySet()
+      .stream()
+      .map(entry -> {
+        List<IssueOverviewRow> rows = entry.getValue();
+        PipelineRunRow pipelineRun = rows.getFirst().pipelineRun();
+        return new CountryIssueOverviewResponse(
+          entry.getKey(),
+          toPipelineRunResponse(pipelineRun),
+          rows.stream().map(this::toIssueOverviewItemResponse).toList()
+        );
+      })
+      .toList();
   }
 
   public List<CountryCatalogResponse> getActiveCountries() {
@@ -1062,6 +1104,20 @@ public class CountryIssueFeedService {
     return new PipelineRunResponse(
       Long.toString(pipelineRun.id()),
       pipelineRun.runAt()
+    );
+  }
+
+  private IssueOverviewItemResponse toIssueOverviewItemResponse(
+    IssueOverviewRow row
+  ) {
+    IssueRow issue = row.issue();
+    return new IssueOverviewItemResponse(
+      issue.id().toString(),
+      normalizeDisplayText(issue.title()),
+      issue.firstDetectedAt(),
+      issue.lastDetectedAt(),
+      toRootIssueSummaryStatus(issue),
+      issue.hotScore()
     );
   }
 

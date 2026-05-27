@@ -162,6 +162,38 @@ function mergeCountryIssueData(
   };
 }
 
+function toPersistedCountryIssueOverview(data: CountryIssueData) {
+  return {
+    countryOverview: data.countryOverview,
+    issues: data.issues.slice(0, 10).map((issue) => ({
+      id: issue.id,
+      title: issue.title,
+      summary: "",
+      firstDetectedAt: issue.firstDetectedAt ?? null,
+      lastDetectedAt: issue.lastDetectedAt ?? null,
+      summaryStatus: issue.summaryStatus ?? null,
+      hotScore: issue.hotScore,
+      relatedCountries: [],
+      summaryArticles: [],
+      subIssues: [],
+    })),
+    pipelineRun: data.pipelineRun ?? null,
+    issueFeedStatus: data.issueFeedStatus,
+    feedScope: "overview" as const,
+  };
+}
+
+function toPersistedCountryIssueByIso(
+  countryIssueByIso: IssueState["countryIssueByIso"],
+) {
+  return Object.fromEntries(
+    Object.entries(countryIssueByIso).map(([countryCode, data]) => [
+      countryCode,
+      toPersistedCountryIssueOverview(data),
+    ]),
+  );
+}
+
 export const useIssueStore = create<IssueState>()(
   persist(
     (set) => ({
@@ -203,12 +235,14 @@ export const useIssueStore = create<IssueState>()(
 
         set((state) => {
           const now = Date.now();
-          const mergedData = mergeCountryIssueData(
-            queryKey
-              ? state.countryIssueByQueryKey[queryKey]
-              : state.countryIssueByIso[normalizedCountryCode],
-            data,
-          );
+          const existingData = queryKey
+            ? state.countryIssueByQueryKey[queryKey]
+            : state.countryIssueByIso[normalizedCountryCode];
+          const mergedData =
+            data.feedScope === "overview" &&
+            existingData?.feedScope === "detail"
+              ? existingData
+              : mergeCountryIssueData(existingData, data);
 
           return {
             countryIssueByIso: {
@@ -371,7 +405,7 @@ export const useIssueStore = create<IssueState>()(
     }),
     {
       name: "earthprj-issue-store",
-      version: 5,
+      version: 7,
       storage: createJSONStorage(() => localStorage),
       migrate: (persistedState) => {
         const state = (persistedState ?? {}) as Partial<IssueState>;
@@ -386,14 +420,13 @@ export const useIssueStore = create<IssueState>()(
           countryIssueRequestStatusByIso: {},
         };
       },
+      // Persist only the lightweight top-issue overview so first paint can show
+      // labels without storing full article, relation, or sub-issue payloads.
       partialize: (state) => ({
         selectedIssueId: state.selectedIssueId,
-        countryIssueByIso: state.countryIssueByIso,
-        countryIssueFetchedAtByIso: state.countryIssueFetchedAtByIso,
-        countryIssueQueryKeyByIso: state.countryIssueQueryKeyByIso,
-        countryIssueByQueryKey: state.countryIssueByQueryKey,
-        countryIssueFetchedAtByQueryKey: state.countryIssueFetchedAtByQueryKey,
-        countryIssueRequestStatusByIso: {},
+        countryIssueByIso: toPersistedCountryIssueByIso(
+          state.countryIssueByIso,
+        ),
       }),
     },
   ),
