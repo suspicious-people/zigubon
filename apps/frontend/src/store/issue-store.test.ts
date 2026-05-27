@@ -164,4 +164,82 @@ describe("issue-store", () => {
       "READY",
     );
   });
+
+  it("persists only selectedIssueId and keeps country issue caches memory-only", async () => {
+    vi.resetModules();
+    const storage = createMemoryStorage();
+    vi.stubGlobal("localStorage", storage);
+    const { useIssueStore } = await import("@/store/issue-store");
+
+    useIssueStore.getState().setSelectedIssueId("root-1");
+    useIssueStore
+      .getState()
+      .setCountryIssueData("JPN", createIssueData(), "success", "JPN:latest");
+
+    expect(useIssueStore.getState().countryIssueByIso.JPN).toBeDefined();
+    expect(
+      useIssueStore.getState().countryIssueByQueryKey["JPN:latest"],
+    ).toBeDefined();
+
+    const persisted = JSON.parse(
+      storage.getItem("earthprj-issue-store") ?? "{}",
+    ) as { state?: Record<string, unknown>; version?: number };
+
+    expect(persisted.version).toBe(6);
+    expect(persisted.state).toEqual({ selectedIssueId: "root-1" });
+  });
+
+  it("does not replace a detail feed with an overview feed for the same query", async () => {
+    vi.resetModules();
+    vi.stubGlobal("localStorage", createMemoryStorage());
+    const { useIssueStore } = await import("@/store/issue-store");
+
+    useIssueStore.getState().setCountryIssueData(
+      "JPN",
+      {
+        ...createIssueData(),
+        feedScope: "detail",
+        issues: [
+          {
+            ...createIssueData().issues[0],
+            summary: "상세 요약",
+            subIssues: [
+              {
+                id: "sub-1",
+                title: "세부 이슈",
+                detail: "세부 설명",
+              },
+            ],
+          },
+        ],
+      },
+      "success",
+      "JPN:latest",
+    );
+
+    useIssueStore.getState().setCountryIssueData(
+      "JPN",
+      {
+        ...createIssueData(),
+        feedScope: "overview",
+        issues: [
+          {
+            ...createIssueData().issues[0],
+            summary: "",
+            subIssues: [],
+          },
+        ],
+      },
+      "success",
+      "JPN:latest",
+    );
+
+    const storedIssue =
+      useIssueStore.getState().countryIssueByIso.JPN.issues[0];
+    expect(storedIssue.summary).toBe("상세 요약");
+    expect(storedIssue.subIssues).toHaveLength(1);
+    expect(useIssueStore.getState().countryIssueByIso.JPN.feedScope).toBe(
+      "detail",
+    );
+  });
 });

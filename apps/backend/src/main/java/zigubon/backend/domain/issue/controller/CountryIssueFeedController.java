@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import zigubon.backend.domain.issue.dto.response.CountryCatalogResponse;
 import zigubon.backend.domain.issue.dto.response.CountryIssueFeedResponse;
+import zigubon.backend.domain.issue.dto.response.CountryIssueOverviewResponse;
 import zigubon.backend.domain.issue.dto.response.CountryPerspectiveSearchCountryResponse;
 import zigubon.backend.domain.issue.service.CountryIssueFeedService;
 import zigubon.backend.global.dto.ApiResponse;
@@ -33,6 +34,18 @@ public class CountryIssueFeedController {
   public ApiResponse<List<CountryPerspectiveSearchCountryResponse>> getPerspectiveSearchCountries() {
     return ApiResponse.success(
       countryIssueFeedService.getPerspectiveSearchCountries()
+    );
+  }
+
+  @GetMapping("/issues/overview")
+  public ApiResponse<List<CountryIssueOverviewResponse>> getCountryIssueOverview(
+    @RequestParam(value = "pipelineRunId", required = false) Long pipelineRunId,
+    @RequestParam(value = "asOf", required = false)
+    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
+    OffsetDateTime asOf
+  ) {
+    return ApiResponse.success(
+      countryIssueFeedService.getCountryIssueOverview(pipelineRunId, asOf)
     );
   }
 

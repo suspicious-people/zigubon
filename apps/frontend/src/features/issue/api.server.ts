@@ -2,6 +2,7 @@ import { requestBff } from "@/lib/api-client";
 
 import {
   CountryIssueFeedApiResponse,
+  CountryIssueOverviewApiResponse,
   CountryIssueFeedQuery,
   PipelineRunTimelineApiResponse,
   PipelineRunTimelineQuery,
@@ -13,6 +14,20 @@ export function getCountryIssueFeedFromServer(
 ) {
   return requestBff<CountryIssueFeedApiResponse>(
     `/country/${countryCode}/issues`,
+    {
+      query: {
+        pipelineRunId: query?.pipelineRunId,
+        asOf: query?.asOf,
+      },
+    },
+  );
+}
+
+export function getCountryIssueOverviewFromServer(
+  query?: CountryIssueFeedQuery,
+) {
+  return requestBff<CountryIssueOverviewApiResponse>(
+    "/countries/issues/overview",
     {
       query: {
         pipelineRunId: query?.pipelineRunId,

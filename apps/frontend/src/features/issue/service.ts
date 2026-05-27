@@ -1,14 +1,17 @@
 import {
   getCountryIssueFeedFromApi,
+  getCountryIssueOverviewFromApi,
   getPipelineRunTimelineFromApi,
 } from "@/features/issue/api.client";
 import {
   getCountryIssueFeedFromServer,
+  getCountryIssueOverviewFromServer,
   getPipelineRunTimelineFromServer,
 } from "@/features/issue/api.server";
 import type {
   CountryIssueFeed,
   CountryIssueFeedQuery,
+  CountryIssueOverview,
   PipelineRunTimeline,
   PipelineRunTimelineQuery,
 } from "@/features/issue/types";
@@ -21,6 +24,10 @@ type CountryIssueFeedRequestOptions = {
 const inFlightCountryIssueFeedByKey = new Map<
   string,
   Promise<CountryIssueFeed>
+>();
+const inFlightCountryIssueOverviewByKey = new Map<
+  string,
+  Promise<CountryIssueOverview[]>
 >();
 
 function buildCountryIssueFeedRequestKey(
@@ -72,6 +79,48 @@ export async function getCountryIssueFeed(
       },
       () => {
         inFlightCountryIssueFeedByKey.delete(requestKey);
+      },
+    );
+  }
+
+  return request;
+}
+
+export async function getCountryIssueOverview(
+  query?: CountryIssueFeedQuery,
+  options: CountryIssueFeedRequestOptions = {},
+): Promise<CountryIssueOverview[]> {
+  const requestKey = buildCountryIssueFeedRequestKey("__overview__", query);
+  const shouldDedupe = options.dedupe !== false;
+  const inFlightRequest = inFlightCountryIssueOverviewByKey.get(requestKey);
+
+  if (shouldDedupe && inFlightRequest) {
+    return inFlightRequest;
+  }
+
+  const request = (async () => {
+    const response = USE_BFF_PROXY
+      ? await getCountryIssueOverviewFromServer(query)
+      : await getCountryIssueOverviewFromApi(query);
+
+    if (!response.success || !response.data) {
+      throw new Error(
+        response.error?.message ??
+          "국가별 이슈 개요를 불러오지 못했습니다.",
+      );
+    }
+
+    return response.data;
+  })();
+
+  if (shouldDedupe) {
+    inFlightCountryIssueOverviewByKey.set(requestKey, request);
+    void request.then(
+      () => {
+        inFlightCountryIssueOverviewByKey.delete(requestKey);
+      },
+      () => {
+        inFlightCountryIssueOverviewByKey.delete(requestKey);
       },
     );
   }

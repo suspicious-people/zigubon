@@ -13,7 +13,10 @@ import type {
   RelatedCountryData,
   SubIssueData,
 } from "@/features/main/components/globe/lib/globe.types";
-import { mapCountryIssueFeedToCountryIssueData } from "@/features/main/components/globe/lib/globeVisualization.issues";
+import {
+  mapCountryIssueFeedToCountryIssueData,
+  mapCountryIssueOverviewToCountryIssueData,
+} from "@/features/main/components/globe/lib/globeVisualization.issues";
 import { type RelatedCountryInfo } from "@/features/main/components/globe/lib/globeVisualization.shared";
 import {
   PENDING_SUMMARY_TEXT,
@@ -25,7 +28,10 @@ import {
   fetchIssueRelatedCountries,
 } from "@/features/issue/api.client";
 import type { RelatedCountryItem } from "@/features/issue/types";
-import { getCountryIssueFeed } from "@/features/issue/service";
+import {
+  getCountryIssueFeed,
+  getCountryIssueOverview,
+} from "@/features/issue/service";
 import { useIssueStore } from "@/store/issue-store";
 import { useUiStore } from "@/store/ui-store";
 
@@ -71,6 +77,10 @@ function hasPendingSummaryText(countryIssueData: CountryIssueData) {
 }
 
 function getCountryIssueCacheTtl(countryIssueData: CountryIssueData) {
+  if (countryIssueData.feedScope === "overview") {
+    return 0;
+  }
+
   if (
     countryIssueData.issueFeedStatus?.kind === "ready" &&
     countryIssueData.issues.length > 0 &&
@@ -359,9 +369,11 @@ export function useGlobeIssueModel({
         0;
       const cachedQueryKey = countryIssueQueryKeyByIso[normalizedCountryCode];
       const cacheTtl = cachedCountryIssue
-        ? effectivePipelineRunId
-          ? Number.POSITIVE_INFINITY
-          : getCountryIssueCacheTtl(cachedCountryIssue)
+        ? (() => {
+            const dataTtl = getCountryIssueCacheTtl(cachedCountryIssue);
+            if (dataTtl === 0) return 0;
+            return effectivePipelineRunId ? Number.POSITIVE_INFINITY : dataTtl;
+          })()
         : COUNTRY_ISSUE_CACHE_TTL_MS;
       const isFreshCache =
         cachedCountryIssue && Date.now() - fetchedAt < cacheTtl;
@@ -479,10 +491,54 @@ export function useGlobeIssueModel({
   }, [activeCountries, activeCountryCatalogFailed, enableIssuePrefetch]);
 
   useEffect(() => {
-    for (const countryCode of issuePrefetchCountryCodes) {
-      requestCountryIssueFeed(countryCode);
+    if (!enableIssuePrefetch || issuePrefetchCountryCodes.length === 0) {
+      return;
     }
-  }, [issuePrefetchCountryCodes, requestCountryIssueFeed]);
+
+    let cancelled = false;
+    const query = selectedPipelineRunId
+      ? { pipelineRunId: selectedPipelineRunId }
+      : { asOf: selectedDateTimeIso };
+
+    getCountryIssueOverview(query)
+      .then((overviews) => {
+        if (cancelled || !isMountedRef.current) return;
+
+        for (const overview of overviews) {
+          const normalizedCountryCode = overview.countryCode.toUpperCase();
+          const requestKey = `${normalizedCountryCode}:${
+            selectedPipelineRunId
+              ? `run:${selectedPipelineRunId}`
+              : (selectedDateTimeIso ?? "latest")
+          }`;
+          useIssueStore
+            .getState()
+            .setCountryIssueData(
+              normalizedCountryCode,
+              mapCountryIssueOverviewToCountryIssueData(overview),
+              "success",
+              requestKey,
+            );
+        }
+      })
+      .catch(() => {
+        if (cancelled || !isMountedRef.current) return;
+
+        for (const countryCode of issuePrefetchCountryCodes) {
+          requestCountryIssueFeed(countryCode);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    enableIssuePrefetch,
+    issuePrefetchCountryCodes,
+    requestCountryIssueFeed,
+    selectedDateTimeIso,
+    selectedPipelineRunId,
+  ]);
 
   const labelCenterByIso = useMemo(() => {
     const centerMap = new Map<string, { lat: number; lng: number }>();
